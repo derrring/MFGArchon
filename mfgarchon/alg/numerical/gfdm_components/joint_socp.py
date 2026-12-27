@@ -1,39 +1,27 @@
 """
 Joint SOCP-constrained GFDM stencil weights.
 
-Constructive discrete comparison principle for the GFDM HJB Laplacian.
-The joint SOCP simultaneously enforces:
+One cone program per stencil gives the Laplacian and gradient weights together, subject to:
 
     A^T L = e_lap                       (Laplacian 2nd-order consistency)
     A^T D[d,:] = e_grad_d                (gradient 2nd-order consistency)
     L_j >= eps_pos for j != center        (M-matrix on -Δ_h)
     ||D[:, j]||_2 <= C * L_j / h_i        (per-edge cone bound)
 
-The cone closes the comparison-principle proof for the central GFDM scheme
-via per-edge absorption. Reference: forthcoming paper §sec:error_structure
-(Theorem `thm:joint_socp_feasibility`, Lemma `lem:wendland_stencil_ratio`).
+The cone lets each edge's diffusion absorb its advection, which is the comparison principle's argument for the central
+scheme.
 
-Scope of the guarantee (Issue #1074):
-    These constraints are enforced PER STENCIL — each collocation row's
-    off-diagonal Laplacian weights satisfy the sign/dominance constraints
-    in isolation. This does NOT in general guarantee that the ASSEMBLED HJB
-    iteration matrix (I/dt - D*L + alpha*D_grad) is an M-matrix: the signed
-    drift term alpha*D_grad can flip an off-diagonal positive once |alpha|
-    is large relative to the diffusion D (a Peclet-like condition). The
-    discrete maximum principle for the assembled system is therefore NOT
-    a-priori guaranteed by per-stencil feasibility. Use
-    `monotonicity_enforcer.verify_assembled_m_matrix(...)` (and the
-    `critical_drift_for_dmp(...)` threshold) to check the assembled M-matrix
-    / DMP property for a specific problem and discretization.
-    They hold on interior rows only. A boundary row is its BC row, and a
-    no-flux or Neumann row is a GFDM normal-gradient stencil with mixed signs,
-    not an M-matrix row (#1689 comment 6246936251).
+Scope of the guarantee:
+    These constraints are enforced PER STENCIL: each collocation row's off-diagonal Laplacian weights satisfy them in
+    isolation. This does NOT guarantee that the ASSEMBLED HJB iteration matrix (I/dt - D*L + alpha*D_grad) is an
+    M-matrix: the signed drift term alpha*D_grad can flip an off-diagonal positive once |alpha| is large relative to
+    the diffusion D (a Peclet-like condition). The discrete maximum principle for the assembled system is therefore
+    NOT a-priori guaranteed by per-stencil feasibility. Use `monotonicity_enforcer.verify_assembled_m_matrix(...)`
+    (and the `critical_drift_for_dmp(...)` threshold) to check the assembled M-matrix / DMP property for a specific
+    problem and discretization. They hold on interior rows only. A boundary row is its BC row, and a no-flux or
+    Neumann row is a GFDM normal-gradient stencil with mixed signs, not an M-matrix row.
 
 Solver: cvxpy + CLARABEL.
-
-Implementation history: this module ports the audit-major
-`gfdm_monotonicity_audit/shared/socp.py` validation experiment into
-mfgarchon proper (Issue #XXXX, v0.18.0+ Phase 1B).
 """
 
 from __future__ import annotations
@@ -62,20 +50,20 @@ class JointSOCP:
     ----------
     max_stencil_enlargements : int
         How many times an infeasible row's stencil is rebuilt with ``enlargement_step`` more of its nearest nodes and
-        the program solved again (#1106). A larger stencil can make a row feasible whose neighbours lie on one side,
-        beside a wall, a corner or an obstacle. The added nodes stay in that row's weights: the solver's neighbourhoods
-        do not change. With ``obstacle_sdf`` they are filtered for visibility; without it they can lie across a wall.
+        the program solved again. A larger stencil can make a row feasible whose neighbours lie on one side, beside a
+        wall, a corner or an obstacle. The added nodes stay in that row's weights: the solver's neighbourhoods do not
+        change. With ``obstacle_sdf`` they are filtered for visibility; without it they can lie across a wall.
         Default 0: no enlargement.
     enlargement_step : int
         Nodes added at each enlargement. Default 2. Read only where ``max_stencil_enlargements`` is above 0.
     allow_relaxed_rows : bool
-        Give an infeasible row the relaxed program's weights instead of refusing the cloud (#1689). They carry slack on
-        the M-matrix or the cone constraint, so the row is not monotone: such rows are reported in one warning, with
-        their count and the largest M-matrix slack, and are not counted as feasible. A row whose neighbourhood does not
-        contain its node is refused either way. Default False.
+        Give an infeasible row the relaxed program's weights instead of refusing the cloud. They carry slack on the
+        M-matrix or the cone constraint, so the row is not monotone: such rows are reported in one warning, with
+        their count and the largest M-matrix slack, and are not counted as feasible. A row whose neighbourhood does
+        not contain its node is refused either way. Default False.
     check_dmp : bool
         Warn, once per solver, when a solve's drift exceeds the threshold up to which the interior rows of the
-        assembled matrix are M-matrix rows (#1074). The solution does not change. Default False.
+        assembled matrix are M-matrix rows. The solution does not change. Default False.
     """
 
     max_stencil_enlargements: int = 0
@@ -87,18 +75,11 @@ class JointSOCP:
 def _cvxpy() -> bool:
     """Import cvxpy on first use; report whether it is usable. Caches either way.
 
-    Deferred so that importing a backend does not pay cvxpy (#1922): this was the only
-    module-level `import cvxpy` in the package, and it put cvxpy in `sys.modules` for anyone
-    who touched `mfgarchon.backends.numpy_backend`.
+    Deferred so that importing a backend does not import cvxpy.
 
-    **The semantics are deliberately unchanged.** True means the import SUCCEEDED, exactly as
-    the `try: import cvxpy` this replaced. `importlib.util.find_spec("cvxpy")` would answer a
-    different question -- "is it discoverable" -- and the two diverge on an installed-but-broken
-    cvxpy, where find_spec says yes and the import still raises. That is precisely the case the
-    three callers below degrade gracefully on, so swapping the predicate would turn a handled
-    fallback into a crash inside the solver. This repository already carries that divergence:
-    `hjb_gfdm.py:50` computes a `CVXPY_AVAILABLE` from find_spec while this file computes one
-    from the import, and they disagree in that case.
+    True means that the import succeeded. ``importlib.util.find_spec``, which `hjb_gfdm`'s ``CVXPY_AVAILABLE``
+    asks, finds an installed cvxpy that fails to import, so the two differ there; the callers below must know
+    whether they can call it.
     """
     global cp, _CVXPY_AVAILABLE
     if _CVXPY_AVAILABLE is None:
@@ -121,9 +102,8 @@ def _cvxpy() -> bool:
 def wendland_phi31(q: np.ndarray | float) -> np.ndarray | float:
     """Wendland $\\phi_{3,1}$ kernel: $(1-q)_+^4 (4q + 1)$.
 
-    Compactly supported on $[0, 1]$, twice continuously differentiable
-    at the support boundary. Standard Wendland C^2 kernel for
-    GFDM/RBF-FD methods.
+    Compactly supported on $[0, 1]$, twice continuously differentiable at the support boundary. The C^2 Wendland
+    kernel.
     """
     q = np.asarray(q)
     pos = np.maximum(1.0 - q, 0.0)
@@ -185,7 +165,7 @@ def build_taylor_matrix_2d(offsets: np.ndarray) -> tuple[np.ndarray, list]:
 
 
 # =============================================================================
-# Joint SOCP solver — single stencil
+# Joint SOCP solver: one stencil
 # =============================================================================
 
 
@@ -211,16 +191,12 @@ def solve_joint_socp_at_stencil(
         solver: cvxpy solver name (default CLARABEL, supports SOCP).
         dimension: ambient dimension (1 or 2). If None, inferred from A.shape[1]:
                    3 → 1D, 6 → 2D.
-        wendland_w: optional per-neighbor weights, shape (n,). When provided,
-            the objective uses $\\sum_j (1/w_j) (L_j^2 + \\|D_{:,j}\\|^2)$ —
-            the W^{-1} quadratic that matches mfgarchon's Wendland-Taylor LSQ
-            on Taylor coefficients (KKT equivalence).
+        wendland_w: optional per-neighbor weights, shape (n,). When provided, the objective uses $\\sum_j (1/w_j)
+            (L_j^2 + \\|D_{:,j}\\|^2)$ — whose minimiser under the consistency equations alone is the Wendland-Taylor
+            least-squares stencil. None weighs every neighbor alike, which on a wide stencil gives weights far from
+            that one and a less accurate stencil.
 
-            Without this, on wide stencils the SOCP picks weights far from
-            the Wendland-LSQ pseudo-inverse and degrades numerical accuracy.
-
-            Pass `wendland_stencil_weights(offsets, delta)` to compute.
-            None falls back to unweighted (legacy, OK for narrow stencils).
+        Pass `wendland_stencil_weights(offsets, delta)` to compute.
 
     Returns:
         dict with keys:
@@ -259,24 +235,21 @@ def solve_joint_socp_at_stencil(
     else:
         raise ValueError(f"Only dimension 1 or 2 supported, got {dimension}")
 
-    # --- Fast path: paper Theorem `thm:joint_socp_feasibility` ---
-    # If unconstrained Wendland-LSQ already satisfies the SOCP constraints,
-    # return it directly. Avoids ill-conditioned CLARABEL solve at small-h
-    # symmetric stencils where L weights scale as 1/h^2 (objective O(1/h^4)).
+    # --- Fast path ---
+    # The Wendland least-squares stencil, where it already satisfies the constraints. It spares CLARABEL an
+    # ill-conditioned program at small h, where the L weights scale as 1/h^2.
     if wendland_w is not None:
         try:
             W_diag = np.diag(np.asarray(wendland_w, dtype=float))
             ATA = A.T @ W_diag @ A
-            # Issue #1066: use solve() instead of inv() — squares condition number
-            # and would silently break SOCP feasibility on marginal stencils.
-            # Solve once for [e_lap, e_grad[0], ..., e_grad[d-1]] as columns.
+            # One solve for [e_lap, e_grad[0], ..., e_grad[d-1]] as columns, and no inv(), which loses digits that
+            # decide a nearly infeasible stencil.
             rhs = np.column_stack([e_lap, *e_grad])  # shape (k, 1+dimension)
             sol = np.linalg.solve(ATA, rhs)  # shape (k, 1+dimension)
             WA = W_diag @ A
             L_lsq = WA @ sol[:, 0]
             D_lsq = (WA @ sol[:, 1:]).T  # shape (dimension, n)
 
-            # Check feasibility
             L_off = np.delete(L_lsq, center_idx)
             m_matrix_ok = bool(np.all(L_off >= eps_pos - 1e-12))
             cone_ok = True
@@ -305,7 +278,7 @@ def solve_joint_socp_at_stencil(
         except (np.linalg.LinAlgError, ValueError):
             pass  # fall through to SOCP
 
-    # --- Slow path: cvxpy SOCP ---
+    # --- Slow path: the cone program ---
     L = cp.Variable(n)
     D = cp.Variable((dimension, n))
 
@@ -323,8 +296,7 @@ def solve_joint_socp_at_stencil(
     else:
         if len(wendland_w) != n:
             raise ValueError(f"wendland_w length {len(wendland_w)} != n={n}")
-        # Cap 1/w_j to bound conditioning when neighbors are near support edge
-        # (q→1, w→0; raw 1/w can blow up to 10^12).
+        # Cap 1/w_j, which grows without bound toward the support's edge, to bound the conditioning
         w = np.asarray(wendland_w, dtype=float)
         MAX_INV_W = 1000.0
         inv_w_raw = 1.0 / w
@@ -390,7 +362,7 @@ def solve_relaxed_joint_socp_at_stencil(
     lambda_M: float = 1.0e4,
     lambda_C: float = 1.0e4,
 ) -> dict:
-    """Always-feasible relaxed joint SOCP.
+    """The joint SOCP with slack on the M-matrix and cone constraints.
 
     Replaces hard constraints `L_j >= 0` and `||D[:,j]|| <= C * L_j / h` with
     slack-penalty soft versions:
@@ -398,23 +370,14 @@ def solve_relaxed_joint_socp_at_stencil(
         L_j >= -ε_M_j,   ε_M_j >= 0   (penalty: λ_M * ε_M_j²)
         ||D[:,j]|| <= (C/h) * (L_j + ε_C_j),   ε_C_j >= 0   (penalty: λ_C * ε_C_j²)
 
-    The hard equality constraints `A^T L = e_lap`, `A^T D = e_grad` (consistency)
-    are preserved. Solution always exists.
+    The equality constraints `A^T L = e_lap`, `A^T D = e_grad` (consistency) are kept, and a solution exists
+    wherever they have one.
 
-    For well-conditioned stencils where `solve_joint_socp_at_stencil` is feasible,
-    large penalties (λ_M, λ_C ≥ 1e4) drive ε → 0 and recover the original
-    joint_socp solution. For marginally infeasible stencils, the slacks activate
-    smoothly, producing a continuous map (cloud geometry → stencil weights).
+    A row with slack is not monotone. Where `solve_joint_socp_at_stencil` is feasible the penalties keep the slack
+    small, and not 0.
 
-    This continuity is the key property: it eliminates scheme-switch
-    discontinuity between SOCP-feasible and Phase-2 fallback regimes that
-    plague hybrid joint_socp + M-matrix-QP architectures on irregular 2D
-    clouds (where mirror stencils with similar geometry can land on different
-    sides of the SOCP feasibility threshold and receive incompatible weights).
-
-    Returns: dict with same keys as solve_joint_socp_at_stencil + "eps_M_max"
-    and "eps_C_max" diagnostics. Status is always "feasible" except on solver
-    error.
+    Returns: dict with same keys as solve_joint_socp_at_stencil + "eps_M_max" and "eps_C_max" diagnostics, the
+    largest slacks. Status is "feasible" where the solver reaches an optimum.
     """
     if not _cvxpy():
         return {
@@ -452,9 +415,9 @@ def solve_relaxed_joint_socp_at_stencil(
     for j in range(n):
         if j == center_idx:
             continue
-        # Soft M-matrix: L_j + eps_M_j >= eps_pos  =>  L_j >= eps_pos - eps_M_j
+        # L_j >= eps_pos - eps_M_j
         constraints.append(L[j] + eps_M[j] >= eps_pos)
-        # Soft cone: ||D[:,j]||_2 <= (C/h) * (L_j + eps_C_j)
+        # ||D[:,j]||_2 <= (C/h) * (L_j + eps_C_j)
         constraints.append(cp.norm(D[:, j], 2) <= (C / h_i) * (L[j] + eps_C[j]))
 
     if wendland_w is None:
@@ -512,7 +475,7 @@ def solve_relaxed_joint_socp_at_stencil(
 
 
 # =============================================================================
-# Precomputed joint SOCP stencils (precompute application strategy)
+# Precomputed joint SOCP stencils
 # =============================================================================
 
 
@@ -529,64 +492,40 @@ class JointSocpStencilData:
 
 
 class PrecomputedJointSocpStencils:
-    """Cache for precomputed joint SOCP stencil weights.
-
-    Applies to the interior nodes and enforces the joint SOCP (M-matrix + per-edge cone). A boundary
-    node's row is its BC row, which replaces the PDE row before any solve reads it (#1689).
+    """The joint SOCP stencil weights of the interior nodes. A boundary node's row is its BC row, which replaces the PDE
+    row before any solve reads it.
 
     Parameters
     ----------
     points : np.ndarray
         Collocation points, shape (n_total, dimension).
     interior_indices : np.ndarray
-        Indices of interior nodes where SOCP should be applied. Boundary
-        buffer nodes (where (S1)–(S3) of `prop:soft_monotonicity` fail)
-        are typically excluded; the paper algorithm uses Phase 2 fallback
-        for those.
+        Indices of the nodes that get a stencil.
     delta : float
         Wendland kernel support radius. Used for distance-weighted SOCP
         objective via `wendland_stencil_weights`.
     neighborhoods : dict
-        Post-filter stencil dict (typically ``HJBGFDMSolver.neighborhoods``
-        built by ``NeighborhoodBuilder``). Single source of truth: stencils
-        always trace to these indices (Issue #1102 dual-source bug class —
-        legacy fallback to ``op.get_derivative_weights()`` removed in v0.25.0).
+        The runtime stencils, ``HJBGFDMSolver.neighborhoods`` built by ``NeighborhoodBuilder``: each weight belongs
+        to one of these indices, or to a node that enlargement added.
     cone_constant_C : float
-        Per-edge cone bound: ||D_{ij}||_2 <= (C / h_i) * L_{ij}. Default 1.0
-        (within the paper's $C_\\star \\in [0.5, 1]$ feasibility range for
-        Wendland $C^2$).
+        Per-edge cone bound: ||D_{ij}||_2 <= (C / h_i) * L_{ij}. Default 1.0.
     eps_pos : float
         Minimum off-center Laplacian weight (M-matrix slack). Default 0.0.
     max_stencil_enlargements : int
-        SOCP-infeasibility-triggered adaptive stencil enlargement (Issue #1106).
-        When > 0, a stencil that remains infeasible after C-bisection is rebuilt
-        with ``enlargement_step`` additional next-nearest cloud points and the
-        SOCP retried, up to this many enlargement steps. A larger stencil adds
-        Taylor degrees of freedom, so the SOCP feasible set can become non-empty
-        for geometrically starved (wall / corner / obstacle-adjacent) stencils
-        where C-bisection alone fails (the infeasibility is directional, not a
-        cone-magnitude issue). Default 0 (OFF) — the paper / default path is
-        byte-identical. The enlarged neighbor set is stored ONLY in this object's
-        ``JointSocpStencilData.neighbor_indices`` (consumed by the HJB-GFDM
-        differentiation/Jacobian assembly via the same single-source contract);
-        it does NOT mutate the shared runtime neighborhoods, so enlargement does
-        not cascade into the operator / FP solver / boundary handler.
+        When > 0, a stencil that remains infeasible after C-bisection is rebuilt with ``enlargement_step`` additional
+        next-nearest cloud points and the SOCP retried, up to this many enlargement steps. This can place a stencil
+        whose neighbors lie on one side (beside a wall, a corner or an obstacle), which a larger C does not. Default
+        0: no enlargement. The enlarged neighbor set is in ``JointSocpStencilData.neighbor_indices``, which the
+        HJB-GFDM assembly reads; ``neighborhoods``, which the operator and the boundary handler read, does not
+        change.
     enlargement_step : int
-        Number of next-nearest cloud points added per enlargement step
-        (Issue #1106). Default 2.
+        Number of next-nearest cloud points added per enlargement step. Default 2.
     obstacle_sdf : Callable | None
-        Signed-distance function of the obstacle region, same convention and
-        object as passed to ``HJBGFDMSolver`` / ``NeighborhoodBuilder``
-        (``obstacle_sdf(x) < 0`` means x is INSIDE the obstacle). When provided,
-        adaptive enlargement (Issue #1106) applies the SAME line-of-sight filter
-        (``geometry.visibility.filter_visible_neighbors``) to its candidate
-        next-nearest points that the base neighborhoods were post-filtered with.
-        This prevents enlargement from re-adding a cross-wall / cross-obstacle
-        neighbor that the base visibility filter removed — which would silently
-        re-open the #1102 cross-wall coupling (wrong physics) on problems with an
-        internal obstacle or narrow channel. None (default) => no visibility
-        constraint on enlargement (the common, obstacle-free case is unchanged).
-        Only consulted when ``max_stencil_enlargements > 0``.
+        Signed-distance function of the obstacle region, same convention and object as passed to ``HJBGFDMSolver`` /
+        ``NeighborhoodBuilder`` (``obstacle_sdf(x) < 0`` means x is INSIDE the obstacle). Enlargement drops
+        candidates whose line of sight to the center it blocks, by the filter the neighborhoods were built with
+        (``geometry.visibility.filter_visible_neighbors``), so it couples no node across an obstacle. None (default):
+        no filter. Read only when ``max_stencil_enlargements > 0``.
     visibility_samples : int
         Interior samples per candidate edge for the obstacle line-of-sight test
         during enlargement. Mirrors ``NeighborhoodBuilder``. Default 10.
@@ -600,27 +539,21 @@ class PrecomputedJointSocpStencils:
         Precomputed weights at each interior node the joint SOCP placed, and, with
         ``use_relaxed_fallback``, at each relaxed row.
     relaxed_rows : dict[int, float]
-        Each relaxed row, with the largest M-matrix slack ``eps_M`` its relaxed
-        SOCP needed (#1689). Its weights are in ``stencils``; it is not monotone and
-        not counted in ``n_feasible``.
+        Each relaxed row, with the largest M-matrix slack ``eps_M`` its relaxed SOCP needed. Its weights are in
+        ``stencils``; it is not monotone and not counted in ``n_feasible``.
     unplaced_rows : dict[int, str]
-        Each interior node with no stencil, and why: no neighbourhood; a
-        neighbourhood that does not contain the node, which the visibility filter
-        leaves for a node whose ``obstacle_sdf`` is at most ``visibility_margin``,
-        a node on or inside the obstacle included; or no
-        feasible SOCP after the tiers that ran (C-bisection when
-        ``cone_constant_C_max`` allows a step, enlargement when enabled, the
-        relaxed SOCP when enabled) (#1689). ``HJBGFDMSolver`` refuses a cloud
-        with any.
+        Each interior node with no stencil, and why: no neighbourhood; a neighbourhood that does not contain the
+        node, which the visibility filter leaves for a node whose ``obstacle_sdf`` is at most ``visibility_margin``,
+        a node on or inside the obstacle included; or no feasible SOCP after the tiers that ran (C-bisection when
+        ``cone_constant_C_max`` allows a step, enlargement when enabled, the relaxed SOCP when enabled).
+        ``HJBGFDMSolver`` refuses a cloud with any.
     stats : dict
         Precomputation statistics: n_feasible (exact rows only), n_infeasible,
         n_fast_path, n_socp, n_relaxed_fallback, max_eps_M, n_enlarged,
         max_enlargement_steps, time_ms.
     """
 
-    # Extra candidate margin queried from the kD-tree beyond the requested
-    # additions, so duplicates already present in the stencil don't starve the
-    # enlargement of fresh points.
+    # Points queried beyond the requested additions, since the nearest ones are already in the stencil
     _ENLARGE_POOL = 8
 
     def __init__(
@@ -644,46 +577,31 @@ class PrecomputedJointSocpStencils:
     ):
         if not _cvxpy():
             raise ImportError("cvxpy is required for joint SOCP. Install with: pip install cvxpy")
-        # Single source of truth: neighborhoods + points + delta. With the
-        # legacy `op.get_derivative_weights()` fallback removed in v0.25.0,
-        # the TaylorOperator reference is unused; constructor no longer takes one.
         self._points = np.asarray(points)
         self._interior_indices = np.asarray(interior_indices)
         self._delta = float(delta)
         self._C = float(cone_constant_C)
         self._eps_pos = float(eps_pos)
-        # Single source of truth: stencils always trace to the supplied
-        # post-filter neighborhoods (after visibility filter, ghost nodes,
-        # adaptive δ-enlargement). The legacy fallback to
-        # `op.get_derivative_weights()` was removed in v0.25.0 — it silently
-        # produced wrong results on irregular clouds where the visibility
-        # filter / adaptive enlargement modified runtime stencils
-        # (Issue #1102 dual-source bug class).
+        # The stencils come from the neighborhoods as the solver uses them, after the visibility filter, the ghost nodes
+        # and any enlargement of delta. The operator's own weights are not a fallback: they belong to other neighbors
+        # where one of those changed a stencil.
         self._neighborhoods = neighborhoods
-        # Per-stencil C-bisection cap. None disables bisection.
-        # When set, infeasible stencils retry with C *= cone_constant_C_growth
-        # until feasible or C exceeds C_max.
+        # The cap on C. None: C is not raised. Otherwise an infeasible stencil is tried again with C *=
+        # cone_constant_C_growth while C stays at or below it.
         self._C_max = float(cone_constant_C_max) if cone_constant_C_max is not None else None
         self._C_growth = float(cone_constant_C_growth)
-        # Relaxed-SOCP rows for stencils no exact tier places. They carry slack on the
-        # M-matrix or the cone constraint, so they are recorded in `relaxed_rows` and not
-        # counted as feasible (#1689).
+        # Relaxed rows, for stencils no exact tier places. They carry slack on the M-matrix or the cone constraint, so
+        # they are recorded in `relaxed_rows` and not counted as feasible.
         self._use_relaxed_fallback = bool(use_relaxed_fallback)
         self._lambda_M = float(lambda_M)
         self._lambda_C = float(lambda_C)
-        # SOCP-infeasibility-triggered adaptive stencil enlargement (Issue #1106).
-        # The kD-tree (over the full cloud) is built only when enlargement is
-        # enabled, keeping the default path overhead-free.
+        # Enlargement of infeasible stencils, from the full cloud
         self._max_enlargements = int(max_stencil_enlargements)
         self._enlargement_step = int(enlargement_step)
         if self._max_enlargements > 0 and self._enlargement_step < 1:
             raise ValueError(f"enlargement_step must be >= 1 when enlargement is enabled, got {enlargement_step}")
         self._kdtree = cKDTree(self._points) if self._max_enlargements > 0 else None
-        # Obstacle visibility for enlargement candidates (Issue #1106 defect fix).
-        # The base neighborhoods were already post-filtered by
-        # `filter_visible_neighbors`; enlargement must apply the same filter so it
-        # never re-adds a cross-wall / cross-obstacle neighbor (re-opening the
-        # #1102 cross-wall coupling). None => no obstacle => enlargement unchanged.
+        # The obstacle that filters the enlargement's candidates, as it filtered the neighborhoods
         self._obstacle_sdf = obstacle_sdf
         self._visibility_samples = int(visibility_samples)
         self._visibility_margin = float(visibility_margin)
@@ -698,16 +616,16 @@ class PrecomputedJointSocpStencils:
         self.achieved_C: dict[int, float] = {}
         self.stats = {
             "n_interior": len(self._interior_indices),
-            "n_feasible": 0,  # rows the exact joint SOCP placed; relaxed rows are counted apart (#1689)
+            "n_feasible": 0,  # rows the exact joint SOCP placed; relaxed rows are counted apart
             "n_infeasible": 0,
             "n_fast_path": 0,
             "n_socp": 0,
             "n_relaxed_C": 0,
             "max_achieved_C": float(self._C),
-            "n_relaxed_fallback": 0,  # stencils that needed slack-penalty solve
+            "n_relaxed_fallback": 0,  # stencils that needed slack
             "max_eps_M": 0.0,
             "max_eps_C": 0.0,
-            "n_enlarged": 0,  # stencils made feasible via adaptive enlargement (#1106)
+            "n_enlarged": 0,  # stencils that enlargement made feasible
             "max_enlargement_steps": 0,
             "time_ms": 0.0,
         }
@@ -756,30 +674,15 @@ class PrecomputedJointSocpStencils:
         return res, C_try
 
     def _enlarge_stencil(self, center_global: int, cur_nbr: np.ndarray) -> np.ndarray | None:
-        """Append up to ``enlargement_step`` next-nearest cloud points not already
-        in ``cur_nbr`` (Issue #1106).
+        """Append up to ``enlargement_step`` next-nearest cloud points not already in ``cur_nbr``.
 
-        Returns the enlarged neighbor-index array (center preserved at its
-        position, new indices appended), or ``None`` if the cloud has no further
-        points to add. New neighbors inject Taylor degrees of freedom so the SOCP
-        feasible set can become non-empty for a geometrically starved stencil.
-
-        Obstacle visibility (Issue #1106 defect fix): when ``obstacle_sdf`` was
-        supplied, candidate next-nearest points whose line of sight to the center
-        is occluded by the obstacle are discarded BEFORE selecting the additions —
-        the same ``filter_visible_neighbors`` filter the base neighborhoods were
-        post-filtered with. Enlargement therefore never re-adds a cross-wall /
-        cross-obstacle neighbor that the base filter removed (which would silently
-        re-open the #1102 cross-wall coupling). If no visible candidate remains,
-        returns ``None`` so the stencil falls through to the relaxed fallback on
-        its original (visibility-consistent) base stencil rather than adopting an
-        occluded neighbor.
+        Returns the enlarged neighbor-index array (the center keeps its position, and new indices are appended), or
+        ``None`` where there is no point to add: the cloud holds no more, or ``obstacle_sdf`` hides every candidate
+        from the center.
         """
         existing = {int(x) for x in cur_nbr}
         n_total = len(self._points)
-        # Widen the candidate window when an obstacle filter is active: visibility
-        # may discard many of the nearest points, so query a larger pool to still
-        # find `enlargement_step` line-of-sight-visible additions.
+        # The obstacle can hide many of the nearest points, so query more of them
         pool = self._ENLARGE_POOL * (4 if self._obstacle_sdf is not None else 1)
         k_query = min(n_total, len(cur_nbr) + self._enlargement_step + pool)
         _, idxs = self._kdtree.query(self._points[center_global], k=k_query)
@@ -806,8 +709,7 @@ class PrecomputedJointSocpStencils:
 
         for i in self._interior_indices:
             i = int(i)
-            # Post-filter neighborhood (matches runtime exactly).
-            # NeighborhoodBuilder convention: center index is one of the entries.
+            # The center's own index is one of the entries
             nh = self._neighborhoods.get(int(i))
             if nh is None:
                 self.unplaced_rows[i] = "no neighbourhood"
@@ -820,23 +722,15 @@ class PrecomputedJointSocpStencils:
             A, center_in_nbr, h_i, w_neighbor = self._build_stencil_arrays(i, nbr)
             res, C_try = self._solve_with_bisection(A, center_in_nbr, h_i, w_neighbor)
 
-            # SOCP-infeasibility-triggered adaptive stencil enlargement (Issue #1106).
-            # When a stencil is infeasible after C-bisection, add next-nearest
-            # cloud points and retry: the extra Taylor degrees of freedom can make
-            # the SOCP feasible set non-empty for geometrically starved
-            # (wall / corner / obstacle-adjacent) stencils where the infeasibility
-            # is directional, not a cone-magnitude issue that C-bisection covers.
-            # The enlarged stencil is ADOPTED only when it achieves feasibility, so
-            # if enlargement does not help, the relaxed fallback below runs on the
-            # original (base) stencil exactly as before. Default OFF
-            # (max_stencil_enlargements=0) => this block is skipped entirely.
+            # Enlargement, where raising C did not help. The enlarged stencil is taken only where it is feasible;
+            # otherwise the relaxed program below runs on the original one.
             n_steps_used = 0
             if res["status"] != "feasible" and self._max_enlargements > 0:
                 cur_nbr = nbr
                 for step in range(1, self._max_enlargements + 1):
                     ext = self._enlarge_stencil(i, cur_nbr)
                     if ext is None:
-                        break  # cloud exhausted; no further points to add
+                        break  # no further points to add
                     cur_nbr = ext
                     A_e, center_e, h_e, w_e = self._build_stencil_arrays(i, cur_nbr)
                     res_e, C_e = self._solve_with_bisection(A_e, center_e, h_e, w_e)
@@ -850,16 +744,8 @@ class PrecomputedJointSocpStencils:
                 self.stats["n_enlarged"] += 1
                 self.stats["max_enlargement_steps"] = max(self.stats["max_enlargement_steps"], n_steps_used)
 
-            # The relaxed SOCP, when enabled: it keeps the equality constraints
-            # (consistency) and penalises slack on the M-matrix and cone
-            # constraints, so its row is not monotone (#1689).
-            #
-            # Issue #1106/#1107/#1108 hook: this point is reached only when both
-            # C-bisection AND adaptive enlargement (#1106) failed to find an exact
-            # feasible solution — i.e. the stencil is geometrically infeasible at
-            # every attempted size. Future exact fallbacks plug in HERE, before
-            # the slack-penalty relaxed SOCP: #1107 (3rd-order Taylor stencil) and
-            # #1108 (M-matrix-only fallback for cone-binding infeasibility).
+            # The relaxed SOCP keeps the consistency equations and penalises slack on the M-matrix and cone constraints,
+            # so its row is not monotone.
             if res["status"] != "feasible" and self._use_relaxed_fallback:
                 C_relaxed = self._C if self._C_max is None else self._C_max
                 res = solve_relaxed_joint_socp_at_stencil(

@@ -1,37 +1,20 @@
 """
-WENO Family HJB Solvers for Mean Field Games
+WENO solver for the HJB equation of a mean field game.
+
+It solves, backward from u(T, x) = g(x),
+
+    -∂u/∂t + H(t, x, ∇u, m) - (σ²/2)Δu = source
+
+with fifth-order WENO one-sided derivatives, a Lax-Friedrichs Hamiltonian and an explicit step in time.
 
 Parameter names follow docs/user/CONVENTIONS.md § Solver method surface.
 
-This module implements the complete family of WENO (Weighted Essentially Non-Oscillatory)
-schemes for solving Hamilton-Jacobi-Bellman equations in Mean Field Games.
-
-Available WENO Variants:
-- WENO5: Standard fifth-order WENO scheme, with the classic weights of Jiang & Shu (1996)
-- WENO-Z: Enhanced WENO with τ-based weight modification (Borges et al., 2008)
-- WENO-M: Mapped WENO for better performance near critical points
-
-Mathematical Framework:
-    ∂u/∂t + H(x, ∇u, m(t,x)) - (σ²/2)Δu = 0
-
-Each WENO variant provides:
-- Fifth-order spatial accuracy in smooth regions
-- Non-oscillatory behavior near discontinuities
-- Different weight calculation strategies for various trade-offs
-- TVD-RK3 or explicit Euler time integration
-
-Key Features:
-- Unified interface for all WENO variants
-- Easy switching between methods for benchmarking
-- Optimized stencil operations
-- Comprehensive parameter validation
-- Academic-quality implementation with references
-
 References:
-- Jiang & Shu (1996): Efficient Implementation of WENO Schemes
+- Jiang & Shu (1996): Efficient Implementation of Weighted ENO Schemes
+- Jiang & Peng (2000): Weighted ENO Schemes for Hamilton-Jacobi Equations
+- Henrick, Aslam & Powers (2005): Mapped weighted essentially non-oscillatory schemes
 - Borges et al. (2008): An improved weighted essentially non-oscillatory scheme
-- Henrick et al. (2005): Mapped weighted essentially non-oscillatory schemes
-- Shu & Osher (1988): Efficient implementation of essentially non-oscillatory schemes
+- Shu & Osher (1988): Efficient implementation of essentially non-oscillatory shock-capturing schemes
 """
 
 from __future__ import annotations
@@ -61,7 +44,7 @@ if TYPE_CHECKING:
 WenoVariant = Literal["weno5", "weno-z", "weno-m"]
 
 # The largest `cfl_number` and `diffusion_stability_factor` the step uses. They hold in every dimension, because the
-# step bound adds the rates of the axes (`_stable_step`, #3174).
+# step bound adds the rates of the axes (`_stable_step`).
 _CFL_CAP: float = 0.5
 _DIFFUSION_CAP: float = 0.25
 # How far past the bound of a later stage a sub-step may reach before it is redone. The caps leave this room: at twice
@@ -72,60 +55,45 @@ _REDO_FACTOR: float = 2.0
 
 class HJBWENOSolver(BaseHJBSolver):
     """
-    Unified WENO family solver for Hamilton-Jacobi-Bellman equations.
+    WENO solver for the HJB equation, in any dimension, on a `CartesianGrid` with uniform spacing.
 
-    This solver provides access to the complete family of WENO schemes through
-    a single interface. Users can select the variant most appropriate for their
-    problem characteristics and performance requirements.
+    One step advances every axis at once. Each of its stages reads H once per node, at the mean of the left- and
+    right-biased gradients, and adds a Lax-Friedrichs term per axis; the diffusion is the three-point difference. The
+    step from t_{n+1} to t_n reads the density m^{n+1} and takes as many sub-steps as stability asks for.
 
-    WENO Variants:
-    - "weno5": The Jiang-Shu weights (balanced performance, widely used)
-    - "weno-z": Enhanced resolution, reduced dissipation
-    - "weno-m": Better critical point handling, mapped weights
+    Order, for a smooth u: the one-sided derivatives are of fifth order in h and the diffusion of second, so a solve
+    with σ > 0 is of second order. With σ = 0 the time step limits it, which is third order for ``"tvd_rk3"`` and
+    first for ``"explicit_euler"``.
 
-    Mathematical Approach:
-    1. WENO spatial reconstruction with variant-specific weights
-    2. Central differences for diffusion term -(σ²/2)Δu
-    3. TVD-RK3 or explicit Euler time integration
-    4. One unsplit step in every dimension (#3174): each stage reads H once per node, at the full gradient, the node's
-       coordinates and the stage's time, with a Lax-Friedrichs term per axis
+    The variants differ in the weights of the three candidate stencils:
+    - ``"weno5"``: the weights of Jiang & Shu. Where the second derivative of u vanishes they fall below fifth order.
+    - ``"weno-z"``: those of Borges et al., which lose less there
+    - ``"weno-m"``: those of Jiang & Shu, mapped towards the optimal ones as in Henrick et al., which lose less there
 
     The Lax-Friedrichs speed of an axis, which also bounds the step, is the largest ``|dH/dp_d|`` over the nodes, read
     at the left- and at the right-biased gradient. For an H that is convex in p and a sum over the axes, the two bound
-    the speed at every gradient between them. For another H they need not. On smooth data with little diffusion, the
-    dissipation of reading it at both rather than at their mean costs up to 9% more error on the cases measured (#3174).
+    the speed at every gradient between them. For another H they need not.
 
-    For an H that is not convex in p, the answer can depend on ``cfl_number``. In 43 cases with H = cos(3p)/k it was off by
-    up to 81% of its range at the default 0.3, and by at most 3% at 0.1. Solve again with a smaller one and compare.
+    For an H that is not convex in p, the answer can depend on ``cfl_number``, and at the default it can be far off.
+    Solve again with a smaller one and compare.
 
-    The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
-    resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
-    that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to 95 times
-    their range in the cases measured, because the ghost fill extrapolates them (#3175). A forcing the grid does not
-    resolve can carry u off in the same way.
+    The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does
+    not resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not
+    help; a grid that resolves the data does. At no-flux walls the excess on such data is larger, because the ghost
+    fill extrapolates them (#3175). A forcing the grid does not resolve can carry u off in the same way.
 
-    Performance Guide:
-    - Use "weno5" for general problems and benchmarking
-    - Use "weno-z" for problems requiring high resolution
-    - Use "weno-m" for critical points and smooth solutions
-
-    Geometry:
-        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
+    What it solves on: no-flux walls, Neumann walls with their value, and periodic axes; any other condition is
+    refused at construction. The volatility is one scalar.
     """
 
-    # Scheme family trait for duality validation (Issue #580)
+    # Read when an HJB and an FP solver are paired
     from mfgarchon.alg.base_solver import SchemeFamily
 
-    _scheme_family = SchemeFamily.FDM  # WENO is FDM variant
+    _scheme_family = SchemeFamily.FDM
 
-    # BoundaryCapable protocol (Issue #1456 / #1562): WENO5 ghost buffers handle Neumann / no-flux /
-    # periodic. DIRICHLET is NOT faithfully supported and is dropped here (Issue #1562): the ghost
-    # fill writes only ghost cells and the solve loop evolves the boundary node from the PDE RHS
-    # without pinning it to g, so Dirichlet is only weakly enforced (~O(h^1.5), not machine-zero /
-    # 5th order) and IC/BC-inconsistent data blows the degree-5 Vandermonde ghost to NaN. Robin,
-    # Reflecting and Extrapolation are likewise unsupported. All fail loud rather than silently
-    # mis-enforcing. (Strong boundary-node enforcement is a follow-up before re-declaring Dirichlet.)
-    # A periodic axis is the geometry's, not a BC type (#3125).
+    # The types whose ghost values make the solve honour the condition. Dirichlet is not one: the ghosts alone would
+    # carry g, and the boundary node would follow the equation and not g. A periodic axis is the geometry's, not a type
+    # here.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NEUMANN, BCType.NO_FLUX})
 
     def __init__(
@@ -140,38 +108,31 @@ class HJBWENOSolver(BaseHJBSolver):
         max_substeps: int = 10000,
     ):
         """
-        Initialize WENO family HJB solver with multi-dimensional support.
-
         Args:
-            problem: MFG problem instance (1D, 2D, 3D, or high-dimensional)
-            weno_variant: WENO scheme variant ("weno5", "weno-z", "weno-m")
-            cfl_number: CFL number for advection terms (typically 0.1-0.5). The step uses at most 0.5
-            diffusion_stability_factor: Stability factor for diffusion (typically 0.25). The step uses at most 0.25
-            weno_epsilon: WENO smoothness parameter (typically 1e-6)
-            weno_z_parameter: WENO-Z τ parameter for enhanced resolution (typically 1.0)
-            time_integration: Time integration scheme ("tvd_rk3", "explicit_euler")
-            max_substeps: Safety cap on CFL/diffusion-stable sub-steps per backward time
-                interval (Issue #1180). Each interval is sub-stepped until the full ``dt``
-                is covered; the solve fails loud if this cap is hit (mirrors the
-                semi-Lagrangian solver). Generous default; raise only for extreme
-                diffusion/CFL ratios.
+            problem: The problem, on a `CartesianGrid` with uniform spacing
+            weno_variant: "weno5", "weno-z" or "weno-m"
+            cfl_number: The advection's share of the stable step, in (0, 1]. The step uses at most 0.5
+            diffusion_stability_factor: The diffusion's, σ² dt Σ 1/h², in (0, 0.5]. The step uses at most 0.25
+            weno_epsilon: Added to each smoothness indicator, which scales as (h · second derivative of u)².
+                Indicators well below it no longer steer the weights
+            weno_z_parameter: The power of "weno-z"'s correction. The other variants do not read it
+            time_integration: "tvd_rk3" or "explicit_euler"
+            max_substeps: The most sub-steps of one interval, the redone ones included. A solve that needs more raises
         """
         super().__init__(problem)
         require_uniform_grid(problem.geometry, "HJBWENOSolver")
 
-        # Validate WENO variant
         if weno_variant not in ["weno5", "weno-z", "weno-m"]:
             raise ValueError(f"Unknown WENO variant: {weno_variant}")
 
         self.weno_variant = weno_variant
 
-        # Detect problem dimension
         self.dimension = self._detect_problem_dimension()
-        # The one read of the problem's volatility: this solver uses one scalar throughout (#2376).
+        # The one read of the problem's volatility: this solver uses one scalar throughout.
         self._volatility = scalar_volatility(problem.volatility, consumer="HJBWENOSolver")
         self.hjb_method_name = f"{self.dimension}D-WENO-{weno_variant.upper()}"
 
-        # Store raw parameters for validation, then cap them
+        # The arguments are judged as given, and capped after
         self.cfl_number = cfl_number
         self.diffusion_stability_factor = diffusion_stability_factor
         self.weno_epsilon = weno_epsilon
@@ -183,15 +144,12 @@ class HJBWENOSolver(BaseHJBSolver):
         self.cfl_number = min(cfl_number, _CFL_CAP)
         self.diffusion_stability_factor = min(diffusion_stability_factor, _DIFFUSION_CAP)
 
-        # Setup dimension-specific grid information
         self._setup_dimensional_grid()
 
-        # Setup ghost cell buffer for boundary handling (composition pattern)
-        # WENO5 requires 2 ghost cells on each side for the 5-point stencil
         self._setup_ghost_buffer()
 
     def _validate_parameters(self) -> None:
-        """Validate all solver parameters."""
+        """Refuse a parameter outside its range."""
         if not 0 < self.cfl_number <= 1.0:
             raise ValueError(f"CFL number must be in (0,1], got {self.cfl_number}")
         if not 0 < self.diffusion_stability_factor <= 0.5:
@@ -202,14 +160,12 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError(f"WENO-Z parameter must be positive, got {self.weno_z_parameter}")
 
     def _detect_problem_dimension(self) -> int:
-        """Detect spatial dimension from geometry (unified interface, NO hasattr)."""
-        # Primary: geometry.dimension (standard for all modern problems)
+        """The dimension of the geometry."""
         try:
             return self.problem.geometry.dimension
         except AttributeError:
             pass
 
-        # Fallback: problem.dimension attribute
         try:
             return self.problem.dimension
         except AttributeError:
@@ -220,8 +176,7 @@ class HJBWENOSolver(BaseHJBSolver):
         )
 
     def _setup_dimensional_grid(self) -> None:
-        """Setup grid information from geometry (standard interface, NO hasattr)."""
-        # Use standard geometry interface - all modern problems support this
+        """The grid's shape, its spacing and its nodes."""
         geometry = self.problem.geometry
         self.num_grid_points = list(geometry.get_grid_shape())
         self.grid_spacing = list(geometry.get_grid_spacing())
@@ -229,74 +184,45 @@ class HJBWENOSolver(BaseHJBSolver):
 
     def _setup_ghost_buffer(self) -> None:
         """
-        Setup ghost cell buffer for boundary handling with high-order accuracy.
-
-        HJ-WENO5 requires:
-        - ghost_depth=3: 3 ghost cells on each side for the one-sided derivative
-          stencils p_minus / p_plus (undivided differences over i-3 to i+3, #1200)
-        - order=5: High-order polynomial extrapolation for O(h^5) boundary accuracy
-
-        Issue #576: Unified ghost node architecture enables WENO5 to achieve
-        true 5th-order convergence at boundaries via Vandermonde extrapolation.
-
-        Uses composition pattern: the solver holds a PreallocatedGhostBuffer
-        component rather than inheriting from a BoundaryAwareSolver base class.
+        The buffer that holds u with its ghost values on every axis, filled from the problem's boundary condition.
         """
-        # Ghost depth for the Osher-Shu HJ-WENO5 one-sided derivative stencil.
-        # Reconstructing p_minus / p_plus at an interior node needs the undivided
-        # differences spanning u_{i-3} .. u_{i+3} (Issue #1200), i.e. 3 ghost cells
-        # per side -- not 2. (2 sufficed only for the previous, incorrect, value-
-        # interface reconstruction.)
+        # The one-sided derivatives at a node read u from three nodes to its left to three to its right.
         self.ghost_depth = 3
 
-        # Reconstruction order: 5th-order accuracy at boundaries
-        # Issue #576: Uses polynomial extrapolation (not simple reflection)
+        # The ghosts at a wall come from the polynomial through the five nearest nodes that has the wall's slope.
         self.ghost_order = 5
 
-        # The problem's BC, from its one owner (#2530); a problem with none is refused there by name
+        # The problem's BC, from its one owner; a problem with none is refused there by name
         bc = self._get_boundary_conditions()
-        # Issue #1456: fail loud now if the resolved BC requests a type WENO cannot honor
-        # (Robin / Reflecting / Extrapolation), instead of silently reflecting/degrading it in the
-        # ghost path.
+        # A type that the ghosts cannot honour is refused here
         self._validate_bc_support(bc)
 
-        # Build domain bounds from grid information
         domain_bounds = self._get_domain_bounds()
 
-        # Single nD ghost buffer for every dimension. update_ghosts() fills ghosts
-        # on all axes; each axis' derivatives read the BC-correct line along their
-        # axis from the padded buffer (Issue #1200 -- replaces the former
-        # per-dimension special-casing and the multi-D None placeholder).
         self.ghost_buffer = PreallocatedGhostBuffer(
             interior_shape=tuple(self.num_grid_points),
             boundary_conditions=bc,
             domain_bounds=domain_bounds,
             ghost_depth=self.ghost_depth,
-            order=self.ghost_order,  # High-order ghost cells for WENO5
-            # The owner decides a placement on the grid this solve holds (#2512 B1), and the grid's periodic axes wrap
-            # (#3125).
+            order=self.ghost_order,
+            # The owner of the ghosts places them on this grid, and wraps its periodic axes
             geometry=self.problem.geometry,
         )
 
     def _get_boundary_conditions(self):
-        """The BC this solver solves with: ``BaseMFGSolver.get_boundary_conditions()``, the problem's from its one
-        owner (#2530). On the grids WENO runs on the owner answers a BC or refuses by name, so there is no ``None``
-        for the ghost buffer to meet (Issue #1429 replaced a private copy of the resolution chain here).
+        """The problem's BC, from its one owner. On a grid that WENO runs on it answers a BC or refuses by name, so
+        the ghost buffer never meets None.
         """
         return self.get_boundary_conditions()
 
     def _get_domain_bounds(self) -> np.ndarray:
-        """Get domain bounds from problem/geometry (NO hasattr per CLAUDE.md)."""
-        # Priority 1: uniform get_bounds() accessor (Issue #1056). Returns (mins, maxs); rebuild
-        # the (d, 2) ndarray contract this method promises. np.array(geometry.bounds) gave the
-        # same (d, 2) for grid/rectangle but raised for geometries lacking the ad-hoc .bounds.
+        """The bounds of the grid, shape (d, 2)."""
         try:
             mins, maxs = self.problem.geometry.get_bounds()
             return np.column_stack([mins, maxs])
         except AttributeError:
             pass
 
-        # Priority 2: Try legacy problem attributes with defaults
         bounds = []
         for d in range(self.dimension):
             if d == 0:
@@ -312,7 +238,7 @@ class HJBWENOSolver(BaseHJBSolver):
                 z_max = getattr(self.problem, "z_max", 1.0)
                 bounds.append([z_min, z_max])
             else:
-                bounds.append([0.0, 1.0])  # Default unit interval
+                bounds.append([0.0, 1.0])
 
         return np.array(bounds)
 
@@ -329,7 +255,7 @@ class HJBWENOSolver(BaseHJBSolver):
             m_current: Current density, likewise
             dt: Time step size
             time: The time the step starts from, the later end of the interval. Each stage reads the Hamiltonian and
-                the boundary value at its own time from it (#2605, #3022).
+                the boundary value at its own time from it.
 
         Returns:
             u_new: Updated value function after one time step
@@ -351,9 +277,9 @@ class HJBWENOSolver(BaseHJBSolver):
 
         Returns the new values and the longest step the stages after the first allow, which the caller judges.
 
-        Each stage reads H, the boundary value and the source at its own time (#1991, #2605, #3022): backward marching
-        mirrors the forward SSP-RK3 stage times t, t + dt, t + dt/2 into t, t - dt, t - dt/2. A source added after the
-        step would be explicit Euler for the source, and first order.
+        Each stage reads H, the boundary value and the source at its own time: backward marching mirrors the forward
+        SSP-RK3 stage times t, t + dt, t + dt/2 into t, t - dt, t - dt/2. A source added after the step would be
+        explicit Euler for the source, and first order.
         """
         if self.time_integration == "tvd_rk3":
             u1 = u + dt * k1
@@ -374,17 +300,17 @@ class HJBWENOSolver(BaseHJBSolver):
         time: float,
         source_fn: Callable[[float], np.ndarray] | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """``-du/dt`` at every node and the speed of each axis, in any dimension (#3174).
+        """``-du/dt`` at every node and the speed of each axis, in any dimension.
 
             -du/dt = -H(t, x, (p_minus + p_plus)/2, m) + sum_d (alpha_d/2) (p_plus_d - p_minus_d)
                      + (sigma^2/2) Lap u + source
 
-        ``p_minus`` / ``p_plus`` hold the Osher-Shu HJ-WENO5 one-sided derivatives of all axes, and ``alpha_d``, the
-        Lax-Friedrichs speed, is the largest ``|dH/dp_d|`` over the nodes at either of them. The Lax-Friedrichs term
-        damps the high-frequency modes a central difference amplifies (#1200), and is O(h^5) where the field is smooth.
+        ``p_minus`` / ``p_plus`` hold the one-sided derivatives of all axes, and ``alpha_d``, the Lax-Friedrichs
+        speed, is the largest ``|dH/dp_d|`` over the nodes at either of them. The Lax-Friedrichs term damps the
+        high-frequency modes a central difference amplifies, and is O(h^5) where the field is smooth.
         """
         g = self.ghost_depth
-        # BC-aware ghost padding on every axis, the boundary value read at the stage's `time` (#2605)
+        # BC-aware ghost padding on every axis, the boundary value read at the stage's `time`
         self.ghost_buffer.interior[:] = u
         self.ghost_buffer.update_ghosts(time=time)
         u_padded = self.ghost_buffer.padded
@@ -425,21 +351,18 @@ class HJBWENOSolver(BaseHJBSolver):
         return rhs, alpha
 
     def _weno5_hj_derivatives(self, u_padded: np.ndarray, axis: int, dx: float) -> tuple[np.ndarray, np.ndarray]:
-        """Osher-Shu HJ-WENO5 one-sided nodal derivatives along ``axis``.
+        """The left- and right-biased derivatives along ``axis`` at every node, ``(p_minus, p_plus)``, each shaped
+        like the interior field.
 
-        Returns ``(p_minus, p_plus)`` -- the left- and right-biased fifth-order
-        WENO reconstructions of ``du/dx_axis`` at every interior node, shaped like
-        the interior field. Both are O(h^5) where the field is smooth and degrade
-        gracefully (no Gibbs growth) near kinks. Requires ``ghost_depth >= 3``: the
-        stencils span the undivided differences over ``u_{i-3} .. u_{i+3}``.
+        They are of fifth order where the field is smooth. Near a kink the weights turn to the stencils that do not
+        cross it. The differences they combine span ``u_{i-3} .. u_{i+3}``, so ``ghost_depth`` is at least 3.
         """
         g = self.ghost_depth
-        # Keep ghosts on the swept axis (the derivative needs them); restrict every
-        # other axis to its interior so the result is interior-shaped on all axes.
+        # Ghosts stay on this axis, whose differences read them; the other axes are cut to the interior.
         interior = [slice(g, -g)] * u_padded.ndim
         interior[axis] = slice(None)
         ua = np.moveaxis(u_padded[tuple(interior)], axis, -1)
-        # Undivided differences D[k] = (u[k+1] - u[k]) / dx, living at k+1/2.
+        # D[k] = (u[k+1] - u[k]) / dx, at k + 1/2
         diffs = np.diff(ua, axis=-1) / dx
         n = ua.shape[-1] - 2 * g
 
@@ -453,18 +376,15 @@ class HJBWENOSolver(BaseHJBSolver):
         return np.moveaxis(p_minus, -1, axis), np.moveaxis(p_plus, -1, axis)
 
     def _weno5_reconstruct_derivative(self, v: np.ndarray) -> np.ndarray:
-        """Fifth-order WENO combination of three candidate derivative stencils.
+        """The weighted combination of the three candidate derivatives.
 
-        ``v`` has shape ``(..., 5)`` and holds the five undivided differences,
-        ordered so the smooth (optimal-weight) combination approximates the nodal
-        derivative. Honours the selected WENO variant via the nonlinear weights.
-        Each candidate's coefficients sum to one, so on a constant-gradient field
-        the reconstruction is exact.
+        ``v`` has shape ``(..., 5)``: the five differences, ordered from the far side of the bias. Each candidate's
+        coefficients sum to one, so a constant gradient is reproduced exactly.
         """
         beta = self._weno5_smoothness(v)
         w = self._weno5_nonlinear_weights(beta)
         v1, v2, v3, v4, v5 = (v[..., k] for k in range(5))
-        # Candidate third-order derivative reconstructions (Osher-Shu / Jiang-Peng).
+        # The three candidates, each of third order
         q0 = v1 / 3.0 - 7.0 * v2 / 6.0 + 11.0 * v3 / 6.0
         q1 = -v2 / 6.0 + 5.0 * v3 / 6.0 + v4 / 3.0
         q2 = v3 / 3.0 + 5.0 * v4 / 6.0 - v5 / 6.0
@@ -472,7 +392,7 @@ class HJBWENOSolver(BaseHJBSolver):
 
     @staticmethod
     def _weno5_smoothness(v: np.ndarray) -> np.ndarray:
-        """Vectorised WENO5 smoothness indicators from stacked differences ``v`` (..., 5)."""
+        """The smoothness indicators of Jiang & Shu, one per candidate, from ``v`` of shape (..., 5)."""
         v1, v2, v3, v4, v5 = (v[..., k] for k in range(5))
         b0 = (13.0 / 12.0) * (v1 - 2.0 * v2 + v3) ** 2 + 0.25 * (v1 - 4.0 * v2 + 3.0 * v3) ** 2
         b1 = (13.0 / 12.0) * (v2 - 2.0 * v3 + v4) ** 2 + 0.25 * (v2 - v4) ** 2
@@ -480,12 +400,11 @@ class HJBWENOSolver(BaseHJBSolver):
         return np.stack([b0, b1, b2], axis=-1)
 
     def _weno5_nonlinear_weights(self, beta: np.ndarray) -> np.ndarray:
-        """Vectorised nonlinear weights for the HJ derivative reconstruction.
+        """The weights of the three candidates, shape (..., 3), by ``weno_variant``.
 
-        Optimal linear weights for the one-sided derivative are ``(0.1, 0.6, 0.3)``.
-        ``weno5`` uses the classic Jiang-Shu weights; ``weno-z`` adds
-        the global smoothness measure ``tau_5 = |beta_0 - beta_2|``; ``weno-m``
-        applies the Henrick mapping toward the optimal weights.
+        With the optimal ones, ``(0.1, 0.6, 0.3)``, the combination is of fifth order. ``weno-z`` measures the
+        smoothness of the whole stencil by ``tau_5 = |beta_0 - beta_2|``; ``weno-m`` maps the Jiang-Shu weights
+        towards the optimal ones.
         """
         eps = self.weno_epsilon
         d = np.array([0.1, 0.6, 0.3])
@@ -496,9 +415,9 @@ class HJBWENOSolver(BaseHJBSolver):
         elif self.weno_variant == "weno-m":
             alpha0 = d / (eps + beta) ** 2
             w0 = alpha0 / np.sum(alpha0, axis=-1, keepdims=True)
-            # Henrick et al. (2005) mapping toward the optimal linear weights.
+            # The map of Henrick et al. (2005)
             alpha = w0 * (d + d * d - 3.0 * d * w0 + w0 * w0) / (d * d + w0 * (1.0 - 2.0 * d))
-        else:  # weno5 (classic Jiang-Shu)
+        else:  # weno5
             alpha = d / (eps + beta) ** 2
 
         return alpha / np.sum(alpha, axis=-1, keepdims=True)
@@ -526,34 +445,31 @@ class HJBWENOSolver(BaseHJBSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """
-        Solve the complete HJB system using WENO spatial discretization.
+        Solve the HJB equation backward in time over every interval of ``M_density``.
 
         Args:
-            M_density: Density m(t,x) from FP solver
-            U_terminal: Terminal condition u(T,x)
-            U_coupling_prev: Value function from previous coupling iteration
-            volatility: Optional volatility override. Honoured only when it is the scalar read at
-                construction; any other value is refused (Issue #1316).
+            M_density: The density at every time level, shape ``(Nt + 1, *grid)``. The step to level n reads row n + 1
+            U_terminal: The terminal condition, one value per node
+            U_coupling_prev: Required by the common signature and not read
+            volatility: Taken only when it equals the problem's scalar; any other value is refused
             source_term: ``source_term(t, x) -> array``, the forcing ``r_u`` of
-                ``-u_t - (sigma^2/2) Lap u + H(x, grad u, m) = r_u``, with ``x`` a coordinate tuple per the contract in
-                :mod:`base_hjb`. Each stage reads it at its own time.
-            volatility_kind: "field" or "tensor" for an array volatility (#2378).
+                ``-u_t - (sigma^2/2) Lap u + H(x, grad u, m) = r_u``, with ``x`` a coordinate tuple per the contract
+                in :mod:`base_hjb`. Each stage reads it at its own time.
+            volatility_kind: "field" or "tensor" for an array volatility, which this solver refuses
 
         Returns:
-            U_solved: Complete solution u(t,x) over time domain
+            u at every time level, shape ``(Nt + 1, *grid)``
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        # refused here if it is not finite; every other array is judged by the step that reads it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_hjb_system",
             "its door",
             {"U_terminal": U_terminal},
         )
-        # Issue #1316: this solver takes one scalar volatility from the problem at construction
-        # (self._volatility) and uses it in the diffusion CFL bound and in every stage. A
-        # volatility that differs from it is refused, not accepted and ignored, which would
-        # solve HJB with one diffusion while FP uses another. An equal scalar override is a no-op;
-        # equality is by value, never by identity with problem.volatility (#2378 part 2a).
+        # The volatility was read once, at construction, and bounds the step and enters every stage. Another value is
+        # refused, since the FP solver would use it and this one would not. An equal scalar is the same volatility,
+        # compared by value.
         if volatility is not None or volatility_kind is not None:
             volatility, volatility_kind = resolve_volatility_override(
                 volatility, volatility_kind, problem=self.problem, consumer="HJBWENOSolver.solve_hjb_system"
@@ -568,7 +484,6 @@ class HJBWENOSolver(BaseHJBSolver):
                     "volatility."
                 )
 
-        # Validate required parameters
         if M_density is None:
             raise ValueError("M_density is required")
         if U_terminal is None:
@@ -609,7 +524,7 @@ class HJBWENOSolver(BaseHJBSolver):
         t_now: float,
         source_fn: Callable[[float], np.ndarray] | None,
     ) -> np.ndarray:
-        """March ``u`` backward over the whole interval ``dt`` from ``t_now``, in stable sub-steps (#1180).
+        """March ``u`` backward over the whole interval ``dt`` from ``t_now``, in stable sub-steps.
 
         A sub-step starts at the bound of its first stage. The gradient can grow within it: from a flat ``u`` the first
         speed is 0, and the forcing builds a gradient by the next stage. So a sub-step longer than ``_REDO_FACTOR``
@@ -617,8 +532,8 @@ class HJBWENOSolver(BaseHJBSolver):
         stage time is not seen, which for ``explicit_euler`` is the start alone; the outer interval has to resolve it. The
         right-hand side at the end is the next sub-step's first stage, so it costs one more evaluation per interval.
 
-        A stage that reads a non-finite value raises. A redone sub-step counts towards ``max_substeps``, at which this
-        fails loud rather than returning a solution that stopped short of the interval's end.
+        A stage that reads a non-finite value raises. A redone sub-step counts towards ``max_substeps``, at which
+        this raises, and does not return a solution that stopped short of the interval's end.
         """
         t_remaining = dt
         n_sub = 0
@@ -647,10 +562,7 @@ class HJBWENOSolver(BaseHJBSolver):
 
     def get_variant_info(self) -> dict[str, str]:
         """
-        Get information about the current WENO variant.
-
-        Returns:
-            dict: Information about the selected WENO variant
+        The name of the variant and a description of it, as strings.
         """
         variant_info = {
             "weno5": {

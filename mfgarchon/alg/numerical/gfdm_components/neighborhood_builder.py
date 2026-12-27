@@ -7,9 +7,6 @@ This component provides stencil construction and Taylor expansion functionality:
 - Taylor matrix construction with SVD/QR decomposition
 - Weight function computation (Wendland, Gaussian, cubic spline)
 - Derivative weight extraction from Taylor coefficients
-
-Extracted from GFDMStencilMixin as part of Issue #545 (mixin refactoring).
-Uses composition pattern instead of inheritance for better testability and reusability.
 """
 
 from __future__ import annotations
@@ -39,10 +36,6 @@ class NeighborhoodBuilder:
     - Weight function computation (smoothing kernels)
     - Derivative weight extraction
 
-    Composition Pattern (Issue #545):
-        This component is injected into HJBGFDMSolver instead of using mixin inheritance.
-        Benefits: Testable independently, reusable for FDM/FEM solvers, clear dependencies.
-
     Parameters
     ----------
     collocation_points : np.ndarray
@@ -60,7 +53,9 @@ class NeighborhoodBuilder:
     k_min : int
         Minimum number of neighbors required
     adaptive_neighborhoods : bool
-        Enable adaptive delta enlargement
+        Enlarge delta where a point has fewer than k_min neighbors, or a boundary point too few deep ones.
+        The kernel keeps the base delta as its support, so under 'wendland' and 'cubic_spline' the
+        neighbors this adds have weight 0 (#2286).
     max_delta_multiplier : float
         Maximum delta multiplier for adaptive enlargement
     boundary_indices : np.ndarray
@@ -118,7 +113,7 @@ class NeighborhoodBuilder:
     >>> # Create neighborhood builder for 2D GFDM solver
     >>> collocation = np.random.uniform(0, 1, (500, 2))
     >>> boundary_indices = np.array([0, 1, 2, 3])  # Assume first 4 points are boundary
-    >>> multi_indices = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]  # 2nd order
+    >>> multi_indices = [(1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]  # 2nd order
     >>>
     >>> builder = NeighborhoodBuilder(
     ...     collocation_points=collocation,
@@ -131,7 +126,7 @@ class NeighborhoodBuilder:
     ...     adaptive_neighborhoods=True,
     ...     max_delta_multiplier=3.0,
     ...     boundary_indices=boundary_indices,
-    ...     n_derivatives=6,
+    ...     n_derivatives=5,
     ...     multi_indices=multi_indices,
     ...     gfdm_operator=operator,
     ...     use_local_coordinate_rotation=False,
@@ -180,13 +175,11 @@ class NeighborhoodBuilder:
                 obstacle (SDF < 0) are excluded. This prevents cross-wall stencils in
                 narrow channels between obstacles.
 
-                **Sign convention (Issue #1038)**: ``obstacle_sdf(x) < 0`` must mean
-                "x is INSIDE the obstacle (to be filtered out of stencil
-                line-of-sight)". This matches a single-obstacle ``Hypersphere`` /
-                ``Hyperrectangle`` ``.signed_distance``, but does **NOT** match a
-                ``DifferenceDomain(box, obstacle).signed_distance`` — the latter
-                follows the standard navigable-region convention (sd<0 inside
-                navigable, sd>0 outside), opposite of what is needed here.
+                **Sign convention**: ``obstacle_sdf(x) < 0`` must mean "x is INSIDE the obstacle (to be filtered out
+                of stencil line-of-sight)". This matches a single-obstacle ``Hypersphere`` / ``Hyperrectangle``
+                ``.signed_distance``, but does **NOT** match a ``DifferenceDomain(box, obstacle).signed_distance`` —
+                the latter follows the standard navigable-region convention (sd<0 inside navigable, sd>0 outside),
+                opposite of what is needed here.
 
                 For a single-obstacle problem, pass the obstacle's own
                 ``.signed_distance`` directly::
@@ -243,35 +236,31 @@ class NeighborhoodBuilder:
         Uses the GFDM operator's neighborhoods (without ghost particles - pure one-sided stencils)
         and only extends for points needing adaptive delta enlargement.
 
-        For boundary points, also ensures sufficient "deep" neighbors exist
-        (neighbors with adequate depth in the normal direction) to prevent
-        degenerate "pancake" stencils that cannot capture normal derivatives.
+        With ``adaptive_neighborhoods``, delta is also enlarged for a boundary point with too few "deep" neighbors
+        (neighbors far enough inward along the normal), since a flat stencil cannot resolve the normal derivative. A
+        point that is still short at ``max_delta_multiplier`` keeps its stencil, with a warning.
         """
         self.neighborhoods = {}
 
-        # For adaptive delta, we need pairwise distances
+        # Pairwise distances, for the enlargement
         if self.adaptive_neighborhoods:
             distances = cdist(self.collocation_points, self.collocation_points)
         else:
             distances = None
 
-        # Parameters for deep neighbor check (Issue #531: GFDM boundary stencil degeneracy)
-        # Minimum depth: fraction of delta that neighbors must extend into interior
-        min_depth_fraction = 0.3  # Neighbors must be at least 0.3*delta into interior
-        # Minimum number of deep neighbors required for boundary points
-        k_deep = max(2, self.dimension)  # At least 2 (or dimension) deep neighbors
+        # Deep neighbors: at least k_deep at a depth of min_depth_fraction * delta or more
+        min_depth_fraction = 0.3
+        k_deep = max(2, self.dimension)
 
-        # Pre-compute boundary set for fast lookup
         boundary_set = set(self.boundary_indices) if len(self.boundary_indices) > 0 else set()
 
-        # Visibility filtering stats
         visibility_stats = {"n_filtered": 0, "total_removed": 0}
 
         for i in range(self.n_points):
-            # Start with the GFDM operator's neighborhood (pure one-sided stencils, no ghost particles)
+            # The GFDM operator's neighborhood (one-sided, no ghost particles)
             base_neighborhood = self._gfdm_operator.get_neighborhood(i)
 
-            # Visibility filtering: remove neighbors whose line of sight crosses an obstacle
+            # Remove neighbors whose line of sight crosses an obstacle
             if self._obstacle_sdf is not None:
                 base_neighborhood = self._apply_visibility_filter(i, base_neighborhood)
                 if base_neighborhood.get("visibility_removed", 0) > 0:
@@ -280,22 +269,17 @@ class NeighborhoodBuilder:
 
             n_neighbors = base_neighborhood["size"]
 
-            # Check if this is a boundary point
             is_boundary = i in boundary_set
 
-            # For boundary points, also check depth quality
             needs_depth_adaptation = False
             if is_boundary and self.adaptive_neighborhoods and distances is not None:
                 min_depth = min_depth_fraction * self.delta
-                # Use boundary_handler if available
                 if self._boundary_handler is not None:
                     deep_count = self._boundary_handler.count_deep_neighbors(i, base_neighborhood["points"], min_depth)
                 else:
-                    # Fallback: count neighbors with sufficient depth manually
                     deep_count = self._count_deep_neighbors_fallback(i, base_neighborhood["points"], min_depth)
                 needs_depth_adaptation = deep_count < k_deep
 
-            # Check if adaptive delta enlargement is needed (count OR depth insufficient)
             needs_adaptation = (
                 self.adaptive_neighborhoods
                 and distances is not None
@@ -303,12 +287,11 @@ class NeighborhoodBuilder:
             )
 
             if needs_adaptation:
-                # Adaptive delta enlargement for insufficient neighbors or depth
                 neighbor_indices = base_neighborhood["indices"].copy()
                 neighbor_points = base_neighborhood["points"].copy()
                 neighbor_distances = base_neighborhood["distances"].copy()
 
-                # Only count real neighbors (not ghost particles) for k_min check
+                # k_min counts real neighbors, not ghost particles
                 real_neighbor_count = np.sum(neighbor_indices >= 0)
 
                 delta_current = self.delta
@@ -316,7 +299,6 @@ class NeighborhoodBuilder:
                 was_adapted = False
                 max_delta = self.delta * self.max_delta_multiplier
 
-                # Track deep neighbor count for boundary points
                 deep_count = 0
                 if is_boundary:
                     min_depth = min_depth_fraction * delta_current
@@ -325,20 +307,16 @@ class NeighborhoodBuilder:
                     else:
                         deep_count = self._count_deep_neighbors_fallback(i, neighbor_points, min_depth)
 
-                # Continue expanding if count OR depth is insufficient
                 count_ok = real_neighbor_count >= self.k_min
                 depth_ok = (not is_boundary) or (deep_count >= k_deep)
 
                 while (not count_ok or not depth_ok) and delta_current < max_delta:
-                    # Enlarge delta by 20% increments
                     delta_multiplier *= 1.2
                     delta_current = self.delta * delta_multiplier
 
-                    # Recompute neighborhood with enlarged delta
                     neighbor_mask = distances[i, :] < delta_current
                     neighbor_indices = np.where(neighbor_mask)[0]
 
-                    # Apply visibility filter to expanded neighbors
                     if self._obstacle_sdf is not None and len(neighbor_indices) > 0:
                         from mfgarchon.geometry.visibility import filter_visible_neighbors
 
@@ -355,7 +333,6 @@ class NeighborhoodBuilder:
                     real_neighbor_count = len(neighbor_indices)
                     was_adapted = True
 
-                    # Recompute deep neighbors for boundary points
                     if is_boundary:
                         neighbor_points_temp = self.collocation_points[neighbor_indices]
                         min_depth = min_depth_fraction * delta_current
@@ -364,16 +341,14 @@ class NeighborhoodBuilder:
                         else:
                             deep_count = self._count_deep_neighbors_fallback(i, neighbor_points_temp, min_depth)
 
-                    # Update loop conditions
                     count_ok = real_neighbor_count >= self.k_min
                     depth_ok = (not is_boundary) or (deep_count >= k_deep)
 
-                # Update neighborhood data for enlarged delta
                 if was_adapted:
                     neighbor_points = self.collocation_points[neighbor_indices]
                     neighbor_distances = distances[i, neighbor_indices]
 
-                    # Re-add ghost particles if this is a boundary point
+                    # Put the ghost particles back
                     if base_neighborhood.get("has_ghost", False):
                         ghost_particles, ghost_distances = self._gfdm_operator._create_ghost_particles(i)
                         if ghost_particles:
@@ -385,11 +360,9 @@ class NeighborhoodBuilder:
                                 [neighbor_indices, np.array([-1 - j for j in range(len(ghost_particles))])]
                             )
 
-                # Track maximum delta used
                 if delta_current > self.adaptive_stats["max_delta_used"]:
                     self.adaptive_stats["max_delta_used"] = delta_current
 
-                # Record adaptive enlargement
                 if was_adapted:
                     self.adaptive_stats["n_adapted"] += 1
                     self.adaptive_stats["adaptive_enlargements"].append(
@@ -404,7 +377,6 @@ class NeighborhoodBuilder:
                         }
                     )
 
-                # Warn if still insufficient neighbors or depth.
                 import warnings as _warnings
 
                 if real_neighbor_count < self.k_min:
@@ -425,7 +397,6 @@ class NeighborhoodBuilder:
                         stacklevel=3,
                     )
 
-                # Store adapted neighborhood
                 self.neighborhoods[i] = {
                     "indices": np.array(neighbor_indices) if isinstance(neighbor_indices, list) else neighbor_indices,
                     "points": np.array(neighbor_points) if isinstance(neighbor_points, list) else neighbor_points,
@@ -438,7 +409,7 @@ class NeighborhoodBuilder:
                     "adapted": True,
                 }
             else:
-                # Use the GFDM operator's neighborhood directly (no adaptation needed)
+                # The GFDM operator's neighborhood as it is
                 self.neighborhoods[i] = {
                     "indices": base_neighborhood["indices"],
                     "points": base_neighborhood["points"],
@@ -449,7 +420,6 @@ class NeighborhoodBuilder:
                     "adapted": False,
                 }
 
-        # Report adaptive neighborhood statistics if enabled
         if self.adaptive_neighborhoods:
             n_adapted = self.adaptive_stats["n_adapted"]
             if n_adapted > 0:
@@ -469,10 +439,8 @@ class NeighborhoodBuilder:
                     stacklevel=2,
                 )
 
-        # Store visibility stats for external access
         self.visibility_stats = visibility_stats
 
-        # Report visibility filtering statistics
         if self._obstacle_sdf is not None and visibility_stats["n_filtered"] > 0:
             pct = 100.0 * visibility_stats["n_filtered"] / self.n_points
             avg_removed = visibility_stats["total_removed"] / visibility_stats["n_filtered"]
@@ -512,7 +480,7 @@ class NeighborhoodBuilder:
         if len(indices) == 0:
             return {**neighborhood, "visibility_removed": 0}
 
-        # Separate ghost neighbors (negative indices) from real ones
+        # Ghost neighbors have negative indices
         ghost_mask = indices < 0
         real_mask = ~ghost_mask
 
@@ -522,7 +490,6 @@ class NeighborhoodBuilder:
         center = self.collocation_points[point_idx]
         real_points = points[real_mask]
 
-        # Check visibility for real neighbors only
         visible_mask = filter_visible_neighbors(
             center,
             real_points,
@@ -535,11 +502,10 @@ class NeighborhoodBuilder:
         if n_removed == 0:
             return {**neighborhood, "visibility_removed": 0}
 
-        # Reconstruct: keep visible real neighbors + all ghost neighbors
         keep_real = np.where(real_mask)[0][visible_mask]
         keep_ghost = np.where(ghost_mask)[0]
         keep = np.concatenate([keep_real, keep_ghost])
-        keep.sort()  # Preserve original ordering
+        keep.sort()  # the original order
 
         return {
             "indices": indices[keep],
@@ -566,12 +532,10 @@ class NeighborhoodBuilder:
             neighborhood = self.neighborhoods[i]
             neighbor_indices = neighborhood["indices"]
 
-            # For each neighbor j of point i, add i to j's reverse neighborhood
             for j in neighbor_indices:
                 if 0 <= j < self.n_points:  # Exclude ghost particles (negative indices)
                     self._reverse_neighborhoods[j].append(i)
 
-        # Convert to arrays for faster access
         self._reverse_neighborhoods = {j: np.array(rows, dtype=int) for j, rows in self._reverse_neighborhoods.items()}
 
     def get_affected_rows(self, j: int) -> np.ndarray:
@@ -592,10 +556,8 @@ class NeighborhoodBuilder:
         np.ndarray
             Array of row indices affected by u[j]
         """
-        # Get points that have j in their neighborhood
         affected = self._reverse_neighborhoods.get(j, np.array([], dtype=int))
 
-        # Always include j itself (residual at j depends on u[j])
         if j not in affected:
             affected = np.append(affected, j)
 
@@ -603,10 +565,9 @@ class NeighborhoodBuilder:
 
     def build_taylor_matrices(self) -> None:
         """
-        Pre-compute Taylor expansion matrices A for all collocation points.
-
-        Uses the GFDM operator's Taylor matrices when the neighborhood wasn't adapted,
-        only rebuilds for points that needed adaptive delta enlargement.
+        Pre-compute Taylor expansion matrices A for all collocation points: the GFDM operator's own where the stencil
+        is the operator's, and new ones where it was enlarged, filtered or rotated. A point with fewer neighbors than
+        derivatives gets None.
         """
         self.taylor_matrices = {}
 
@@ -619,24 +580,20 @@ class NeighborhoodBuilder:
                 self.taylor_matrices[i] = None
                 continue
 
-            # Check if we can reuse the GFDM operator's Taylor matrices.
-            # Requires: (1) neighborhood not adapted by delta enlargement,
-            # (2) no LCR rotation, and (3) neighbor count matches operator's
-            # original (may differ if visibility filtering removed neighbors).
+            # The operator's matrices hold only for its own stencil: not enlarged, not rotated, and with the neighbor
+            # count it had (visibility filtering can remove some).
             has_lcr_rotation = "rotated_offsets" in neighborhood and self._use_local_coordinate_rotation
             operator_neighborhood = self._gfdm_operator.get_neighborhood(i)
             size_matches = n_neighbors == operator_neighborhood["size"]
             if not neighborhood.get("adapted", False) and not has_lcr_rotation and size_matches:
                 base_taylor = self._gfdm_operator.get_taylor_data(i)
                 if base_taylor is not None:
-                    # Compute condition number safely
                     S = base_taylor["S"]
                     if len(S) > 0 and S[-1] > 1e-15:
                         cond_num = S[0] / S[-1]
                     else:
                         cond_num = np.inf
 
-                    # Wrap the GFDM operator's format to HJBGFDMSolver's expected format
                     self.taylor_matrices[i] = {
                         "A": base_taylor["A"],
                         "W": base_taylor["W"],
@@ -651,14 +608,11 @@ class NeighborhoodBuilder:
                     }
                     continue
 
-            # Need to build Taylor matrices for adapted neighborhoods
-            # Build Taylor expansion matrix A
             A = np.zeros((n_neighbors, self.n_derivatives))
             center_point = self.collocation_points[i]
             neighbor_points = neighborhood["points"]
 
-            # For LCR-enabled boundary points, use rotated offsets for better conditioning
-            # of normal derivative computation (Issue #531)
+            # Rotated offsets at an LCR boundary point
             use_rotated = "rotated_offsets" in neighborhood and self._use_local_coordinate_rotation
             rotated_offsets = neighborhood.get("rotated_offsets") if use_rotated else None
 
@@ -669,7 +623,7 @@ class NeighborhoodBuilder:
                     delta_x = neighbor_point - center_point
 
                 for k, beta in enumerate(self.multi_indices):
-                    # Compute (x - x_center)^beta / beta!
+                    # (x - x_center)^beta / beta!
                     term = 1.0
                     factorial = 1.0
 
@@ -680,23 +634,19 @@ class NeighborhoodBuilder:
 
                     A[j, k] = term / factorial
 
-            # Compute weights and store matrices
             weights = self.compute_weights(np.asarray(neighborhood["distances"]))
             W = np.diag(weights)
 
-            # Use SVD or QR decomposition to avoid condition number amplification
+            # A factorization of sqrt(W) A, not of A^T W A, whose condition number is the square
             sqrt_W = np.sqrt(W)
             WA = sqrt_W @ A
 
-            # Try SVD first (most robust)
             try:
-                # SVD decomposition: WA = U @ S @ V^T
                 U, S, Vt = np.linalg.svd(WA, full_matrices=False)
 
-                # Condition number check and regularization
                 condition_number = S[0] / S[-1] if S[-1] > 1e-15 else np.inf
 
-                # Truncate small singular values for regularization
+                # Singular values below the tolerance are dropped
                 tolerance = 1e-12
                 rank = np.sum(tolerance < S)
 
@@ -714,9 +664,8 @@ class NeighborhoodBuilder:
                 }
 
             except np.linalg.LinAlgError:
-                # Fallback to QR decomposition if SVD fails
+                # QR where the SVD fails
                 try:
-                    # QR decomposition: WA = Q @ R
                     Q, R = np.linalg.qr(WA)
                     self.taylor_matrices[i] = {
                         "A": A,
@@ -728,17 +677,9 @@ class NeighborhoodBuilder:
                         "use_svd": False,
                     }
                 except np.linalg.LinAlgError:
-                    # SVD and QR both failed on sqrt(W) @ A. Storing
-                    # `np.linalg.inv(A.T @ W @ A)` here (the legacy path)
-                    # is strictly worse than the failed SVD: forming AᵀWA
-                    # squares the condition number, and inv() on a matrix
-                    # that already defeated two more-stable factorisations
-                    # is the silent-fallback anti-pattern CLAUDE.md
-                    # prohibits. Store {A, W} only; consumers fall through
-                    # to scipy.linalg.lstsq, which uses SVD-based
-                    # pseudo-inverse on A directly (condition number κ(A),
-                    # not κ(A)²). See Issue #1125 for the full design
-                    # rationale.
+                    # Both factorizations failed. Only {A, W} is stored, and the consumers solve with
+                    # scipy.linalg.lstsq. inv(A.T @ W @ A) is not a fallback: forming it squares the condition number of
+                    # a matrix that two stabler factorizations could not take.
                     self.taylor_matrices[i] = {
                         "A": A,
                         "W": W,
@@ -748,9 +689,8 @@ class NeighborhoodBuilder:
 
     def compute_weights(self, distances: np.ndarray) -> np.ndarray:
         """
-        Compute weights based on distance and weight function using smoothing kernels.
-
-        Uses the unified kernel API from mfgarchon.utils.numerical.kernels.
+        Compute weights from the distances with the kernel ``weight_function`` names. The support of 'wendland' and
+        'cubic_spline' is the base ``delta``, also where the neighborhood was enlarged (#2286).
 
         For QP optimization (monotonicity constraints), prefer:
         - 'cubic_spline': Compact support with good weight distribution
@@ -775,30 +715,24 @@ class NeighborhoodBuilder:
         )
 
         if self.weight_function == "gaussian":
-            # Use GaussianKernel with smoothing length = weight_scale
             kernel = GaussianKernel()
             return kernel(distances, h=self.weight_scale)
 
         elif self.weight_function == "inverse_distance":
-            # Keep legacy inverse distance weights (not a standard kernel)
             return 1.0 / (distances + 1e-12)
 
         elif self.weight_function == "uniform":
-            # Keep legacy uniform weights (trivial case)
             return np.ones_like(distances)
 
         elif self.weight_function == "wendland":
-            # Use Wendland C^4 kernel: (1 - r/h)_+^6 (35q^2 + 18q + 3)
-            kernel = WendlandKernel(k=2)  # k=2 -> C^4 continuity
-            # Support radius = delta (neighborhood size)
+            # C^4: (1 - q)_+^6 (35q^2 + 18q + 3), q = r / delta
+            kernel = WendlandKernel(k=2)
             return kernel(distances, h=self.delta)
 
         elif self.weight_function == "cubic_spline":
-            # Cubic B-spline (M4) kernel - good for QP optimization
-            # Compact support (2h) with smoother profile than Wendland
-            # Better weight distribution for distant neighbors vs gaussian
+            # Cubic B-spline (M4), of support 2h = delta
             kernel = CubicSplineKernel(dimension=self.dimension)
-            return kernel(distances, h=self.delta / 2)  # Support radius = 2h, so h = delta/2
+            return kernel(distances, h=self.delta / 2)
 
         else:
             raise ValueError(
@@ -836,7 +770,6 @@ class NeighborhoodBuilder:
         neighbor_indices = neighborhood["indices"]
         n_neighbors = len(neighbor_indices)
 
-        # Get SVD components for pseudoinverse
         if not taylor_data.get("use_svd", False):
             return None
 
@@ -845,36 +778,30 @@ class NeighborhoodBuilder:
         S = taylor_data["S"]
         Vt = taylor_data["Vt"]
 
-        # Compute pseudoinverse: (A^T W A)^{-1} A^T W = V S^{-1} U^T sqrt(W)
-        # Each column of this matrix gives weights for one derivative coefficient
-        # We need the weights that multiply (u_neighbor - u_center) to get derivatives
+        # The weights that multiply (u_neighbor - u_center): pinv(sqrt_W @ A) @ sqrt_W = V S^{-1} U^T sqrt_W, one row
+        # per derivative
 
-        # The derivative operator: coeffs = pinv(sqrt_W @ A) @ sqrt_W @ b
-        # where b = u_neighbors - u_center
-        # So weights_matrix = V @ diag(1/S) @ U^T @ sqrt_W
         S_inv = 1.0 / S
         weights_matrix = Vt.T @ np.diag(S_inv) @ U.T @ sqrt_W  # shape: (n_derivs, n_neighbors)
 
-        # Extract gradient weights (first-order derivatives)
         grad_weights = np.zeros((self.dimension, n_neighbors))
         for k, beta in enumerate(self.multi_indices):
-            if sum(beta) == 1:  # First-order derivative
+            if sum(beta) == 1:
                 for d in range(self.dimension):
                     if beta[d] == 1:
                         grad_weights[d, :] = weights_matrix[k, :]
 
-        # Extract Laplacian weights (sum of second-order pure derivatives)
+        # The Laplacian: the sum of the pure second derivatives
         lap_weights = np.zeros(n_neighbors)
         for k, beta in enumerate(self.multi_indices):
-            if sum(beta) == 2:  # Second-order derivative
+            if sum(beta) == 2:
                 for d in range(self.dimension):
-                    if beta[d] == 2:  # Pure second derivative d^2/dx_d^2
+                    if beta[d] == 2:
                         lap_weights += weights_matrix[k, :]
 
-        # For LCR boundary points, rotate gradient weights back to original frame
+        # Rotate the gradient weights back to the original frame; the Laplacian does not depend on the rotation
         if self._use_local_coordinate_rotation and boundary_rotations is not None and point_idx in boundary_rotations:
             R = boundary_rotations[point_idx]
-            # grad_weights_orig = R^T @ grad_weights_rotated
             grad_weights = R.T @ grad_weights
 
         return {
@@ -887,10 +814,8 @@ class NeighborhoodBuilder:
         """
         Fallback for counting deep neighbors when BoundaryHandler is not available.
 
-        A "deep" neighbor is one that extends sufficiently into the interior
-        (at least min_depth in the normal direction from the boundary point).
-
-        This prevents degenerate "pancake" stencils that lie parallel to the boundary.
+        A "deep" neighbor lies at least min_depth from the boundary point toward the domain's center, which stands in
+        for the normal here.
 
         Parameters
         ----------
@@ -906,23 +831,20 @@ class NeighborhoodBuilder:
         int
             Number of deep neighbors
         """
-        # Compute outward normal at this boundary point (simplified)
         center_point = self.collocation_points[point_idx]
 
-        # Simple approximation: use direction to domain center as inward normal
+        # The direction to the domain's center, as the inward normal
         domain_center = np.mean(list(self.domain_bounds), axis=0)
         inward_normal = domain_center - center_point
         inward_normal_mag = np.linalg.norm(inward_normal)
         if inward_normal_mag > 1e-12:
             inward_normal /= inward_normal_mag
         else:
-            # Fallback: cannot determine normal, assume all neighbors are deep
+            # At the center there is no direction: every neighbor counts as deep
             return len(neighbor_points)
 
-        # Count neighbors with sufficient depth
         deep_count = 0
         for neighbor in neighbor_points:
-            # Project neighbor offset onto inward normal
             offset = neighbor - center_point
             depth = np.dot(offset, inward_normal)
             if depth >= min_depth:
@@ -932,8 +854,7 @@ class NeighborhoodBuilder:
 
     @property
     def domain_bounds(self) -> list[tuple[float, float]]:
-        """Get domain bounds (for fallback normal computation)."""
-        # Extract from collocation points
+        """The collocation points' bounding box."""
         bounds = []
         for d in range(self.dimension):
             x_min = np.min(self.collocation_points[:, d])

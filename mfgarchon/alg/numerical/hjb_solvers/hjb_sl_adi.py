@@ -1,31 +1,16 @@
 """
-ADI Diffusion Methods for Semi-Lagrangian HJB Solver.
-
-This module provides Alternating Direction Implicit (ADI) methods for solving
-the diffusion step in the operator-splitting semi-Lagrangian scheme.
+Implicit diffusion steps of the semi-Lagrangian solvers.
 
 The diffusion equation solved is:
     ∂u/∂t = σ²/2 Δu
 
-Methods:
 - 1D: an implicit theta-scheme, Crank-Nicolson unless the solver's ``diffusion_theta`` says otherwise
-- nD: sequential (Lie) splitting, the same implicit solve along each axis over the full dt, with
-  optional full tensor support
+- nD: sequential (Lie) splitting, the same implicit solve along each axis over the full dt
 
-For full tensor diffusion (non-diagonal σ_ij, with D_ij = σ_ij/2):
-    ADI handles diagonal terms implicitly, cross terms explicitly:
-    u^{n+1} = ADI_solve(u^n + dt * Σ_{i<j} σ_ij ∂²u/∂x_i∂x_j)
-
-Module structure per issue #392:
-    hjb_sl_adi.py - ADI diffusion methods for semi-Lagrangian solver
-
-Functions:
-    solve_implicit_diffusion_1d: 1D implicit diffusion solve
-    adi_diffusion_step: nD implicit diffusion solve, one axis at a time
-    apply_cross_diffusion_explicit: Explicit cross-derivative terms for full tensor
-    compute_mixed_derivative: Mixed partial derivative computation
-    solve_1d_diffusion_along_axis: Single-axis implicit diffusion solve
-    thomas_solve_batched: Vectorized Thomas algorithm for batched tridiagonal systems
+For a full tensor volatility S, with covariance C = S Sᵀ and D = C/2, the diagonal terms are implicit and the cross
+terms explicit:
+    u^{n+1} = ADI_solve(u^n + dt * Σ_{i<j} C_ij ∂²u/∂x_i∂x_j)
+so with theta below 1 the cross terms put a limit on dt that the diagonal ones do not have. Nothing here checks it.
 """
 
 from __future__ import annotations
@@ -38,25 +23,21 @@ from scipy.linalg import solve_banded
 from mfgarchon.utils.numerical.implicit_diffusion import NeumannCNStencil, neumann_cn_stencil, neumann_cn_step
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, validate_symmetric_psd
 
-#: The theta both halves of the SL pair take unless asked otherwise: Crank-Nicolson. It is second order in
-#: time, and keeps a non-negative field non-negative only up to a diffusion number (``positivity_edge``,
-#: 3/2 here, further on small grids). Backward Euler, theta = 1, keeps it at every step and is first order. No linear scheme does
-#: both (Bolley & Crouzeix, RAIRO Anal. Numer. 12(3), 1978, Theorems 1 and 3). Which matters more is the
-#: user's choice (#2463): ``HJBSemiLagrangianSolver(diffusion_theta=...)``, which the pair factory hands to the FP
-#: half.
+#: The theta both halves of the SL pair take unless asked otherwise: Crank-Nicolson. It is second order in time, and
+#: keeps a non-negative field non-negative only up to a diffusion number (``positivity_edge``: 3/2 here, further on
+#: small grids). Backward Euler, theta = 1, keeps it at every step and is first order. No linear scheme does both
+#: (Bolley & Crouzeix, RAIRO Anal. Numer. 12(3), 1978, Theorems 1 and 3). Which matters more is the user's choice:
+#: ``HJBSemiLagrangianSolver(diffusion_theta=...)``, which the pair factory hands to the FP half.
 DEFAULT_DIFFUSION_THETA = 0.5
 
 
 def positivity_edge(theta: float) -> float:
     """The diffusion number D dt / dx^2 up to which a theta-step keeps every non-negative field non-negative.
 
-    On an infinite grid the step's interior diagonal entry is non-negative exactly when
-    sqrt(1 + 4 theta alpha) <= 1 / (1 - theta), so the edge is (2 - theta) / (4 (1 - theta)^2): 3/2 for
-    Crank-Nicolson, none for backward Euler. Bisected on the mirror-wall and periodic stencils at N = 81,
-    the edge is that value at theta = 0.5, 0.6, 0.75 and 0.9 (#2463). Smaller grids hold longer, the more so
-    as theta approaches 1: at N = 21 the edge is that value up to theta = 0.75, but at 0.9 it is 27.54
-    (mirror) and 29.98 (periodic) against 27.5; at N = 7, theta = 0.75, periodic holds to 6.76 against 5.
-    Bolley & Crouzeix's Theorem 2 guarantees 1 / (2 (1 - theta)), a sufficient bound for every M-matrix.
+    On an infinite grid the step's interior diagonal entry is non-negative exactly when sqrt(1 + 4 theta alpha) <= 1
+    / (1 - theta), so the edge is (2 - theta) / (4 (1 - theta)^2): 3/2 for Crank-Nicolson, none for backward Euler. A
+    small grid holds longer, the more so as theta approaches 1. Bolley & Crouzeix's Theorem 2 guarantees 1 / (2 (1 -
+    theta)), a sufficient bound for every M-matrix.
     """
     if theta >= 1.0:
         return float("inf")
@@ -105,29 +86,14 @@ def solve_implicit_diffusion_1d(
     """
     dx = x_grid[1] - x_grid[0]
 
-    # Diffusion coefficient: alpha = D * dt/dx^2, D = sigma^2/2 (Issue #811, single source).
+    # alpha = D * dt/dx^2, D = sigma^2/2
     alpha = diffusion_from_volatility(volatility) * dt / dx**2
 
     if bc_type == "periodic":
         return _implicit_diffusion_periodic_1d(U_star, alpha, theta)
 
-    # --- Neumann BC (default) ---
-    #
-    # One owner since #2237: `utils.numerical.implicit_diffusion.neumann_cn_step`. This function
-    # and four others were producing the SAME operator -- measured by reconstructing each from its
-    # action on the standard basis, max|difference| 0.000e+00 against `FPSLSolver`'s inline version
-    # and 2.22e-16 against `adjoint.operators.build_diffusion_matrix_1d`. Each of the five carried
-    # its own comment justifying a choice the other four had also made without knowing.
-    #
-    # `mirror` since #2243. Until then this carried `half_wall` -- the wall #2145 had already
-    # removed from `operators.differential.laplacian` for conserving the wrong measure. Against an
-    # exact heat solution the wall goes EOC 0.73/0.87/0.94 -> 2.00/2.00/2.00 and the error at
-    # nx=161 drops 2.05e-03 -> 1.22e-06.
-    #
-    # A value function has no mass to conserve, so the trade #2145 weighed does not even arise
-    # here: the half wall was paying an order at the wall and buying nothing. The rate of the SL
-    # solve as a whole is still capped at 1 by the transport, so what this buys is the constant,
-    # not the order -- see #2243's PR for the measured MMS levels.
+    # Neumann: a mirrored wall, which is second order there. A value function has no mass to conserve, so the half-cell
+    # wall, first order, would buy nothing.
     return neumann_cn_step(U_star, dt, volatility, dx, treatment="mirror", theta=theta)
 
 
@@ -136,32 +102,20 @@ def _implicit_diffusion_periodic_1d(
     alpha: float,
     theta: float,
 ) -> np.ndarray:
-    """Theta-scheme diffusion with periodic BC using Sherman-Morrison.
-
-    The periodic Laplacian makes the system nearly tridiagonal plus rank-1
-    corner entries (A[0, N-1] and A[N-1, 0]). Sherman-Morrison converts
-    this to two tridiagonal solves.
+    """Theta-scheme diffusion on a periodic endpoint-inclusive grid.
 
     ``U_star`` lives on an endpoint-inclusive grid (``np.linspace(x_min, x_max, N)``), so its
     first and last entries are the SAME physical point and it carries ``N - 1`` distinct degrees
     of freedom. The solve therefore runs on ``U_star[:-1]`` and the duplicate is restored after.
 
-    Wrapping the full ``N`` instead -- taking ``U_star[N-1]`` as node 0's left neighbour -- makes
-    the stencil reach a neighbour at distance 0 rather than ``dx``. Measured against the analytic
-    periodic heat kernel ``exp(-D k^2 t) sin(k x)`` at ``N=21, sigma=0.3, dt=0.05``: max error
-    `1.19e-01` wrapping N against `6.14e-04` on ``N - 1`` DOFs, and the seam goes from `2.38e-01`
-    to exactly zero. The wrapped form still converges -- at **O(h) instead of O(h^2)**, measured
-    ratio 1.98 over N=21..1281 -- so the symptom is a lost order and a 200x constant, not
-    divergence (Issue #1820).
+    Wrapping all ``N`` instead would give node 0 a neighbour at distance 0 rather than ``dx``, and lose an order.
     """
     if len(U_star) < 3:
         raise ValueError(f"periodic implicit diffusion needs at least 3 nodes, got {len(U_star)}")
 
-    # The last entry is dropped as a duplicate, so REFUSE to run when it is not one. Discarding it
-    # silently deletes whatever it carried: a splatting FP step deposits mass into both coincident
-    # nodes, and on such an input this function returned all zeros for a field whose nodal sum was
-    # 1.0 (Issue #1820). Which identification is right is the caller's to decide -- a density folds
-    # by the mean, deposited mass would fold by a sum -- and this shared owner must not guess.
+    # The last entry is dropped as a repeat of the first, so a field where it is not one is refused: dropping it would
+    # delete what it carries. Which identification is right is the caller's to decide: a density folds by the mean, and
+    # deposited mass by a sum.
     gap = abs(float(U_star[0]) - float(U_star[-1]))
     scale = max(1.0, float(np.max(np.abs(U_star))))
     if gap > 1e-12 * scale:
@@ -181,58 +135,49 @@ def _implicit_diffusion_periodic_distinct(
     alpha: float,
     theta: float,
 ) -> np.ndarray:
-    """The Sherman-Morrison solve itself, on ``N`` genuinely distinct periodic DOFs.
+    """The same solve on ``N`` distinct periodic nodes, the last one's right neighbour being the first.
 
-    Split out from :func:`_implicit_diffusion_periodic_1d` so the grid convention (which node
-    duplicates which) lives in exactly one place, above, rather than inside the linear algebra.
+    The matrix is tridiagonal with two corner entries, which Sherman-Morrison turns into two tridiagonal solves.
     """
     N = len(U_star)
     off_rhs = (1.0 - theta) * alpha
     main_rhs = 1.0 - 2.0 * (1.0 - theta) * alpha
 
-    # RHS with periodic wrap
     b = np.zeros(N)
     b[0] = main_rhs * U_star[0] + off_rhs * (U_star[N - 1] + U_star[1])
     for i in range(1, N - 1):
         b[i] = main_rhs * U_star[i] + off_rhs * (U_star[i - 1] + U_star[i + 1])
     b[N - 1] = main_rhs * U_star[N - 1] + off_rhs * (U_star[N - 2] + U_star[0])
 
-    # LHS: tridiagonal with corner entries c = -theta*alpha
-    c = -theta * alpha  # corner value A[0,N-1] = A[N-1,0] = c
+    # The matrix: tridiagonal, with corner entries c
+    c = -theta * alpha  # A[0,N-1] = A[N-1,0] = c
     d = 1.0 + 2.0 * theta * alpha  # main diagonal
 
-    # Sherman-Morrison: A = T + u*v^T where
-    # T is tridiagonal (A with corners zeroed, diagonal adjusted)
-    # gamma chosen to keep T well-conditioned
+    # Sherman-Morrison: A = T + u*v^T, T tridiagonal; gamma keeps T well-conditioned
     gamma = -d
-    # Modified diagonal for T: T[0,0] = d - gamma, T[N-1,N-1] = d - c^2/gamma
     T_main = np.full(N, d)
     T_main[0] = d - gamma
     T_main[N - 1] = d - c * c / gamma
 
     T_off = np.full(N - 1, -theta * alpha)
 
-    # Build banded T
     ab = np.zeros((3, N))
     ab[0, 1:] = T_off
     ab[1, :] = T_main
     ab[2, :-1] = T_off
 
-    # u vector: u[0] = gamma, u[N-1] = c
     u_vec = np.zeros(N)
     u_vec[0] = gamma
     u_vec[N - 1] = c
 
-    # v vector: v[0] = 1, v[N-1] = c/gamma
     v_vec = np.zeros(N)
     v_vec[0] = 1.0
     v_vec[N - 1] = c / gamma
 
-    # Solve T*y = b and T*z = u
     y = solve_banded((1, 1), ab, b)
     z = solve_banded((1, 1), ab, u_vec)
 
-    # Sherman-Morrison formula: x = y - (v^T y)/(1 + v^T z) * z
+    # x = y - (v^T y)/(1 + v^T z) * z
     vTy = v_vec @ y
     vTz = v_vec @ z
     return y - (vTy / (1.0 + vTz)) * z
@@ -257,26 +202,25 @@ def adi_diffusion_step(
       stable)
     - For full tensor diffusion, cross-derivative terms are added explicitly
 
-    The per-direction Laplacians commute on a tensor grid (constant-coefficient,
-    separable), so for isotropic diffusion the split is exact up to the time truncation of the
-    implicit solve; each directional solve must carry the full dt (NOT dt/dimension,
-    which would apply only 1/dimension of the prescribed diffusion).
+    The per-direction Laplacians commute on a tensor grid (constant-coefficient, separable), so a diagonal diffusion
+    is split without an error of its own; each directional solve must carry the full dt (NOT dt/dimension, which would
+    apply only 1/dimension of the prescribed diffusion).
 
     For 2D with isotropic σ² (α = (σ²/2) dt / dx²):
         Sweep x: (I - θα L_x) u^{1/2} = (I + (1-θ)α L_x) u^{n}
         Sweep y: (I - θα L_y) u^{n+1} = (I + (1-θ)α L_y) u^{1/2}
 
-    For full tensor diffusion (σ_ij covariance, D_ij = σ_ij/2):
-        ADI handles diagonal terms implicitly, cross terms explicitly:
-        u^{n+1} = ADI_solve(u^n + dt * Σ_{i<j} σ_ij ∂²u/∂x_i∂x_j)
+    For a full tensor S, with C = S Sᵀ:
+    u^{n+1} = ADI_solve(u^n + dt * Σ_{i<j} C_ij ∂²u/∂x_i∂x_j)
 
     Args:
         U_star: Intermediate solution after advection step, shape (N1, N2, ..., Nd)
         dt: Time step size
-        volatility: SDE volatility σ (the diffusion is D = σ²/2) - scalar, 1D array (diagonal), or 2D array (full tensor)
+        volatility: SDE volatility σ (the diffusion is D = σ²/2) - scalar, 1D array (diagonal), or 2D array: the
+        symmetric positive semidefinite standard-deviation matrix S, and not the covariance
         spacing: Grid spacing in each dimension, shape (d,)
         grid_shape: Shape of the grid (N1, N2, ..., Nd)
-        bc_type: 'neumann' (default) or 'periodic', or one per axis (#1560, #1697)
+        bc_type: 'neumann' (default) or 'periodic', or one per axis
         theta: 0.5 Crank-Nicolson, 1 backward Euler (see ``DEFAULT_DIFFUSION_THETA``)
 
     Returns:
@@ -284,34 +228,21 @@ def adi_diffusion_step(
     """
     dimension = len(grid_shape)
 
-    # Parse sigma into tensor form
-    sigma_tensor = None  # Full tensor if non-diagonal
+    sigma_tensor = None  # the covariance of a full tensor
 
-    # Backend compatibility - NumPy array detection (Issue #543 acceptable)
-    # hasattr used to detect array vs scalar sigma parameter
     if isinstance(volatility, (int, float)):
-        # Isotropic: same sigma in all directions
         sigma_vec = np.full(dimension, float(volatility))
     elif hasattr(volatility, "ndim") and volatility.ndim == 1 and len(volatility) == dimension:  # Issue #543 acceptable
-        # Diagonal anisotropic: different sigma per direction
         sigma_vec = np.asarray(volatility)
     elif hasattr(volatility, "ndim") and volatility.ndim == 2:  # Issue #543 acceptable
-        # Full tensor diffusion. Convention (RFC #1596): the (d,d) sigma is the SYMMETRIC
-        # standard-deviation matrix S (the symmetric square root of the covariance), NOT the
-        # covariance itself and NOT a Cholesky factor. The diffusion is D = 1/2 S S^T = 1/2 C.
-        # Gate symmetry + PSD here as a consumer admissibility check (validate_symmetric_psd),
-        # then form the covariance C = S S^T = 2D by routing the square through the single-source
-        # converter diffusion_from_volatility (Issue #811) rather than re-deriving it locally --
-        # the local re-derivation was why #1079 (covariance, no-square) and #1548 (square,
-        # no-symmetry) diverged. Downstream is unchanged: the diagonal ADI reads
-        # alpha_d = 1/2 C_dd = D_dd, and apply_cross_diffusion_explicit reads C_ij = 2 D_ij.
+        # S is the symmetric standard-deviation matrix: neither the covariance nor a Cholesky factor. The converter
+        # gives D = 1/2 S S^T, so C = S S^T = 2D.
         S = np.asarray(volatility, dtype=float)
         validate_symmetric_psd(S, name="adi_diffusion_step sigma tensor")
         sigma_tensor = 2.0 * diffusion_from_volatility(S, kind="tensor")  # C = S S^T = 2D
-        sigma_vec = np.sqrt(np.diag(sigma_tensor))  # per-axis std-dev sqrt(C_dd); alpha_d = 1/2 C_dd = D_dd
+        sigma_vec = np.sqrt(np.diag(sigma_tensor))  # alpha_d = 1/2 C_dd = D_dd
     else:
-        # Issue #1286, 2026-06-11 survey: fail-fast — never silently default sigma.
-        # A wrong sigma type causes adi_diffusion_step to solve a different PDE.
+        # Another type is refused: a volatility guessed here would solve another equation
         sigma_type = type(volatility).__name__
         sigma_shape = getattr(volatility, "shape", "N/A")
         raise ValueError(
@@ -322,34 +253,25 @@ def adi_diffusion_step(
             f"Silently falling back to sigma=0.1 was removed (Issue #1286)."
         )
 
-    # Ensure U_star is shaped correctly
     if U_star.ndim == 1:
         U_shaped = U_star.reshape(grid_shape)
     else:
         U_shaped = U_star.copy()
 
-    # Handle cross-derivative terms explicitly (for full tensor)
     if sigma_tensor is not None:
         U_shaped = apply_cross_diffusion_explicit(U_shaped, sigma_tensor, dt, spacing)
 
-    # Sequential (Lie) dimensional splitting: solve the implicit 1D diffusion in
-    # each direction over the FULL dt. The per-direction Laplacians commute on a
-    # tensor grid (constant-coefficient, separable), so exp(dt L_x) exp(dt L_y) =
-    # exp(dt (L_x + L_y)) exactly — each directional solve MUST carry the full dt.
-    # Using dt/dimension here applied only 1/dimension of the prescribed diffusion
-    # (a 2x under-diffusion in 2D, 3x in 3D), silently wrong (no exception).
+    # Each directional solve carries the full dt: the per-direction Laplacians commute, so exp(dt L_x) exp(dt L_y) =
+    # exp(dt (L_x + L_y)), and dt/dimension would apply 1/dimension of the diffusion.
     U_current = U_shaped
 
     for d in range(dimension):
-        # Solve implicit diffusion in dimension d over the full dt.
-        # α_d = D_d * dt / dx_d², D_d = σ_d²/2 (Issue #811, single source).
+        # α_d = D_d * dt / dx_d², D_d = σ_d²/2
         dx_d = spacing[d]
         alpha_d = diffusion_from_volatility(sigma_vec[d]) * dt / dx_d**2
-        # Apply implicit solve along dimension d
         axis_bc = bc_type if isinstance(bc_type, str) else bc_type[d]
         U_current = solve_1d_diffusion_along_axis(U_current, d, alpha_d, theta, axis_bc)
 
-    # Return in original shape
     if U_star.ndim == 1:
         return U_current.ravel()
     else:
@@ -363,30 +285,18 @@ def apply_cross_diffusion_explicit(
     spacing: np.ndarray,
 ) -> np.ndarray:
     """
-    Apply cross-derivative diffusion terms explicitly.
+    Add the cross-derivative diffusion terms, explicitly.
 
-    ``sigma_tensor`` here is the covariance C = S S^T = 2D, formed by the caller from the
-    validated symmetric standard-deviation matrix S via the single-source converter
-    (RFC #1596); D = 1/2 C. For off-diagonal entries C_ij, the diagonal ADI step handles
-    D_d = C[d,d]/2 for each direction d. The full operator expanded by symmetry is:
+    With C = S Sᵀ = 2D the operator is
 
-        sum_{i,j} D_ij d^2u/dx_i dx_j
-        = sum_i (sigma_tensor[i,i]/2) d^2u/dx_i^2
-          + 2 * sum_{i<j} (sigma_tensor[i,j]/2) d^2u/dx_i dx_j
-        = (diagonal, handled by ADI)
-          + sum_{i<j} sigma_tensor[i,j] * d^2u/dx_i dx_j
+        sum_{i,j} D_ij d^2u/dx_i dx_j = sum_i (C_ii/2) d^2u/dx_i^2 + sum_{i<j} C_ij d^2u/dx_i dx_j
 
-    So the explicit correction adds dt * sigma_tensor[i,j] * d^2u/dx_i dx_j per
-    off-diagonal pair (i<j). The factor of 2 from the symmetry expansion already
-    cancels the 1/2 from D_ij = sigma_tensor[i,j]/2; no extra factor of 2 here.
-    Issue #1261 fix, 2026-06-10 audit.
-
-    Uses central differences for mixed partial derivatives:
-        d^2u/dx_i dx_j ~= (u_{+i,+j} - u_{+i,-j} - u_{-i,+j} + u_{-i,-j}) / (4*dx_i*dx_j)
+    whose first sum is the axis sweeps' and whose second is added here, as dt * C_ij * d^2u/dx_i dx_j per pair i < j.
+    The symmetry's factor 2 cancels the 1/2 in D_ij.
 
     Args:
         U: Solution array, shape (N1, N2, ..., Nd)
-        sigma_tensor: Covariance C = S S^T = 2D, shape (d, d), from the validated std-dev matrix S. D_ij = C[i,j]/2.
+        sigma_tensor: The covariance C, shape (d, d)
         dt: Time step size
         spacing: Grid spacing in each dimension
 
@@ -398,10 +308,6 @@ def apply_cross_diffusion_explicit(
 
     for i in range(d):
         for j in range(i + 1, d):
-            # Off-diagonal covariance entry; D_ij = sigma_ij/2.
-            # The full-operator symmetry expansion gives coefficient sigma_ij per (i<j) pair
-            # (the factor-of-2 from symmetry and the 1/2 in D_ij cancel exactly).
-            # Issue #1261 fix, 2026-06-10 audit: was erroneously 2.0 * sigma_ij.
             sigma_ij = sigma_tensor[i, j]
             if abs(sigma_ij) < 1e-14:
                 continue
@@ -409,10 +315,8 @@ def apply_cross_diffusion_explicit(
             dx_i = spacing[i]
             dx_j = spacing[j]
 
-            # Compute mixed partial derivative using central differences
             mixed_deriv = compute_mixed_derivative(U, i, j, dx_i, dx_j)
 
-            # Add explicit contribution: dt * sigma_ij * d^2u/dx_i dx_j
             U_new += dt * sigma_ij * mixed_deriv
 
     return U_new
@@ -426,12 +330,11 @@ def compute_mixed_derivative(
     dx_j: float,
 ) -> np.ndarray:
     """
-    Compute mixed partial derivative ∂²u/∂x_i∂x_j using vectorized central differences.
-
-    Uses the formula:
+    Mixed partial derivative ∂²u/∂x_i∂x_j, by central differences:
         ∂²u/∂x_i∂x_j ≈ (u_{+i,+j} - u_{+i,-j} - u_{-i,+j} + u_{-i,-j}) / (4*dx_i*dx_j)
 
-    Boundaries are set to zero (Neumann-compatible).
+    It is zero at the first and last node of either axis: the value a no-flux wall gives where the normal derivative
+    vanishes all along it, and not a periodic axis's (#2504).
 
     Args:
         U: Solution array
@@ -444,33 +347,30 @@ def compute_mixed_derivative(
     ndim = U.ndim
     result = np.zeros_like(U)
 
-    # Build slicers for the four corner points
-    # Interior region: 1:-1 in both axis_i and axis_j directions
     interior_slice = [slice(None)] * ndim
     interior_slice[axis_i] = slice(1, -1)
     interior_slice[axis_j] = slice(1, -1)
 
-    # u_{+i, +j}: shift +1 in axis_i, +1 in axis_j
+    # u_{+i, +j}
     slice_pp = [slice(None)] * ndim
     slice_pp[axis_i] = slice(2, None)
     slice_pp[axis_j] = slice(2, None)
 
-    # u_{+i, -j}: shift +1 in axis_i, -1 in axis_j
+    # u_{+i, -j}
     slice_pm = [slice(None)] * ndim
     slice_pm[axis_i] = slice(2, None)
     slice_pm[axis_j] = slice(None, -2)
 
-    # u_{-i, +j}: shift -1 in axis_i, +1 in axis_j
+    # u_{-i, +j}
     slice_mp = [slice(None)] * ndim
     slice_mp[axis_i] = slice(None, -2)
     slice_mp[axis_j] = slice(2, None)
 
-    # u_{-i, -j}: shift -1 in axis_i, -1 in axis_j
+    # u_{-i, -j}
     slice_mm = [slice(None)] * ndim
     slice_mm[axis_i] = slice(None, -2)
     slice_mm[axis_j] = slice(None, -2)
 
-    # Compute mixed derivative for interior points (vectorized)
     result[tuple(interior_slice)] = (
         U[tuple(slice_pp)] - U[tuple(slice_pm)] - U[tuple(slice_mp)] + U[tuple(slice_mm)]
     ) / (4.0 * dx_i * dx_j)
@@ -486,15 +386,10 @@ def solve_1d_diffusion_along_axis(
     bc_type: str = "neumann",
 ) -> np.ndarray:
     """
-    Solve 1D implicit diffusion along a specific axis using vectorized Thomas algorithm.
-
-    For each line along the axis, solve:
+    Implicit diffusion along one axis. For each line along it, solve:
         (I - theta*alpha*L) u_new = (I + (1-theta)*alpha*L) u_old
 
     where L is the 1D Laplacian operator.
-
-    This implementation is fully vectorized - all lines are solved simultaneously
-    using batched tridiagonal solves, avoiding Python loops.
 
     Args:
         U: Solution array, shape (N1, N2, ..., Nd)
@@ -504,25 +399,17 @@ def solve_1d_diffusion_along_axis(
         bc_type: 'neumann' (default) or 'periodic'
 
     Returns:
-        Updated solution array (in-place modification avoided)
+        Updated solution array; ``U`` is not changed
     """
-    # Move target axis to last position for easier vectorization
     U_transposed = np.moveaxis(U, axis, -1)
     original_shape = U_transposed.shape
     n_lines = int(np.prod(original_shape[:-1]))
 
-    # Reshape to (n_lines, N_axis) for batched solve
     U_2d = U_transposed.reshape(n_lines, U.shape[axis])
 
     if bc_type == "periodic":
-        # Same grid convention as the 1D path (Issue #1820): the grid is endpoint-inclusive, so
-        # the first and last entry along this axis are one physical point and the axis carries
-        # N - 1 distinct degrees of freedom. Solving over all N wraps node 0 onto a neighbour at
-        # distance 0 instead of dx -- a different operator. Measured on the 2D analytic kernel
-        # exp(-D(kx^2+ky^2)t): max error 1.09e-01 at N=21 wrapping N, with seams of 2.18e-01.
-        #
-        # As in 1D, the duplicate is dropped, so refuse an input where it is not one rather than
-        # deleting whatever it carried. The caller identifies the endpoints per its own semantics.
+        # The grid is endpoint-inclusive, as on the 1D path: the last entry along this axis repeats the first, so it is
+        # dropped, and refused where it is not a repeat. The caller identifies the two.
         if U_2d.shape[1] < 3:
             raise ValueError(f"periodic diffusion needs at least 3 nodes on axis {axis}, got {U_2d.shape[1]}")
         gap = float(np.max(np.abs(U_2d[:, 0] - U_2d[:, -1])))
@@ -539,27 +426,17 @@ def solve_1d_diffusion_along_axis(
 
     N_axis = U.shape[axis]
 
-    # Coefficients come from the one owner (#2237). This sweep and four other implementations were
-    # each deriving them, and agreed on every number except the wall row -- which is why the wall is
-    # the only thing `treatment` selects there. `mirror` since #2243, matching the 1D path above.
-    #
-    # The two must not diverge, and the reason is the CALLER, not this module: `adi_diffusion_step`
-    # below sweeps every axis through here unconditionally and never reaches
-    # `solve_implicit_diffusion_1d`, while `HJBSemiLagrangianSolver._adi_diffusion_step`
-    # routes d == 1 to that routine and d >= 2 to this one. So one solver reaches both walls
-    # depending only on the dimension of the problem it was handed.
+    # The wall is the 1D path's: HJBSemiLagrangianSolver takes that path for d = 1 and this one for d >= 2.
     st = neumann_cn_stencil(alpha, treatment="mirror", theta=theta)
 
-    # Build RHS vectorized: b = (I + (1-theta)*alpha*L) * u, shape (n_lines, N_axis)
+    # b = (I + (1-theta)*alpha*L) * u, shape (n_lines, N_axis)
     b = np.zeros_like(U_2d)
     b[:, 1:-1] = st.explicit_main * U_2d[:, 1:-1] + st.explicit_off * (U_2d[:, :-2] + U_2d[:, 2:])
     b[:, 0] = st.explicit_wall_main * U_2d[:, 0] + st.explicit_wall_off * U_2d[:, 1]
     b[:, -1] = st.explicit_wall_main * U_2d[:, -1] + st.explicit_wall_off * U_2d[:, -2]
 
-    # Solve tridiagonal systems using vectorized Thomas algorithm
     U_new_2d = thomas_solve_batched(st, b, N_axis, bc_type)
 
-    # Reshape back and move axis to original position
     U_new_transposed = U_new_2d.reshape(original_shape)
     return np.moveaxis(U_new_transposed, -1, axis)
 
@@ -571,15 +448,9 @@ def thomas_solve_batched(
     bc_type: str = "neumann",
 ) -> np.ndarray:
     """
-    Vectorized Thomas algorithm for batched tridiagonal solves.
+    Solve A x = b for each row of b, with one tridiagonal matrix A for all (Thomas algorithm).
 
-    Solves multiple independent tridiagonal systems simultaneously:
-        A @ x = b for each row of b
-
-    where A is the same tridiagonal matrix for all systems.
-
-    For periodic BC, uses Sherman-Morrison to convert the circulant system
-    into two tridiagonal solves.
+    For periodic BC the matrix is circulant, over distinct nodes, and solved through Sherman-Morrison.
 
     Args:
         st: The theta-scheme stencil from `neumann_cn_stencil` -- interior and wall coefficients
@@ -595,10 +466,8 @@ def thomas_solve_batched(
 
     n_lines = b.shape[0]
 
-    # Build full diagonal arrays with boundary modifications
     main_diag = np.full(N, st.implicit_main)
-    # The wall rows, and the only place the treatment acts. `st` decides which; the assembly here
-    # is the same either way, which is what let #2237's census reconstruct it from the basis.
+    # The wall rows
     main_diag[0] = st.implicit_wall_main
     main_diag[-1] = st.implicit_wall_main
 
@@ -607,26 +476,22 @@ def thomas_solve_batched(
     upper_diag[0] = st.implicit_wall_off
     lower_diag[-1] = st.implicit_wall_off
 
-    # Forward elimination (vectorized over all lines)
-    # c' and d' arrays
+    # Forward elimination, over all lines at once
     c_prime = np.zeros(N - 1)
     d_prime = np.zeros((n_lines, N))
 
-    # First element
     c_prime[0] = upper_diag[0] / main_diag[0]
     d_prime[:, 0] = b[:, 0] / main_diag[0]
 
-    # Forward sweep
     for i in range(1, N - 1):
         denom = main_diag[i] - lower_diag[i - 1] * c_prime[i - 1]
         c_prime[i] = upper_diag[i] / denom
         d_prime[:, i] = (b[:, i] - lower_diag[i - 1] * d_prime[:, i - 1]) / denom
 
-    # Last element
     denom = main_diag[N - 1] - lower_diag[N - 2] * c_prime[N - 2]
     d_prime[:, N - 1] = (b[:, N - 1] - lower_diag[N - 2] * d_prime[:, N - 2]) / denom
 
-    # Back substitution (vectorized)
+    # Back substitution
     x = np.zeros_like(b)
     x[:, N - 1] = d_prime[:, N - 1]
 
@@ -641,11 +506,8 @@ def _solve_periodic_lines(
     theta: float,
     alpha: float,
 ) -> np.ndarray:
-    """The theta-scheme along the last axis of ``U_lines``, over genuinely distinct periodic DOFs.
-
-    The nD twin of :func:`_implicit_diffusion_periodic_distinct`: every entry here is its own degree
-    of freedom and the wrap between the first and last is real, because the caller has already
-    removed the duplicated endpoint (Issue #1820).
+    """The theta-scheme along the last axis of ``U_lines``, over distinct periodic nodes: the caller has dropped the
+    repeated endpoint. The nD twin of :func:`_implicit_diffusion_periodic_distinct`.
     """
     main_coef = 1.0 + 2.0 * theta * alpha
     off_coef = -theta * alpha
@@ -668,21 +530,18 @@ def _thomas_solve_batched_periodic(
 ) -> np.ndarray:
     """Batched Sherman-Morrison solve for periodic tridiagonal systems.
 
-    The periodic system A = T + u*v^T where T is tridiagonal with modified
-    corners and u, v encode the wrap-around entries.
+    A = T + u*v^T, with T tridiagonal.
     """
-    c = off_coef  # corner entry A[0,N-1] = A[N-1,0]
-    d = main_coef  # main diagonal (uniform for periodic)
+    c = off_coef  # A[0,N-1] = A[N-1,0]
+    d = main_coef
     gamma = -d
 
-    # Modified tridiagonal T
     T_main = np.full(N, d)
     T_main[0] = d - gamma
     T_main[N - 1] = d - c * c / gamma
     T_upper = np.full(N - 1, off_coef)
     T_lower = np.full(N - 1, off_coef)
 
-    # u and v vectors for Sherman-Morrison
     u_vec = np.zeros(N)
     u_vec[0] = gamma
     u_vec[N - 1] = c
@@ -690,16 +549,15 @@ def _thomas_solve_batched_periodic(
     v_vec[0] = 1.0
     v_vec[N - 1] = c / gamma
 
-    # Solve T*y = b (batched) and T*z = u (single)
     y = _thomas_forward_back(T_main, T_upper, T_lower, b, N)
 
     u_2d = u_vec.reshape(1, N)
     z_2d = _thomas_forward_back(T_main, T_upper, T_lower, u_2d, N)
     z = z_2d[0]
 
-    # Sherman-Morrison: x = y - (v^T y)/(1 + v^T z) * z
+    # x = y - (v^T y)/(1 + v^T z) * z
     vTz = v_vec @ z
-    vTy = y @ v_vec  # shape (n_lines,)
+    vTy = y @ v_vec
     factor = vTy / (1.0 + vTz)
     return y - factor[:, np.newaxis] * z[np.newaxis, :]
 

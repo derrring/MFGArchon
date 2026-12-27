@@ -4,9 +4,6 @@ Grid-Collocation Mapping Component for GFDM Solvers.
 This component provides bidirectional mapping between:
 - Regular grid representation (for visualization, coupling with FDM solvers)
 - Collocation point representation (for GFDM computation)
-
-Extracted from GFDMInterpolationMixin as part of Issue #545 (mixin refactoring).
-Uses composition pattern instead of inheritance for better testability and reusability.
 """
 
 from __future__ import annotations
@@ -20,22 +17,14 @@ class GridCollocationMapper:
     """
     Handles grid-to-collocation and collocation-to-grid interpolation for GFDM.
 
-    This component enables seamless conversion between:
-    - Regular grid representation (structured, for output/visualization)
-    - Collocation point representation (unstructured, for GFDM computation)
-
-    Grid → Collocation: Uses scipy RegularGridInterpolator for smooth mapping
-    Collocation → Grid: Uses Delaunay triangulation with barycentric interpolation
+    - Grid → Collocation: multilinear, scipy's RegularGridInterpolator
+    - Collocation → Grid: linear on the Delaunay triangulation of the collocation points (on the sorted points in 1D),
+    and the nearest point's value outside their convex hull
 
     Both directions work on the grid's axes, its node coordinates per dimension. Given only bounds, the axes are
-    uniform, ``np.linspace(lo, hi, n)``, which is a uniform grid's own; a graded grid passes its axes (#2756).
+    uniform, ``np.linspace(lo, hi, n)``, which is a uniform grid's own; a graded grid passes its axes.
 
-    The collocation-to-grid direction uses a pre-computed sparse interpolation
-    matrix for efficiency (O(n*m) vs O(n^3) for repeated mappings).
-
-    Composition Pattern (Issue #545):
-        This component is injected into HJBGFDMSolver instead of using mixin inheritance.
-        Benefits: Testable independently, reusable for FDM/FEM solvers, clear dependencies.
+    The collocation-to-grid direction builds its sparse interpolation matrix once, on first use.
 
     Parameters
     ----------
@@ -64,7 +53,7 @@ class GridCollocationMapper:
     _interp_matrix : scipy.sparse matrix | None
         Cached sparse interpolation matrix (collocation → grid)
     _coll_tree : scipy.spatial.cKDTree | None
-        KDTree for nearest neighbor fallback
+        KDTree for the grid nodes outside the convex hull
 
     Examples
     --------
@@ -117,15 +106,15 @@ class GridCollocationMapper:
         # A singleton axis carries no interpolation: e.g. (21, 1) is read as a 1D grid of 21 nodes.
         self._active = [k for k, axis in enumerate(self.grid_axes) if axis.size > 1] or [0]
 
-        # Cached interpolation matrix (built lazily on first use)
+        # Built on first use
         self._interp_matrix = None
-        self._coll_tree = None  # KDTree for nearest neighbor fallback
+        self._coll_tree = None
 
     def map_grid_to_collocation(self, u_grid: np.ndarray) -> np.ndarray:
         """
         Map values from regular grid to collocation points using interpolation.
 
-        Uses scipy RegularGridInterpolator via particle interpolation utilities, on the grid's axes.
+        Multilinear, on the grid's axes.
 
         Parameters
         ----------
@@ -149,9 +138,7 @@ class GridCollocationMapper:
 
     def map_collocation_to_grid(self, u_collocation: np.ndarray) -> np.ndarray:
         """
-        Map values from collocation points to regular grid using cached interpolation.
-
-        Uses pre-computed interpolation matrix for efficiency (O(n*m) vs O(n^3)).
+        Map values from collocation points to regular grid by the interpolation matrix, built on the first call.
 
         Parameters
         ----------
@@ -163,7 +150,6 @@ class GridCollocationMapper:
         np.ndarray
             Values on regular grid, flattened to 1D
         """
-        # Build interpolation matrix on first use (lazy initialization)
         if self._interp_matrix is None:
             self._build_interpolation_matrix()
 
@@ -209,12 +195,10 @@ class GridCollocationMapper:
         Nt = U_collocation.shape[0]
         n_spatial_points = int(np.prod(self.grid_shape))
 
-        # Map each timestep
         U_grid_flat = np.zeros((Nt, n_spatial_points))
         for n in range(Nt):
             U_grid_flat[n, :] = self.map_collocation_to_grid(U_collocation[n, :])
 
-        # Reshape to original spatial dimensions
         output_shape = (Nt, *self.grid_shape)
         return U_grid_flat.reshape(output_shape)
 
@@ -222,8 +206,7 @@ class GridCollocationMapper:
         """
         Pre-compute sparse interpolation matrix for collocation → grid mapping.
 
-        Uses scipy LinearNDInterpolator with barycentric weights for efficiency.
-        The matrix is sparse due to triangulation locality.
+        One row per grid node, with at most dimension + 1 entries.
 
         For 1D: Uses linear interpolation between sorted collocation points
         For 2D+: Uses Delaunay triangulation with barycentric coordinates
@@ -240,40 +223,32 @@ class GridCollocationMapper:
         n_grid = grid_points.shape[0]
         n_coll = self.n_points
 
-        # Build interpolation matrix using Delaunay triangulation
-        # Each grid point is expressed as weighted sum of collocation points
         try:
-            # Special handling for 1D: Delaunay doesn't work for 1D points
+            # Delaunay does not take 1D points
             if ndim == 1:
-                # For 1D, use linear interpolation weights
                 from scipy.sparse import lil_matrix
 
                 interp_matrix = lil_matrix((n_grid, n_coll))
 
-                # Sort collocation points for 1D interpolation
                 coll_x = coll[:, 0]
                 sort_idx = np.argsort(coll_x)
                 coll_x_sorted = coll_x[sort_idx]
                 grid_x = grid_points[:, 0]
 
-                # For each grid point, find surrounding collocation points and compute weights
                 for i, x in enumerate(grid_x):
-                    # Find where x would be inserted to maintain sorted order
                     idx_right = np.searchsorted(coll_x_sorted, x)
 
                     if idx_right == 0:
-                        # x is before all collocation points - use nearest
+                        # before all collocation points: the nearest
                         interp_matrix[i, sort_idx[0]] = 1.0
                     elif idx_right == n_coll:
-                        # x is after all collocation points - use nearest
+                        # after all collocation points: the nearest
                         interp_matrix[i, sort_idx[-1]] = 1.0
                     else:
-                        # x is between two collocation points - use linear interpolation
                         idx_left = idx_right - 1
                         x_left = coll_x_sorted[idx_left]
                         x_right = coll_x_sorted[idx_right]
 
-                        # Linear interpolation weights
                         weight_right = (x - x_left) / (x_right - x_left)
                         weight_left = 1.0 - weight_right
 
@@ -282,25 +257,23 @@ class GridCollocationMapper:
 
                 self._interp_matrix = interp_matrix.tocsr()
             else:
-                # For 2D+, use Delaunay triangulation
                 tri = Delaunay(coll)
                 simplex_indices = tri.find_simplex(grid_points)
 
-                # Build sparse matrix
                 from scipy.sparse import lil_matrix
 
                 interp_matrix = lil_matrix((n_grid, n_coll))
 
                 for i, (pt, simplex_idx) in enumerate(zip(grid_points, simplex_indices, strict=True)):
                     if simplex_idx >= 0:
-                        # Point inside triangulation - use barycentric coords
+                        # Inside the triangulation: barycentric coordinates
                         simplex = tri.simplices[simplex_idx]
                         b = tri.transform[simplex_idx, :ndim].dot(pt - tri.transform[simplex_idx, ndim])
                         bary = np.append(b, 1 - b.sum())
                         for j, weight in zip(simplex, bary, strict=True):
                             interp_matrix[i, j] = weight
                     else:
-                        # Point outside - use nearest neighbor
+                        # Outside: the nearest point
                         from scipy.spatial import cKDTree
 
                         if self._coll_tree is None:

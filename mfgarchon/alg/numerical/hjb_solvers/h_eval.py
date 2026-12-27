@@ -1,16 +1,9 @@
-"""Single-source batch Hamiltonian evaluation for HJB solvers (re-scope of Issue #1071).
+"""The Hamiltonian's value and gradient over a batch of points, and the implicit HJB residual and Newton matrix built
+from them.
 
-The Hamiltonian *value* and its *gradient* are already single-source (``HamiltonianBase``
-in ``core/hamiltonian.py``, reached via ``problem.hamiltonian_class``). What was duplicated
-is the per-solver *evaluation glue* -- every HJB solver inlined the same
-``np.asarray(H_class(t=t, x=x, p=p, m=m), dtype=float)`` batch call. This module is the one home
-for that call, so a future change to the batch contract (dtype, shape handling, NaN policy)
-happens in exactly one place.
-
-These are byte-identical extractions of the inline expressions they replace: the callers
-still own their own ``.ravel()`` / reshape / sign conventions (e.g. ``alpha* = -dp``) and the
-discrete operators (gradient, Laplacian) they feed in. This is Layer A of #1071; the
-residual/Jacobian *assembly* harness is Layer B.
+``H`` and ``∂H/∂p`` are the Hamiltonian's own ``evaluate_H`` and ``evaluate_dp``. The solvers call them here, so
+the state they are handed is built in one place. The callers keep their own reshapes and signs (``α* = -∂H/∂p``)
+and their own discrete gradient and Laplacian.
 """
 
 from __future__ import annotations
@@ -24,12 +17,8 @@ from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 
 def _diffusion_coeff(volatility: float | NDArray) -> float | NDArray:
-    """Diffusion ``D = sigma^2/2`` for the assembly helpers (Issue #1071 phase 7).
-
-    A scalar ``sigma`` keeps the exact prior call ``diffusion_from_volatility(sigma)``
-    (``kind`` is ignored for a scalar, so this is bit-identical). A per-node ``sigma``
-    field (e.g. the GFDM Local-Lax-Friedrichs ``sigma_eff`` array, Issue #1059) is
-    isotropic-per-point, so it requires ``kind="field"`` -> ``D = sigma**2/2`` elementwise.
+    """The diffusion ``D = σ²/2``: a number for a scalar volatility, and one value per node for an array, which is
+    read as an isotropic field.
     """
     if np.ndim(volatility) == 0:
         return diffusion_from_volatility(volatility)
@@ -46,25 +35,13 @@ if TYPE_CHECKING:
 def eval_H_batch(
     H_class: HamiltonianBase, x: NDArray | tuple[Any, ...], m: float | NDArray, p: NDArray, t: float
 ) -> NDArray:
-    """Evaluate the Hamiltonian value ``H(t, x, p, m)`` over a batch of points.
-
-    Thin shim over the single-source primitive ``H_class.evaluate_H`` (Issue #1071):
-    this is no longer a parallel implementation, it delegates to the method on the
-    Hamiltonian so the batch contract has exactly one home. Byte-identical to the
-    inline ``np.asarray(H_class(t=t, x=x, p=p, m=m), dtype=float)`` it replaced; callers
-    ``.ravel()`` / reshape as their assembly needs.
-    """
+    """``H(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_H``."""
     return H_class.evaluate_H(HEvalState(x=x, p=p, m=m, t=t))
 
 
 def eval_dH_dp_batch(H_class: HamiltonianBase, x: NDArray, m: NDArray, p: NDArray, t: float) -> NDArray:
-    """Evaluate the Hamiltonian gradient ``∂H/∂p(t, x, p, m)`` over a batch of points.
-
-    Thin shim over the single-source primitive ``H_class.evaluate_dp`` (Issue #1071);
-    delegates to the method on the Hamiltonian rather than re-implementing the batch
-    call. Callers keep their own sign convention (the FP drift is ``alpha* = -∂H/∂p``,
-    so several callers negate the result). Byte-identical to the inline
-    ``np.asarray(H_class.dp(t=t, x=x, p=p, m=m), dtype=float)``.
+    """``∂H/∂p(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_dp``. The optimal control is its
+    negative, ``α* = -∂H/∂p``, and a caller that wants the control negates it.
     """
     return H_class.evaluate_dp(HEvalState(x=x, p=p, m=m, t=t))
 
@@ -81,22 +58,16 @@ def assemble_hjb_residual(
     u_t: NDArray,
     additive_source: NDArray | None = None,
 ) -> NDArray:
-    r"""Assemble the implicit-backward-Euler HJB residual (Layer B of #1071).
+    r"""The residual of the implicit backward Euler step: ``-u_t + H + additive_source - D Δu``, with ``D = σ²/2``.
 
-    Returns ``-u_t + H(+additive_source) - D·lap_u``. **The sign is opposite to the
-    package-wide** ``source_term`` **contract**, which `base_hjb` states as
-    ``F(u) = (u-u_next)/dt + H - S``: a caller holding an MMS source ``S`` must pass
-    ``-S`` here. GFDM does that conversion once, in ``_source_at``. The name says
-    *additive*, not *source*, for exactly that reason. ``D = σ²/2`` throughout, so the
-    diffusion-term convention (Issue #1073/#811) lives in one place. The caller supplies its own discrete
-    operators (gradient ``p``, Laplacian ``lap_u``) and the time-derivative
-    ``u_t = (u^{n+1}-u^n)/dt``; it owns its own framing -- this is the implicit residual
-    ``-u_t + H - D·lap``, NOT the WENO explicit-RHS framing ``-H + D·Δu``.
+    The caller supplies its own discrete gradient ``p``, Laplacian ``lap_u`` and time difference
+    ``u_t = (u^{n+1} - u^n)/dt``.
 
-    ``sigma`` may be a scalar (bit-identical to the prior scalar call) OR a per-node field array
-    (Issue #1071 phase 7: e.g. the GFDM Local-Lax-Friedrichs ``sigma_eff``, Issue #1059), in which
-    case ``D = σ_i²/2`` elementwise and ``D·lap_u`` is the per-node product -- byte-identical to the
-    inline ``diffusion_from_volatility(sigma_eff, kind="field") * lap_u`` LLF expression it replaces.
+    **The sign of** ``additive_source`` **is opposite to that of the solvers'** ``source_term``, which enters as
+    ``(u - u_next)/dt + H - S``: a caller that holds such an ``S`` passes ``-S`` here.
+
+    ``volatility`` is a scalar, or an array with one value per node, for which ``D`` multiplies ``lap_u`` node by
+    node.
     """
     H = eval_H_batch(H_class, x, m, p, t)
     if additive_source is not None:
@@ -116,17 +87,13 @@ def assemble_hjb_jacobian_diag(
     D_grad: list,
     D_lap: spmatrix,
 ) -> spmatrix:
-    r"""Assemble the sparse HJB Newton Jacobian for the implicit residual (Layer B of #1071).
+    r"""The Newton matrix of `assemble_hjb_residual`: ``I/dt + Σ_d diag(∂H/∂p_d) D_grad[d] - D D_lap``, with
+    ``D = σ²/2``.
 
-    Returns ``(1/dt)I + Σ_d diag(∂H/∂p_d) @ D_grad[d] - D·D_lap`` with ``D = σ²/2``. ``D_grad``
-    (per-dimension first-derivative matrices) and ``D_lap`` (Laplacian matrix) are the caller's
-    discrete operators -- scattered GFDM stencils, structured FDM matrices, etc.
+    ``D_grad`` (one first-derivative matrix per dimension) and ``D_lap`` are the caller's discrete operators.
 
-    ``sigma`` may be a scalar (bit-identical to the prior ``D * D_lap`` scalar scaling) OR a per-node
-    field array (Issue #1071 phase 7: GFDM Local-Lax-Friedrichs ``sigma_eff``, Issue #1059). For an
-    array the diffusion term must ROW-SCALE the Laplacian: ``diags(D) @ D_lap`` -- NOT ``D * D_lap``,
-    which for an array left operand does not row-scale a sparse matrix. Byte-identical to the inline
-    ``jacobian - diags(diffusion_from_volatility(sigma_eff, kind="field")) @ D_lap`` it replaces.
+    ``volatility`` is a scalar, or an array with one value per node. An array scales the rows of ``D_lap``, which
+    takes ``diags(D) @ D_lap``: ``D * D_lap`` does not scale the rows of a sparse matrix.
     """
     from scipy.sparse import diags, eye
 

@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
 """
-Semi-Lagrangian HJB Solver for Mean Field Games
+Semi-Lagrangian solver for the HJB equation of a mean field game.
 
-This module implements a semi-Lagrangian method for solving the Hamilton-Jacobi-Bellman
-equation in MFG problems. The method follows characteristics backward in time and uses
-interpolation to compute values at departure points.
+It solves, backward from u(T, x) = g(x),
 
-The HJB equation solved is:
-    -∂u/∂t + H(x, ∇u, m) - σ²/2 Δu = 0    in [0,T) × Ω
-    u(T, x) = g(x)                         at t = T
+    -∂u/∂t + H(x, ∇u, m) - σ²/2 Δu = 0    in [0, T) × Ω.
 
-equivalently ∂u/∂t = H(x, ∇u, m) - σ²/2 Δu (cost-to-go convention; u flows backward
-in time from terminal data g). The semi-Lagrangian scheme discretizes this as:
-    (u^n - û^{n+1}) / (-Δt) + H(x, ∇û^{n+1}, m^{n+1}) - σ²/2 Δû^{n+1} = 0
-    u^n = û^{n+1} - Δt · H(x, ∇û^{n+1}, m^{n+1}) + ... (diffusion handled by chosen method)
+The default step from t_{n+1} to t_n splits the equation. The advection step takes p = ∇u^{n+1}(x) and m = m^{n+1}(x)
+and computes
 
-where û^{n+1} is the value of u^{n+1} at the characteristic departure point.
+    u*(x) = u^{n+1}(x - Δt ∂_pH) + Δt (p·∂_pH - H),
+
+with u^{n+1} interpolated at the foot x - Δt ∂_pH, and an implicit diffusion step takes u* to u^n.
+``diffusion_method`` selects other steps, and a non-smooth Hamiltonian takes its own.
 """
 
 from __future__ import annotations
@@ -86,9 +83,9 @@ logger = get_logger(__name__)
 def _constant_volatility(problem: Any) -> float | np.ndarray:
     """The problem's volatility as this solver consumes it: a scalar, or a constant (d, d) tensor.
 
-    A constant tensor is what the ADI step discretises, cross term included (#2198); the one route
-    to it is ``MFGProblem(volatility=S, volatility_kind="tensor")``. A per-point field, a spatially
-    varying tensor or a callable is refused: every site here reads one constant value.
+    A constant tensor is what the ADI step discretises, cross term included; the one route to it is
+    ``MFGProblem(volatility=S, volatility_kind="tensor")``. A per-point field, a spatially varying tensor or a
+    callable is refused: every site here reads one constant value.
     """
     volatility = problem.volatility
     if isinstance(volatility, (int, float)):
@@ -117,7 +114,7 @@ except ImportError:
 
 
 def _axis_operations(bc, dimension: int, geometry=None) -> tuple[str, ...]:
-    """The fold's geometric operation on each axis, read face by face (#1560).
+    """The fold's geometric operation on each axis, read face by face.
 
     Through :func:`per_axis_operations`, which refuses an axis whose two faces disagree; a different
     operation on each axis, such as no-flux walls in x and periodic in y, is honoured axis by axis.
@@ -128,52 +125,33 @@ def _axis_operations(bc, dimension: int, geometry=None) -> tuple[str, ...]:
 
 class HJBSemiLagrangianSolver(BaseHJBSolver):
     """
-    Semi-Lagrangian method for solving Hamilton-Jacobi-Bellman equations.
+    Semi-Lagrangian solver for the HJB equation, in any dimension.
 
-    The semi-Lagrangian method discretizes the HJB equation by following
-    characteristics backward in time and interpolating values at departure points.
-    This approach is particularly stable for convection-dominated problems.
+    A step evaluates u^{n+1} at the foot of each node's characteristic, by interpolation, and adds the running cost.
+    It is first order in time (#3199). The default step takes its foot from the gradient of u^{n+1} at the node, so it
+    is explicit in the control and not monotone in general, even with linear interpolation; a step whose foot crosses
+    more than max(1, cfl_target) cells is cut into sub-steps.
 
-    Key features:
-    - Stable for large time steps
-    - Handles discontinuous solutions well
-    - Natural upwind discretization
-    - Monotone and conservative
-
-    Dimension support:
-    - 1D: Full support (production-ready)
-    - nD (2D/3D/4D+): Full support (2025-11-02)
-      - Interpolation: RegularGridInterpolator (complete)
-      - Diffusion: nD Laplacian (complete)
-      - Characteristic tracing: Vector form (complete)
-      - Optimal control: Vector optimization (complete)
-
-    Geometry:
-        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
+    What it solves on:
+    - a `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other geometry is refused at construction. On
+      a periodic axis the last node repeats the first.
+    - no-flux walls, with a zero Neumann value, and periodic axes; any other condition is refused
+    - a constant volatility: a scalar, or on the default path a (d, d) tensor
     """
 
-    # Scheme family trait for duality validation (Issue #580)
     from mfgarchon.alg.base_solver import SchemeFamily
 
     _scheme_family = SchemeFamily.SL
 
-    # BoundaryCapable protocol (Issue #1456): the SL diffusion sub-step (implicit, ADI in nD) is zero-flux
-    # (no-flux / Neumann g=0); Dirichlet / Robin /
-    # absorbing are silently collapsed to Neumann on the default path, so they fail loud here. A periodic axis is the geometry's, not a BC type (#3125).
+    # The diffusion step has a zero-flux wall and no other, so another condition would be solved as no-flux: it is
+    # refused. A periodic axis is the geometry's, not a type here.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
-    #: On no path does a Neumann value g reach every place this solver touches a wall: the boundary handling of
-    #: the departure feet and the diffusion step carry none, and since #2467 neither does the gradient, whose
-    #: wall nodes read U rather than the ghost. Where g does reach U is the post-step enforcement (FDMApplicator
-    #: on a 1-D whole step, 1-D DPP and the 1-D stochastic step and its sub-steps; InterpolationApplicator on
-    #: operator-splitting sub-steps and on n-D stochastic and DPP steps, since #2141). canonical-CS enforces
-    #: nothing and solves the no-flux problem, and an n-D operator-splitting whole step has no post-step
-    #: enforcement. On u = A |x - 1/2|^2 with its exact data g = A and sigma = 0.2, no path measured converged
-    #: with g under refinement. At sigma = 0, where characteristics leave the domain, these converged with g at
-    #: first order and no_flux_bc() did not: the 1-D whole step at foot CFL 0.3, the 1-D sub-steps and
-    #: stochastic step at foot CFL up to 2.8, and the 2-D stochastic step; the 2-D whole step did not. The
-    #: refusal gives those results up; they are the first an implementation of #1936 must bring back. Flip this
-    #: to True in the same change that makes every path carry g.
+    #: Whether a Neumann value g reaches every place this solver touches a wall. On no path does it: the fold of the
+    #: feet, the gradient at a wall node and the diffusion step carry none. Where g would reach U is the enforcement
+    #: after a step, which `canonical_cs` and an n-D operator-splitting whole step do not have. So a non-zero g is
+    #: refused, also at sigma = 0, where some paths converge with it. Set this to True in the change that makes every
+    #: path carry g.
     honors_inhomogeneous_neumann: bool = False
     _inhomogeneous_neumann_gap: str = (
         "The semi-Lagrangian HJB solver does not carry a Neumann value everywhere it touches a wall, on any "
@@ -202,76 +180,64 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         diffusion_theta: float = DEFAULT_DIFFUSION_THETA,
     ):
         """
-        Initialize semi-Lagrangian HJB solver.
+        Read the problem's volatility and grid, and refuse what this solver would not honour.
 
         Args:
-            problem: MFG problem instance
-            interpolation_method: Method for interpolating values
-                - 'linear': Linear interpolation (fastest, C⁰ continuous)
-                - 'cubic': Monotone cubic Hermite (PCHIP) -- slower, C¹, and monotone. NOT a C² spline:
-              Issue #583 replaced CubicSpline to stop the Issue #1033 blow-up, so the accuracy
-              on smooth data is 2nd order here against the 4th order a not-a-knot spline gives.
-                - 'quintic': Quintic interpolation (slowest, highest accuracy, nD only)
-                - 'nearest': Nearest neighbor (for debugging)
-            diffusion_method: Method for handling diffusion term (default: 'adi')
-                - 'adi': ADI (Alternating Direction Implicit) splitting (default)
-                - 'explicit': Explicit Laplacian (simple, requires small dt)
-                - 'stochastic': Stochastic characteristic with Brownian motion (high-dim friendly).
-                  Explicit-alpha* (alpha* = -grad u^{n+1} at the grid node).
-                - 'canonical_cs': Canonical Carlini-Silva 2014 SL with the IMPLICIT-alpha* DPP
-                  fixed point (Issue #1058). Per grid point, alpha* is the minimizer of the DPP
-                  objective (NOT the at-grid gradient), so it is consistent with the departure
-                  point it induces -- the hypothesis under which CS 2014 prove unconditional
-                  stability for monotone (Q1/linear) interpolation. Requires
-                  interpolation_method='linear' and a SeparableHamiltonian with a QuadraticControlCost,
-                  and refuses any other Hamiltonian when built. Per-point optimization (slower) in exchange for
-                  unconditional stability; targets reflecting/no-flux boundaries.
-                - 'none': No diffusion (for testing or zero-diffusion problems)
-            use_rbf_fallback: Use RBF interpolation as fallback for boundary cases
-            rbf_kernel: RBF kernel function
-                - 'thin_plate_spline': Smooth, no free parameters (recommended)
-                - 'multiquadric': Good for scattered data
-                - 'gaussian': Localized influence
-            use_jax: Whether to use JAX acceleration (auto-detect if None)
-            tolerance: Convergence tolerance for optimization
-            check_cfl: Whether to log a warning when a step's foot crosses more than one cell
-                (default: True), CFL = max|dH/dp| * dt / dx on the foot velocity (#2439). Which steps
-                are checked depends on the path; ``_warn_if_step_exceeds_one_cell`` lists them.
-            enable_adaptive_substepping: Whether to automatically subdivide time steps
-                when CFL > max(1, cfl_target) to maintain stability (default: True), on a path that
-                traces characteristics: canonical-CS and DPP never sub-step (``substeps_characteristics``).
-                When enabled,
-                the solver will use smaller internal time steps while preserving the
-                overall time discretization.
-            max_substeps: Maximum number of substeps per time step when adaptive
-                substepping is enabled (default: 100). A step that needs more is refused
-                with a ValueError, since a capped schedule can run away (#2438).
-            cfl_target: Target CFL number for adaptive substepping (default: 0.9). Above 1 it is
-                accepted with a UserWarning that states where it was measured unstable (#2458).
-                When CFL > max(1, cfl_target) on a sub-stepping path, the time step is subdivided so that the crossing
-                *planned* at the step's start is ≤ cfl_target (#2448); the traced feet can exceed it
-                (#2439).
-            gradient_clip_threshold: Safety threshold for gradient clipping (default: None).
-                If provided, gradients exceeding this threshold will be clipped to prevent
-                overflow in p² terms. Recommended: 1e6 for strong coupling problems.
-                When None, no clipping is performed.
-            enable_gradient_monitoring: Enable detailed gradient statistics tracking (default: True).
-                Records when and where gradient clipping occurs for debugging. Disable for
-                performance if clipping monitoring is not needed.
-            diffusion_theta: The theta of the implicit diffusion step on the ``adi`` path, in [0.5, 1]:
-                0.5, Crank-Nicolson (default), is second order in time and keeps a non-negative field
-                non-negative up to diffusion number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1,
-                backward Euler, keeps it at every step and is first order (#2463). The pair factory hands
-                it to the FP half, whose density needs it most. At a no-flux wall it also sets an excess in the FP
-                half's steady-state wall bias, growing with (1 - theta) and with the advection step's CFL up to 1,
-                and absent at 1: a trade-off left to the caller (#1855; ``FPSLSolver``'s ``diffusion_theta`` states
-                it).
+            problem: The problem. Its volatility is read here, once.
+            interpolation_method: The interpolant of u at a foot. One that this dimension does not implement, or that
+                the grid has too few points for, is refused.
+                - 'linear': the default
+                - 'cubic': in 1D the monotone cubic Hermite interpolant (PCHIP), which is C¹ and less accurate on
+                  smooth data than a cubic spline; in nD a cubic spline, which can overshoot
+                - 'quintic', 'slinear', 'nearest': nD only
+            diffusion_method: How the second-order term is taken. A name not listed here runs 'adi' without an error
+                (#3203).
+                - 'adi': the default. An implicit step after the advection step, axis by axis in nD
+                - 'explicit': an explicit Laplacian after the advection step. It needs dt of order dx²/σ², which is
+                  not checked, and it does not read the boundary condition (#2504)
+                - 'stochastic': the diffusion is carried by 2d feet per node, around x - dt ∂_pH. It runs linear
+                  interpolation or PCHIP only, and warns where that is not what ``interpolation_method`` names
+                - 'canonical_cs': the same feet around x + dt α, with α minimising the step's cost at each node,
+                  within a box (``_solve_timestep_canonical_cs``). Slower. It requires interpolation_method='linear'
+                  and a SeparableHamiltonian with a QuadraticControlCost, and refuses any other when built
+                - 'none': no diffusion, whatever the problem's volatility
+            use_rbf_fallback: In nD, where the interpolant raises, try an RBF through every node before taking the
+                nearest node's value
+            rbf_kernel: Kernel of that RBF: one of scipy's that needs no shape parameter. 'multiquadric' and
+                'gaussian' need one, so they fail and the nearest node's value is taken (#1664)
+            use_jax: Whether the 1D node-by-node sweep calls JAX for its foot and its linear interpolant. None: where
+                JAX is installed
+            tolerance: Stopping tolerance of the minimisation at each node, on the 'canonical_cs' and DPP paths; no
+                other path reads it
+            check_cfl: Whether to log a warning when a step's foot crosses more than one cell (default: True), CFL =
+                max|dH/dp| * dt / dx on the foot velocity. Which steps are checked depends on the path;
+                ``_warn_if_step_exceeds_one_cell`` lists them.
+            enable_adaptive_substepping: Whether to cut a step whose CFL number exceeds max(1, cfl_target) into
+                sub-steps (default: True), on a path that traces characteristics: canonical-CS and DPP never sub-step
+                (``substeps_characteristics``).
+            max_substeps: The most sub-steps a step may take (default: 100). A step that needs more is refused with a
+                ValueError, since a capped schedule can run away.
+            cfl_target: Target CFL number of a sub-step (default: 0.9). It bounds the crossing *planned* at the step's
+                start; the traced feet can exceed it. Above 1 it is accepted with a UserWarning, since the coupled
+                solve can become unstable there.
+            gradient_clip_threshold: If given, ∇u is clipped to this size before the foot and H read it: by value in
+                1D, by rescaling the vector in nD. Where it acts, the equation solved is no longer the problem's.
+                Default None: no clipping.
+            enable_gradient_monitoring: Whether to record where clipping occurs, for the summary logged after a solve
+                (default: True).
+            diffusion_theta: The theta of the implicit diffusion step on the ``adi`` path, in [0.5, 1]: 0.5,
+                Crank-Nicolson (default), is second order in time and keeps a non-negative field non-negative up to
+                diffusion number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1, backward Euler,
+                keeps it at every step and is first order. The pair factory hands it to the FP half, whose density
+                needs it most. At a no-flux wall it also sets an excess in the FP half's steady-state wall bias,
+                growing with (1 - theta) and with the advection step's CFL up to 1, and absent at 1: a trade-off left
+                to the caller (``FPSLSolver``'s ``diffusion_theta`` states it).
         """
         super().__init__(problem)
         grid = require_uniform_grid(problem.geometry, "HJBSemiLagrangianSolver")
         # The interpolation at the characteristics' feet and the diffusion sweeps all take the last node of a periodic
-        # axis as node 0 again. On an axis where it is a node of its own the solve returned a wrong value function with
-        # no error (#2910).
+        # axis as node 0 again. On an axis where it is a node of its own the solve would return a wrong value function
+        # with no error.
         for axis, (n, span) in enumerate(
             zip(problem.geometry.get_grid_shape(), periodic_axis_spans(problem.geometry), strict=True)
         ):
@@ -285,7 +251,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 )
         self.hjb_method_name = "Semi-Lagrangian"
 
-        # Solver configuration
         self.interpolation_method = interpolation_method
         self.diffusion_method = diffusion_method
         self.use_rbf_fallback = use_rbf_fallback
@@ -298,23 +263,19 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self.cfl_target = cfl_target
         self.diffusion_theta = check_diffusion_theta(diffusion_theta)
 
-        # Gradient clipping configuration (Issue #583)
         self.gradient_clip_threshold = gradient_clip_threshold
         self.enable_gradient_monitoring = enable_gradient_monitoring
 
-        # Issue #1058: canonical Carlini-Silva SL with implicit-alpha* DPP fixed point.
-        # CS 2014's stability proof requires monotone (Q1/linear) interpolation; cubic/quintic
-        # are non-monotone and outside the proof (Issue #1033/#1049). Fail fast rather than
-        # silently running an unproven combination.
+        # Carlini & Silva's scheme takes linear interpolation, which is monotone; a cubic can overshoot.
         if self.diffusion_method == "canonical_cs" and self.interpolation_method != "linear":
             raise ValueError(
                 f"diffusion_method='canonical_cs' requires interpolation_method='linear' "
                 f"(monotone Q1), got '{self.interpolation_method}'. The Carlini-Silva 2014 "
                 f"stability proof only covers monotone interpolation; cubic/quintic break it."
             )
-        # Its objective hand-codes the quadratic running cost `0.5*lambda*|alpha|^2` from the control cost's lambda_,
-        # which is the Hamiltonian's only for one as the library ships it (#2914's owner): a subclass that redefines H
-        # returned the cost's answer with no error (#2901). A problem with no Hamiltonian builds, and raises in the solve.
+        # Its objective writes out the quadratic running cost `0.5*lambda*|alpha|^2` from the control cost's lambda_,
+        # which is the Hamiltonian's only for one as the library ships it: a subclass that redefines H would get the
+        # cost's answer with no error. A problem with no Hamiltonian builds, and raises in the solve.
         if self.diffusion_method == "canonical_cs":
             hamiltonian = self.problem.hamiltonian_class
             why = None if hamiltonian is None else why_the_drift_is_not_the_control_costs(hamiltonian)
@@ -328,9 +289,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     f"the Hamiltonian's is_smooth() is True, diffusion_method='adi' or 'stochastic', which read dH/dp."
                 )
         # A non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads the Lagrangian the
-        # derivation builds on its control cost, potential and coupling (#3092). The cost stands for the Hamiltonian only
-        # as the library ships both (user ruling, 2026-11-11), so the derivation builds none for one whose cost is not as
-        # shipped, and that Hamiltonian is refused here (#2901).
+        # derivation builds on its control cost, potential and coupling. The cost stands for the Hamiltonian only as the
+        # library ships both, so the derivation builds none for one whose cost is not as shipped, and that Hamiltonian
+        # is refused here.
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, why_the_cost_is_not_the_hamiltonians
 
         hamiltonian = self.problem.hamiltonian_class
@@ -348,39 +309,24 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 f"problem's is not ({why}) (#2901). Use HJBFDMSolver, which reads the Hamiltonian's own __call__ and dp."
             )
 
-        # Issue #1547 / RFC #1574 Phase 0 carried a refusal here for a MAXIMIZE control cost, whose
-        # alpha* = +grad_u/lambda would have traced the characteristic feet in the wrong direction.
-        # #2373 removed the concept, so the condition it tested can no longer be true -- and it had
-        # gone SILENTLY dead rather than loudly: keyed on `getattr(cost, "sign", 1) != 1`, the
-        # default made it `1 != 1` once the attribute was deleted. The foot velocity is now
-        # alpha* = -grad_u/lambda unconditionally.
-
-        # Gradient clipping statistics tracking
         self._reset_gradient_stats()
 
-        # JAX acceleration
         self.use_jax = use_jax if use_jax is not None else JAX_AVAILABLE
         if self.use_jax and not JAX_AVAILABLE:
             logger.warning("JAX not available, falling back to NumPy")
             self.use_jax = False
 
-        # Detect problem dimension (inherited from BaseNumericalSolver, Issue #633)
         self.dimension = self._detect_dimension()
 
-        # Create boundary condition applicators
-        # FDMApplicator: for ghost cell operations (gradient computation)
+        # The wall values after an unsplit 1D step, and after every other step
         self.bc_applicator = FDMApplicator(dimension=self.dimension)
-        # InterpolationApplicator: for post-interpolation BC enforcement (Issue #636)
         self.interp_bc_applicator = InterpolationApplicator(dimension=self.dimension)
 
-        # The one read of the problem's volatility (Issue #1316's missing chokepoint): a scalar, or
-        # a constant (d, d) tensor, which the ADI step and the feet consume. A per-point field or a
-        # callable is refused here rather than averaged (#2376).
+        # The one read of the problem's volatility: a scalar, or a constant (d, d) tensor. A per-point field or a
+        # callable is refused here rather than averaged.
         self._volatility = _constant_volatility(problem)
 
-        # Precompute grid and time parameters (dimension-agnostic)
         if self.dimension == 1:
-            # 1D problem: the grid's own node axis, from its one owner (#2756)
             axes = geometry_grid_axes(problem.geometry)
             if axes is None:
                 raise ValueError(
@@ -390,18 +336,15 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.x_grid = axes[0]
             self.dt = problem.dt
             self.dx = problem.geometry.get_grid_spacing()[0]
-            self.grid = None  # 1D uses direct arrays, not grid object
+            self.grid = None  # the 1D paths read x_grid and dx
         else:
-            self.grid = grid  # Geometry IS the grid
+            self.grid = grid
             self.dt = problem.dt
-            # Grid spacing: vector of spacings in each dimension
             self.dx = np.array(self.grid.get_grid_spacing())
-            # Grid shape: use get_grid_shape() for CartesianGrid interface compatibility
             self._grid_shape = tuple(self.grid.get_grid_shape())
             self._num_points_total = int(np.prod(self._grid_shape))
-            self.x_grid = None  # Not used for nD
+            self.x_grid = None
 
-            # Check ADI compatibility for nD diffusion
             adi_ok, adi_msg = check_adi_compatibility(self._volatility)
             self._adi_compatible = adi_ok
             if not adi_ok:
@@ -413,49 +356,28 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             else:
                 logger.info(f"ADI diffusion enabled for nD solve: {adi_msg}")
 
-        # Issues #1809 / #1664: refuse an interpolation_method this solver will not honour, at
-        # THIS problem's dimension and grid. Until now the argument was stored unvalidated and
-        # both interpolators defaulted to linear for anything unrecognised, so `nearest` meant
-        # nearest in nD and linear in 1D (measured: 10.0 against 8.0 on one profile), and a typo
-        # was accepted and silently downgraded. Runs after the dimension/grid branches because
-        # the honoured set and the per-axis minimum both depend on them.
+        # After the branches above: the methods honoured and the fewest points per axis depend on the dimension and the
+        # grid.
         self._validate_interpolation_method()
         self._disclose_monotone_override()
 
-        # Setup JAX functions if available
         if self.use_jax:
             self._setup_jax_functions()
 
-        # Issue #1456: fail loud now if the (geometry/problem) BC requests a type SL cannot honor
-        # (Dirichlet/Robin/absorbing — otherwise silently collapsed to the zero-flux Neumann
-        # diffusion). None (BC resolved later) is a no-op; SL re-reads get_boundary_conditions().
+        # A condition this solver would solve as no-flux is refused here. A BC that is still None is resolved later, and
+        # each step reads it again.
         self._validate_bc_support(self.get_boundary_conditions())
 
-        # Issue #1560: the fold and the ADI diffusion take one geometric operation per axis. An axis whose
-        # two faces disagree is refused, here and at every point of use, because the BC can be unset here
-        # and set later.
+        # The fold and the diffusion take one geometric operation per axis. An axis whose two faces disagree is refused,
+        # here and at every point of use, because the BC can be unset here and set later.
         _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
 
-    # _detect_dimension() inherited from BaseNumericalSolver (Issue #633)
-
     def _validate_interpolation_method(self) -> None:
-        """Refuse an ``interpolation_method`` this solver will not honour here.
+        """Refuse an ``interpolation_method`` this solver would not run as named.
 
-        Two ways the declared method used to differ from the honoured one, both silent:
-
-        - **Not implemented at this dimension.** The 1D path is ``if method == "cubic": PCHIP
-          else: linear``, so ``nearest``/``slinear``/``quintic`` reached it and returned linear
-          while the same argument selected a genuinely different interpolant in nD. Measured on
-          ``U = [0, 10, 0, 10, 0]`` at ``x = 0.30``: ``nearest`` gives 8.0 in 1D, 10.0 in nD.
-          An unrecognised string -- a typo -- collapsed to linear at both dimensions (#1809).
-        - **The grid is too small for it.** ``RegularGridInterpolator`` needs 4 points per axis
-          for ``cubic`` and 6 for ``quintic``, and raises otherwise. That raise is the only
-          condition that reaches the RBF fallback, whose chain then degrades the request to
-          ``RBF -> nearest neighbour`` behind ``logger.debug`` (#1664).
-
-        Refusing is the honest disposition for both. Implementing the missing 1D methods is a
-        capability decision, not a bug fix, and silently substituting an interpolant of a
-        different order is precisely what these two issues are about.
+        - One that this dimension does not implement: the 1D path would return the linear value.
+        - One the grid has too few points for: in nD the interpolant raises, and the value would come from the RBF
+          or the nearest node; in 1D PCHIP on two points is linear.
         """
         from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_interpolation import (
             MIN_POINTS_PER_AXIS_ND,
@@ -483,9 +405,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         short = [(ax, n) for ax, n in enumerate(shape) if n < need]
         if short:
             ax, n = short[0]
-            # The two paths fail differently, and saying so is the actionable half: nD raises
-            # inside RegularGridInterpolator and falls through the RBF chain, while 1D does not
-            # raise at all -- PCHIP/CubicSpline quietly return the linear value.
             consequence = (
                 "The interpolator raises on this, and the fallback chain would substitute an RBF "
                 "or a nearest-neighbour value for the method you asked for (Issue #1664)."
@@ -501,38 +420,19 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
     def _disclose_monotone_override(self) -> None:
-        """Say so when the monotone scheme will not run the interpolant that was asked for.
+        """Warn when ``diffusion_method="stochastic"`` will not run the interpolant that was asked for, or runs PCHIP.
 
-        ``diffusion_method="stochastic"`` requires a monotone interpolant: Carlini-Silva 2014
-        prove unconditional stability of this two-direction averaging scheme **for Q1 (linear)
-        interpolation**, and Issue #1033 records the exponential Towel-on-Beach blow-up when a
-        non-monotone cubic runs instead. So the path overrides the declared method. The override
-        is correct; performing it silently is not.
-
-        The override was previously announced for ``cubic``/``quintic`` only, by a hardcoded pair
-        that restated the monotone policy a third time. It therefore missed the other half:
-        ``nearest`` and ``slinear`` are honoured at nD, are equally non-monotone, and were
-        remapped to linear with no warning at all -- measured on one 7x7 profile, ``nearest``
-        0.0688 against ``linear`` 0.2732. `sl_backend` is the single owner of which
-        methods get overridden, so this cannot drift from the dispatch again (#1810, #1811).
-
-        The two cases are disclosed differently because they are different: cubic/quintic are
-        replaced by a *different non-proof-covered* interpolant (PCHIP, monotone Hermite), while
-        nearest/slinear are replaced by linear, which IS proof-covered but is not what the caller
-        asked for.
-
-        Both questions are answered by `sl_backend`, and the discriminating question is "is what
-        RUNS the Q1 interpolant the proof covers" -- not "does the monotone flag change anything".
-        Those come apart at 1D cubic, which resolves to PCHIP with or without the flag: the flag
-        changes nothing there, yet PCHIP is still outside the proof and still owes the warning
-        the pre-consolidation code correctly gave it.
+        That path averages u over feet and needs an interpolant that keeps the data's monotonicity, since a cubic
+        spline can overshoot and blow up on it. So `sl_backend` gives it PCHIP for 'cubic' and 'quintic' and linear
+        for every other method. Carlini & Silva's analysis takes linear interpolation, so PCHIP is warned about in
+        1D too, where 'cubic' is PCHIP on every path.
         """
         if self.diffusion_method != "stochastic":
             return
 
         runs = sl_backend(self.interpolation_method, self.dimension, monotone_required=True)
         would_run = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
-        if runs == would_run == "linear":  # Q1: exactly what Carlini-Silva 2014 covers
+        if runs == would_run == "linear":  # linear was asked for, and linear runs
             return
 
         import warnings
@@ -561,34 +461,34 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         )
 
     def _setup_jax_functions(self):
-        """Setup JAX-accelerated functions for performance."""
+        """Bind the two JAX functions of the 1D node-by-node sweep."""
         if not self.use_jax:
             return
 
         @jit
         def jax_interpolate_linear(x_points, y_values, x_query):
-            """JAX-accelerated linear interpolation."""
+            """Linear interpolation."""
             return jnp.interp(x_query, x_points, y_values)
 
         @jit
         def jax_solve_characteristic_euler(x_current, p_optimal, dt):
-            """JAX-accelerated characteristic solving using Euler method."""
+            """The foot of an explicit Euler step."""
             return x_current - p_optimal * dt
 
         self._jax_interpolate = jax_interpolate_linear
         self._jax_solve_characteristic = jax_solve_characteristic_euler
 
     def _reset_gradient_stats(self):
-        """Reset gradient clipping statistics for new solve (Issue #583)."""
+        """Clear the clipping record, for a new solve."""
         self.gradient_stats = {
-            "count": 0,  # Total number of clipped spatial points
-            "max_gradient": 0.0,  # Maximum gradient magnitude encountered
-            "locations": [],  # List of {t_idx, spatial_idx, gradient_value, density_value}
-            "by_timestep": {},  # {t_idx: count} - clipping events per timestep
+            "count": 0,  # points clipped, over all steps
+            "max_gradient": 0.0,  # the largest |∇u| read, clipped or not
+            "locations": [],  # [{t_idx, spatial_idx, gradient_value, density_value}], ten per step at most
+            "by_timestep": {},  # {t_idx: points clipped}
         }
 
     def _log_gradient_clipping_summary(self):
-        """Log detailed summary of gradient clipping events (Issue #583)."""
+        """Log what was clipped in a solve."""
         from mfgarchon.utils.mfg_logging import get_logger
 
         logger_local = get_logger(__name__)
@@ -601,7 +501,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 )
             return
 
-        # Gradient clipping occurred
         logger_local.warning("=" * 60)
         logger_local.warning("GRADIENT CLIPPING SUMMARY (Issue #583)")
         logger_local.warning("=" * 60)
@@ -609,7 +508,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         logger_local.warning(f"Max gradient encountered: {self.gradient_stats['max_gradient']:.2e}")
         logger_local.warning(f"Clip threshold: {self.gradient_clip_threshold:.2e}")
 
-        # Temporal distribution
         if self.gradient_stats["by_timestep"]:
             logger_local.warning("\nClipping by timestep (first 10):")
             sorted_timesteps = sorted(self.gradient_stats["by_timestep"].keys())[:10]
@@ -620,7 +518,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             if len(self.gradient_stats["by_timestep"]) > 10:
                 logger_local.warning(f"  ... and {len(self.gradient_stats['by_timestep']) - 10} more timesteps")
 
-        # Spatial hotspots (if tracked)
         if self.gradient_stats["locations"] and self.enable_gradient_monitoring:
             logger_local.warning("\nFirst few clipping locations:")
             for loc in self.gradient_stats["locations"][:5]:
@@ -644,33 +541,29 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         m_density: np.ndarray | None = None,
     ) -> np.ndarray | tuple[np.ndarray, ...]:
         """
-        Clip gradients and track where clipping occurs (Issue #583).
+        Clip ``grad_u`` at ``gradient_clip_threshold`` and record where it acted.
 
         Args:
-            grad_u: Gradient array(s) from _compute_gradient
-            t_idx: Current timestep index for location tracking (optional)
-            m_density: Density values for correlation analysis (optional)
+            grad_u: The gradient, as ``_compute_gradient`` returns it
+            t_idx: The step's index, for the record
+            m_density: The density, for the record
 
         Returns:
-            Clipped gradient with same structure as input
+            The gradient, clipped by value in 1D and by rescaling the vector in nD
         """
         if self.gradient_clip_threshold is None:
-            return grad_u  # No clipping
+            return grad_u
 
-        # Import logging tools
         from mfgarchon.utils.mfg_logging import get_logger
 
         logger_local = get_logger(__name__)
 
         if self.dimension == 1:
-            # 1D gradient clipping
             grad_norm = np.abs(grad_u)
             grad_max = np.max(grad_norm)
 
-            # Update max gradient stat
             self.gradient_stats["max_gradient"] = max(self.gradient_stats["max_gradient"], float(grad_max))
 
-            # Identify where clipping is needed
             clip_mask = grad_norm > self.gradient_clip_threshold
 
             if np.any(clip_mask):
@@ -678,15 +571,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 n_clipped = len(clip_indices)
                 self.gradient_stats["count"] += n_clipped
 
-                # Track by timestep
                 if t_idx is not None and self.enable_gradient_monitoring:
                     if t_idx not in self.gradient_stats["by_timestep"]:
                         self.gradient_stats["by_timestep"][t_idx] = 0
                     self.gradient_stats["by_timestep"][t_idx] += n_clipped
 
-                    # Store first few locations (avoid memory explosion)
                     if len(self.gradient_stats["locations"]) < 100:
-                        for idx in clip_indices[:10]:  # First 10 per timestep
+                        for idx in clip_indices[:10]:
                             self.gradient_stats["locations"].append(
                                 {
                                     "t_idx": int(t_idx),
@@ -696,45 +587,38 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                                 }
                             )
 
-                    # Log clipping event with location info
                     x_values = self.x_grid[clip_indices]
                     logger_local.warning(
                         f"Gradient clipped at t={t_idx}: {n_clipped} points, "
                         f"max ||∇U||={grad_max:.2e}, "
-                        f"locations: x={x_values[:5].tolist()}"  # First 5 x-coordinates
+                        f"locations: x={x_values[:5].tolist()}"
                     )
 
-                # Perform clipping
                 grad_u_clipped = np.clip(grad_u, -self.gradient_clip_threshold, self.gradient_clip_threshold)
                 return grad_u_clipped
 
             return grad_u
 
         else:
-            # nD gradient clipping
-            grad_components = list(grad_u)  # Convert tuple to list for modification
+            grad_components = list(grad_u)
             grad = np.stack(grad_components, axis=0)
             grad_norm = np.sqrt(np.sum(grad**2, axis=0))
             grad_max = np.max(grad_norm)
 
-            # Update max gradient stat
             self.gradient_stats["max_gradient"] = max(self.gradient_stats["max_gradient"], float(grad_max))
 
-            # Identify where clipping is needed
             clip_mask = grad_norm > self.gradient_clip_threshold
 
             if np.any(clip_mask):
-                clip_indices = np.argwhere(clip_mask)  # Returns (N, d) array
+                clip_indices = np.argwhere(clip_mask)
                 n_clipped = len(clip_indices)
                 self.gradient_stats["count"] += n_clipped
 
-                # Track by timestep
                 if t_idx is not None and self.enable_gradient_monitoring:
                     if t_idx not in self.gradient_stats["by_timestep"]:
                         self.gradient_stats["by_timestep"][t_idx] = 0
                     self.gradient_stats["by_timestep"][t_idx] += n_clipped
 
-                    # Store first few locations
                     if len(self.gradient_stats["locations"]) < 100:
                         for idx_tuple in clip_indices[:10]:
                             idx_tuple_int = tuple(int(i) for i in idx_tuple)
@@ -747,12 +631,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                                 }
                             )
 
-                    # Log clipping event
                     logger_local.warning(
                         f"Gradient clipped at t={t_idx}: {n_clipped} points, max ||∇U||={grad_max:.2e}"
                     )
 
-                # Perform clipping component-wise
                 for d in range(self.dimension):
                     grad_components[d] = np.where(
                         clip_mask,
@@ -775,79 +657,54 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time: float,
     ) -> np.ndarray | tuple[np.ndarray, ...]:
         """
-        Compute gradient ∇u for optimal control.
+        The gradient ∇u that the foot's velocity and the value update read.
 
-        For standard MFG with quadratic control cost, the optimal control is:
-            α*(x,t) = ∇u(x,t)
-
-        Uses ``value_gradient``, the one owner of the gradient of data, over `gradient_operator`:
-        - Periodic wrap via ghost cells; a non-periodic wall node reads U, not the ghost (#2467)
-        - Scheme selection (central differences for Semi-Lagrangian)
-        - Multi-dimensional stencils
+        ``value_gradient`` computes it: central differences, wrapped on a periodic axis, and at a wall node the
+        second-order one-sided difference of U, which the FP half's drift shares. It is clipped where
+        ``gradient_clip_threshold`` is set.
 
         Args:
-            u_values: Value function array
-                - 1D: shape (Nx+1,)
-                - nD: shape (Nx1+1, Nx2+1, ..., Nxd+1)
+            u_values: Value function, shape (Nx,) or (N1, N2, ..., Nd)
             check_cfl: Whether to warn when the step's foot crosses more than one cell (default: False)
             dt: Length of the step the warning measures (default: ``self.dt``)
-            t_idx: Current timestep index for gradient clipping monitoring (optional, Issue #583)
-            m_density: Density values for gradient clipping correlation analysis (optional, Issue #583)
-            time: The step's time, at which the operator's ghost cells read a time-dependent boundary value.
-                It has no default: the operator's own default is t = 0, which every caller used (#2453).
-                On a non-periodic axis the wall values those reads give are discarded (#2467), so there it
-                changes nothing in the result.
+            t_idx: The step's index, for the clipping record and the warning
+            m_density: The density, for the clipping record and the warning
+            time: The step's time, at which the operator's ghost cells read a time-dependent boundary value. On a
+                non-periodic axis the wall values those reads give are discarded, so there it changes nothing in the
+                result.
 
         Returns:
-            gradient: Gradient array(s), optionally clipped if gradient_clip_threshold is set
-                - 1D: shape (Nx+1,) - scalar gradient at each point
-                - nD: tuple of d arrays, each shape (Nx1+1, ..., Nxd+1)
-
-        Note:
-            Uses central differences for characteristic tracing (Semi-Lagrangian scheme). On a periodic
-            domain the operator's ghost wrap supplies the wall neighbours; otherwise every wall node takes
-            the second-order one-sided difference of U, which the FP half's drift shares (#2467).
-            Issues a CFL warning if the foot of a full step crosses more than one cell (``_foot_cfl``).
-            Gradient clipping (Issue #583): Clips gradients > gradient_clip_threshold to prevent overflow.
+            Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
         """
         components = value_gradient(self.problem.geometry, u_values, time)
 
         if self.dimension == 1:
-            # 1D gradient computation via operator
             grad_u = components[0]
 
-            # Apply gradient clipping (Issue #583)
             grad_u_clipped = self._clip_gradient_with_monitoring(grad_u, t_idx=t_idx, m_density=m_density)
 
-            # CFL check (after clipping to get realistic CFL with clipped gradients)
+            # After clipping: the foot moves at the clipped gradient's velocity
             if check_cfl and self.check_cfl:
                 self._warn_if_step_exceeds_one_cell(grad_u_clipped, m_density, t_idx, dt)
 
             return grad_u_clipped
 
         else:
-            # Apply gradient clipping (Issue #583)
             grad_components_clipped = self._clip_gradient_with_monitoring(components, t_idx=t_idx, m_density=m_density)
 
-            # CFL check (after clipping)
             if check_cfl and self.check_cfl:
                 self._warn_if_step_exceeds_one_cell(grad_components_clipped, m_density, t_idx, dt)
 
-            # Return as tuple of arrays (one per dimension)
             return grad_components_clipped
 
     def _compute_cfl_and_substeps(
         self, u_values: np.ndarray, dt_target: float, m_values: np.ndarray, t: float
     ) -> tuple[float, int, float]:
         """
-        Compute CFL number and determine optimal number of substeps.
-
-        The CFL number is ``max|dH/dp| * dt / dx``, on the velocity the departure foot actually moves
-        at (``_characteristic_foot_velocity``, which needs the step's density and time). It was
-        ``max|grad(u)| * dt / dx``, which is the foot speed only at lambda = 1: for lambda < 1 a
-        sub-step crossed 1/lambda times more cells than the schedule allowed, and at lambda = 0.25 the
-        solve reached the #2438 runaway with no cap involved (#2439). When it exceeds 1.0, this
-        method computes how many substeps are needed to maintain CFL <= cfl_target (default 0.9).
+        The CFL number of a step, and the sub-steps it is cut into. The CFL number is ``max|dH/dp| * dt / dx``, on the
+        velocity the foot moves at (``_foot_cfl``), not on the gradient, which is that velocity only at lambda = 1.
+        Above max(1, cfl_target) the step is cut so that the crossing planned at its start is at most cfl_target per
+        sub-step.
 
         Args:
             u_values: Current value function array
@@ -858,22 +715,21 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Returns:
             Tuple of (cfl_number, n_substeps, dt_substep):
                 - cfl_number: The CFL number with the target dt
-                - n_substeps: Number of substeps needed (1 if CFL <= max(1, cfl_target))
+                - n_substeps: Number of substeps (1 if CFL <= max(1, cfl_target), or with sub-stepping off)
                 - dt_substep: Time step to use for each substep
         """
         if self.dimension > 1 and np.ndim(u_values) == 1:
-            # Flat (N,) input, which the step functions accept: shape it the way they do.
+            # Flat (N,) input, which the step functions accept
             full = tuple(self._grid_shape)
             shape = full if u_values.size == int(np.prod(full)) else tuple(n - 1 for n in full)
             u_values = u_values.reshape(shape)
         grad_result = self._compute_gradient(u_values, check_cfl=False, time=t)
         cfl = self._foot_cfl(grad_result, m_values, t, dt_target)
 
-        # Determine substeps needed
         if cfl <= 1.0 or not self.enable_adaptive_substepping:
             return cfl, 1, dt_target
 
-        # Compute substeps to achieve CFL <= cfl_target: the rule the FP half shares (#1880)
+        # the rule the FP half shares
         n_substeps = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
 
         dt_substep = dt_target / n_substeps
@@ -886,37 +742,24 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         return cfl, n_substeps, dt_substep
 
-    # _get_boundary_conditions() removed (Issue #634): was duplicating
-    # BaseMFGSolver.get_boundary_conditions() from base_solver.py:175-234.
-    # All callers now use the inherited get_boundary_conditions().
-
     def _enforce_boundary_conditions(self, U: np.ndarray, time: float) -> np.ndarray:
         """
-        Enforce boundary conditions on solution array (dimension-agnostic).
+        Write the wall values of ``U`` that the boundary condition gives, after a step.
 
-        For Semi-Lagrangian, BC enforcement after each timestep ensures:
-        - **Neumann** (du/dn=0): 2nd-order extrapolation preserving zero gradient
-        - **Dirichlet** (u=g): u[boundary] = g (prescribed value)
-
-        This explicit enforcement is critical because Semi-Lagrangian's
-        interpolation-based approach doesn't naturally preserve BCs.
-
-        Uses InterpolationApplicator (Issue #636) for unified BC handling
-        across all dimensions.
+        Through InterpolationApplicator: at a wall with zero normal derivative (4 U[1] - U[2]) / 3, and on a periodic
+        axis the mean of the two copies of its first node. An unsplit step does not come here: the 1D one goes through
+        FDMApplicator, which writes nothing at a no-flux wall, and the n-D operator-splitting one writes no wall
+        value.
 
         Args:
-            U: Solution array of shape (Nx,) for 1D, (Nx, Ny) for 2D, etc. Axis 0 is x;
-                measured (5, 13, 7) for Nx_points=[13, 7] (#2235)
-            time: The step's time, for a time-dependent boundary value. No default: t = 0 was what
-                every caller that omitted it got (#2453).
+            U: Solution array, shape (Nx,) or (N1, N2, ..., Nd), with axis 0 the x axis
+            time: The step's time, for a time-dependent boundary value
 
         Returns:
-            Solution with BCs enforced (modified in-place)
+            ``U``, modified in place
         """
         bc = self.get_boundary_conditions()
 
-        # Use InterpolationApplicator for dimension-agnostic BC enforcement, at the grid's spacing:
-        # a Neumann value is imposed as u[wall] = u[neighbour] + g*h (#2141).
         return self.interp_bc_applicator.enforce_values(
             U, bc, spacing=np.atleast_1d(self.dx), time=time, geometry=self.problem.geometry
         )
@@ -931,47 +774,45 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """
-        Solve the HJB system using semi-Lagrangian method.
+        Solve the HJB equation backward from ``U_terminal``.
 
-        The semi-Lagrangian discretization of the HJB equation:
-            ∂u/∂t + H(x, ∇u, m) - σ²/2 Δu = 0
+        The equation is
 
-        is solved by following characteristics backward in time:
-            1. For each grid point x_i at time t^{n+1}
-            2. Find optimal control p* that minimizes H(x_i, p, m^{n+1})
-            3. Trace characteristic backward: X(t^n) = x_i - p* Δt
-            4. Interpolate u^n at departure point X(t^n)
-            5. Update: u^{n+1}_i = û^n(X(t^n)) - Δt[H(...) - σ²/2 Δu]
+            -∂u/∂t + H(x, ∇u, m) - σ²/2 Δu = S,    S = 0 without a ``source_term``.
+
+        Step n takes u^{n+1} to u^n, reads the density at n + 1 and evaluates H at t_n. Its sub-steps keep that
+        density and that time.
 
         Args:
-            M_density: (Nt, *spatial_shape) density from FP solver
-            U_terminal: (*spatial_shape,) terminal condition u(T, x)
-            U_coupling_prev: (Nt, *spatial_shape) previous coupling iteration estimate
-            volatility: Optional volatility override. Honoured only when it equals the volatility
-                read at construction; any other value is refused (Issue #1316).
-            volatility_kind: "field" or "tensor" for an array volatility (#2378).
+            M_density: Density, shape (Nt + 1, *grid_shape)
+            U_terminal: Terminal value u(T, x), shape grid_shape
+            U_coupling_prev: Previous coupling iterate, shape (Nt + 1, *grid_shape). Required, but no step reads its
+                values.
+            volatility: Optional volatility override. Honoured only when it equals the volatility read at
+                construction; any other value is refused.
+            source_term: S(t, x), on the operator-splitting path; any other path refuses it
+            volatility_kind: "field" or "tensor" for an array volatility
 
         Returns:
-            (Nt, *grid_shape) solution array for value function
+            u, shape (Nt + 1, *grid_shape)
+
+        Raises:
+            ValueError: If a step's result is not finite, or needs more than ``max_substeps`` sub-steps
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        # refused here if it is not finite; every other array is judged by the step that reads it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_hjb_system",
             "its door",
             {"U_terminal": U_terminal},
         )
-        # The per-axis read (#1560) at its point of use, ahead of the first gradient: a BC given late through the
-        # components' boundary_conditions (#3018) otherwise meets `value_gradient`'s refusal first, whose message is
-        # about an axis, not about which BC this solver can honour (#2467).
+        # Ahead of the first gradient: a BC given late, through the components' boundary_conditions, would otherwise
+        # meet `value_gradient`'s refusal, whose message is about an axis and not about which BC this solver can honour.
         _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
 
-        # Issue #1316: this solver takes its volatility from the problem, once, at construction
-        # (self._volatility), and threads it to the advection-diffusion split and its implicit
-        # diffusion solves. A volatility it cannot thread there is refused, not accepted and
-        # ignored, which would solve HJB with one diffusion while FP uses another. An override equal
-        # to that volatility, with the same kind, is a no-op; equality is by value and kind, never by
-        # identity with problem.volatility (#2378 part 2a).
+        # The volatility was read at construction, and the splitting and its diffusion solves take that one. Another one
+        # is refused, since HJB would then solve with one diffusion and FP with another. An override equal to it by
+        # value and kind changes nothing.
         if volatility is not None or volatility_kind is not None:
             volatility, volatility_kind = resolve_volatility_override(
                 volatility, volatility_kind, problem=self.problem, consumer="HJBSemiLagrangianSolver.solve_hjb_system"
@@ -992,14 +833,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     "volatility."
                 )
 
-        # `source_term` is honoured by the OPERATOR-SPLITTING path only (Issue #2198). The three
-        # variants below replace that path wholesale rather than adding to it, so there is no
-        # splitting step for a source to enter: canonical_cs and the L-based DPP solve an implicit
-        # fixed point for alpha*, and the stochastic-characteristic path integrates along sampled
-        # Brownian paths. Each would need its own derivation of where the forcing enters, and an
-        # unverified guess in an ORACLE is the one error that cannot be afforded -- a manufactured
-        # source placed wrongly makes the study measure a different equation and converge cleanly
-        # while doing it. Refusing is a behaviour; an absent signature is not (#2020).
+        # Only the operator-splitting path has a step for a source to enter. Where the forcing enters the other three
+        # has not been derived, and a manufactured source in the wrong place would make a convergence study measure
+        # another equation and still converge.
         if source_term is not None:
             unsupported = (
                 "canonical_cs"
@@ -1022,7 +858,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     f"extend this solver with the derivation and an order measurement."
                 )
 
-        # Validate required parameters
         if M_density is None:
             raise ValueError("M_density is required")
         if U_terminal is None:
@@ -1030,12 +865,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         if U_coupling_prev is None:
             raise ValueError("U_coupling_prev is required")
 
-        # Issue #1071 / fail-fast: a missing Hamiltonian must fail loud HERE, before the
-        # timestep loop — otherwise the batch path silently zeros H (pure transport of the
-        # terminal data). (The per-point loops used to swallow the resulting per-point raise
-        # as well; since #1635 they propagate it, but the batch path still needs this gate.)
-        # MFGProblem construction requires a Hamiltonian, so this only fires on a duck-typed
-        # or externally-nulled problem; it must not silently solve the wrong physics.
+        # MFGProblem requires a Hamiltonian, so this meets only one removed later. The canonical-CS step would go on
+        # without it, with h = 0.
         if self.problem.hamiltonian_class is None:
             raise ValueError(
                 "HJBSemiLagrangianSolver: problem.hamiltonian_class is None. Specify a Hamiltonian "
@@ -1043,31 +874,20 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 "will not silently substitute the LQ default H=0.5*|p|^2 (Issue #1071, fail-fast)."
             )
 
-        # The MMS forcing of ``-u_t + H(x, m, grad u) - tr(D . Hess u) = S``, the same convention
-        # `mfgarchon.utils.manufactured` assembles and `base_hjb` subtracts from its Newton
-        # residual. HJBWENOSolver documents the time-stepping form: the source enters as a RATE,
-        # multiplied by the sub-step and evaluated at that sub-step's own physical time, with the
-        # same sign as k = -u_t. This solver marches backward from the later endpoint, so the clock
-        # starts at (n + 1) * dt and decreases by each sub-step -- matching WENO exactly, so one
-        # manufactured source runs against both time-stepping solvers.
-        # x comes from the geometry, not a locally built linspace: evaluate_solver_source takes the
-        # points as (N, d) and hands a body a coordinate tuple, and building the points here would make one
-        # manufactured source unrunnable across solvers, defeating a shared MMS channel.
+        # The forcing of ``-u_t + H(x, m, grad u) - tr(D . Hess u) = S``, the convention of
+        # `mfgarchon.utils.manufactured` and of the other HJB solvers. It enters as a rate, times the length of the
+        # sub-step, at the time the sub-step starts from: (n + 1) * dt, decreasing by each sub-step, as in
+        # HJBWENOSolver. The points are the geometry's, as (N, d), so that one manufactured source runs on every solver.
         source_points = self.problem.geometry.get_spatial_grid() if source_term is not None else None
 
-        # Reset gradient clipping statistics for this solve (Issue #583)
         self._reset_gradient_stats()
 
-        # Handle multi-dimensional grids
-        # M_density has shape (Nt_points, *spatial_shape) where Nt_points = Nt + 1
         shape = M_density.shape
-        Nt_points = shape[0]  # Number of time points (includes t=0 and t=T)
-        grid_shape = shape[1:]  # Remaining dimensions
+        Nt_points = shape[0]  # Nt + 1
+        grid_shape = shape[1:]
 
-        # Output shape: (Nt_points, *grid_shape) - same as input
         U_solution = np.zeros((Nt_points, *grid_shape))
 
-        # Set final condition at t=T (last index)
         U_solution[-1] = U_terminal
 
         total_points = np.prod(grid_shape)
@@ -1078,8 +898,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             if self.gradient_clip_threshold is not None:
                 logger.info(f"Gradient clipping enabled: threshold = {self.gradient_clip_threshold:.2e}")
 
-        # Solve backward in time using semi-Lagrangian method
-        # Loop from second-to-last index down to 0
         total_substeps_used = 0
         for n in range(Nt_points - 2, -1, -1):
             if logger.isEnabledFor(logging.DEBUG):
@@ -1088,11 +906,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             m_step = density_the_hjb_step_reads(M_density, n)
             u_prev_idx = min(n, Nt_points - 1)
 
-            # Compute CFL and determine substeps needed for this time step.
-            # DPP and canonical-CS paths don't trace explicit characteristics (the per-point
-            # optimization / DPP fixed point is unconditionally stable, Issue #1058), so CFL
-            # substepping is neither needed nor applied -- this is what lets canonical_cs use
-            # a large dt directly.
+            # The DPP and canonical-CS steps trace no explicit characteristic, and are not cut.
             if not self.substeps_characteristics:
                 cfl, n_substeps, dt_substep = 0.0, 1, self.dt
             else:
@@ -1102,19 +916,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             total_substeps_used += n_substeps
 
             if n_substeps == 1:
-                # No substepping needed - use standard time step
                 U_solution[n] = self._solve_timestep_semi_lagrangian(
-                    U_solution[n + 1],  # u^{n+1} (from output array, always valid)
+                    U_solution[n + 1],
                     m_step,
-                    U_coupling_prev[u_prev_idx],  # u_k^n for coupling terms
-                    n,  # time index
+                    U_coupling_prev[u_prev_idx],
+                    n,
                 )
                 if source_term is not None:
                     U_solution[n] = U_solution[n] + self.dt * self._source_increment(
                         source_term, source_points, (n + 1) * self.dt, grid_shape, n
                     )
             else:
-                # Adaptive substepping: subdivide the time step
                 U_current = U_solution[n + 1].copy()
                 for substep in range(n_substeps):
                     U_current = self._solve_timestep_semi_lagrangian_with_dt(
@@ -1125,11 +937,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                         dt_substep,
                     )
                     if source_term is not None:
-                        # The sub-step's OWN physical time, decreasing from the later endpoint.
+                        # The time the sub-step starts from, decreasing from the later endpoint
                         U_current = U_current + dt_substep * self._source_increment(
                             source_term, source_points, (n + 1) * self.dt - substep * dt_substep, grid_shape, n
                         )
-                    # Check for numerical issues after each substep
                     if np.any(np.isnan(U_current) | np.isinf(U_current)):
                         error_msg = (
                             f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2}, "
@@ -1142,7 +953,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.debug(f"Time step {n}: used {n_substeps} substeps (CFL={cfl:.2f})")
 
-            # Check for numerical issues
             if np.any(np.isnan(U_solution[n]) | np.isinf(U_solution[n])):
                 error_msg = (
                     f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2} with NaN/Inf values. "
@@ -1163,7 +973,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     f"Adaptive substepping used {total_substeps_used} total substeps for {Nt_points} time points"
                 )
 
-        # Log gradient clipping summary (Issue #583)
         if self.gradient_clip_threshold is not None or self.gradient_stats["count"] > 0:
             self._log_gradient_clipping_summary()
 
@@ -1177,20 +986,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         t_val: float,
         dt: float,
     ) -> np.ndarray:
-        """One backward semi-Lagrangian advection sweep, node by node.
+        """One backward advection step in 1D, node by node: the foot x - dt*dH/dp, then ``_sl_value_update``.
 
-        Issue #1413: lambda-scaled foot (x - dt*dH/dp = x - dt*p/lambda) followed by the
-        Lax-Oleinik value update, matching the vectorized batch path.
+        The sub-steps take it; an unsplit step advects all nodes in one batch.
 
-        The sub-stepping path's sweep; an unsplit step sweeps in one batch.
-
-        A failure at a node propagates. A non-finite update stays in U_star, and the step's
-        result checks in solve_hjb_system refuse it where it reaches the result; a sub-step's
-        no-flux write can overwrite one at a wall (#2975).
+        A failure at a node propagates. A non-finite update stays in the result, and solve_hjb_system refuses it
+        where it reaches the end of the step; a sub-step's wall value can overwrite one at a wall.
         """
         Nx = len(U_next)
-        # Issue #1547: dH/dp from the Hamiltonian, batched once per sweep rather than a hardcoded
-        # p/lambda per node (see _characteristic_foot_velocity).
         vel_all = self._characteristic_foot_velocity(
             self.x_grid.reshape(-1, 1), M_next, grad_u.reshape(-1, 1), t_val
         ).reshape(-1)
@@ -1203,8 +1006,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 u_departure = self._interpolate_value(U_next, x_departure)
                 U_star[i] = self._sl_value_update(u_departure, x_i, M_next[i], np.array([grad_u[i]]), t_val, dt)
             except NotImplementedError:
-                # An unsupported configuration is not a per-point numerical failure; let the
-                # declared type reach the caller instead of being retyped as RuntimeError.
+                # An unsupported configuration is not a failure of this node: its own type reaches the caller.
                 raise
             except Exception as e:
                 raise RuntimeError(
@@ -1220,40 +1022,31 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
     ) -> np.ndarray:
         """
-        Solve one timestep using semi-Lagrangian method (supports 1D and nD).
+        One whole step, from u^{n+1} to u^n, over ``self.dt``.
 
         Args:
-            U_next: Value function at next time step
-                - 1D: shape (Nx,)
-                - nD: shape matching grid.Nx_points
-            M_next: Density at next time step (same shape as U_next)
-            U_prev_picard: Value from previous Picard iteration (for coupling)
-            time_idx: Current time index
+            U_next: Value function at the later end of the step, shape (Nx,) or (N1, ..., Nd). A flat array is
+                accepted in nD.
+            M_next: Density the step reads, same shape
+            U_prev_picard: Not read
+            time_idx: The step's index n
 
         Returns:
-            Value function at current time step (same shape as U_next)
+            Value function at t_n, same shape as U_next
         """
-        # Issue #1058: canonical Carlini-Silva SL with implicit-alpha* DPP fixed point.
-        # Dispatched first so an explicit diffusion_method='canonical_cs' request is honored
-        # regardless of whether a Lagrangian-driven DPP path would also apply.
+        # First, so that a request for canonical_cs is honoured where the DPP path would also apply
         if self.diffusion_method == "canonical_cs":
             return self._solve_timestep_canonical_cs(U_next, M_next, time_idx, dt=self.dt)
 
-        # Issue #909: L-based DPP path for non-smooth Lagrangians
         if self._use_dpp:
             return self._solve_timestep_dpp(U_next, M_next, time_idx)
 
-        # Issue #1026: Carlini-Silva stochastic-characteristic SL bypasses splitting
         if self.diffusion_method == "stochastic":
             return self._solve_timestep_stochastic_sl(U_next, M_next, time_idx, dt=self.dt)
 
         if self.dimension == 1:
-            # 1D solve with operator splitting: characteristics + implicit diffusion
-
-            # Compute gradient for optimal control: α* = ∇u
-            # Pass timestep and density for gradient clipping monitoring (Issue #583)
-            # A sub-stepping solver reaches this path only with a step whose CFL number is at most
-            # max(1, cfl_target), so it skips the per-step warning; above 1 the constructor warned (#2458).
+            # A sub-stepping solver reaches this path only with a step whose CFL number is at most max(1, cfl_target),
+            # so it skips the per-step warning; above 1 the constructor warned.
             grad_u = self._compute_gradient(
                 U_next,
                 check_cfl=not self.substeps_characteristics,
@@ -1262,8 +1055,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 time=time_idx * self.dt,
             )
 
-            # Every node's characteristic is traced and interpolated in one batch
-            # Step 1a: Batch departure points.
             # The foot reads H, so a missing Hamiltonian is refused before it.
             H_class = self.problem.hamiltonian_class
             if H_class is None:
@@ -1271,20 +1062,18 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     "HJBSemiLagrangianSolver: problem.hamiltonian_class is None in the batch "
                     "Hamiltonian path. Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
                 )
-            x_batch = self.x_grid.reshape(-1, 1)  # (Nx, 1)
-            p_batch = grad_u.reshape(-1, 1)  # (Nx, 1)
+            x_batch = self.x_grid.reshape(-1, 1)
+            p_batch = grad_u.reshape(-1, 1)
             vel = self._characteristic_foot_velocity(x_batch, M_next, p_batch, time_idx * self.dt).reshape(-1)
             x_departures = self.x_grid - vel * self.dt
 
-            # Apply boundary conditions (vectorized)
             bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
             bounds = self.problem.geometry.get_bounds()
             xmin, xmax = bounds[0][0], bounds[1][0]
             # A foot past a no-flux wall is reflected: a clamp would put every such foot on the wall node.
             x_departures = fold_into_domain(x_departures, xmin, xmax, bc_op)
 
-            # Step 1b: Batch interpolation. `sl_backend` names the interpolant for this sweep and for the
-            # pointwise one, because one solve can mix the two, step by step.
+            # `sl_backend` names the interpolant here and in the node-by-node sweep: one solve can use both.
             from scipy.interpolate import PchipInterpolator, interp1d
 
             backend = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
@@ -1295,13 +1084,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     self.x_grid, U_next, kind="linear", bounds_error=False, fill_value="extrapolate"
                 )(x_departures)
 
-            # Step 1d: Lax-Oleinik value update (Issue #1413)
             U_star = self._sl_value_update(u_departures, x_batch, M_next, p_batch, time_idx * self.dt, self.dt)
 
-            # Step 2: Diffusion (using configured method)
             U_current = self._apply_diffusion(U_star, self.dt)
 
-            # Step 3: Enforce boundary conditions on solution using the applicator
             bc = self.get_boundary_conditions()
             if bc:
                 time = time_idx * self.dt
@@ -1312,17 +1098,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             return U_current
 
         else:
-            # nD solve with operator splitting: advection + ADI diffusion
-            # Reshape arrays to grid shape for easier indexing
             if U_next.ndim == 1:
-                # Infer grid shape from array size (handles both full grid and interior points)
                 total_points = U_next.size
                 expected_full = int(np.prod(self._grid_shape))
 
                 if total_points == expected_full:
                     grid_shape = tuple(self._grid_shape)
                 else:
-                    # Interior points only (num_points - 1 in each dimension)
+                    # a flat array of n - 1 nodes per axis
                     grid_shape = tuple(n - 1 for n in self._grid_shape)
 
                 U_next_shaped = U_next.reshape(grid_shape)
@@ -1332,13 +1115,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 M_next_shaped = M_next
                 grid_shape = U_next_shaped.shape
 
-            # Step 1: Advection pass - compute u_star for all points
-            # u_star = u(X(t-dt)) - dt * H(x, p*, m)
             U_star = np.zeros_like(U_next_shaped)
 
-            # Compute gradient for optimal control: alpha* = grad(u)
-            # Returns tuple of gradient components, each with shape grid_shape
-            # Pass timestep and density for gradient clipping monitoring (Issue #583)
             grad_components = self._compute_gradient(
                 U_next_shaped,
                 check_cfl=not self.substeps_characteristics,
@@ -1347,22 +1125,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 time=time_idx * self.dt,
             )
 
-            # Issue #1413: hoist the time value for the Lax-Oleinik update in the loop.
             t_val = time_idx * self.dt
-            # Issue #1547: dH/dp from the Hamiltonian, batched once per step (see
-            # _characteristic_foot_velocity) rather than a hardcoded p/lambda per node.
             vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
-            # Iterate over all grid points for advection
             for multi_idx in np.ndindex(grid_shape):
-                # Get spatial coordinates for this grid point
                 x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
                 m_current = M_next_shaped[multi_idx]
 
-                # Extract momentum p = ∇u (vector for nD)
                 p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
 
-                # Issue #1413: trace along the characteristic velocity ∂H/∂p, then apply the value
-                # update (see _sl_value_update). Issue #1547: ∂H/∂p is the Hamiltonian's, not p/λ.
                 vel = vel_grid[multi_idx]
                 x_departure = self._trace_characteristic_backward(x_current, vel, self.dt)
                 u_departure = self._interpolate_value(U_next_shaped, x_departure)
@@ -1370,10 +1140,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
                 U_star[multi_idx] = u_star_val
 
-            # Step 2: Diffusion pass (using configured method)
             U_current_shaped = self._apply_diffusion(U_star, self.dt)
 
-            # Return flattened if input was flattened
             if U_next.ndim == 1:
                 return U_current_shaped.ravel()
             else:
@@ -1388,55 +1156,41 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         dt: float,
     ) -> np.ndarray:
         """
-        Solve one timestep using semi-Lagrangian method with custom time step.
-
-        This is the same as _solve_timestep_semi_lagrangian but allows specifying
-        a custom dt for adaptive substepping.
+        One sub-step, over ``dt``. It takes the density and the time of the whole step ``time_idx``.
 
         Args:
-            U_next: Value function at next time step
-            M_next: Density at next time step
-            U_prev_picard: Value from previous Picard iteration
-            time_idx: Current time index
-            dt: Time step to use (allows custom dt for substepping)
+            U_next: Value function at the later end of the sub-step
+            M_next: Density the step reads
+            U_prev_picard: Not read
+            time_idx: Index of the whole step
+            dt: Length of the sub-step
 
         Returns:
-            Value function at current time step
+            Value function at the earlier end of the sub-step, same shape as U_next
         """
-        # Issue #1058: canonical Carlini-Silva SL with implicit-alpha* DPP fixed point.
         if self.diffusion_method == "canonical_cs":
             return self._solve_timestep_canonical_cs(U_next, M_next, time_idx, dt=dt)
 
-        # Issue #909: L-based DPP path for non-smooth Lagrangians
         if self._use_dpp:
             return self._solve_timestep_dpp(U_next, M_next, time_idx, dt=dt)
 
-        # Issue #1026: Carlini-Silva stochastic-characteristic SL bypasses splitting
         if self.diffusion_method == "stochastic":
             return self._solve_timestep_stochastic_sl(U_next, M_next, time_idx, dt=dt)
 
         if self.dimension == 1:
-            # 1D solve with operator splitting
-
-            # Compute gradient for optimal control
-            # Pass timestep and density for gradient clipping monitoring (Issue #583)
             grad_u = self._compute_gradient(
                 U_next, check_cfl=False, t_idx=time_idx, m_density=M_next, time=time_idx * self.dt
             )
 
-            # Step 1: Advection along characteristics (Issue #1413: λ-scaled foot + Lax-Oleinik)
             U_star = self._advect_pointwise(U_next, M_next, grad_u, time_idx * self.dt, dt)
 
-            # Step 2: Diffusion with custom dt
             U_current = self._apply_diffusion(U_star, dt)
 
-            # Step 3: Enforce boundary conditions on solution
             U_current = self._enforce_boundary_conditions(U_current, time=time_idx * self.dt)
 
             return U_current
 
         else:
-            # nD solve with operator splitting
             if U_next.ndim == 1:
                 total_points = U_next.size
                 expected_full = int(np.prod(self._grid_shape))
@@ -1454,20 +1208,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 grid_shape = U_next_shaped.shape
 
             U_star = np.zeros_like(U_next_shaped)
-            # Pass timestep and density for gradient clipping monitoring (Issue #583)
             grad_components = self._compute_gradient(
                 U_next_shaped, check_cfl=False, t_idx=time_idx, m_density=M_next_shaped, time=time_idx * self.dt
             )
 
             t_val = time_idx * self.dt
-            # Issue #1547: dH/dp from the Hamiltonian, batched once (see _nd_foot_velocity_field).
             vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
             for multi_idx in np.ndindex(grid_shape):
                 x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
                 m_current = M_next_shaped[multi_idx]
                 p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
 
-                # Issue #1413: characteristic foot (∂H/∂p) + Lax-Oleinik value update.
                 vel = vel_grid[multi_idx]
                 x_departure = self._trace_characteristic_backward(x_current, vel, dt)
                 u_departure = self._interpolate_value(U_next_shaped, x_departure)
@@ -1475,10 +1226,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
                 U_star[multi_idx] = u_star_val
 
-            # ADI diffusion with custom dt
             U_current_shaped = self._apply_diffusion(U_star, dt)
 
-            # Enforce boundary conditions (Issue #636 - nD support)
             U_current_shaped = self._enforce_boundary_conditions(U_current_shaped, time=time_idx * self.dt)
 
             if U_next.ndim == 1:
@@ -1486,23 +1235,15 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             else:
                 return U_current_shaped
 
-    # === Carlini-Silva stochastic-characteristic SL (Issue #1026) ===
-
     def _brownian_foot_offset(self, sqrt_dt: float) -> np.ndarray:
-        """Per-axis Brownian foot offset ``c_ax`` for the 2d-departure SL diffusion quadrature.
+        """The offset ``c_ax = √d·σ_ax·√dt`` of the ``2d`` feet ``x ± c_ax·e_ax`` around a node's drift foot.
 
-        Both the ``'stochastic'`` and ``'canonical_cs'`` SL steps place ``2d`` feet
-        ``x ± c_ax·e_ax`` (one ± pair per axis) and average them with uniform weight ``1/(2d)``.
-        Taylor: ``(1/2d)·Σ_ax[u(x + c_ax e_ax) + u(x − c_ax e_ax)] = u + (1/2d)·Σ_ax c_ax²·∂²u/∂x_ax² + O(c⁴)``.
-        Recovering the canonical anisotropic viscosity ``(1/2)·Σ_ax σ_ax²·∂²u/∂x_ax²·dt`` — the
-        ``-(σ²/2)·Δu`` term of the HJB residual (``base_hjb.py``) — requires
-        ``c_ax = √d·σ_ax·√dt`` (weak-Euler direction tree: ``E[ξ ξᵀ] = I·dt`` over the ``2d``
-        one-axis feet). The ``√d`` is an exact identity at ``d = 1`` and restores the ``1/d``
-        diffusion deficit that under-diffused every ``d ≥ 2`` SL solve (Issue #1543: 2× in 2D,
-        3× in 3D). ``diffusion_method='adi'`` is a separate path and is unaffected.
+        The 'stochastic' and 'canonical_cs' steps average u over these feet with weight ``1/(2d)``. By Taylor the
+        average is
 
-        Single owner for the departure offset — the ``'stochastic'`` and ``'canonical_cs'`` paths
-        must not re-derive ``σ·√dt`` independently (the divergence that was Issue #1543).
+            u + (1/2d)·Σ_ax c_ax²·∂²u/∂x_ax² + O(c⁴) = u + dt·Σ_ax (σ_ax²/2)·∂²u/∂x_ax² + O(c⁴).
+
+        Without the ``√d`` the diffusion would be ``1/d`` of the problem's. A full (d, d) tensor is refused.
         """
         d = self.dimension
         sigma = self._volatility
@@ -1524,48 +1265,25 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
         dt: float | None = None,
     ) -> np.ndarray:
-        """Carlini-Silva (2014) semi-Lagrangian step with stochastic characteristics.
-
-        The diffusion enters directly through 2*d stochastic departure points
-        (one pair per spatial dimension), eliminating the operator-splitting
-        diffusion solve. The characteristic velocity is dH/dp (= p/lambda for the quadratic
-        control cost) and the value update is `_sl_value_update`'s (Issues #1413, #2866)
+        """One step whose diffusion is carried by the feet, 2d of them per node, with no diffusion step after it.
 
             U^n_i = (1/(2d)) * sum_{k=1..d} [I[U^{n+1}](y_k^+) + I[U^{n+1}](y_k^-)]
                     + dt * (p_i * (dH/dp)_i - H(x_i, p_i, m))
 
-        with y_k^pm = x_i - (dH/dp)_i * dt +/- sqrt(d) * sigma * sqrt(dt) * e_k (the
-        sqrt(d) restores the full (sigma^2/2) Lap(u) under the 1/(2d) average, Issue #1543). (The prior
-        `alpha* = -nabla u` foot with `- dt*H` was lambda=1-only on the foot and
-        double-counted the kinetic term ~3x; see Issue #575/#1413.)
-
-        Validation: see mfg-research/experiments/crowd_evacuation_2d/minors/archive/
-        exp14_towel_1d_benchmark/subs/exp14e_solver_comparison/, which compared
-        this path with the decoupled-from-diffusion form (diffusion_method='adi',
-        the default) on the 1D Boltzmann-Gibbs equilibrium. No rate is stated
-        here (#2468).
-
-        References:
-            Carlini, E., & Silva, F. J. (2014). A semi-Lagrangian scheme for a
-            degenerate second order MFG system. Discrete and Continuous
-            Dynamical Systems, 35(9), 4269-4292.
+        with p_i = grad U^{n+1}(x_i) and y_k^pm = x_i - (dH/dp)_i * dt +/- sqrt(d) * sigma * sqrt(dt) * e_k, folded
+        into the domain. The control is explicit, read from the gradient at the node. The scheme of Carlini & Silva
+        (2015) minimises over it instead (``_solve_timestep_canonical_cs``), so what they prove is not about this
+        step.
 
         Args:
-            U_next: Value function at next time step (shape (Nx,) for 1D, or
-                grid shape / flattened for nD).
-            M_next: Density at next time step (matching shape).
-            time_idx: Current time index (used in Hamiltonian evaluation).
-            dt: Time step. Defaults to self.dt; pass explicitly for adaptive
-                substepping.
+            U_next: Value function at the later end of the step (shape (Nx,) for 1D, or grid shape / flattened for
+                nD)
+            M_next: Density the step reads (matching shape)
+            time_idx: Index of the whole step; H is evaluated at its time
+            dt: Length of the step. Defaults to self.dt.
 
         Returns:
-            Value function at current time step, same shape as U_next.
-
-        Notes:
-            Issue #1049: previously rejected interpolation_method="linear" here,
-            inverted from CS 2014's stability requirement. The "linear" path is
-            now allowed; warning issued at __init__ when cubic/quintic is used
-            with stochastic (the unproven combination).
+            Value function at the earlier end of the step, same shape as U_next.
         """
         if dt is None:
             dt = self.dt
@@ -1579,61 +1297,28 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
         dt: float,
     ) -> np.ndarray:
-        """Dimension-agnostic stochastic SL step (Carlini-Silva 2014).
+        """The step of ``_solve_timestep_stochastic_sl``, in any dimension.
 
-        Issue #1050: unifies the former ``_stochastic_sl_step_1d`` and
-        ``_stochastic_sl_step_nd`` into one method handling d ∈ {1, 2, 3, ...}.
-        One Brownian-quadrature step: ``2*d`` departures per node (a
-        ``±√d·σ_ax·√dt`` pair per axis from the drift foot ``x − p·dt``; the
-        ``√d`` makes the ``1/(2d)`` average recover the full ``(σ²/2)Δu``,
-        Issue #1543), interpolate ``u^{n+1}`` at each foot, average over the
-        ``2*d`` directions, subtract ``dt·H``.
+        Two choices depend on the dimension:
 
-        The shared structure (drift + Brownian departures, boundary fold,
-        averaging, batch Hamiltonian) is written once, so the 1D fixes
-        #1033/#1048/#1049 and the nD fixes #1054 now live in a single path.
-        The merge is byte-identical to both former methods (Issue #1050
-        verification: 1D/nD, shaped/flat, linear/cubic, time-dependent H).
-
-        Two backend choices stay dimension-dependent — not because the
-        algorithm differs, but because collapsing them changes the numerics
-        (verified non-byte-identical):
-
-        - **Interpolation backend**: 1D uses ``numpy.interp`` (linear), which *clamps*
-          out-of-bounds feet to the endpoint value, or ``PchipInterpolator`` (cubic), which
-          with ``extrapolate=False`` returns **NaN** -- these are NOT the same policy, and
-          this sentence claimed they were until #1811 traced an aborted solve back to it.
-          nD uses ``RegularGridInterpolator``, which
-          *extrapolates* (``fill_value=None``). Under reflect/wrap BC every
-          foot is in-bounds and the two agree to ~1 ULP; they diverge only for
-          ``clamp`` BC (Dirichlet/none), where clamp vs. extrapolation are
-          genuinely different policies. The per-dimension backend is kept so
-          each stays byte-identical to its pre-#1050 behavior.
-        - **Final BC enforcement**: 1D uses ``FDMApplicator`` (Neumann
-          2nd-order extrapolation); nD uses ``InterpolationApplicator`` (via
-          ``_enforce_boundary_conditions``). These give materially different
-          boundary values (O(1e-1)); the split predates #1050 and pervades the
-          SL solver (the ADI path has the same fork). Reconciling it is a
-          separate concern, out of scope for this refactor.
-
-        See ``_solve_timestep_stochastic_sl`` for the scheme references.
+        - **Interpolant**: ``numpy.interp`` or ``PchipInterpolator`` in 1D, ``RegularGridInterpolator`` in nD. They
+          differ outside the grid, where the first clamps, the second returns NaN and the third extrapolates, but
+          every foot has been folded into the domain first.
+        - **Wall values**: 1D goes through ``FDMApplicator``, which writes none at a no-flux wall; nD goes through
+          ``_enforce_boundary_conditions``, which does.
         """
         from scipy.interpolate import PchipInterpolator, RegularGridInterpolator
 
         d = self.dimension
         sqrt_dt = float(np.sqrt(dt))
 
-        # --- Grid coordinates, shaped fields, grid shape (dim-agnostic) ---
         if d == 1:
-            # 1D stores direct arrays (self.grid is None); the coordinate tuple
-            # is just (x_grid,) and fields are already flat.
             grid_coords = (self.x_grid,)
             U_shaped = U_next
             M_shaped = M_next
             grid_shape = U_next.shape
             flat_input = False
         else:
-            # Reshape to grid form (matches the Strang-splitting nD path)
             if U_next.ndim == 1:
                 total_points = U_next.size
                 expected_full = int(np.prod(self._grid_shape))
@@ -1651,35 +1336,24 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 flat_input = False
             grid_coords = tuple(self.grid.coordinates)
 
-        # --- Per-axis Brownian foot offset c_ax = √d·σ_ax·√dt (Issue #1543, single source) ---
         foot_offset = self._brownian_foot_offset(sqrt_dt)
 
-        t_step = time_idx * self.dt  # the step's time, not n * dt_sub (#2450)
+        t_step = time_idx * self.dt  # the whole step's time, on a sub-step too
 
-        # Optimal control α* = -p where p = ∇u^{n+1}; drift foot x_drift = x − p·dt.
         grad = self._compute_gradient(U_shaped, check_cfl=True, t_idx=time_idx, m_density=M_shaped, dt=dt, time=t_step)
         grad_components = (grad,) if d == 1 else grad
 
-        # --- Boundary fold for the Brownian feet ---
-        # Issue #1048 (1D) / #1054 (nD): REFLECT feet for Neumann BC (not clamp),
-        # wrap for periodic. fold_into_domain is the correct per-axis fold
-        # (identity in-bounds); the earlier center-flip mirrored about the midpoint.
         bc = self.get_boundary_conditions()
         bc_op = _axis_operations(bc, d, self.problem.geometry)
         bounds = self.problem.geometry.get_bounds()
         x_min = np.asarray(bounds[0], dtype=float)
         x_max = np.asarray(bounds[1], dtype=float)
 
-        # --- Build the 2*d departures per node (one ± pair per axis) ---
         n_total = int(np.prod(grid_shape))
         mesh = np.meshgrid(*grid_coords, indexing="ij")
-        # x_drift_flat[i, ax] = x_current[ax] − dt · ∂H/∂p[ax] for node i
+        # One row per node; the foot before the diffusion's offsets is x - dt * dH/dp
         x_positions_flat = np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
         p_flat = np.stack([grad_components[ax].ravel() for ax in range(d)], axis=1)
-        # Issue #1413: drift along the characteristic velocity ∂H/∂p (not raw p).
-        # Issue #1547: ∂H/∂p comes from the Hamiltonian, not a hardcoded p/λ.
-        # The step's time, time_idx * self.dt, as the pointwise path and the sub-step schedule use. With
-        # the sub-step's dt this read n * dt_sub, which is neither the step's time nor the sub-step's (#2450).
         vel_flat = self._characteristic_foot_velocity(x_positions_flat, M_shaped.ravel(), p_flat, t_step)
         x_drift_flat = x_positions_flat - vel_flat * dt
 
@@ -1693,16 +1367,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         all_departures = fold_into_domain(all_departures, x_min, x_max, bc_op)
 
-        # --- Interpolate u^{n+1} at every foot (dim-dependent backend, see docstring) ---
-        # Issue #1033/#1054: monotone dispatch — cubic/quintic → PCHIP (monotone
-        # Hermite) to avoid the non-monotone CubicSpline blow-up; linear is the
-        # canonical Carlini-Silva interpolant (Issue #1049).
+        # Monotone: a cubic spline can overshoot, and the solve blow up on it
         interp_method = sl_backend(self.interpolation_method, d, monotone_required=True)
 
         if d == 1:
-            # numpy.interp / PchipInterpolator preserve the 1D clamp-at-boundary
-            # semantics. extrapolate=False propagates nan for an out-of-range query,
-            # which (after the reflect/wrap fold) would signal a real upstream bug.
+            # Every foot is in the domain after the fold, so a NaN here would be a fold that failed.
             if interp_method == "linear":
                 all_u = np.interp(all_departures[:, 0], self.x_grid, U_next)
             else:
@@ -1713,11 +1382,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
             all_u = interp_fn(all_departures)
 
-        # Average over the 2*d Brownian directions
         u_avg = all_u.reshape(2 * d, n_total).mean(axis=0).reshape(grid_shape)
 
-        # --- Lax-Oleinik value update (Issue #1413; single source, Issue #1071) ---
-        # Reuses the node positions / momenta already stacked for the drift foot above.
         x_batch = x_positions_flat
         p_batch = p_flat
         H_class = self.problem.hamiltonian_class
@@ -1730,7 +1396,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             grid_shape
         )
 
-        # --- Enforce BC on the result (dim-dependent applicator, see docstring) ---
         if d == 1:
             if bc:
                 U_current = self.bc_applicator.enforce_values(
@@ -1741,8 +1406,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         U_current = self._enforce_boundary_conditions(U_current, time=t_step)
         return U_current.ravel() if flat_input else U_current
 
-    # === Canonical Carlini-Silva SL with implicit-alpha* DPP (Issue #1058) ===
-
     def _solve_timestep_canonical_cs(
         self,
         U_next: np.ndarray,
@@ -1750,60 +1413,41 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
         dt: float | None = None,
     ) -> np.ndarray:
-        r"""Canonical Carlini-Silva (2014) SL step with the implicit-$\alpha^*$ DPP fixed point.
+        r"""One step of the scheme of Carlini & Silva (2015), whose control minimises the step's cost at each node.
 
-        Unlike ``diffusion_method="stochastic"`` (explicit $\alpha^* = -\nabla u^{n+1}(x_i)$,
-        the gradient at the *grid* node), this path solves the **implicit** dynamic-programming
-        principle: at each node $x_i$ the optimal control is the per-point minimizer of the DPP
-        objective, so $\alpha^*$ is consistent with the departure point it induces. This is the
-        hypothesis under which CS 2014 prove unconditional stability and convergence for monotone
-        (Q1/linear) interpolation; the explicit at-grid gradient is an approximation that
-        diverges from it on stiff problems (Issue #1058).
-
-        For the standard separable Hamiltonian $H(x,p,m) = \tfrac12 |p|^2 + h(x,m)$ (unit
-        control weight; $h(x,m) = H(x,m,p{=}0,t)$ is the potential + coupling part, obtained
-        single-source via ``eval_H_batch`` at $p=0$), the per-node objective is
+        For $H(x, p, m) = |p|^2/(2\lambda) + h(x, m)$, with $h$ read as $H$ at $p = 0$, the step is $u^n(x_i) =
+        \min_\alpha \varphi(\alpha)$ with
 
         .. math::
-            \varphi(\alpha) = \tfrac{\mathrm{d}t}{2}\,|\alpha|^2 - \mathrm{d}t\, h(x_i, m_i)
+            \varphi(\alpha) = \tfrac{\lambda\,\mathrm{d}t}{2}\,|\alpha|^2 - \mathrm{d}t\, h(x_i, m_i)
               + \frac{1}{2d} \sum_{k=1}^{d}
                 \bigl[ I_h u^{n+1}(y_k^+) + I_h u^{n+1}(y_k^-) \bigr],
 
-        with stochastic departures
-        $y_k^\pm = x_i + \alpha\,\mathrm{d}t \pm \sigma_k\sqrt{\mathrm{d}t}\,e_k$ (folded into
-        the domain by the boundary operation), $I_h$ the linear (monotone Q1) interpolant of
-        $u^{n+1}$, and $u^n(x_i) = \min_\alpha \varphi(\alpha) = \varphi(\alpha^*)$. $\alpha^*$
-        is *implicit* because the departure points -- hence $I_h$ -- depend on $\alpha$. The
-        $- \mathrm{d}t\,h$ sign (rather than $+$) follows from the cost-to-go backward
-        convention $\partial_t u = H - \tfrac{\sigma^2}{2}\Delta u$ used throughout this solver:
-        the running Lagrangian is $L = \tfrac12|\alpha|^2 - h$ (Legendre dual of $H$).
+        where $y_k^\pm = x_i + \alpha\,\mathrm{d}t \pm \sqrt{d}\,\sigma_k\sqrt{\mathrm{d}t}\,e_k$, folded into the
+        domain, and $I_h$ is linear interpolation. The feet carry the diffusion and the fold is the wall: neither a
+        diffusion step nor a wall value follows. ``diffusion_method="stochastic"`` takes the same feet around the
+        control of the gradient at the node.
 
-        The minimization is over the control at each node (1D: a vectorized fixed-iteration
-        golden-section search solving all nodes' independent 1D problems at once;
-        nD: ``scipy.optimize.minimize`` L-BFGS-B per node) -- the cost CS trade for
-        unconditional stability. Diffusion enters through the $2d$ Brownian departures (added variance
-        $\sigma^2\mathrm{d}t$ per step), so no operator-splitting diffusion solve is used
-        (``_apply_diffusion`` is bypassed, as for ``"stochastic"``). The scheme targets
-        reflecting / no-flux (Neumann) boundaries (the CS 2014 setting); the reflected
-        departures realize zero-flux without a separate boundary enforcement pass.
-
-        Issue #1058. Canonical CS implicit-alpha*; validated in
-        mfg-research/.../exp08_towel_2d_validation/_preflight_1d/cs_sl_canonical_implicit_1d.py
-        (KL=3.3e-2 on 1D Towel-on-Beach, 4x faster than FDM).
+        At the exact minimum the step is monotone and non-expansive in the sup norm for any dt. What is returned is
+        the lowest value found by a search in the box $|\alpha_k| \le 4 L_k/(\lambda T)$, with $L_k$ the domain's
+        length on axis $k$: a golden section in 1D, which can end at a local minimum (#3097), and L-BFGS-B from
+        $\alpha = 0$ in nD. No control outside the box is looked at, and nothing reports a minimum on its edge.
 
         References:
-            Carlini, E., & Silva, F. J. (2014). A semi-Lagrangian scheme for a degenerate
-            second order MFG system. ESAIM: M2AN 49(6), 1567-1604.
+            Carlini, E., & Silva, F. J. (2015). A semi-Lagrangian scheme for a degenerate second order mean field
+            game system. Discrete and Continuous Dynamical Systems, 35(9), 4269-4292.
+            doi:10.3934/dcds.2015.35.4269. For given densities, on the whole space, with $\lambda = 1$ and linear
+            interpolation on simplices, they prove the scheme monotone and, where dx² = o(dt), convergent.
 
         Args:
-            U_next: Value function at the next time step (shape ``(Nx,)`` for 1D, grid shape or
-                flattened for nD).
-            M_next: Density at the next time step (matching shape).
-            time_idx: Current time index (used in the Hamiltonian evaluation).
-            dt: Time step. Defaults to ``self.dt``; pass explicitly for substepping.
+            U_next: Value function at the later end of the step (shape ``(Nx,)`` for 1D, grid shape or flattened
+                for nD).
+            M_next: Density the step reads (matching shape).
+            time_idx: Index of the whole step; H is evaluated at its time.
+            dt: Length of the step. Defaults to ``self.dt``.
 
         Returns:
-            Value function at the current time step, same shape as ``U_next``.
+            Value function at the earlier end of the step, same shape as ``U_next``.
         """
         if dt is None:
             dt = self.dt
@@ -1816,22 +1460,15 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
         dt: float,
     ) -> np.ndarray:
-        """Per-node implicit-alpha* DPP minimization (see ``_solve_timestep_canonical_cs``).
-
-        Reuses the stochastic-SL departure-point machinery (diagonal volatility, boundary fold)
-        but replaces the explicit ``alpha* = -grad u`` drift with a per-node minimizer of the
-        DPP objective ``phi(alpha)``. 1D uses a vectorized fixed-iteration golden-section search
-        that minimizes all nodes' independent 1D problems simultaneously; nD uses L-BFGS-B
-        (``minimize``) per node over the control vector.
+        """The search of ``_solve_timestep_canonical_cs``: 1D a golden section on every node at once, nD L-BFGS-B node
+        by node.
         """
         from scipy.interpolate import RegularGridInterpolator, interp1d
 
         d = self.dimension
         sqrt_dt = float(np.sqrt(dt))
-        t_n = time_idx * self.dt  # the step's time, not n * dt_sub (#2450)
+        t_n = time_idx * self.dt  # the whole step's time
 
-        # Boundary fold for the stochastic departures (reflect = no-flux/Neumann, the CS
-        # setting; wrap = periodic; clamp otherwise). Shared with the stochastic SL path.
         bc = self.get_boundary_conditions()
         bc_op = _axis_operations(bc, d, self.problem.geometry)
         bounds = self.problem.geometry.get_bounds()
@@ -1839,17 +1476,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         x_max = np.asarray(bounds[1], dtype=float)
         span = x_max - x_min
 
-        # Per-axis Brownian foot offset c_ax = √d·σ_ax·√dt (Issue #1543, single source; shared with stochastic SL).
         foot_offset = self._brownian_foot_offset(sqrt_dt)
 
         H_class = self.problem.hamiltonian_class
-        # Issue #1420: control-cost lambda from the single source. The DPP running cost is
-        # L(alpha) = (lambda/2)|alpha|^2, so the per-node minimizer gives alpha* = -grad(u)/lambda.
-        # Hardcoding (1/2)|alpha|^2 (lambda=1) below undercut the solver's lambda != 1 support.
         lam = self._control_cost_lambda()
-        # Allow up to 4x natural-traversal speed (scale-invariant heuristic, per the validated
-        # prototype): alpha is bounded by 4 * domain_length / T per axis, scaled by 1/lambda since
-        # the optimal control alpha* = -grad(u)/lambda grows as 1/lambda (no-op at lambda=1).
+        # A heuristic box: four times the speed that crosses the domain in the horizon, over lambda, as the optimal
+        # control alpha* = -grad(u)/lambda scales
         alpha_bound = 4.0 * span / float(self.problem.T) / lam
 
         if d == 1:
@@ -1857,7 +1489,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             diff_off = float(foot_offset[0])
             bound = float(alpha_bound[0])
 
-            # h_i = H(x_i, m_i, p=0, t_n): potential + coupling, single-source via H_class.
+            # h_i = H(x_i, m_i, p=0, t_n)
             if H_class is not None:
                 x_batch = self.x_grid.reshape(-1, 1)
                 p_zero = np.zeros((Nx, 1))
@@ -1865,31 +1497,24 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             else:
                 h = np.zeros(Nx)
 
-            # Build the monotone (Q1/linear) interpolant once per backward step.
             interp_fn = interp1d(self.x_grid, U_next, kind="linear", bounds_error=False, fill_value="extrapolate")
 
-            # Vectorized per-node DPP minimization. All Nx nodes solve the SAME 1D objective
-            # phi_i(alpha) up to the per-node offset (x_i, h_i); the prior per-point
-            # ``minimize_scalar`` (Brent) loop is replaced by one fixed-iteration
-            # golden-section search carried over the whole alpha array, so each iteration is a
-            # single batched interpolation of all nodes' feet instead of Nx separate scipy
-            # calls. phi is unimodal in the same sense Brent assumes (convex 0.5*dt*alpha^2
-            # term plus the monotone Q1 interpolant of u^{n+1}); golden section localizes the
-            # minimizer with the same bracket tolerance as Brent's ``xatol``.
+            # phi differs between nodes only through (x_i, h_i), so the golden section runs on all nodes at once, one
+            # batched interpolation per iteration. It finds the minimum where phi is unimodal; where it is not, a local
+            # one (#3097).
             def phi_vec(alpha: np.ndarray) -> np.ndarray:
-                """phi over all nodes for a per-node control array (shape (Nx,))."""
+                """phi at every node, for one control per node, shape (Nx,)."""
                 y_drift = self.x_grid + alpha * dt
                 feet_plus = fold_into_domain((y_drift + diff_off).reshape(-1, 1), x_min, x_max, bc_op).ravel()
                 feet_minus = fold_into_domain((y_drift - diff_off).reshape(-1, 1), x_min, x_max, bc_op).ravel()
                 u_pm = 0.5 * (interp_fn(feet_plus) + interp_fn(feet_minus))
                 return 0.5 * lam * dt * alpha * alpha - dt * h + u_pm
 
-            invphi = (np.sqrt(5.0) - 1.0) / 2.0  # 0.618...
-            invphi2 = 1.0 - invphi  # 0.382...
+            invphi = (np.sqrt(5.0) - 1.0) / 2.0
+            invphi2 = 1.0 - invphi
             a = np.full(Nx, -bound)
             b = np.full(Nx, bound)
-            # Iterations to shrink the bracket from width 2*bound to xatol=self.tolerance,
-            # matching the convergence target of the Brent call this replaces.
+            # Iterations that shrink the bracket to self.tolerance
             width0 = 2.0 * bound
             n_iter = max(1, int(np.ceil(np.log(self.tolerance / width0) / np.log(invphi))))
             x1 = a + invphi2 * (b - a)
@@ -1902,17 +1527,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 new_b = np.where(mask, x2, b)
                 new_x1 = np.where(mask, new_a + invphi2 * (new_b - new_a), x2)
                 new_x2 = np.where(mask, x1, new_a + invphi * (new_b - new_a))
-                # One new interior point per node (the other is carried with its value).
                 eval_point = np.where(mask, new_x1, new_x2)
                 f_eval = phi_vec(eval_point)
                 new_f1 = np.where(mask, f_eval, f2)
                 new_f2 = np.where(mask, f1, f_eval)
                 a, b, x1, x2, f1, f2 = new_a, new_b, new_x1, new_x2, new_f1, new_f2
 
-            # u^n(x_i) = phi(alpha*): the lowest evaluated DPP value at the implicit optimizer.
             return np.minimum(f1, f2)
 
-        # --- nD: per-node vector minimization over the control alpha in R^d ---
         if U_next.ndim == 1:
             total_points = U_next.size
             expected_full = int(np.prod(self._grid_shape))
@@ -1931,11 +1553,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         grid_coords = tuple(self.grid.coordinates)
         interp_fn = RegularGridInterpolator(grid_coords, U_shaped, method="linear", bounds_error=False, fill_value=None)
 
-        # The 2*d departure offsets: +/- c_ax along each axis -> (2d, d); c_ax = √d·σ_ax·√dt (Issue #1543).
-        axis_offsets = np.diag(foot_offset)  # (d, d), row k = offset along axis k
-        depart_offsets = np.concatenate([axis_offsets, -axis_offsets], axis=0)  # (2d, d)
+        # +/- the offset along each axis, (2d, d)
+        axis_offsets = np.diag(foot_offset)
+        depart_offsets = np.concatenate([axis_offsets, -axis_offsets], axis=0)
 
-        # h batch over all nodes: h(x_i, m_i) = H(x_i, m_i, p=0, t_n).
+        # h(x_i, m_i) = H(x_i, m_i, p=0, t_n)
         mesh = np.meshgrid(*grid_coords, indexing="ij")
         x_flat = np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)  # (n_total, d)
         if H_class is not None:
@@ -1951,7 +1573,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             h_i = float(h_flat[flat_i])
 
             def phi_nd(alpha_vec: np.ndarray, _xi: np.ndarray = x_i, _hi: float = h_i) -> float:
-                drift = _xi + np.asarray(alpha_vec) * dt  # (d,)
+                drift = _xi + np.asarray(alpha_vec) * dt
                 feet = fold_into_domain(drift[None, :] + depart_offsets, x_min, x_max, bc_op)  # (2d, d)
                 u_pm = interp_fn(feet)  # (2d,)
                 return 0.5 * lam * dt * float(np.dot(alpha_vec, alpha_vec)) - dt * _hi + float(u_pm.mean())
@@ -1967,8 +1589,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         return U_current.ravel() if flat_input else U_current
 
-    # === L-based DPP formulation (Issue #909) ===
-
     def _solve_timestep_dpp(
         self,
         U_next: np.ndarray,
@@ -1976,32 +1596,29 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time_idx: int,
         dt: float | None = None,
     ) -> np.ndarray:
-        """Solve one timestep via L-based Dynamic Programming Principle.
+        """One step by the dynamic programming principle on the Lagrangian, for a non-smooth Hamiltonian.
 
-        u^n(x_i) = min_alpha { dt * L(x_i, alpha, m, t) + u^{n+1}(x_i + alpha*dt) }
+            u*(x_i) = min_alpha { dt * L(x_i, alpha, m, t) + u^{n+1}(x_i + alpha*dt) },
 
-        This avoids computing grad_u entirely — the optimization is over the
-        control alpha, not the momentum p, a bounded scalar search in 1-D and L-BFGS-B
-        in n-D, over the control set (#3092).
-
-        Diffusion is handled identically via operator splitting after the
-        advection/optimization step.
+        then the diffusion step. No gradient of u is taken. The minimum is searched over the control set, by a
+        bounded scalar search in 1-D and L-BFGS-B from alpha = 0 in n-D. Both are local searches, and the n-D one
+        can miss the minimum (#2501).
 
         Parameters
         ----------
         U_next : np.ndarray
-            Value function at next time step. Shape (Nx,) for 1D, grid_shape for nD.
+            Value function at the later end of the step. Shape (Nx,) for 1D, grid_shape for nD.
         M_next : np.ndarray
-            Density at next time step (same shape).
+            Density the step reads (same shape).
         time_idx : int
-            Current time index.
+            Index of the step.
         dt : float or None
-            Time step. If None, uses self.dt.
+            Length of the step. If None, uses self.dt.
 
         Returns
         -------
         np.ndarray
-            Value function at current time step.
+            Value function at the earlier end of the step.
         """
         if dt is None:
             dt = self.dt
@@ -2011,13 +1628,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         L_class = self.problem.lagrangian_class
         t_value = time_idx * self.problem.T / self.problem.Nt
 
-        # The box, read once for both dimensions (#3092): for a SeparableLagrangian, which the derivation builds on the
-        # problem's Hamiltonian's own objects, its control cost's effective_domain(). For a cost as the library ships
-        # it, that is the set the Hamiltonian reads; the constructor checks that once, so an effective_domain assigned
-        # on the cost's instance after it is read here and not by the Hamiltonian (stage 1b of #3092);
-        # for another Lagrangian, its `_resolve_search_bounds()`. Either way the fallback box where the set is None, by
-        # `search_box`. Its fallback-edge truncation check is not run here (#2573; stage 4 of #3092): the 1-D search below
-        # reads only the minimum, and the n-D one evaluates the cost at the minimiser without checking it against the edge.
+        # The box of controls: for a SeparableLagrangian, which the derivation builds on the Hamiltonian's own objects,
+        # its control cost's effective_domain(); for another Lagrangian its `_resolve_search_bounds()`; the fallback box
+        # where the set is None. Nothing here checks whether a minimum sits on the fallback box's edge (#3092). The
+        # constructor compares the cost with the Hamiltonian once, so an effective_domain assigned on the cost
+        # afterwards is read here and not by the Hamiltonian.
         if isinstance(L_class, SeparableLagrangian):
             bounds, _used_fallback = search_box(L_class.control_cost.effective_domain())
         else:
@@ -2027,9 +1642,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             Nx = len(U_next)
             U_star = np.zeros(Nx)
 
-            # The minimum over the box, by a bounded search at each node (#3092). The candidate sets that stood here,
-            # 11 samples of the box for a bounded cost and 3 for an L1 cost, priced the cheapest sample, not the
-            # minimum over the set H admits.
             for i in range(Nx):
                 x_i = self.x_grid[i]
                 x_arr = np.array([x_i])
@@ -2045,10 +1657,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 result = minimize_scalar(dpp_cost, bounds=bounds, method="bounded", options={"xatol": self.tolerance})
                 U_star[i] = result.fun
 
-            # Diffusion step (same as H-based)
             U_current = self._apply_diffusion(U_star, dt)
 
-            # Enforce boundary conditions
             bc = self.get_boundary_conditions()
             if bc:
                 time = time_idx * self.dt
@@ -2059,7 +1669,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             return U_current
 
         else:
-            # nD DPP
             if U_next.ndim == 1:
                 total_points = U_next.size
                 expected_full = int(np.prod(self._grid_shape))
@@ -2080,11 +1689,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
                 m_current = M_next_shaped[multi_idx]
 
-                _bnd_min, _bnd_max = self.grid.get_bounds()  # Issue #1056: uniform accessor
+                _bnd_min, _bnd_max = self.grid.get_bounds()
 
                 def dpp_cost_nd(alpha_vec, _xc=x_current, _mc=m_current, _lo=_bnd_min, _hi=_bnd_max):
-                    # The foot is folded by each axis's own operation (#1560): it was clipped on every axis,
-                    # which collapsed a no-flux foot onto the wall node (#1161) and did not wrap a periodic one.
+                    # Folded by each axis's own operation: a clip would put a foot past a no-flux wall on the wall node,
+                    # and would not wrap a periodic axis.
                     x_next = fold_into_domain(_xc + alpha_vec * dt, np.asarray(_lo), np.asarray(_hi), axis_ops)
                     u_next = self._interpolate_value(U_next_shaped, x_next)
                     L_val = float(L_class(x=point_tuple(_xc), alpha=alpha_vec, m=_mc, t=t_value))
@@ -2101,10 +1710,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
                 # The cost of the control the minimiser returns, evaluated here, whatever `success` says. L-BFGS-B
                 # starts at alpha = 0, the kink of a non-smooth L, and its line search there often ends ABNORMAL. On
-                # that exit result.fun need not be the cost at result.x, so it is not read. The fallback that stood
-                # here, U_next(x), was the cost at alpha = 0 without its running cost dt * L(x, 0, m, t), so a constant
-                # potential V shifted U by less than V * T (#1689 member 4). Whether the minimiser reaches the minimum
-                # is #2501.
+                # that exit result.fun need not be the cost at result.x, so it is not read. Whether the minimiser
+                # reaches the minimum is #2501.
                 U_star[multi_idx] = float(dpp_cost_nd(result.x))
 
             U_current_shaped = self._apply_diffusion(U_star, dt)
@@ -2113,7 +1720,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             return U_current_shaped.ravel() if U_next.ndim == 1 else U_current_shaped
 
     def _apply_boundary_to_point(self, x: float) -> float:
-        """Apply 1D boundary handling to a single point (reflect or clip)."""
+        """Fold one 1D foot into the domain."""
         bounds = self.problem.geometry.get_bounds()
         xmin, xmax = bounds[0][0], bounds[1][0]
 
@@ -2125,8 +1732,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def traces_characteristics(self) -> bool:
         """Whether this solver's step traces explicit characteristics.
 
-        Not on the DPP and canonical-CS paths: their per-point optimisation is unconditionally stable
-        (Issue #1058), so they never sub-step.
+        Not on the DPP and canonical-CS paths, which minimise over the control at each node and never sub-step.
         """
         return not (self._use_dpp or self.diffusion_method == "canonical_cs")
 
@@ -2134,38 +1740,34 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def substeps_characteristics(self) -> bool:
         """Whether this solver cuts a step whose CFL number exceeds max(1, cfl_target) into sub-steps.
 
-        Only on a path that traces characteristics, and only when ``enable_adaptive_substepping`` is
-        on. The paired ``FPSLSolver`` must match it (#1880): ``_create_sl_pair`` reads it.
+        Only on a path that traces characteristics, and only when ``enable_adaptive_substepping`` is on. The paired
+        ``FPSLSolver`` must match it: ``_create_sl_pair`` reads it.
         """
         return self.enable_adaptive_substepping and self.traces_characteristics
 
     @property
     def _use_dpp(self) -> bool:
-        """Whether to use L-based DPP instead of H-based characteristics.
+        """Whether a step takes the DPP path, which reads the Lagrangian, instead of tracing characteristics.
 
-        Uses DPP when:
-        1. problem.lagrangian_class is available, AND
-        2. Either no hamiltonian_class, or the Lagrangian's control cost is non-smooth
+        It does when the problem has a Lagrangian and either no Hamiltonian or a non-smooth one, whose dH/dp jumps
+        at the kink.
         """
         L_class = self.problem.lagrangian_class
         if L_class is None:
             return False
 
-        # If no H available, DPP is the only option
         H_class = self.problem.hamiltonian_class
         if H_class is None:
             return True
 
-        # If H is non-smooth, prefer DPP (avoids grad_u at kinks)
         is_smooth = getattr(H_class, "is_smooth", lambda: True)
         return bool(callable(is_smooth) and not is_smooth())
 
     def _foot_cfl(self, grad: np.ndarray | tuple[np.ndarray, ...], m_values: np.ndarray, t: float, dt: float) -> float:
-        """Cells a step of length ``dt`` moves its foot: ``max|dH/dp| * dt / dx``, the one CFL measure (#2439).
+        """Cells a step of length ``dt`` moves its foot: ``max|dH/dp| * dt / dx``, the one CFL measure.
 
-        On the velocity the departure foot actually moves at, which needs the density and time. Both
-        the sub-step schedule and the CFL warning read it; each used ``max|grad u|``, which is that
-        speed only for the quadratic control cost at lambda = 1.
+        In nD it is the Euclidean length of the velocity over the smallest spacing. The sub-step schedule and the
+        CFL warning both read it.
         """
         if self.dimension == 1:
             speed = self._characteristic_foot_velocity(
@@ -2198,12 +1800,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """The CFL warning, on ``_foot_cfl`` for the step actually taken (``dt``, default ``self.dt``).
 
         Which steps ask for it, by path (all only with ``check_cfl`` on):
-        - the operator-splitting paths (adi / explicit / none) on a whole step, only when the solver
-          does not sub-step. A sub-stepping solver runs a step whole only while its CFL number is at
-          most ``max(1, cfl_target)``; above 1 the constructor warned instead (#2458). Never on a
-          sub-step;
-        - the stochastic path on every (sub-)step, with its own ``dt``: measured on a full ``self.dt``
-          it fired on every sub-step it had taken (#2449);
+        - the operator-splitting paths (adi / explicit / none) on a whole step, only when the solver does not
+          sub-step. A sub-stepping solver runs a step whole only while its CFL number is at most
+          ``max(1, cfl_target)``; above 1 the constructor warned instead. Never on a sub-step;
+        - the stochastic path on every (sub-)step, with its own ``dt``;
         - the canonical-CS and DPP paths never.
         """
         if m_density is None or t_idx is None:
@@ -2217,28 +1817,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
     def _characteristic_foot_velocity(self, x: np.ndarray, m: np.ndarray, p: np.ndarray, t: float) -> np.ndarray:
-        """Characteristic velocity ``dH/dp`` over a batch of nodes (Issue #1547 / RFC #1574 Phase 1).
+        """The velocity ``dH/dp`` of the foot at a batch of nodes, from the Hamiltonian's own ``dp``.
 
-        The departure foot of the semi-Lagrangian step is ``x - dt * dH/dp``. Every foot site in
-        this solver used to hardcode ``dH/dp = p/lambda`` -- the QUADRATIC-control-cost form -- while
-        the Lax-Oleinik value term routed through ``eval_H_batch`` and evaluated the true ``H``. For
-        any Hamiltonian whose real ``dH/dp`` differs (multiplicative congestion
-        ``dH/dp = p/(lambda*c(m))``, additive congestion, a non-quadratic control cost) that hybrid
-        is not a discretization of the requested PDE: it solves without complaint and converges to
-        the WRONG LIMIT. On a frozen-density pure-HJB refinement against ``HJBFDMSolver`` the stock
-        error plateaued at ``max|SL-FDM| ~ 0.206`` from Nx=51 to Nx=201 instead of decreasing.
-
-        ``dH/dp`` now comes from the same single source the FDM and GFDM solvers already use
-        (``eval_dH_dp_batch`` -> ``HamiltonianBase.evaluate_dp`` -> ``H_class.dp``), so the
-        characteristic velocity has one owner across the whole HJB family rather than a private
-        quadratic copy here. That also makes the fix self-extending: a hand-rolled
-        ``HamiltonianBase`` subclass that overrides ``dp()`` is honored automatically, with no
-        marker attribute to spell correctly.
-
-        Byte-identity at the quadratic case: for ``SeparableHamiltonian(QuadraticControlCost)``,
-        ``dp`` is ``control_cost.dp(p) == p / lambda_`` and ``_control_cost_lambda()`` returns
-        ``float(control_cost.lambda_)`` -- the same Python float -- so this returns the same array,
-        elementwise, as the expression it replaces.
+        The value update evaluates H itself, so a foot moved by another formula, such as ``p/lambda``, would step
+        neither equation: where the Hamiltonian's ``dp`` differs, the solve would converge to a wrong limit without
+        an error.
 
         Args:
             x: Node positions, shape ``(N, d)``.
@@ -2268,13 +1851,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         m_shaped: np.ndarray,
         t: float,
     ) -> np.ndarray:
-        """``dH/dp`` on every node of an nD grid, shaped ``grid_shape + (d,)`` (Issue #1547).
-
-        Batches the per-node ``dH/dp`` the nD advection loops need into ONE Hamiltonian call. The
-        coordinate array is built from ``self.grid.coordinates`` truncated to ``grid_shape`` per
-        axis, which reproduces exactly the ``self.grid.coordinates[ax][multi_idx[ax]]`` lookup the
-        loops perform -- including the reduced ``n-1`` shape the periodic nD path uses.
-        """
+        """``dH/dp`` on every node of an nD grid, shaped ``grid_shape + (d,)``, from one call of the Hamiltonian."""
         d = self.dimension
         x_flat = self._nd_node_points(grid_shape)
         p_flat = np.stack([np.asarray(grad_components[ax]).ravel() for ax in range(d)], axis=1)
@@ -2282,9 +1859,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return vel_flat.reshape((*tuple(grid_shape), d))
 
     def _nd_node_points(self, grid_shape: tuple[int, ...]) -> np.ndarray:
-        """The nodes of an nD grid as ``(N, d)`` points, from ``self.grid.coordinates`` truncated to ``grid_shape`` per
-        axis, which reproduces the ``self.grid.coordinates[ax][multi_idx[ax]]`` lookup of the nD loops, the reduced
-        ``n-1`` shape of the periodic path included."""
+        """The nodes of an nD grid as ``(N, d)`` points. ``grid_shape`` may leave out the last node of each axis."""
         d = self.dimension
         coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float)[: grid_shape[ax]] for ax in range(d)]
         mesh = np.meshgrid(*coord_axes, indexing="ij")
@@ -2294,26 +1869,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self, x_current: np.ndarray | float, p_optimal: np.ndarray | float, dt: float
     ) -> np.ndarray | float:
         """
-        Trace characteristic backward in time to find departure point (supports 1D and nD).
-
-        Delegates to hjb_sl_characteristics module functions.
+        The foot of one node, folded into the domain.
 
         Args:
-            x_current: Current spatial position
-                - 1D: scalar float
-                - nD: array of shape (dimension,), e.g., [x, y] for 2D
-            p_optimal: Optimal control value
-                - 1D: scalar float
-                - nD: array of shape (dimension,), e.g., [px, py] for 2D
-            dt: Time step size
+            x_current: The node: a float in 1D, shape (dimension,) in nD
+            p_optimal: The foot's velocity dH/dp, of the same shape
+            dt: Length of the step
 
         Returns:
-            Departure point X(t-dt)
-                - 1D: scalar float
-                - nD: array of shape (dimension,)
+            x_current - dt * p_optimal, folded by each axis's own operation
         """
         if self.dimension == 1:
-            # 1D characteristic tracing
             jax_fn = self._jax_solve_characteristic if self.use_jax else None
             x_departure = trace_characteristic_backward_1d(
                 x_current,
@@ -2323,8 +1889,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 jax_solve_fn=jax_fn,
             )
 
-            # Apply boundary conditions
-            # Issue #702: Use centralized bc_utils for consistent BC handling
             bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
 
             bounds = self.problem.geometry.get_bounds()
@@ -2337,7 +1901,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
         else:
-            # nD characteristic tracing
             x_departure = trace_characteristic_backward_nd(
                 x_current,
                 p_optimal,
@@ -2345,34 +1908,29 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 dimension=self.dimension,
             )
 
-            # Issue #702 / #1560: one operation per axis, from the per-axis owner.
             bc_op = _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
 
             return apply_boundary_conditions_nd(
                 x_departure,
-                bounds=np.column_stack(self.grid.get_bounds()),  # Issue #1056: uniform accessor
+                bounds=np.column_stack(self.grid.get_bounds()),
                 bc_type=bc_op,
             )
 
     def _interpolate_value(self, U_values: np.ndarray, x_query: np.ndarray | float) -> float:
         """
-        Interpolate value function at query point (supports 1D and nD).
+        u at one query point.
 
-        Delegates to hjb_sl_interpolation module functions.
+        In nD, where the interpolant raises, the value comes from the RBF if ``use_rbf_fallback`` is on, and then from
+        the nearest node, with a debug message only.
 
         Args:
-            U_values: Value function on grid
-                - 1D: shape (Nx,)
-                - nD: shape matching grid.Nx_points, e.g., (Nx, Ny) for 2D
-            x_query: Query point for interpolation
-                - 1D: scalar float
-                - nD: array of shape (dimension,), e.g., [x, y] for 2D
+            U_values: Value function, shape (Nx,) or (N1, ..., Nd)
+            x_query: Query point: a float in 1D, shape (dimension,) in nD
 
         Returns:
             Interpolated value at query point
         """
         if self.dimension == 1:
-            # 1D interpolation
             jax_fn = self._jax_interpolate if self.use_jax else None
             bounds = self.problem.geometry.get_bounds()
             xmin, xmax = bounds[0][0], bounds[1][0]
@@ -2388,7 +1946,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
         else:
-            # nD interpolation
             grid_coords = tuple(self.grid.coordinates)
             grid_shape = tuple(self._grid_shape)
 
@@ -2403,7 +1960,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             except Exception as e:
                 logger.debug(f"nD interpolation failed at x={x_query}: {e}")
 
-                # Try RBF fallback if enabled
                 if self.use_rbf_fallback:
                     try:
                         return interpolate_value_rbf_fallback(
@@ -2416,7 +1972,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     except Exception as rbf_error:
                         logger.debug(f"RBF fallback failed: {rbf_error}")
 
-                # Final fallback: nearest neighbor
                 return interpolate_nearest_neighbor(
                     U_values,
                     x_query,
@@ -2427,7 +1982,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def _name_a_non_finite_foot_velocity(
         self, x: np.ndarray, m: np.ndarray, p: np.ndarray, velocity: np.ndarray, t: float
     ) -> None:
-        """The foot velocity's naming where the CFL number reads it, ahead of the sub-step count it decides (#2975).
+        """The foot velocity's naming where the CFL number reads it, ahead of the sub-step count it decides.
 
         ``x``, ``m``, ``p`` and ``velocity`` are the nodes' rows, as `_characteristic_foot_velocity` took and returned
         them. At the first node whose velocity is non-finite, the read behind it is named: the density where it entered
@@ -2467,19 +2022,19 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         t: float,
         dt: float,
     ) -> np.ndarray | float:
-        """The semi-Lagrangian value update, the running cost at the optimal control (Issues #1413, #2866).
+        """The advection step's value: u at the foot plus the running cost at the optimal control.
 
         For the backward HJB ``-∂_t u + H(x, ∇u, m) = 0``, the step along the characteristic is
 
             u^n(x) = u^{n+1}(x - dt·∂_pH) + dt·(p·∂_pH - H(p)),
 
-        where the departure foot ``x - dt·∂_pH`` carries the advection and ``u_at_foot = u^{n+1}(foot)`` is already
-        interpolated. To first order the foot gives ``u^{n+1}(x) - dt·p·∂_pH``, so the step is ``u^{n+1}(x) - dt·H``: the
-        equation, for any ``H``. ``∂_pH`` is read from the owner the foot reads, ``eval_dH_dp_batch``.
+        where the foot ``x - dt·∂_pH`` carries the advection and ``u_at_foot = u^{n+1}(foot)`` is already
+        interpolated. To first order the foot gives ``u^{n+1}(x) - dt·p·∂_pH``, so the step is
+        ``u^{n+1}(x) - dt·H``: the equation, for any ``H``. ``∂_pH`` is read from the owner the foot reads,
+        ``eval_dH_dp_batch``.
 
-        Its form ``u_at_foot + dt·(H(p) - 2·H(0))`` agrees where ``H_control`` is 2-homogeneous in ``p``, a quadratic control
-        cost, and elsewhere is off by ``dt·(2·(H_control(p) - H_control(0)) - p·∂_pH)`` at every step, which does not refine
-        away (#2866).
+        A form without ``∂_pH``, such as ``u_at_foot + dt·(H(p) - 2·H(0))``, holds only where H's control part is
+        2-homogeneous in ``p``, and elsewhere leaves an error that does not refine away.
         """
         H_class = self.problem.hamiltonian_class
         p_arr = np.atleast_1d(np.asarray(p, dtype=float))
@@ -2498,24 +2053,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
     def _solve_implicit_diffusion_1d(self, U_star: np.ndarray, dt: float, volatility: float) -> np.ndarray:
         """
-        Solve the diffusion step implicitly, at this solver's ``diffusion_theta``.
-
-        Delegates to hjb_sl_adi.solve_implicit_diffusion_1d.
-
-        Args:
-            U_star: Intermediate solution after advection step
-            dt: Time step size
-            volatility: SDE volatility σ (the diffusion is D = σ²/2)
-
-        Returns:
-            Solution after implicit diffusion step
+        The implicit 1D diffusion step, at this solver's ``diffusion_theta``:
+        `hjb_sl_adi.solve_implicit_diffusion_1d`.
         """
         bc_op = self._get_diffusion_bc_types()[0]
         if bc_op == "periodic":
-            # The advection step leaves the two coincident endpoints holding independently
-            # interpolated values, so the field is not yet periodic when it reaches the solve, which
-            # refuses that (Issue #1820). u is a value function: the two entries are one quantity
-            # computed twice, so the mean is the identification.
+            # The advection step interpolates the two copies of a periodic node separately, and the solve refuses two
+            # that differ. They are one value computed twice, so their mean goes to both.
             U_star = U_star.copy()
             enforce_periodic_value_nd(U_star, axis=0)
         return solve_implicit_diffusion_1d(
@@ -2523,12 +2067,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         )
 
     def _source_increment(self, source_term, points, t: float, grid_shape, step: int) -> np.ndarray:
-        """Evaluate the forcing ``S(t, x)`` on the grid, read in HJB step ``step``, and shape it like the value array.
+        """The forcing ``S(t, x)`` on the grid, read in HJB step ``step``, in the shape of the value array.
 
-        Shape is enforced rather than broadcast. An ``(N, 1)`` where an ``(N,)`` is expected
-        broadcasts to ``(N, N)`` with no error, and a source field of the wrong size fed to an
-        oracle is the one failure that cannot be afforded: the study keeps converging and measures
-        a different equation.
+        Another number of values is refused: an ``(N, 1)`` where an ``(N,)`` is expected would broadcast to
+        ``(N, N)`` with no error.
         """
         values = np.asarray(
             evaluate_solver_source(source_term, t=t, x=points, dimension=self.problem.dimension, hjb_step=step),
@@ -2544,32 +2086,22 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return values.reshape(grid_shape)
 
     def _get_diffusion_bc_types(self) -> tuple[str, ...]:
-        """The diffusion step's boundary on each axis, 'neumann' or 'periodic' (#1560)."""
+        """The diffusion step's boundary on each axis, 'neumann' or 'periodic'."""
         return per_axis_diffusion_types(
             _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
         )
 
     def _adi_diffusion_step(self, U_star: np.ndarray, dt: float) -> np.ndarray:
         """
-        Apply ADI (Alternating Direction Implicit) diffusion for nD grids.
-
-        Delegates to hjb_sl_adi.adi_diffusion_step.
-
-        Args:
-            U_star: Intermediate solution after advection step, shape (N1, N2, ..., Nd)
-            dt: Time step size
-
-        Returns:
-            Solution after ADI diffusion step, same shape as U_star
+        The implicit diffusion step: in nD `hjb_sl_adi.adi_diffusion_step`, in 1D ``_solve_implicit_diffusion_1d``.
         """
         if self.dimension == 1:
             return self._solve_implicit_diffusion_1d(U_star, dt, self._volatility)
 
         bc_ops = self._get_diffusion_bc_types()
         if "periodic" in bc_ops:
-            # Same identification the 1D path does, on every periodic axis. The periodic sweep drops the
-            # duplicated endpoint along that axis and refuses a field where it is not one, so a field
-            # arriving unfolded raises rather than solving (Issue #1820).
+            # As in 1D, on every periodic axis: the two copies of a node get their mean, since the sweep refuses two
+            # that differ.
             U_star = U_star.copy()
             for axis, op in enumerate(bc_ops):
                 if op == "periodic":
@@ -2586,29 +2118,16 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
     def _apply_diffusion(self, U_star: np.ndarray, dt: float) -> np.ndarray:
         """
-        Apply diffusion step using the configured method.
-
-        Args:
-            U_star: Solution after advection step
-            dt: Time step size
-
-        Returns:
-            Solution after diffusion step
+        The diffusion step after an advection step, by ``diffusion_method``: any name but 'none' and 'explicit' runs
+        the implicit one, and the two whose feet carry the diffusion do not come here.
         """
         if self.diffusion_method == "none":
-            # No diffusion - just return advected solution
             return U_star
 
         elif self.diffusion_method == "explicit":
-            # Explicit Laplacian: u^n = u* + dt * σ²/2 * Δu*
-            # Simple but requires small dt for stability (dt < dx²/(2*d*σ²))
             return self._explicit_diffusion_step(U_star, dt)
 
         elif self.diffusion_method == "stochastic":
-            # Issue #1026: stochastic SL bypasses _apply_diffusion entirely; the
-            # Carlini-Silva update bakes diffusion into the SL averaging step.
-            # Reaching this branch indicates broken dispatch in
-            # _solve_timestep_semi_lagrangian.
             raise NotImplementedError(
                 "_apply_diffusion should not be called when diffusion_method='stochastic'. "
                 "The Carlini-Silva 2014 SL update incorporates diffusion via 2d "
@@ -2617,9 +2136,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
         elif self.diffusion_method == "canonical_cs":
-            # Issue #1058: canonical CS (implicit-alpha* DPP) bakes diffusion into the
-            # per-point DPP minimization via 2d stochastic departure points, just like
-            # 'stochastic'. Reaching this branch indicates broken dispatch.
             raise NotImplementedError(
                 "_apply_diffusion should not be called when diffusion_method='canonical_cs'. "
                 "The canonical Carlini-Silva 2014 SL update (implicit-alpha* DPP) incorporates "
@@ -2635,13 +2151,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
     def _explicit_diffusion_step(self, U_star: np.ndarray, dt: float) -> np.ndarray:
         """
-        Apply explicit diffusion step using discrete Laplacian.
+        The explicit diffusion step, u* + dt σ²/2 Δu*.
 
-        Uses central differences for Laplacian:
-            Δu ≈ Σ_d (u_{i+1,d} - 2*u_i + u_{i-1,d}) / dx_d²
-
-        Note: This is conditionally stable. Requires:
-            dt < dx²/(2*d*σ²) where d is dimension
+        The Laplacian is the three-point one with a half-cell no-flux wall in 1D, and ``np.gradient`` taken twice
+        along each axis in nD. Neither reads the boundary condition, so a periodic axis is diffused as if it had walls
+        (#2504). The step is stable in 1D for dt <= dx²/σ², and in nD needs dt of that order; nothing here checks it.
 
         Args:
             U_star: Solution after advection step
@@ -2655,65 +2169,40 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         if self.dimension == 1:
             dx = self.dx
-            # 1D Laplacian with Neumann BC
             laplacian = np.zeros_like(U_star)
             laplacian[1:-1] = (U_star[2:] - 2 * U_star[1:-1] + U_star[:-2]) / dx**2
-            # Neumann BC: du/dx = 0 at boundaries
             laplacian[0] = (U_star[1] - U_star[0]) / dx**2
             laplacian[-1] = (U_star[-2] - U_star[-1]) / dx**2
         else:
-            # nD Laplacian
             laplacian = np.zeros_like(U_star)
             for d in range(self.dimension):
                 dx_d = self.dx[d]
-                # Second derivative along axis d
                 laplacian += np.gradient(np.gradient(U_star, dx_d, axis=d), dx_d, axis=d)
 
-        # Explicit update: u^n = u* + dt * σ²/2 * Δu*
         U_new = U_star + dt * sigma_sq_half * laplacian
         return U_new
 
-    # ═══════════════════════════════════════════════════════════════════
-    # BoundaryHandler Protocol (Issue #545)
-    # ═══════════════════════════════════════════════════════════════════
-
     def get_boundary_indices(self) -> np.ndarray:
         """
-        Identify boundary points in solver's discretization.
+        The flat indices of the boundary nodes: the first and last node in 1D, every node on a face of the grid in nD.
 
-        Returns:
-            Array of integer indices identifying boundary grid points.
-
-        Note:
-            For Semi-Lagrangian method, boundary points are those on the
-            domain boundary where characteristic tracing requires clamping.
-
-        Implementation:
-            - 1D: First and last grid points [0, N-1]
-            - nD: All points on boundary faces (any coordinate at min/max)
+        A periodic axis's end nodes are among them.
         """
         if self.dimension == 1:
-            # 1D: First and last grid points
             Nx = len(self.x_grid)
             return np.array([0, Nx - 1], dtype=np.int64)
         else:
-            # nD: All grid points on boundary faces
-            # For tensor grid: point is on boundary if any coordinate is at min/max
             boundary_mask = np.zeros(self._grid_shape, dtype=bool)
 
-            # Mark boundary faces in each dimension
             for d in range(self.dimension):
-                # Lower boundary face (index 0 along dimension d)
                 slices_lower = [slice(None)] * self.dimension
                 slices_lower[d] = 0
                 boundary_mask[tuple(slices_lower)] = True
 
-                # Upper boundary face (index -1 along dimension d)
                 slices_upper = [slice(None)] * self.dimension
                 slices_upper[d] = -1
                 boundary_mask[tuple(slices_upper)] = True
 
-            # Return flat indices of boundary points
             return np.flatnonzero(boundary_mask.ravel())
 
     def apply_boundary_conditions(
@@ -2723,45 +2212,24 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time: float = 0.0,
     ) -> np.ndarray:
         """
-        Apply boundary conditions to solution values.
+        Return ``values`` unchanged.
 
-        For Semi-Lagrangian method, BC enforcement is handled during
-        characteristic tracing (clamping departure points to domain).
-        This method is a no-op adapter for protocol compliance.
-
-        Args:
-            values: Solution values at all grid points
-            bc: Boundary conditions object (from mfgarchon.geometry.boundary)
-            time: Current time (unused for Semi-Lagrangian)
-
-        Returns:
-            Solution values (unchanged, BC enforced during characteristic tracing)
-
-        Note:
-            Semi-Lagrangian enforces BCs during characteristic tracing via
-            hjb_sl_characteristics.apply_boundary_conditions_1d/nd(), not as
-            a post-processing step. This method exists for protocol compliance.
+        The BoundaryHandler protocol asks for this method. This solver's steps fold their feet and write their wall
+        values themselves.
         """
-        # Semi-Lagrangian enforces BCs during characteristic tracing,
-        # not as a post-processing step. Return values unchanged.
         return values
 
     def get_bc_type_for_point(self, point_idx: int) -> str:
         """
-        Determine BC type for a specific grid point.
+        The type of the condition that governs a grid point.
 
         Args:
             point_idx: Flat index of a grid point, as :meth:`get_boundary_indices` gives it
 
         Returns:
-            BC type string ("dirichlet", "neumann", "no_flux", "robin"), or "none" for an
-            interior point. A problem with no BC is refused by its owner before this is reached (#2530).
-
-        Note:
-            Read through the owner (#2512 row B1): the segment governing the point's face, or at a corner
-            :meth:`BoundaryConditions.segment_for_corner`. Until then this returned ``default_bc``'s type
-            for every point, so a BC spelled per face read as its default, and an interior point read as a
-            boundary one.
+            The value of the BCType of the segment governing the point's face, or at a corner of
+            :meth:`BoundaryConditions.segment_for_corner`, such as "no_flux"; "none" for an interior point and for one
+            on a periodic axis's ends only. A problem with no BC is refused.
         """
         from mfgarchon.geometry.boundary.types import BoundaryFace
 
@@ -2784,7 +2252,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return bc.segment_for_corner(faces, geometry).bc_type.value
 
     def get_solver_info(self) -> dict[str, Any]:
-        """Return solver configuration information."""
+        """The solver's settings, by name."""
         return {
             "method": "Semi-Lagrangian",
             "interpolation": self.interpolation_method,

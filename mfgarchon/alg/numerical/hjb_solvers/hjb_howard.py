@@ -1,48 +1,28 @@
-"""Howard's policy iteration inner solver for HJB on GFDM clouds.
+"""Howard's policy iteration for the HJB steps on a collocation cloud.
 
-Replaces the Newton inner loop of `HJBGFDMSolver._solve_timestep` when the
-Hamilton-Jacobi nonlinearity `H = H(x, ∇u, m)` is strictly convex in `p`.
-Resolves Issue #1118 (Newton stalls on `|∇u|²` stiffness — Armijo backtracks
-bottom out at MIN_ALPHA, temporal plateau in u_solve).
+It takes the place of `HJBGFDMSolver`'s Newton iteration (``inner_solver="howard"``) where H is convex in p, so
+that the equation is a minimum over the control. One backward step from U_next iterates on the control alpha:
 
-Issue #1118 fix. Validated in:
-    mfg-research/experiments/gfdm_monotonicity_audit/minors/
-    {exp08_towel_2d_validation, exp09_obstacle_navigation_full,
-     exp11_fixed_vs_adaptive}/
+    1. A_adv(alpha), with A_adv @ u ≈ alpha · ∇u, by the chosen `discretisation`
+    2. (I/dt - A_adv(alpha) - diag(sigma_i²/2) D_lap) U = U_next/dt + L(alpha) + running_cost, with the boundary
+       rows
+    3. alpha_new = argmin over a of a · ∇U + L(a)
+    4. stop when alpha_new is within `tol` of alpha, relatively
 
-Howard delivers ~57× speedup over Newton inner on irregular 2D clouds with
-11–15% k-NN-fallback stencils (per exp09 Phase 7 readme). Five forked
-research patches converged on the same skeleton; this class is the
-graduation of that pattern.
+The first alpha is the last one of the step before; at the first step, and at every step of ``"guarded_fan"``, it
+is the control of U_next. There is no line search.
 
-Algorithm
----------
-For each backward time step (Nt-1 → 0):
-
-    Initial policy α⁰ ← -∇U_{n+1} (or warm-started from previous step)
-
-    For k = 0, 1, ..., MAX_ITER:
-        1. Build advection operator A_adv(α^k) — sign-aware upwind D_grad
-        2. Solve linear system:
-               (I/dt - A_adv - diag(σ_i²/2) D_lap) · U^{k+1}
-                   = U_n+1/dt + L(x, α^k, m)
-           where L is the Legendre dual of H at (x, α, m).
-        3. Update policy: α^{k+1} = arg min_α (α · ∇U^{k+1} + L(x, α, m))
-        4. If ‖α^{k+1} - α^k‖_∞ / ‖α^k‖_∞ < tol: break
-
-    U_n ← U^{k+1}
-
-Policy iteration converges globally under the Bokanowski-Maroso-Zidani 2009
-hypothesis (monotone consistent stable scheme, H strictly convex in p).
-Convex-in-p is the required hypothesis — separability is neither necessary
-nor sufficient.
+Convergence from any start is a theorem (Bokanowski, Maroso & Zidani) for controls in a compact set, under two
+conditions on the discrete problem: the matrix of step 2 is monotone for every alpha, and step 3 minimises the same
+discrete expression that step 2 solves. Convexity of H in p gives neither. Of the discretisations,
+``"guarded_fan"`` is built to meet both at its interior points. ``"central"`` meets the second and not the first.
+The two upwind ones have non-negative advection weights, so with a monotone D_lap their interior rows are monotone,
+but step 3 reads the central gradient and not the upwind one.
 
 References
 ----------
-- Bokanowski, Maroso, Zidani 2009 (J. Sci. Comput.) — global convergence
-  for monotone schemes.
-- Achdou, Capuzzo-Dolcetta 2010 (SIAM J. Numer. Anal.) — coupled (u,m)
-  Newton uses Howard as inner solver.
+- Bokanowski, Maroso & Zidani (2009), "Some convergence results for Howard's algorithm", SIAM J. Numer. Anal.
+  47(4), 3001-3026, doi:10.1137/08073041X
 """
 
 from __future__ import annotations
@@ -83,54 +63,39 @@ if TYPE_CHECKING:
 
 
 AlphaStarFn = Callable[[int, np.ndarray, np.ndarray, np.ndarray], np.ndarray]
-"""Legendre transform: alpha_star(t_idx, x, p, m) -> alpha (#2375 ruling 8: time first).
+"""The control update: `alpha_star(t_idx, x, p, m)` returns the `alpha` of shape (n, d) that minimises
+`alpha · p + L(alpha)`.
 
-Given collocation points `x` (shape (n, d)), gradient `p = ∇U` (shape (n, d)),
-density `m` (shape (n,)), and time index `t_idx`, returns the optimal control
-`alpha` (shape (n, d)) that achieves `min_α (α · p + L(t, x, α, m))`.
-
-For LQ `H = |p|²/(2c) + g(x, m)`: `alpha_star(t_idx, x, p, m) = -p/c`.
+`x` is the tuple of the d coordinates, each of shape (n,); `p = ∇U` has shape (n, d) and `m` shape (n,). For
+`H = |p|²/(2c) + g(x, m)` it is `-p / c`.
 """
 
 RunningCostFn = Callable[[int], np.ndarray]
-# Control-cost Lagrangian L(alpha) over the collocation cloud (Issue #1071): the
-# policy-evaluation running cost, read by the name it declares, `alpha`. Single source =
-# control_cost.lagrangian; the default unit-quadratic (1/2)|alpha|^2 is used when this is None.
+# `control_lagrangian(alpha)`: L at the control `alpha` of shape (n, d), one value per point.
 ControlLagrangianFn = Callable[..., np.ndarray]
-"""Time-indexed running cost L(x, alpha*, m, t) at the optimal policy.
+"""`running_cost(t_idx)`: the part of the Lagrangian that does not depend on the control, such as a potential or a
+coupling, one value per point, shape (n,). Where the control cost is 0 at no control, it is `-H(x, 0, m)`.
 
-`running_cost(t_idx) -> array of shape (n,)` returning the running cost
-evaluated at each collocation point at time `t_idx`. This is the
-non-quadratic-in-alpha part of the Lagrangian (potential V(x), congestion
-g(x, m), etc.) — the quadratic `(1/2)|alpha|^2` part is computed
-internally from the alpha returned by `alpha_star`.
-
-Pass None when the problem has no running cost beyond `(1/2)|alpha|^2`.
+It enters the step from `t_idx + 1` to `t_idx`. One that depends on the density reads row `t_idx + 1` of it, the row that
+`alpha_star` is given as `m`.
 """
 
 
 # ---------------------------------------------------------------------------
-# Static stencil precompute (cached on solver instance)
+# Stencil assembly
 # ---------------------------------------------------------------------------
 
 
 def _write_closed_row(A: lil_matrix, i: int, nbr_idx: np.ndarray, weights: np.ndarray) -> None:
-    """Write row `i` from a stencil, closing it so the row sums to zero (Issue #2081).
+    """Write row `i` from a stencil, closed so that it sums to zero.
 
-    Two weight conventions reach this function. SOCP stencils satisfy the sum rule by
-    construction -- `build_taylor_matrix_*` sets `A[:, 0] = 1.0` and the consistency constraint
-    is `e_lap == A.T @ L` with `e_lap[0] == 0.0`, so row 0 of that equality IS `sum_j L_j == 0`,
-    and the fast path's weighted-LSQ solve satisfies it exactly too. `TaylorOperator` and
-    `UpwindOperator` weights multiply deviations `u_j - u_i` and do not.
+    Two weight conventions reach this function. `JointSOCP`'s weights sum to zero, since its consistency constraint
+    says so for the constant. `TaylorOperator`'s multiply the deviations `u_j - u_i` and do not.
 
-    The closure is **mandatory** for the second and **idempotent** for the first: subtracting a
-    row sum that is already zero changes nothing. So it is applied unconditionally and there is
-    no branch on where the weights came from. Assembled without it, `TaylorOperator` gives a
-    Laplacian wrong by O(1e+2) rather than by a rounding error.
+    Subtracting the row sum is right for both, so there is no branch on where the weights came from.
 
-    Accumulates rather than assigns: `neighbor_indices` is not guaranteed unique -- a periodic
-    geometry maps ghost images back to their originals, so one global index can appear twice in
-    a stencil with different displacements and different weights.
+    Entries add up, since `neighbor_indices` can name an index twice: a periodic geometry maps ghost images back to
+    their originals, which have their own displacements and weights.
     """
     total = 0.0
     for j_local, j_global in enumerate(nbr_idx):
@@ -140,9 +105,8 @@ def _write_closed_row(A: lil_matrix, i: int, nbr_idx: np.ndarray, weights: np.nd
         w = float(weights[j_local])
         A[i, j] += w
         total += w
-    # Folds in the centre's own weight when it is in the stencil: it received `w_c` above, so the
-    # diagonal ends at `w_c - sum(all) = -sum(j != c)`, which is the same value the branch for a
-    # centre-free stencil produces.
+    # With the centre in the stencil the diagonal already holds its weight w_c, and w_c - sum(all) = -sum(j != c), the
+    # value a stencil without its centre gets.
     A[i, i] += -total
 
 
@@ -167,14 +131,15 @@ def _build_dgrad_central_from_weights(stencils: dict, n_total: int, axis: int) -
 def _build_per_axis_upwind_pair(
     points: np.ndarray, socp_data: dict, n_total: int, axis: int
 ) -> tuple[csr_matrix, csr_matrix]:
-    """Assemble (Dpos, Dneg) one-sided gradient operators along `axis`.
+    """The two one-sided differences along `axis`, (Dpos, Dneg).
 
     Dpos uses neighbors with `(x_j - x_i)[axis] > 0` (forward stencil).
     Dneg uses neighbors with `(x_j - x_i)[axis] < 0` (backward stencil).
 
-    Both are weighted least-squares fits on the half-stencil. Sign-aware
-    selection (Dpos vs Dneg at each row, by sign of `alpha[axis]`) yields
-    a monotone upwind operator. From `exp08_towel_2d_validation/howard_patch_towel_upwind.py`.
+    Each fits `u_j - u_i` by a slope in that one coordinate, by least squares over the half-stencil. Taken by the
+    sign of `alpha[axis]`, they give advection rows with non-negative weights. In one dimension they are of first
+    order. In more, a half-stencil whose neighbours are not balanced in the other coordinates adds a multiple of
+    `u`'s slope in those, which does not vanish as the cloud is refined.
     """
     Dpos = lil_matrix((n_total, n_total))
     Dneg = lil_matrix((n_total, n_total))
@@ -216,18 +181,17 @@ def _build_per_axis_upwind_pair(
 
 
 def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: dict, n_total: int) -> csr_matrix:
-    """Assemble advection operator A_adv ≈ alpha · ∇ via projection onto alpha.
+    """The advection operator from one one-sided difference along alpha: A_adv @ u ≈ alpha · ∇u.
 
-    For each row i, select neighbors with `rel · α̂ > 0` (the upwind side
-    relative to flow direction `α̂ = α/|α|`), compute the projected
-    distance, and weight by `|α| · proj_j / Σ proj_k²`. This is the
-    canonical upwind GFDM pattern from `exp09_obstacle_navigation_full/howard_patch.py`.
+    Row i takes the neighbours ahead of it along alpha, `proj_j = rel_j · alpha/|alpha| > 0`, with the weights
+    `|alpha| proj_j / Σ proj_k²`, which are non-negative.
 
-    Returns sparse `A_adv` such that `A_adv @ u ≈ alpha · ∇u`.
+    Where the chosen neighbours are not balanced across alpha, the row adds a multiple of `u`'s slope across alpha,
+    which does not vanish as the cloud is refined. That slope is zero where alpha is parallel to ∇u, as for a control
+    cost that depends on |alpha| alone; for another `alpha_star` the scheme is not consistent on an irregular cloud.
     """
     A = lil_matrix((n_total, n_total))
-    # points is always shape (n, d) — caller reshapes 1D to (n, 1) in
-    # `_build_static`. alpha is always shape (n, d).
+    # points and alpha have shape (n, d), in one dimension too.
     for i, w_dict in socp_data.items():
         a = alpha[i]  # shape (d,)
         a_norm = float(np.linalg.norm(a))
@@ -239,13 +203,9 @@ def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: d
         proj = rel @ d_a  # shape (k,)
         mask = proj > 0
         if mask.sum() < 1:
-            # No neighbour lies on the upwind side of alpha: no sign-correct
-            # one-sided advection stencil exists at this node. Skip its advective
-            # contribution (pure diffusion, M-matrix preserved), matching
-            # `_build_per_axis_upwind_pair`. The previous `mask = np.ones(...)`
-            # fallback pulled in downwind neighbours (proj_j < 0 -> w_j < 0),
-            # silently emitting negative advective off-diagonals and breaking the
-            # unconditional-M-matrix property of `thm:upwind_comparison`.
+            # No neighbour lies ahead along alpha, so this node has no one-sided difference with non-negative weights.
+            # Its row is left without advection, as in `_build_per_axis_upwind_pair`: the matrix stays monotone, and the
+            # advection is missing there.
             continue
         sel_proj = proj[mask]
         sel_nbrs = nbr_idx[mask]
@@ -270,104 +230,81 @@ def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: d
 
 
 class HJBHowardSolver:
-    """Howard's policy iteration inner solver for HJB on GFDM clouds.
-
-    Replaces the Newton inner loop of `HJBGFDMSolver` when the Hamiltonian
-    `H(x, p, m)` is strictly convex in `p`. Reads its `D_lap`/`D_grad` weights from a
-    `stencil_provider` (a constructed `HJBGFDMSolver`): SOCP-corrected ones, else its operator's
-    `get_derivative_weights`, or under `discretisation="guarded_fan"` the provider's positive-QP
-    Laplacian and guarded fans.
+    """Howard's policy iteration for the HJB steps on a collocation cloud. The module docstring has the iteration and
+    what its convergence needs.
 
     Parameters
     ----------
     problem : MFGProblem
-        The MFG problem (used for `Nt`, `T`, `sigma`).
+        Read for `Nt` and `T`. Its volatility is read through the `stencil_provider`.
     stencil_provider : HJBGFDMSolver
-        A constructed `HJBGFDMSolver`. Howard reads SOCP-corrected `D_lap`/`D_grad` from its
-        `_joint_socp_stencils` (`stencil=JointSOCP()`), else from its operator's
-        `get_derivative_weights`. Under `discretisation="guarded_fan"` it reads the Laplacian and
-        the fans from `_positive_qp_fan` (`stencil=PositiveQPFan()`) instead, and
-        the boundary type check from the same provider. The provider's `collocation_points` and
-        boundary-segment classification (`_bc_segment_per_point`) are also consumed.
+        Gives the collocation points and the weights of D_lap and D_grad: `JointSOCP`'s, else those of its
+        operator's `get_derivative_weights`. Under `discretisation="guarded_fan"` it gives the Laplacian and the
+        fans of `stencil=PositiveQPFan()` and the check of the boundary types.
     alpha_star : Callable | None
-        Legendre transform: `alpha_star(t_idx, x, p, m) -> alpha`, bound by name when its
-        parameters are named `t` (or `t_idx`), `x`, `p`, `m`, and refused in the old order.
-        See module docstring `AlphaStarFn` type alias. For LQ
-        `H = |p|²/(2c)`, pass `lambda t, x, p, m: -p / c`. The Hamiltonian
-        must be strictly convex in `p` for policy iteration to converge
-        (Legendre uniqueness of the optimal control). Separability is
-        neither necessary nor sufficient. Required, except under
-        `discretisation="guarded_fan"`, which refuses it: its policy comes from `control_cost`.
+        The control update, `alpha_star(t_idx, x, p, m)`, bound by these names; see `AlphaStarFn`. For
+        `H = |p|²/(2c)` pass `lambda t_idx, x, p, m: -p / c`. It is unique where H is differentiable in p.
+        Required, except under `"guarded_fan"`, which refuses it and takes its policy from `control_cost`.
     running_cost : Callable | None
-        `running_cost(t_idx) -> array of shape (n,)` returning the
-        non-quadratic-in-alpha running cost evaluated at each collocation
-        point. Pass None when there is no running cost beyond the control's
-        Lagrangian, which is computed internally from the policy's control: `control_lagrangian`
-        at `alpha_star`'s output, `(1/2)|alpha|^2` without one, or under `"guarded_fan"`
-        `control_cost.lagrangian`, `lambda/2 |alpha|^2`, at the sector control.
+        `running_cost(t_idx)`, the part of the Lagrangian that does not depend on the control; see `RunningCostFn`.
+        None is 0.
+    control_lagrangian : Callable | None
+        `control_lagrangian(alpha)`, the control cost whose minimiser `alpha_star` gives, shape (n,). None is
+        `|alpha|²/2`. Nothing checks that it and `alpha_star` belong to one Hamiltonian.
     discretisation : Literal["upwind_projection", "upwind_per_axis", "central", "guarded_fan"]
-        Choice of `A_adv` assembly:
+        How the advection is assembled:
 
-        - `"upwind_projection"` (default): single-axis upwind along the
-          policy direction `α̂` (exp09 / exp11 pattern). Robust on 2D
-          irregular clouds.
-        - `"upwind_per_axis"`: per-axis sign-aware Dpos/Dneg pair, blended
-          row-by-row by sign of `α_axis` (exp08 upwind-variant pattern).
-          BS-monotone by construction.
-        - `"central"`: bare central gradient. Does NOT preserve monotonicity
-          under advection-dominant regime; included for comparison only.
-        - `"guarded_fan"` (#1689): the provider's positive-QP Laplacian and guarded fans, from
-          `HJBGFDMSolver(stencil=PositiveQPFan())`. The policy is the exact argmin
-          over each node's fan sectors (`positive_qp_fan.cone_policy`), and each advection row has
-          non-negative off-diagonals, so every interior row of the policy-evaluation matrix is an
-          M-matrix row. Its boundary rows are the provider's (`_positive_qp_fan_bc_rows`): a
-          Dirichlet point's value row and a reflecting point's value-copy row, which the provider's
-          closure (`_positive_qp_fan_closure`) admits at each step (#1689 PR 4).
-          Needs `control_cost` and `use_provider_bc_rows=True`.
+        - `"upwind_projection"` (default): one one-sided difference along the control. First order where the
+          control is parallel to ∇u, else not consistent on an irregular cloud (`_build_upwind_projection`).
+        - `"upwind_per_axis"`: a one-sided difference along each axis, by the sign of that component of the
+          control. In more than one dimension it is not consistent on an irregular cloud
+          (`_build_per_axis_upwind_pair`).
+        - `"central"`: the D_grad weights. Consistent, and not monotone where the advection dominates.
+        - `"guarded_fan"`: the Laplacian and the fans of `HJBGFDMSolver(stencil=PositiveQPFan())`, in two
+          dimensions. The policy is the exact minimiser over each node's fan sectors
+          (`positive_qp_fan.cone_policy`), and every interior row of the policy-evaluation matrix is an M-matrix
+          row. The boundary rows are the provider's: a Dirichlet point's value row and a reflecting point's
+          value-copy row. Needs `control_cost` and `use_provider_bc_rows=True`.
     max_iter : int
-        Maximum Howard inner iterations per backward time step.
+        The most iterations of one backward step.
     tol : float
-        Relative `∞`-norm tolerance on policy change `(α^{k+1} − α^k)/α^k`.
-    on_inner_failure : str
-        "raise" (default) or "record": what a time step whose policy iteration exhausts `max_iter` does (#2644).
+        The iteration stops when the control changes by less than this, relatively: the largest over the points of
+        `Σ_axes |alpha_new - alpha|`, divided by the largest of `Σ_axes |alpha|`.
     volatility : float | np.ndarray | None
-        Override $\\sigma$ (constant scalar or a collocation-space array of
-        shape `(n,)` declared ``volatility_kind="field"``). A field row-scales the Laplacian by
-        $D_i = \\sigma_i^2/2$. When None, read from `problem` via
-        `stencil_provider._get_volatility_value(None)`.
+        σ, instead of the problem's: a number, or with `volatility_kind="field"` an array of shape `(n,)`, which
+        scales row i of D_lap by σ_i²/2.
+    use_provider_bc_rows : bool
+        True takes the provider's boundary rows, which carry a Dirichlet value and the normal derivative's stencil.
+        False (the default) sets u = 0 at a Dirichlet point, whatever its value (#2625), and at every other point
+        without a stencil the value of the nearest interior point.
     volatility_kind : str | None
-        "field" for an array volatility (#2378); a tensor is refused.
+        "field" for an array volatility; a tensor is refused.
     control_cost : QuadraticControlCost | None
-        The control cost `L(alpha) = lambda/2 |alpha|^2` whose exact argmin over a fan sector is
-        `discretisation="guarded_fan"`'s policy, and whose Lagrangian is its right-hand side.
-        Required by that discretisation, refused by the others.
+        The control cost `λ/2 |alpha|²` of `discretisation="guarded_fan"`: its minimiser over a fan sector is the
+        policy and its Lagrangian the right-hand side. The other discretisations refuse it.
+    on_inner_failure : str
+        What a step whose iteration exhausts `max_iter` does: "raise" (default) or "record".
 
     Raises
     ------
     RuntimeError
-        If `stencil_provider` offers neither `_joint_socp_stencils` nor an operator
-        with `get_derivative_weights`; under `"guarded_fan"`, if it has no
-        positive-QP fan or no boundary type check. At a solve: when a point has
-        neither a stencil nor a provider BC row (#1254), and when policy evaluation
-        returns a non-finite value (#2072).
+        If the provider has neither `JointSOCP`'s stencils nor an operator with `get_derivative_weights`; under
+        `"guarded_fan"`, if it has no positive-QP fan or no boundary type check. At a solve: when a point has
+        neither a stencil nor a provider boundary row, and when policy evaluation returns a non-finite value.
     TypeError
-        Without `alpha_star`, except under `"guarded_fan"`; for an `alpha_star` whose
-        parameters are out of the `(t, x, p, m)` order; for the retired `volatility_field=`;
-        and at a solve, for a callable volatility override.
+        Without `alpha_star`, except under `"guarded_fan"`; for a callable with a parameter that names none of its
+        slots; and at a solve, for a callable volatility.
     ValueError
-        For an unknown `discretisation`; under `"guarded_fan"`, with `alpha_star` or
-        `control_lagrangian`, without a `QuadraticControlCost`, or without
-        `use_provider_bc_rows`; with `control_cost` under another discretisation; for a
-        negative scalar volatility, an array volatility without `volatility_kind`, or
-        `volatility_kind="field"` without a volatility; and at a solve, under
-        `"guarded_fan"`, when a boundary point has a condition the provider cannot close, or the
-        BC reflects on other faces, or gives a value-copy row at other points, than its operator
-        was built with (`_positive_qp_fan_closure`),
-        or when a volatility override is neither a scalar nor a field of shape `(n,)`.
+        For an unknown `discretisation`; under `"guarded_fan"`, with `alpha_star` or `control_lagrangian`, without
+        a `QuadraticControlCost`, or without `use_provider_bc_rows`; with `control_cost` under another
+        discretisation; for a negative scalar volatility, an array volatility without `volatility_kind`, or
+        `volatility_kind="field"` without a volatility. At a solve: under `"guarded_fan"`, when a boundary point
+        has a condition the provider cannot close, or the BC reflects on other faces, or gives a value-copy row at
+        other points, than its operator was built with; and when a volatility is neither a scalar nor a field of
+        shape `(n,)`.
     NotImplementedError
-        For a `volatility_kind="tensor"` volatility; and at a solve, for `cross_density`,
-        `source_term` or `volatility` passed to `solve_hjb_system`, and for a periodic BC in
-        the provider's BC rows.
+        For a tensor volatility; and at a solve, for `cross_density`, `source_term` or `volatility` passed to
+        `solve_hjb_system`, and for a periodic BC in the provider's boundary rows.
     """
 
     def __init__(
@@ -386,7 +323,7 @@ class HJBHowardSolver:
         control_cost: QuadraticControlCost | None = None,
         on_inner_failure: str = "raise",
     ):
-        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
+        refuse_what_this_route_does_not_read(problem, type(self))  # no base class does it for this one
         if on_inner_failure not in INNER_FAILURE_POLICIES:
             raise ValueError(
                 f"HJBHowardSolver: on_inner_failure is {on_inner_failure!r}; it takes {list(INNER_FAILURE_POLICIES)} "
@@ -403,9 +340,9 @@ class HJBHowardSolver:
         if discretisation == "guarded_fan":
             from mfgarchon.core.hamiltonian import QuadraticControlCost, _why_the_cost_is_not_as_it_ships
 
-            # #1689: the policy is the exact argmin over each node's fan sectors, which for a quadratic cost is a
-            # projection of control_cost.optimal_control, and the right-hand side is control_cost.lagrangian. An
-            # alpha_star or a control_lagrangian would have no reader.
+            # The policy is the exact argmin over each node's fan sectors, which for a quadratic cost is a projection of
+            # control_cost.optimal_control, and the right-hand side is control_cost.lagrangian. An alpha_star or a
+            # control_lagrangian would have no reader.
             if alpha_star is not None or control_lagrangian is not None:
                 raise ValueError(
                     "HJBHowardSolver(discretisation='guarded_fan') takes its policy and its Lagrangian from "
@@ -448,11 +385,11 @@ class HJBHowardSolver:
                     "HJBHowardSolver: control_cost is read only by discretisation='guarded_fan'; with "
                     f"{discretisation!r} the policy comes from alpha_star and the Lagrangian from control_lagrangian."
                 )
-            # Howard needs D_lap, D_grad and an interior/boundary split. `JointSOCP`'s stencils give the first two, and so
-            # does `get_derivative_weights` on the provider's operator, with the same dict keys. Monotonicity is a
-            # hypothesis of policy iteration's convergence (Bokanowski-Maroso-Zidani 2009, see the module docstring), not
-            # of whether the solve can run, so a provider without `JointSOCP`'s stencils is warned about, not refused
-            # (#2066).
+            # Howard needs D_lap, D_grad and an interior/boundary split. `JointSOCP`'s stencils give the first two, and
+            # so does `get_derivative_weights` on the provider's operator, with the same dict keys. Monotonicity is a
+            # hypothesis of policy iteration's convergence (Bokanowski-Maroso-Zidani 2009, see the module docstring),
+            # not of whether the solve can run, so a provider without `JointSOCP`'s stencils is warned about, not
+            # refused.
             _socp = getattr(stencil_provider, "_joint_socp_stencils", None)
             _generic = getattr(stencil_provider, "_gfdm_operator", None)
             if _socp is None and getattr(_generic, "get_derivative_weights", None) is None:
@@ -478,7 +415,7 @@ class HJBHowardSolver:
         self.problem = problem
         self.stencil_provider = stencil_provider
         self.alpha_star = alpha_star
-        # Bound once at acceptance and invoked by keyword (#2375 ruling 8)
+        # Bound once here and called by keyword
         self._alpha_star = (
             bind_user_callable(alpha_star, ALPHA_STAR_SLOTS, role="alpha_star") if alpha_star is not None else None
         )
@@ -502,8 +439,8 @@ class HJBHowardSolver:
         self.discretisation = discretisation
         self.max_iter = checked_inner_budget(max_iter, "max_iter", "HJBHowardSolver")
         self.tol = float(tol)
-        # The override, read by the one rule every solver uses (#2378). None stays None: the
-        # problem's volatility is read later, as the stencil provider normalises it.
+        # The override, read by the one rule every solver uses. None stays None: the problem's volatility is read later,
+        # as the stencil provider normalises it.
         if volatility is not None or volatility_kind is not None:
             volatility, volatility_kind = resolve_volatility_override(
                 volatility, volatility_kind, problem=problem, consumer="HJBHowardSolver"
@@ -514,9 +451,7 @@ class HJBHowardSolver:
                     "cross-derivative term, so a volatility_kind='tensor' volatility is refused (#2378)."
                 )
         self._volatility_override = volatility
-        # Issue #1118 PR2: when True, pull value-form BC rows from the provider's shared
-        # `_value_form_bc_rows` (Dirichlet value + real Neumann normal·grad stencil) instead
-        # of the self-contained Dirichlet-identity/Neumann-by-nearest scheme below.
+        # True: the provider's boundary rows. False: the ones that `_howard_step` writes.
         self.use_provider_bc_rows = bool(use_provider_bc_rows)
 
         self._static: dict | None = None  # lazy-built on first solve
@@ -524,7 +459,7 @@ class HJBHowardSolver:
     # ---- Static precompute (lazy) -------------------------------------
 
     def _build_static(self) -> dict:
-        """Build SOCP-stencil-derived operators and BC masks once."""
+        """The operators and the boundary masks, which are the same at every step."""
         s = self.stencil_provider
         pts = np.asarray(s.collocation_points)
         if pts.ndim == 1:
@@ -546,10 +481,7 @@ class HJBHowardSolver:
                 "nearest_int": None,
             }
 
-        # #2066: SOCP when it is there, the provider's own operator when it is not. Both return
-        # the same dict -- neighbor_indices, grad_weights, lap_weights, center_idx_in_neighbors --
-        # which is the entire contract `_build_dlap_from_weights` and `_build_dgrad_central_from_weights` need. The
-        # SOCP path is byte-identical to before; nothing about an existing run changes.
+        # `JointSOCP`'s weights where the provider has them, else its operator's: dicts with the same keys.
         socp_obj = getattr(s, "_joint_socp_stencils", None)
         if socp_obj is not None:
             socp_data = {i: socp_obj.get_weights_dict(i) for i in range(n) if socp_obj.has_stencil(i)}
@@ -568,11 +500,9 @@ class HJBHowardSolver:
         if self.discretisation == "upwind_per_axis":
             per_axis_upwind = [_build_per_axis_upwind_pair(pts, socp_data, n, d) for d in range(dimension)]
 
-        # #2066: the interior/boundary split was a BY-PRODUCT of SOCP feasibility -- a point the
-        # SOCP could not solve silently became a boundary point and got BC treatment instead of
-        # interior treatment. The provider carries the real classification in `boundary_indices`,
-        # from `_detect_boundary_indices` or from the caller. Prefer it; fall back to the old
-        # derivation only when it is absent, so the SOCP path is unchanged where it already worked.
+        # With `JointSOCP` the interior is every point with a stencil, so a point whose problem had no solution is
+        # closed as a boundary point. Without it, the provider's `boundary_indices` are the boundary, and so is a point
+        # without weights.
         _declared_boundary = getattr(s, "boundary_indices", None)
         if _declared_boundary is not None and socp_obj is None:
             interior_mask = np.ones(n, dtype=bool)
@@ -584,9 +514,8 @@ class HJBHowardSolver:
                 interior_mask[i] = True
         boundary_idx = np.where(~interior_mask)[0]
 
-        # BC type per boundary point. Reads optional segment classification
-        # from the stencil provider; defaults to Neumann-by-extension if
-        # the provider hasn't pre-classified.
+        # Dirichlet where the provider classified the point's segment as such; every other boundary point is closed by
+        # extension.
         is_dirichlet = np.zeros(n, dtype=bool)
         per_pt = getattr(s, "_bc_segment_per_point", None)
         if per_pt is not None:
@@ -651,7 +580,7 @@ class HJBHowardSolver:
         static: dict,
         alpha_init: np.ndarray | None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """One backward time step. Returns (U_n, alpha_at_convergence)."""
+        """One backward step: U_n and the last control."""
         n = static["n"]
         dimension = static["dimension"]
         pts = static["pts"]
@@ -660,9 +589,8 @@ class HJBHowardSolver:
         is_dirichlet = static["is_dirichlet"]
         nearest_int = static["nearest_int"]
 
-        # Initial policy: from previous time step's policy (warm start) or
-        # from central gradient of u_next. guarded_fan starts from its exact policy at u_next, as the research's
-        # cone Howard did (#1689); it carries no warm start.
+        # The first control: the last one of the step before, or the one of u_next's central gradient. guarded_fan
+        # starts from its exact policy at u_next.
         guarded = self.discretisation == "guarded_fan"
         if guarded:
             policy = cone_policy(u_next, static["sectors"], self.control_cost)
@@ -678,12 +606,11 @@ class HJBHowardSolver:
         rc_t = self._running_cost(t_idx=t_idx) if self._running_cost is not None else None
         u_new = u_next.copy()
 
-        # Issue #1118 PR2: value-form BC rows from the provider's shared builder. Constant
-        # across inner iterations at this time step; None -> the legacy self-contained scheme.
+        # The provider's boundary rows, the same in every iteration of this step; None: the rows written below.
         if guarded:
-            # #1689 PR 4: the scheme's boundary rows are a Dirichlet point's value row and a reflecting point's
-            # value-copy row; the provider's closure refuses what it cannot close, on the BC whose rows are read next,
-            # and a BC whose reflecting faces or value-copy points are not the ones its operator was built with.
+            # The scheme's boundary rows are a Dirichlet point's value row and a reflecting point's value-copy row; the
+            # provider's closure refuses what it cannot close, on the BC whose rows are read next, and a BC whose
+            # reflecting faces or value-copy points are not the ones its operator was built with.
             self.stencil_provider._positive_qp_fan_closure()
             bc_rows = self.stencil_provider._positive_qp_fan_bc_rows(t_idx)
         else:
@@ -693,15 +620,12 @@ class HJBHowardSolver:
         else:
             diffusion_operator = diffusion_from_volatility(volatility) * D_lap
 
-        for _iteration in range(self.max_iter):  # named for the #2072 diagnostic below
+        for _iteration in range(self.max_iter):  # its number goes into the refusal below
             A_adv = policy.advection(n) if guarded else self._build_A_adv(alpha, static)
             A = eye(n, format="csr") / dt - A_adv - diffusion_operator
 
-            # RHS: u_next/dt + L(alpha) + running_cost. L(alpha) is the control-cost
-            # Lagrangian from the single source (control_cost.lagrangian, Issue #1071):
-            # L(alpha) = lambda/2 |alpha|^2 for the quadratic cost, so this is byte-identical
-            # to the prior hardcoded (1/2)|alpha|^2 at lambda=1 and correct for lambda != 1.
-            # Falls back to the unit-quadratic form when no Lagrangian is supplied.
+            # The right-hand side: u_next/dt + L(alpha) + running_cost, with L(alpha) = |alpha|²/2 where no Lagrangian
+            # is given.
             if self._control_lagrangian is not None:
                 L_alpha = self._control_lagrangian(alpha=alpha)
             else:
@@ -713,17 +637,12 @@ class HJBHowardSolver:
             # Apply BC rows in-place on A.
             A_lil = A.tolil()
             if bc_rows is not None:
-                # Value-form rows shared with the Newton path (Issue #1118 PR2): A[i,:]=row,
-                # b[i]=bc_target. Honors Dirichlet values + the real Neumann normal·grad stencil.
+                # The rows that the Newton path writes too: a Dirichlet value, or the normal derivative's stencil.
                 for i, (row, target) in bc_rows.items():
                     A_lil[i, :] = row
                     b[i] = target
-                # Issue #1254, 2026-06-10 audit: detect stencil-less interior points.
-                # boundary_idx = all points without an SOCP stencil.  When
-                # use_provider_bc_rows=True the provider must supply a BC row for every such
-                # point; a point absent from both socp_data and bc_rows is a geometrically
-                # interior node whose SOCP solve failed — Howard has no fallback, so its bare
-                # A[i,i]=1/dt row would silently freeze the value and pollute its neighbors.
+                # boundary_idx holds every point without a stencil. One that the provider gives no row to is an interior
+                # point whose stencil could not be built, and its bare row A[i, i] = 1/dt would freeze the value there.
                 uncovered = [int(i) for i in boundary_idx if i not in bc_rows]
                 if uncovered:
                     raise RuntimeError(
@@ -735,7 +654,8 @@ class HJBHowardSolver:
                         "succeeds for all interior points (Issue #1254)."
                     )
             else:
-                # Legacy self-contained scheme (homogeneous no-flux only).
+                # u = 0 at a Dirichlet point, whatever its value (#2625); elsewhere the value of the nearest interior
+                # point.
                 for i in boundary_idx:
                     A_lil[i, :] = 0
                     if is_dirichlet[i]:
@@ -748,26 +668,8 @@ class HJBHowardSolver:
 
             u_new = spsolve(A_lil.tocsr(), b)
             if not np.all(np.isfinite(u_new)):
-                # #2072 item 3. This warned and returned `u_next.copy()` and RETURNED -- it did not
-                # continue the policy loop; what carried on was the outer backward sweep. (`u_next`
-                # is the LATER time level, previous only in sweep order.) A fail-silent fallback:
-                # the sweep completes, every value is finite, and the returned field is a
-                # plausible-looking answer to a different problem -- measured, every time level came
-                # back bit-identical to the terminal condition.
-                #
-                # A Hamiltonian that slips the decomposition guard reaches here by a real mechanism,
-                # not a hypothetical one: the wrong alpha* = -dH/dp is cubic in p, the policy
-                # iteration diverges, L(alpha) overflows, `b` goes non-finite, and spsolve returns
-                # all-NaN -- so this branch fired at EVERY timestep and is what made the result look
-                # finite instead of NaN.
-                #
-                # Nothing depended on it. Settled by MUTATION rather than by counting: replacing
-                # this fallback with a hard raise on `main` left every test in the Howard-touching
-                # population with an identical outcome. (An earlier version of this comment said
-                # "four test files import this class". One does; three merely name it in a
-                # docstring, a dict key and an importlib string -- and the count was the wrong
-                # predicate anyway, since a test can reach this path through
-                # `inner_solver="howard"` without importing the class at all.)
+                # Going on from u_next would return a finite field that solves another problem. One way to get here is a
+                # control that the iteration does not contract, such as one cubic in p: L(alpha) overflows.
                 _bad = int(np.count_nonzero(~np.isfinite(u_new)))
                 raise RuntimeError(
                     f"HJBHowardSolver: policy evaluation returned {_bad} non-finite value(s) of "
@@ -830,17 +732,15 @@ class HJBHowardSolver:
         source_term: Callable | None = None,
         volatility_kind: str | None = None,
     ) -> np.ndarray:
-        """Backward sweep using Howard inner.
+        """Solve the HJB equation backward in time, each step by policy iteration.
 
         Parameters
         ----------
         M_density : np.ndarray | None
-            Density field at every time step, shape `(Nt+1, n)`. It reaches the
-            solve only through ``alpha_star(t_idx, x, p, m)``. When None, ``alpha_star``
-            receives ``m = 0``, which is no MFG coupling only for an ``alpha_star``
-            that does not depend on ``m``. Under ``"guarded_fan"``, which has no
-            ``alpha_star``, it is not read: a coupling reaches that solve through
-            ``running_cost``.
+            The density at every time level, shape `(Nt+1, n)`. The step to level n reads row n + 1, and only as the
+            ``m`` of ``alpha_star(t_idx, x, p, m)``. When None, ``alpha_star`` receives ``m = 0``, which is no MFG
+            coupling only for an ``alpha_star`` that does not depend on ``m``. Under ``"guarded_fan"``, which has no
+            ``alpha_star``, it is not read: a coupling reaches that solve through ``running_cost``.
         U_terminal : np.ndarray
             Terminal condition `U(T, x)`, shape `(n,)`.
         volatility, volatility_kind, source_term
@@ -855,26 +755,17 @@ class HJBHowardSolver:
         np.ndarray
             Value function `U(t, x)`, shape `(Nt+1, n)`. `U[Nt] == U_terminal`.
         """
-        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_hjb_system",
             "its door",
             {"U_terminal": U_terminal},
         )
-        # Issue #1071: named explicitly so a multi-population cross-density trajectory fails loud
-        # here rather than silently decoupling — it would never reach Howard's policy-iteration
-        # evaluation.
+        # Named in the signature so that another population's density is refused: nothing here would read it.
         if cross_density is not None:
             raise NotImplementedError(
                 "HJBHowardSolver does not support multi-population cross-density coupling "
                 "(Issue #1071). Use HJBFDMSolver for multi-population MFG."
             )
-        # Issue #1991: this signature ended in `**_unused`, and this class is not a BaseHJBSolver,
-        # so neither the #2020 class-definition gate nor the source_term census could see it.
-        # Measured at 7c9f120b: a source that raises when called was never called, and
-        # `volatility_field=3.0` (now `volatility=`) left U bitwise unchanged while the same value through the
-        # constructor moved it by 0.60.
         if source_term is not None:
             raise NotImplementedError(
                 "HJBHowardSolver.solve_hjb_system does not accept source_term: a source enters "
@@ -896,8 +787,8 @@ class HJBHowardSolver:
         T_final = float(self.problem.T)
         dt = T_final / Nt
 
-        # The override, or the problem's volatility as the stencil provider normalises it -- a
-        # scalar or a collocation-space field, never a collapsed scalar (#2376).
+        # The override, or the problem's volatility as the stencil provider normalises it -- a scalar or a
+        # collocation-space field, never a collapsed scalar.
         source = (
             self._volatility_override
             if self._volatility_override is not None
