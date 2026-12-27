@@ -168,7 +168,8 @@ _STAGE_1_LEFT = {
 #: One left with `HJBFDMSolver.__init__`'s refusal of an nD geometry that is no grid, now `require_uniform_grid`'s
 #: ``TypeError`` (#3133); the same refusal in `HJBSemiLagrangianSolver.__init__`, gone with it, was not one. Two left
 #: with `LaplacianOperator`'s ``coefficient_field`` (#2924), and two with HJB-FDM's per-point path, whose place
-#: `HJBFDMSolver.__init__`'s refusal of a ``jacobian`` beside the fixed point takes as a member (#1749).
+#: `HJBFDMSolver.__init__`'s refusal of a ``jacobian`` beside the fixed point takes as a member (#1749). One left with
+#: `CoefficientField._extract_from_array`'s shape check of a time-varying array, now `validate_field_shape`'s (#3211).
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller
@@ -569,7 +570,7 @@ def test_frozen_noise_dp_and_dm_do_not_fall_back_to_a_loop_past_a_refusal():
         conditional_hamiltonian=conditional_hamiltonian,
         components=components,
     )
-    frozen = problem.create_conditional_problem(np.linspace(0.0, 1.0, 11)).hamiltonian_class
+    frozen = problem.create_conditional_problem(np.linspace(0.0, 1.0, problem.Nt + 1)).hamiltonian_class
     assert type(frozen).__name__ == "_FrozenNoiseHamiltonian"
     on[0] = True
     batch = {

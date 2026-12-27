@@ -41,6 +41,7 @@ from mfgarchon.types.callable_protocols import (
     bound_attribute,
     coordinate_tuple,
 )
+from mfgarchon.utils.validation import ValidationError, validate_field_shape
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -446,7 +447,7 @@ class StochasticMFGProblem(MFGProblem):
         create a deterministic MFG problem with noise-dependent coefficients.
 
         Args:
-            noise_path: Array of shape (Nt+1,) with noise realization
+            noise_path: Array of shape (Nt+1,) with noise realization; another length is refused
 
         Returns:
             Deterministic MFGProblem with frozen noise path
@@ -486,6 +487,9 @@ class StochasticMFGProblem(MFGProblem):
         # conditional problem is an ordinary deterministic MFG to everything downstream -- which is
         # the whole point of conditioning on a realisation.
         path = np.asarray(noise_path, dtype=float)
+        levels = validate_field_shape(path, (), "noise_path", n_time_levels=self.Nt + 1)
+        if not levels.is_valid:
+            raise ValidationError(levels)
 
         class _FrozenNoiseHamiltonian(HamiltonianBase):
             """H(t, x, p, m) with theta read from one frozen realisation of the noise."""
