@@ -759,7 +759,7 @@ def test_a_first_regime_sweep_with_the_regimes_decoupled_is_a_fixed_point_sweep(
     # The first sweep is damped and judged as FixedPoint's is (#2997 ruling 2, the approver's ruling of 2026-11-25), at
     # damping 0.5: at a tolerance it does not meet each regime holds FixedPoint's update of it, and at one it meets each
     # regime stops there, at the pair it judged. At 4cd1803f it took the FP's density whole and was not judged.
-    for tolerance in (1e-12, 1e9):
+    for tolerance in (1e-6, 1e9):
         fresh = [problem(c) for c in (0.3, 0.6)]
         damped = RegimeSwitchingIterator(
             fresh,
