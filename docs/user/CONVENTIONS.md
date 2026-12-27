@@ -828,7 +828,9 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   weak-form family read `optimal_control`.
 - **`drift_field` carries a velocity $\alpha^*$.** The coupling layer computes it from
   `optimal_control` for a non-smooth or non-separable $H$, and passes it only to a solver whose
-  convention is `VELOCITY` (FDM, FVM; FP-GFDM was the third, withdrawn in #2583).
+  convention is `VELOCITY` (FDM, FVM, and a subclass of `BaseFPSolver` that declares none; FP-GFDM was the third,
+  withdrawn in #2583). Between walls its shape is `(Nt + 1, N - 1)` on a 1-D grid of `N` nodes, one value per face, and
+  `(Nt + 1, d, *grid shape)` in $d \geq 2$ dimensions, component $i$ 0 at the last node of axis $i$.
   `compute_fp_velocity_field` builds it at the faces FP-FDM's divergence-upwind stencil reads
   (#2904): along each axis, the face $(i + 1/2)$ between node $i$ and the node across it, the face
   across a periodic wrap included, on the walls the FP solver solves with. Which axes wrap, and over
