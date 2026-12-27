@@ -280,7 +280,7 @@ class FPFVMSolver(BaseFPSolver):
             )
         # A Hamiltonian that is not separable has an optimal control that depends on the state or the density. It is
         # refused here, before `assert_quadratic_drift`, which passes over it.
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
+        from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian, checked_control
 
         if not isinstance(H, SeparableHamiltonian):
             raise NotImplementedError(
@@ -318,7 +318,11 @@ class FPFVMSolver(BaseFPSolver):
             hi[d] = slice(1, shape[d])
             m_faces = 0.5 * (m_slice[tuple(lo)] + m_slice[tuple(hi)])
             alpha_d = checked_control(
-                H.optimal_control(x=x_faces, m=m_faces, p=p_d, t=t), p_d, reader="FPFVMSolver", source=H, m=m_faces
+                H.evaluate_optimal_control(HEvalState(x=x_faces, m=m_faces, p=p_d, t=t)),
+                p_d,
+                reader="FPFVMSolver",
+                source=H,
+                m=m_faces,
             )
             alpha_faces.append(alpha_d)
             if seams[d]:
@@ -333,7 +337,7 @@ class FPFVMSolver(BaseFPSolver):
                 x_wrap = point_tuple(seam) if ndim == 1 else coordinate_tuple(seam, ndim)
                 m_wrap = 0.5 * (np.take(m_slice, 0, axis=d) + np.take(m_slice, -1, axis=d))
                 alpha_w = checked_control(
-                    H.optimal_control(x=x_wrap, m=m_wrap, p=p_wrap, t=t),
+                    H.evaluate_optimal_control(HEvalState(x=x_wrap, m=m_wrap, p=p_wrap, t=t)),
                     p_wrap,
                     reader="FPFVMSolver",
                     source=H,

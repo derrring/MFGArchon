@@ -155,27 +155,3 @@ def test_the_grid_s_domain_is_what_its_measure_integrates_over():
     problem = _problem(cells, cost, m0=1.0)
     assert GridPointMeasure(problem).domain_measure == 1.0
     np.testing.assert_allclose(np.sum(problem.coupling_energy.weights), 1.0, rtol=1e-14)
-
-
-def test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes():
-    """Off the nodes, ``PotentialCost(V)`` hands V a copy of every point. A V that adds 0.3 to its argument moved the
-    caller's points before, so in ``PotentialCost(V) + InteractionCost(K)`` the interaction was read at the moved
-    points: [0.7437, 0.9436] where its parts on their own copies give [0.6745, 1.0406] (bc9a0371 and ca8241bc). The
-    assertions read the off-node half. The copies at binding and in the adapter's probe are reached only because the
-    grid's points are read-only: without them, V's write raises at binding, so this test fails with that exception
-    rather than with its own message."""
-
-    def V(x):
-        coordinate = x[0]
-        coordinate += 0.3
-        return coordinate
-
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[9, 9], boundary_conditions=no_flux_bc(dimension=2))
-    K = GaussianKernel(amplitude=1.0, length_scale=0.2)
-    both = _problem(grid, PotentialCost(V) + InteractionCost(K), m0=1.0).coupling_energy
-    parts = [_problem(grid, cost, m0=1.0).coupling_energy for cost in (PotentialCost(V), InteractionCost(K))]
-    m, x = np.ones(81), np.array([[0.2, 0.2], [0.5, 0.6]])
-    asked = x.copy()
-    got = both.flat_derivative_at(m, asked)
-    np.testing.assert_array_equal(asked, x, err_msg="V moved the points it was asked at")
-    np.testing.assert_allclose(got, sum(p.flat_derivative_at(m, x.copy()) for p in parts), rtol=1e-12, atol=0.0)

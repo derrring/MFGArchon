@@ -36,7 +36,6 @@ from mfgarchon.alg.numerical.meshless_galerkin.nitsche import refuse_what_nitsch
 from mfgarchon.alg.numerical.meshless_galerkin.pairing import checked_streamline_diffusion_scale
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.types.callable_protocols import coordinate_tuple
 from mfgarchon.utils.pde_coefficients import assert_quadratic_drift
 
 if TYPE_CHECKING:
@@ -183,7 +182,7 @@ class MeshlessGalerkinFPSolver(WeakFormFPSolver):
             )
         # H.optimal_control is single-valued in p only for a SeparableHamiltonian. The refusal is here and not in
         # assert_quadratic_drift, which lets a non-separable H pass.
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
+        from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian, checked_control
 
         if not isinstance(H, SeparableHamiltonian):
             raise NotImplementedError(
@@ -201,12 +200,7 @@ class MeshlessGalerkinFPSolver(WeakFormFPSolver):
         # A subclass's own optimal_control may read them (docs/user/CONVENTIONS.md, "What the Fokker–Planck solver
         # receives").
         velocity = checked_control(
-            H.optimal_control(
-                x=coordinate_tuple(self._disc.dof_coordinates, self._disc.dof_coordinates.shape[1]),
-                m=m_n,
-                p=grad_U,
-                t=t,
-            ),
+            H.evaluate_optimal_control(HEvalState(x=self._disc.dof_coordinates, m=m_n, p=grad_U, t=t)),
             grad_U,
             reader="MeshlessGalerkinFPSolver",
             source=H,

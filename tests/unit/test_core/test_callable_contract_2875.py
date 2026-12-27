@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pickle
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,10 +21,12 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.numerical.pde_solvers.implicit_heat import ImplicitHeatSolver
-from mfgarchon.core.coupling_costs import PotentialCost
+from mfgarchon.core.coupling_costs import CombinedCost, PotentialCost
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     HamiltonianBase,
+    HEvalState,
+    L1ControlCost,
     QuadraticControlCost,
     SeparableHamiltonian,
     refuse_a_hamiltonian_whose_reads_disagree,
@@ -185,29 +188,160 @@ def test_the_samples_are_inside_the_batch_and_miss_the_symmetric_nodes(count, sa
         assert not {0, count // 2, count - 1} <= set(picked.tolist())
 
 
-def test_a_body_that_writes_into_its_coordinates_changes_neither_read():
-    def writes(x):
-        coordinate = x[0]
-        coordinate += 0.3
-        return coordinate
-
-    handed = A.copy()
-    np.testing.assert_allclose(_read(writes, x=(handed,)), A + 0.3, rtol=0, atol=1e-14)
+def _halves(array, value):
+    array *= 0.5
+    return value
 
 
-def test_a_body_that_writes_into_its_field_sees_the_callers_field_once():
-    """The comparison reads a field door's body several times, and read it on the caller's own ``m``: ``m *= 2`` doubled the
-    density at each read, 32 for 2 after one call, and moved a solve (review 1). The comparison reads copies, so the
-    caller's field is written as often as the body is called on it, once."""
+def _halves_unchecked(array, value):
+    """The same write through the array's memory, as compiled code makes it: numpy's flag is not asked."""
+    if np.ndim(array):
+        memory = array.__array_interface__
+        writeable = {**memory, "data": (memory["data"][0], False)}
+        np.asarray(SimpleNamespace(__array_interface__=writeable))[...] *= 0.5
+    return value
 
-    def doubles(t, x, m):
-        m *= 2.0
-        return x[0] + m
 
-    density = np.ones(5)
-    read = cp.bind_user_callable(doubles, cp.COEFFICIENT_SLOTS, role="drift")(t=0.0, x=(A,), m=density)
-    np.testing.assert_array_equal(density, np.full(5, 2.0))
-    np.testing.assert_allclose(read, A + 2.0, rtol=0, atol=1e-15)
+def _only_reads(array, value):
+    return value
+
+
+class _Written(SeparableHamiltonian):
+    """The library's Hamiltonian with two methods the user wrote: the control writes into the density it is handed, and
+    the value into the momentum, which ``dp`` reads next."""
+
+    def __init__(self, *, control=_only_reads, value=_only_reads):
+        super().__init__(QuadraticControlCost(1.0))
+        self._write = {"control": control, "value": value}
+
+    def optimal_control(self, t, x, p, m):
+        return self._write["control"](m, super().optimal_control(t=t, x=x, p=p, m=m))
+
+    def __call__(self, t, x, p, m):
+        return self._write["value"](p, super().__call__(t=t, x=x, p=p, m=m))
+
+
+class _HalfOfM:
+    """F[m] = int m^2 / 4, whose derivative is read through ``write``."""
+
+    def __init__(self, write, weights=None):
+        self.write, self.weights = write, weights
+
+    def bind(self, problem):
+        return _HalfOfM(self.write, np.asarray(problem.spatial_measure().weights, dtype=float).ravel())
+
+    def energy(self, m, *, t=0.0):
+        return 0.25 * float(np.sum(self.weights * m**2))
+
+    def flat_derivative(self, m, *, t=0.0):
+        return self.write(m, 0.5 * m)
+
+    def second_variation(self, m, *, t=0.0):
+        return None
+
+
+def _solved(*, hamiltonian=None, volatility=0.3, coupling_cost=None, terminal_coupling=None, **sources):
+    H = hamiltonian or SeparableHamiltonian(QuadraticControlCost(1.0))
+    costs = {"coupling_cost": coupling_cost, "terminal_coupling": terminal_coupling}
+    model = Model(hamiltonian=H, volatility=volatility, **costs)
+    conditions = Conditions(u_terminal=lambda x: 0.1 * x[0], m_initial=lambda x: 1.0, T=0.2)
+    result = MFGProblem(model=model, domain=_grid(), conditions=conditions, Nt=4, **sources).solve(verbose=False)
+    return np.stack([result.U, result.M])
+
+
+def _coupled(write):
+    H = SeparableHamiltonian(
+        QuadraticControlCost(1.0), coupling=lambda m: write(m, 0.5 * m), coupling_dm=lambda m: 0.5 * np.ones_like(m)
+    )
+    return _solved(hamiltonian=H)
+
+
+def _moved_particles(write):
+    drift = lambda t, x, m: write(x[0], 0.0 * x[0])  # noqa: E731
+    return FPParticleSolver(_problem(), num_particles=50, seed=0).solve_fp_system(np.ones(11), drift_field=drift)
+
+
+def _value_and_gradient(write):
+    p = np.linspace(-1.0, 1.0, 5)[:, None]
+    both = _Written(value=write).evaluate(
+        HEvalState(t=0.0, x=np.linspace(0.0, 1.0, 5)[:, None], p=p, m=np.ones(5)), 0.3
+    )
+    return np.stack([both.H, both.dH_dp.ravel(), p.ravel()])
+
+
+class _WrittenL1(L1ControlCost):
+    """The library's L1 cost with two methods that read their argument through ``write``."""
+
+    def __init__(self, write):
+        super().__init__()
+        self.write = write
+
+    def evaluate(self, p):
+        return self.write(p, super().evaluate(p))
+
+    def lagrangian(self, alpha):
+        return self.write(alpha, super().lagrangian(alpha))
+
+
+def _regularized(write):
+    cost, unit = _WrittenL1(write).regularize(0.5), np.linspace(-1.0, 1.0, 5)[:, None]
+    return np.stack([cost.evaluate(3.0 * unit), cost.lagrangian(1.0 * unit)])
+
+
+class _OnlyAValue(HamiltonianBase):
+    """|p|^2 / 2 - m, its derivative the library's numerical one, which calls the value twice."""
+
+    def __init__(self, write):
+        super().__init__()
+        self.write = write
+
+    def __call__(self, t, x, p, m):
+        return self.write(p, 0.5 * np.sum(p**2, axis=-1) - m)
+
+
+def _numerical_derivative(write):
+    x = np.linspace(0.0, 1.0, 5)
+    return _OnlyAValue(write).dm(t=0.0, x=(x,), p=(1.0 - x)[:, None], m=1.0 + x)
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        _coupled,
+        lambda write: _solved(volatility=lambda t, x, m: write(m, 0.3 + 0.0 * x[0])),
+        lambda write: _solved(source_term_hjb=lambda t, x, v, m: write(v, 0.1 * x[0])),
+        lambda write: _solved(source_term_fp=lambda t, x, v, m: write(m, 0.0 * x[0])),
+        lambda write: _solved(hamiltonian=_Written(control=write)),
+        lambda write: _solved(coupling_cost=_HalfOfM(write)),
+        lambda write: _solved(terminal_coupling=_HalfOfM(write)),
+        lambda write: _solved(coupling_cost=CombinedCost([_HalfOfM(write), _HalfOfM(_only_reads)])),
+        _moved_particles,
+        _value_and_gradient,
+        _regularized,
+        _numerical_derivative,
+    ],
+    ids=[
+        "a coupling's m",
+        "a volatility's m",
+        "source_term_hjb's v",
+        "source_term_fp's m",
+        "a control's m",
+        "a coupling cost's m",
+        "a terminal coupling's m",
+        "a sum of coupling costs",
+        "a particle drift's x",
+        "one state two methods read",
+        "a regularized control cost",
+        "a numerical derivative's p",
+    ],
+)
+def test_a_body_that_writes_into_an_array_it_is_handed_moves_no_answer(run):
+    """The solve goes on with the array it hands, so a write that reached it would give another problem's answer, with
+    ``converged`` True for the coupling. An ordinary write is refused; one numpy does not check stays in the body's copy.
+    Each row is one way a body the user wrote is reached."""
+    with pytest.raises(ValueError, match="read-only"):
+        run(_halves)
+    np.testing.assert_array_equal(run(_halves_unchecked), run(_only_reads))
 
 
 def test_a_body_that_reads_an_attribute_the_tuple_does_not_have_is_refused_by_name():
@@ -1072,22 +1206,8 @@ def test_a_batch_that_differs_at_one_row_of_many_is_refused_at_that_row():
         bound(x=(first,))
 
 
-def test_the_comparison_reads_copies_of_every_array_it_hands():
-    """A body that writes into an array it is handed sees the caller's array once per read it makes, whatever slot holds
-    it: the comparison's reads are of copies (review 2: an array ``mu`` was written at every one of them)."""
-
-    def writes(t, x, mu):
-        mu += 1.0
-        return x[0]
-
-    held = np.zeros(3)
-    FunctionalMeasureField(writes).evaluate(0.0, _BATCH, held)
-    np.testing.assert_array_equal(held, np.ones(3))
-
-
-def test_the_comparison_copies_an_array_as_the_type_it_was_handed():
-    """A masked ``mu`` read by its mask was refused: the copy for the comparison was a plain array, with no mask (review
-    3). The copy keeps the type it was handed."""
+def test_a_masked_array_is_handed_as_a_masked_array():
+    """A body that reads a masked ``mu`` by its mask is handed a masked array: the copy keeps the array's type."""
     held = np.ma.masked_array([1.0, 2.0, 3.0], mask=[False, True, False])
 
     def masked_count(t, x, mu):

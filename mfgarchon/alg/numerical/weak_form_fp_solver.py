@@ -275,9 +275,7 @@ class WeakFormFPSolver(BaseFPSolver):
 
             if potential_field is not None:
                 U_n = potential_field[n] if potential_field.ndim > 1 else potential_field
-                # A copy: the step's density goes to user code, and a control that writes it in place must not rewrite
-                # the returned history.
-                A_system = A_base + self._build_advection(U_n, D, t=n * dt, m_n=M[n].copy())
+                A_system = A_base + self._build_advection(U_n, D, t=n * dt, m_n=M[n])
             else:
                 A_system = A_base
 

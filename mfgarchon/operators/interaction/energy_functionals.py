@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 
-from mfgarchon.types.held import _RefusesWritesOnceBuilt
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -226,8 +226,7 @@ def _as_points(x: NDArray, owner: str) -> NDArray:
 
 def potential_reader(V: Callable[..., Any], *, owner: str) -> Callable[[NDArray], NDArray]:
     """The one reader of an autonomous potential: ``V`` by the names it declares, with ``x`` a coordinate tuple (#2875), at
-    points of shape ``(n, d)``, returning shape ``(n,)``, a constant holding at every point. Every ``x`` it is handed holds
-    its own float64 copy, so a ``V`` that writes into its ``x`` moves neither the points nor a caller's (#1642)."""
+    points of shape ``(n, d)``, returning shape ``(n,)``, a constant holding at every point."""
     from mfgarchon.types.callable_protocols import Slots, _remembered, coordinate_tuple
 
     try:
@@ -243,7 +242,7 @@ def potential_reader(V: Callable[..., Any], *, owner: str) -> Callable[[NDArray]
     bound = _remembered(V, Slots(("x",)), f"{owner}'s V")
 
     def read(points: NDArray) -> NDArray:
-        points = np.asarray(points).astype(np.float64)
+        points = np.asarray(points, dtype=np.float64)
         points = points.reshape(points.shape[0], -1)
         values = np.asarray(bound(x=coordinate_tuple(points, points.shape[1])), dtype=float)
         return np.array(np.broadcast_to(values.ravel() if values.size > 1 else values, (points.shape[0],)))
@@ -580,7 +579,7 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
         arr = as_single_population(m, self._w, "CombinedEnergy")
         total = np.zeros_like(arr)
         for c in self._components:
-            total = total + np.asarray(c.flat_derivative(arr, t=t), dtype=float).ravel()
+            total = total + np.asarray(c.flat_derivative(as_handed(arr), t=t), dtype=float).ravel()
         return total
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
@@ -596,9 +595,8 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
                 )
         total = np.zeros(pts.shape[0])
         for c in self._components:
-            total = total + np.asarray(
-                cast("PointwiseFlatDerivative", c).flat_derivative_at(arr, pts, t=t), dtype=float
-            )
+            part = cast("PointwiseFlatDerivative", c)
+            total = total + np.asarray(part.flat_derivative_at(as_handed(arr), as_handed(pts), t=t), dtype=float)
         return total
 
     def second_variation(self, m: NDArray, *, t: float = 0.0) -> NDArray | None:

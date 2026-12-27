@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
+from mfgarchon.core.hamiltonian import HEvalState
 from mfgarchon.core.model import refuse_what_does_not_describe_one_game
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
@@ -354,8 +355,7 @@ class HamiltonianMixin:
         # One point, as a tuple of scalars
         x = point_tuple(x_position if x_position is not None else np.zeros(self.dimension))
 
-        # Call class-based Hamiltonian directly: H(t, x, p, m)
-        return float(H_class(x=x, m=m_at_x, p=p, t=current_time))
+        return float(H_class.evaluate_H(HEvalState(x=x, m=m_at_x, p=p, t=current_time)))
 
     def dH_dm(
         self,
@@ -438,8 +438,7 @@ class HamiltonianMixin:
         # One point, as a tuple of scalars
         x = point_tuple(x_position if x_position is not None else np.zeros(self.dimension))
 
-        # Call class-based Hamiltonian.dm() directly: dm(t, x, p, m)
-        return float(H_class.dm(x=x, m=m_at_x, p=p, t=current_time))
+        return float(H_class.dH_dm(HEvalState(x=x, m=m_at_x, p=p, t=current_time)))
 
     def dH_dp(
         self,
@@ -453,7 +452,7 @@ class HamiltonianMixin:
         """
         Hamiltonian derivative with respect to momentum dH/dp.
 
-        Issue #673: Class-based Hamiltonian API - calls H.dp() directly.
+        Issue #673: Class-based Hamiltonian API - reads H.dp().
 
         Args:
             x_idx: Grid/point index
@@ -502,8 +501,7 @@ class HamiltonianMixin:
         # One point, as a tuple of scalars
         x = point_tuple(x_position if x_position is not None else np.zeros(self.dimension))
 
-        # Call class-based Hamiltonian.dp() directly: dp(t, x, p, m)
-        return H_class.dp(x=x, m=m_at_x, p=p, t=current_time)
+        return H_class.evaluate_dp(HEvalState(x=x, m=m_at_x, p=p, t=current_time))
 
 
 # ============================================================================

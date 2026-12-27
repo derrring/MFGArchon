@@ -191,7 +191,7 @@ class FPFEMSolver(WeakFormFPSolver):
             )
         # A non-separable Hamiltonian's optimal control depends on the density, so it is refused, here and not in
         # assert_quadratic_drift, which passes it.
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
+        from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian, checked_control
 
         if not isinstance(H, SeparableHamiltonian):
             raise NotImplementedError(
@@ -210,7 +210,9 @@ class FPFEMSolver(WeakFormFPSolver):
         x_qp = self._basis.global_coordinates().value
         m_qp = self._basis.interpolate(m_n).value
         alpha = checked_control(
-            H.optimal_control(x=coordinate_tuple(np.moveaxis(x_qp, 0, -1), dim), m=m_qp, p=du.grad, t=t),
+            H.evaluate_optimal_control(
+                HEvalState(x=coordinate_tuple(np.moveaxis(x_qp, 0, -1), dim), m=m_qp, p=du.grad, t=t)
+            ),
             du.grad,
             reader="FPFEMSolver",
             source=H,

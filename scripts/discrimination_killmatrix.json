@@ -2589,9 +2589,6 @@
     "tests/unit/test_alg/test_fp_drift_owner_optimal_control.py::test_owner_within_one_ulp_of_divide_form_nondyadic[2.5]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_control_that_writes_the_density_it_is_handed_leaves_the_returned_history": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_time_dependent_control_is_read_at_each_steps_time[FEM P1]": [
       "optimal_control_sign"
     ],
@@ -14333,10 +14330,6 @@
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
     ],
-    "tests/unit/test_operators/test_point_measure_1642.py::test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
     "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_domain_is_what_its_measure_integrates_over": [
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
@@ -16460,7 +16453,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3565,
+      "kill_count": 3563,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17104,7 +17097,6 @@
         "tests/unit/test_alg/test_fp_drift_owner_optimal_control.py::test_owner_byte_identical_to_divide_form_dyadic[2.0]",
         "tests/unit/test_alg/test_fp_drift_owner_optimal_control.py::test_owner_within_one_ulp_of_divide_form_nondyadic[0.7]",
         "tests/unit/test_alg/test_fp_drift_owner_optimal_control.py::test_owner_within_one_ulp_of_divide_form_nondyadic[2.5]",
-        "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_control_that_writes_the_density_it_is_handed_leaves_the_returned_history",
         "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_time_dependent_control_is_read_at_each_steps_time[FEM P1]",
         "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_time_dependent_control_is_read_at_each_steps_time[FVM (control)]",
         "tests/unit/test_alg/test_fp_drift_reads_the_step_time_and_density_2903.py::test_a_time_dependent_control_is_read_at_each_steps_time[meshless Galerkin]",
@@ -20012,7 +20004,6 @@
         "tests/unit/test_operators/test_interaction_energy.py::test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology[periodic in y only]",
         "tests/unit/test_operators/test_interaction_energy.py::test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology[uniform grid]",
         "tests/unit/test_operators/test_point_measure_1642.py::test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused",
-        "tests/unit/test_operators/test_point_measure_1642.py::test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes",
         "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_domain_is_what_its_measure_integrates_over",
         "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_fft_path_is_the_direct_quadrature_on_the_same_measure",
         "tests/unit/test_utils/test_manufactured.py::TestAgreesWithTheHandAssembly::test_fp_source_reproduces_it",
@@ -20539,7 +20530,7 @@
       "verify": "check_convergence_criteria(1.0, 1.0, 1e-9, 1e-9, 1e-6)[0]"
     },
     "quadrature_wall_node_counting_measure": {
-      "kill_count": 275,
+      "kill_count": 274,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -20809,7 +20800,6 @@
         "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_conservative_noflux_is_row_conservative_and_w_column_conservative[2]",
         "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_unweighted_column_sums_are_nonzero_and_that_is_not_a_leak",
         "tests/unit/test_operators/test_point_measure_1642.py::test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused",
-        "tests/unit/test_operators/test_point_measure_1642.py::test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes",
         "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_domain_is_what_its_measure_integrates_over",
         "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_fft_path_is_the_direct_quadrature_on_the_same_measure",
         "tests/unit/test_utils/test_flux_diagnostics_grid_measure_2260.py::TestTheGridMeasureIsWhatIsReported::test_a_trajectory_exactly_conservative_in_the_grid_measure_is_reported_as_conservative",
