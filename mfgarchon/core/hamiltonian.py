@@ -128,6 +128,13 @@ def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: 
     return (f_plus - f_minus) / (2 * eps)
 
 
+def _says_it_is_smooth(operator: ControlCostBase | HamiltonianBase) -> bool:
+    """Whether the class of ``operator`` says that it is C^1 in p: it overrides ``is_smooth``, itself or through a class
+    it derives from, and that returns True. The two bases' own True is a default and says nothing."""
+    silent = type(operator).is_smooth in (ControlCostBase.is_smooth, HamiltonianBase.is_smooth)
+    return not silent and operator.is_smooth()
+
+
 class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     """
     Kinetic/control cost component for MFG Hamiltonians.
@@ -337,7 +344,8 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     # === REGULARIZATION ===
 
     def is_smooth(self) -> bool:
-        """Whether H_control is C^1 in p. Default True, override for non-smooth."""
+        """Whether H_control is C^1 in p. Default True, override for non-smooth. ``regularize`` does not read the
+        default as an answer: it regularizes a cost whose class does not override this."""
         return True
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> ControlCostBase:
@@ -356,11 +364,11 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
         Returns
         -------
         ControlCostBase
-            Smooth version. Returns self if already natively smooth.
+            Smooth version. Returns self where the cost's class says, by overriding ``is_smooth``, that it is smooth.
         """
         # Issue #1068: use explicit None-init instead of hasattr().
         # self.base is None for plain costs; set to the original cost for wrappers.
-        if self.is_smooth() and self.base is None:
+        if self.base is None and _says_it_is_smooth(self):
             return self
         base = self.base if self.base is not None else self
         return _make_regularized(base, epsilon, method)
@@ -372,10 +380,10 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
 
         prox_{tau*L}(z) = argmin_alpha { L(alpha) + |alpha - z|^2 / (2*tau) }, over alpha in ``effective_domain()``
 
-        This is the prox of L (Lagrangian), not of H (Hamiltonian). ADMM and Chambolle-Pock variational solvers read
-        it, and so does a regularized cost, for its H, its dp and its control. That needs L convex, and a result inside
-        the domain: ``lagrangian`` does not enforce the domain, so a formula derived from it alone returns controls
-        outside it, and the regularized problem is then the one with no bound on the control. Neither is checked.
+        This is the prox of L (Lagrangian), not of H (Hamiltonian). A regularized cost reads it, for its H, its dp and
+        its control; it is also what an ADMM or a Chambolle-Pock solver needs. ``lagrangian`` does not enforce the
+        domain, so a formula derived from it alone returns controls outside it, which a regularized cost refuses. L has
+        to be convex, which is not checked.
         Closed-form for standard costs. NotImplementedError for custom.
 
         Parameters
@@ -438,6 +446,9 @@ class QuadraticControlCost(ControlCostBase):
     def proximal(self, tau: float, z: np.ndarray) -> np.ndarray:
         """prox_{tau * lambda/2 * |.|^2}(z) = z / (1 + tau * lambda)."""
         return z / (1 + tau * self._lambda)
+
+    def is_smooth(self) -> bool:
+        return True
 
 
 class L1ControlCost(ControlCostBase):
@@ -634,8 +645,8 @@ class _MoreauYosidaControlCost(ControlCostBase):
 
     The second equality is Moreau's identity, for L convex and closed and H(p) = sup_a { -p.a - L(a) }. The derivative
     is read from it, through the base cost's own ``proximal``: past the layer that the smoothing curves, the first form
-    loses about ulp(p) / epsilon. A cost that does not implement ``proximal`` is minimised numerically, one component
-    at a time, which is its envelope only where H is a sum over components (#3208).
+    loses about ulp(p) / epsilon, and inside the layer the second does. A cost that does not implement ``proximal`` is
+    minimised numerically, one component at a time, which is its envelope only where H is a sum over components (#3208).
     """
 
     def __init__(self, base: ControlCostBase, epsilon: float):
@@ -647,6 +658,19 @@ class _MoreauYosidaControlCost(ControlCostBase):
 
     def _base_implements_proximal(self) -> bool:
         return type(self.base).proximal is not ControlCostBase.proximal
+
+    def _refuse_a_control_outside_the_domain(self, control: np.ndarray) -> None:
+        """Each bound has a slack of 1e-12 of itself, for the round-off of a user's formula, so a bound at 0 is exact."""
+        domain = self.base.effective_domain()
+        if domain is None:
+            return
+        low, high = domain
+        if np.any(control < low - 1e-12 * abs(low)) or np.any(control > high + 1e-12 * abs(high)):
+            raise ValueError(
+                f"{type(self.base).__name__}.proximal returned a control in [{np.min(control):.15g}, "
+                f"{np.max(control):.15g}], outside its effective_domain() [{low:.15g}, {high:.15g}]. The proximal is the "
+                "argmin over the domain: for a cost that is a sum over components, clip the result to it."
+            )
 
     def _prox_h(self, p: np.ndarray) -> np.ndarray:
         """Proximal of H (Hamiltonian), not L. Used for Moreau-Yosida."""
@@ -689,7 +713,9 @@ class _MoreauYosidaControlCost(ControlCostBase):
         """dH_eps/dp, Lipschitz with constant 1/epsilon (the class docstring gives its two forms)."""
         p_arr = np.atleast_1d(np.asarray(p, dtype=float))
         if self._base_implements_proximal():
-            return -self.base.proximal(1.0 / self.epsilon, -p_arr / self.epsilon)
+            control = self.base.proximal(1.0 / self.epsilon, -p_arr / self.epsilon)
+            self._refuse_a_control_outside_the_domain(control)
+            return -control
         return (p_arr - self._prox_h(p_arr)) / self.epsilon
 
     def lagrangian(self, alpha: np.ndarray) -> np.ndarray:
@@ -1861,16 +1887,17 @@ class HamiltonianBase(MFGOperatorBase):
     # === REGULARIZATION (Issue #898) ===
 
     def is_smooth(self) -> bool:
-        """Whether H is C^1 in p. Default True. Subclasses override."""
+        """Whether H is C^1 in p. Default True. Subclasses override. ``regularize`` does not read the default as an
+        answer: it refuses a class that does not override this."""
         return True
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> HamiltonianBase:
-        """Return smoothed Hamiltonian. Subclasses with ControlCostBase override.
+        """Return smoothed Hamiltonian. SeparableHamiltonian and CongestionHamiltonian override this to regularize their
+        control cost and keep the rest.
 
-        Raises NotImplementedError for HamiltonianBase subclasses that don't
-        have a control_cost component (e.g., DualHamiltonian, custom subclasses).
-        SeparableHamiltonian and CongestionHamiltonian override this to smooth
-        their control cost while preserving structure.
+        This method smooths nothing. It returns self where the class says, by overriding ``is_smooth``, that it is
+        smooth, and raises NotImplementedError otherwise, for DualHamiltonian and NetworkHamiltonian among them:
+        regularize the control cost of the Lagrangian that a DualHamiltonian is built from.
 
         Parameters
         ----------
@@ -1882,15 +1909,15 @@ class HamiltonianBase(MFGOperatorBase):
         Returns
         -------
         HamiltonianBase
-            Smoothed Hamiltonian. This method returns self wherever ``is_smooth()``, whatever the epsilon, so a class
-            that can hold a regularized cost overrides it.
+            Smoothed Hamiltonian. A class that can hold a regularized cost overrides this method, since self is at the
+            epsilon of that cost.
         """
-        if self.is_smooth():
+        if _says_it_is_smooth(self):
             return self
         raise NotImplementedError(
-            f"{type(self).__name__}.regularize() is not implemented. "
-            "Hamiltonians with a control_cost component (SeparableHamiltonian, "
-            "CongestionHamiltonian) support this out of the box."
+            f"{type(self).__name__} does not define regularize, and does not say that it is smooth in p. Regularize the "
+            "control cost it is built from, override regularize, or, for an H that is C^1 in p, override is_smooth to "
+            "return True."
         )
 
     # Issue #673: to_legacy_func() removed - use class-based API directly

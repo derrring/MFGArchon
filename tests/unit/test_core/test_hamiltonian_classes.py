@@ -18,6 +18,7 @@ from mfgarchon.core.hamiltonian import (
     # Control cost classes
     BoundedControlCost,
     CongestionHamiltonian,
+    ControlCostBase,
     # Dual classes (Legendre transform)
     DualHamiltonian,
     DualLagrangian,
@@ -27,6 +28,7 @@ from mfgarchon.core.hamiltonian import (
     QuadraticControlCost,
     QuadraticMFGHamiltonian,
     SeparableHamiltonian,
+    SeparableLagrangian,
     create_hamiltonian,
 )
 
@@ -993,13 +995,17 @@ class TestHamiltonianBaseRegularize:
         assert Hs.population_index == 1
 
     def test_dual_hamiltonian_regularize_raises(self):
-        """DualHamiltonian has no control_cost — regularize raises."""
+        """A class that does not say whether it is smooth does not come back unregularized. A Hamiltonian cannot smooth
+        itself, and is refused. A control cost is regularized: at p = 0.9 the envelope of max(|p| - 0.5, 0) at epsilon
+        0.01 is 0.9 - 0.5 - 0.005."""
 
-        H = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0))
-        L = H.legendre_transform()
-        H_dual = L.legendre_transform()
-        # DualHamiltonian is smooth (quadratic base) so returns self
-        assert H_dual.regularize(0.1) is H_dual
+        class SilentL1(L1ControlCost):
+            is_smooth = ControlCostBase.is_smooth
+
+        H_dual = DualHamiltonian(SeparableLagrangian(control_cost=L1ControlCost(lambda_=0.5)))
+        with pytest.raises(NotImplementedError, match="DualHamiltonian"):
+            H_dual.regularize(0.01)
+        np.testing.assert_allclose(SilentL1(lambda_=0.5).regularize(0.01).evaluate(np.array([0.9])), 0.395)
 
 
 # ============================================================================
