@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
     """Map BackendConfig to solver constructor kwargs.
 
-    BackendConfig.type is threaded to FixedPointIterator, the one route that reads it.
+    BackendConfig.type is threaded to FixedPointIterator, the route `problem.solve()` builds.
     BackendConfig.device and .precision are not yet mapped; non-default values
     raise NotImplementedError (Refs #1155).
 

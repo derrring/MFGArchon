@@ -13,7 +13,7 @@ A solver's settings go to ``create_paired_solvers``:
 >>> hjb, fp = create_paired_solvers(problem, NumericalScheme.FDM_UPWIND, hjb_config={"newton_tolerance": 1e-9})
 >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp, config=config)
 
-The package reads and writes no file. A TOML file is read with ``tomllib`` and its table handed to
+``mfgarchon.config`` reads and writes no file. A TOML file is read with ``tomllib`` and its table handed to
 ``MFGSolverConfig.model_validate``; ``model_dump_json(exclude_unset=True)`` writes a record of what was set. The
 problem itself (Hamiltonian, initial
 density, terminal cost, geometry) is an ``MFGProblem``, in Python.

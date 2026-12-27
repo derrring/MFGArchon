@@ -152,9 +152,8 @@ class BaseConfig(BaseModel):
     the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises. Same fail-fast rule as dead
     solver knobs (#1426, #1766).
 
-    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of a config: a
-    section that holds a set field is written as if it had been given at construction, so the record validated again
-    is the config, with the same fields set in each section.
+    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of what was set: a
+    section that holds a set field is written as if it had been given at construction.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -180,8 +179,9 @@ class BaseConfig(BaseModel):
     def model_dump(self, **kwargs: Any) -> dict[str, Any]:
         """Pydantic's ``model_dump``; under ``exclude_unset``, of the copy `_with_each_set_section_marked` makes.
 
-        Only this method and `model_dump_json` mark. A config held in a list or a dict of another model, or dumped
-        through a ``TypeAdapter``, is written by pydantic's rule alone, which leaves out a section assigned into.
+        Only this method and `model_dump_json` mark. Where pydantic itself writes a config, as a field of a plain
+        ``BaseModel``, an item of a list or a dict, or through a ``TypeAdapter``, its rule alone applies, which leaves
+        out a section assigned into.
         """
         if kwargs.get("exclude_unset"):
             return BaseModel.model_dump(self._with_each_set_section_marked(), **kwargs)

@@ -414,7 +414,8 @@ def test_a_record_holds_every_field_that_was_set_whichever_way_it_was_set():
         name: len(type(getattr(config, name)).model_fields) for name in sections
     }
     # Each value is written by its field's type, with exclude_unset and without. A numpy budget, which the solve reads
-    # as 4, is written 4 (pydantic warns that it is not an int); an infinite threshold stays infinite and loads.
+    # as 4, is written 4 (pydantic warns that it is not an int); an infinite threshold stays infinite in a JSON-mode
+    # mapping, and loads.
     config = MFGSolverConfig(picard=PicardConfig(tolerance=1e-7))
     config.picard.max_iterations = np.int64(4)
     assert json.loads(config.model_dump_json(exclude_unset=True, warnings=False)) == {
