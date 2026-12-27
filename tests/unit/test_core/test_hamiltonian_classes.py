@@ -18,6 +18,7 @@ from mfgarchon.core.hamiltonian import (
     # Control cost classes
     BoundedControlCost,
     CongestionHamiltonian,
+    ControlCostBase,
     # Dual classes (Legendre transform)
     DualHamiltonian,
     DualLagrangian,
@@ -27,6 +28,7 @@ from mfgarchon.core.hamiltonian import (
     QuadraticControlCost,
     QuadraticMFGHamiltonian,
     SeparableHamiltonian,
+    SeparableLagrangian,
     create_hamiltonian,
 )
 
@@ -832,6 +834,8 @@ class TestControlCostRegularize:
         smooth2 = smooth1.regularize(0.01)
         assert smooth2.epsilon == 0.01
         assert smooth2.base is cost  # base is the ORIGINAL L1, not the first smoothed
+        # The envelope's slope is 1 at p = 0.9, past lambda + epsilon, at every epsilon a continuation reaches
+        np.testing.assert_allclose(smooth2.regularize(1e-14).dp(np.array([0.9])), [1.0], rtol=1e-12)
 
     def test_bounded_regularize(self):
         cost = BoundedControlCost(lambda_=1.0, max_control=2.0)
@@ -963,36 +967,45 @@ class TestHamiltonianBaseRegularize:
         assert H.regularize(0.1) is H
 
     def test_nonsmooth_separable_regularize(self):
-        H = SeparableHamiltonian(
-            control_cost=L1ControlCost(lambda_=0.5),
-            coupling=lambda m: -(m**2),
-            coupling_dm=lambda m: -2 * m,
-        )
-        Hs = H.regularize(0.1)
-        assert isinstance(Hs, SeparableHamiltonian)
+        """A second call is at its own epsilon, and the subclass's own term stays. At p = 0.9 the envelope of the L1
+        cost of 0.5 at epsilon 0.01 is 0.9 - 0.5 - 0.005; the coupling takes 1 and the subclass 3."""
+
+        class Shifted(SeparableHamiltonian):
+            def __call__(self, t, x, p, m):
+                return super().__call__(t=t, x=x, p=p, m=m) - 3.0
+
+        H = Shifted(control_cost=L1ControlCost(lambda_=0.5), coupling=lambda m: m, population_index=1)
+        Hs = H.regularize(0.5).regularize(0.01)
+        np.testing.assert_allclose(Hs(t=0.0, x=(0.5,), p=np.array([0.9]), m=1.0), 0.395 - 1.0 - 3.0)
         assert Hs.is_smooth()
-        # Coupling preserved
-        assert Hs._coupling is H._coupling
-        assert Hs._coupling_dm is H._coupling_dm
+        assert Hs.population_index == 1
+        assert H.control_cost.base is None  # the receiver keeps its own cost
 
     def test_nonsmooth_congestion_regularize(self):
+        """As above, the envelope divided by c(1) = 2."""
         H = CongestionHamiltonian(
             control_cost=L1ControlCost(lambda_=0.5),
             congestion_factor=lambda m: 1.0 + m,
             congestion_factor_dm=lambda m: 1.0,
+            population_index=1,
         )
-        Hs = H.regularize(0.1)
-        assert isinstance(Hs, CongestionHamiltonian)
+        Hs = H.regularize(0.5).regularize(0.01)
+        np.testing.assert_allclose(Hs(t=0.0, x=(0.5,), p=np.array([0.9]), m=1.0), 0.395 / 2.0)
         assert Hs.is_smooth()
+        assert Hs.population_index == 1
 
     def test_dual_hamiltonian_regularize_raises(self):
-        """DualHamiltonian has no control_cost — regularize raises."""
+        """A class that does not say whether it is smooth does not come back unregularized. A Hamiltonian cannot smooth
+        itself, and is refused. A control cost is regularized: at p = 0.9 the envelope of max(|p| - 0.5, 0) at epsilon
+        0.01 is 0.9 - 0.5 - 0.005."""
 
-        H = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0))
-        L = H.legendre_transform()
-        H_dual = L.legendre_transform()
-        # DualHamiltonian is smooth (quadratic base) so returns self
-        assert H_dual.regularize(0.1) is H_dual
+        class SilentL1(L1ControlCost):
+            is_smooth = ControlCostBase.is_smooth
+
+        H_dual = DualHamiltonian(SeparableLagrangian(control_cost=L1ControlCost(lambda_=0.5)))
+        with pytest.raises(NotImplementedError, match="DualHamiltonian"):
+            H_dual.regularize(0.01)
+        np.testing.assert_allclose(SilentL1(lambda_=0.5).regularize(0.01).evaluate(np.array([0.9])), 0.395)
 
 
 # ============================================================================

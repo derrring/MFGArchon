@@ -144,7 +144,7 @@ def _vee_value(x):
 #: 19, and for the NaN start, or NaN, for the others).
 MEMBERS = {
     "row 16 _MoreauYosidaControlCost._prox_h": (
-        lambda: HalfLineCost(lambda_=1.0).regularize(EPS).dp(np.array([2.0, 0.0, 2.0])),
+        lambda: HalfLineCost(lambda_=1.0).regularize(EPS).dp(np.array([[2.0], [0.0], [2.0]])),
         ("minimize_scalar", "minimize_scalar (Brent)"),
         "_MoreauYosidaControlCost._prox_h at p=0.0",
         lambda res: res.nit == 0,  # Brent found no bracket
