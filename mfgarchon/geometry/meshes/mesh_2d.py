@@ -42,7 +42,8 @@ class Mesh2D(_MeshGeneratorBase):
             bounds: (xmin, xmax, ymin, ymax) of a "rectangle", by default the unit square; any other type refuses it
             holes: The holes of a "rectangle" or a "circle", a list of {"type": "circle", "center": (x, y), "radius": r}
                 and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another domain
-                type refuses them: draw such a domain with its holes in a geometry_func, with gmsh.model.occ.cut
+                type refuses them: draw such a domain with its holes in a geometry_func, with gmsh.model.occ.cut and
+                then gmsh.model.occ.synchronize()
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
                 vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
@@ -216,7 +217,8 @@ class Mesh2D(_MeshGeneratorBase):
         if self.holes and self.domain_type not in ("rectangle", "circle"):
             raise ValueError(
                 f"Mesh2D cuts holes from a 'rectangle' or a 'circle', and this domain is a {self.domain_type!r}. Draw it "
-                f"with its holes in a geometry_func (domain_type='custom'), with gmsh.model.occ.cut."
+                f"with its holes in a geometry_func (domain_type='custom'), with gmsh.model.occ.cut and then "
+                f"gmsh.model.occ.synchronize()."
             )
         super()._refuse_an_unknown_hole()
 

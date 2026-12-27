@@ -211,7 +211,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
                 return f"{key!r} is no key of a {hole['type']}"
             if key == "axis":
                 if given not in ("x", "y", "z"):
-                    return f"its axis is {given!r}"
+                    return f"its axis is {given!r}, not 'x', 'y' or 'z'"
                 continue
             count = len(keys[key])
             try:
