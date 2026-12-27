@@ -710,11 +710,9 @@ class MFGLogCapture:
           `fp_gfdm` and `mfg_problem` have no module-level `get_logger` -- so the verdict moved
           with whether an earlier test in the same worker had run a solve. Its cleanup also
           popped the name out of `logging.Logger.manager.loggerDict`, orphaning live loggers.
-        - *Refuse a name that is neither a module path nor already registered.* Measured, **10 of
-          11** logger names this package actually uses are not module paths (`MFGSolver`,
-          `mfgarchon.performance`, `mfgarchon.solvers`, `mfgarchon.solvers.<class>`,
-          `__name__ + ".PluginManager"`, ...) -- the one that is comes from a demo function -- so
-          they fell through to the registry arm and the verdict moved with test order again. And `importlib.util.find_spec`
+        - *Refuse a name that is neither a module path nor already registered.* Logger names
+          this package uses are not module paths (`MFGSolver`, `mfgarchon.performance`,
+          `mfgarchon.solvers`, `mfgarchon.solvers.<class>`, ...), so they fell through to the registry arm and the verdict moved with test order again. And `importlib.util.find_spec`
           imports every parent package to answer: one refused name under
           `mfgarchon.operators.level_set.*` left **+10** loggers and **+8** registry entries
           behind, first-call-only.

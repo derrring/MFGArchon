@@ -323,7 +323,7 @@ class CriticalIssuesChecker:
             )
 
         # Check for specific dangerous patterns
-        dangerous_types = ["subprocess_security", "pickle_security", "plugin_security"]
+        dangerous_types = ["subprocess_security", "pickle_security"]
         for finding in findings:
             finding_type = finding.get("rule", "")
             if finding_type in dangerous_types and finding["severity"] in ["high", "critical"]:

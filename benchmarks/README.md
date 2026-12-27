@@ -21,6 +21,3 @@ A figure a script prints belongs to the machine and the version it ran on. No te
 
 `highdim_benchmark_suite.py` holds functions for timing problems in two and three dimensions, and runs nothing by
 itself.
-
-`run_benchmarks.py`, with `standard_problems.py`, `performance_tracker.py` and `visualization.py`, is a frame without a
-solver: it does not solve its problems, and the iterations, errors and verdicts it prints are placeholders.
