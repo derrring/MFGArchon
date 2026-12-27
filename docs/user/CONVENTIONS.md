@@ -399,6 +399,102 @@ before stage 1b: HJB-SL and HJB-FDM were built on a problem whose `SeparableHami
 changed HJB-SL's solution and left HJB-FDM's unchanged; an `evaluate`, `dp` and `optimal_control` together did the
 reverse.
 
+### The control set
+
+A control cost is a running cost $\ell$ and the set $A \subset \mathbb{R}^d$ the control is taken from:
+
+$$
+H_{\text{control}}(p) \;=\; \sup_{\alpha \in A}\{-p\cdot\alpha - \ell(\alpha)\}.
+$$
+
+$A$ is part of the model, as $\ell$ is. The costs the library ships hold these two:
+
+| cost | $\ell(\alpha)$ | $A$ |
+|---|---|---|
+| `QuadraticControlCost(lambda_)` | $\tfrac{\lambda}{2}\lvert\alpha\rvert^2$ | $\mathbb{R}^d$ |
+| `BoundedControlCost(lambda_, max_control=a)` | $\tfrac{\lambda}{2}\lvert\alpha\rvert^2$ | the box $[-a, a]^d$ |
+| `L1ControlCost(lambda_)` | $\lambda\sum_i\lvert\alpha_i\rvert$ | the box $[-1, 1]^d$ |
+
+**A box bounds each component on its own.** In one dimension that is a limit on the speed. In $d$ dimensions the
+Euclidean speed reaches $\sqrt{d}\,a$ along a diagonal. A limit on the Euclidean speed is another model, the ball.
+
+**Another set is a cost of your own.** With $\ell(\alpha) = \tfrac{\lambda}{2}\lvert\alpha\rvert^2$ and $A$ closed and
+convex, every method follows from the projection $P_A$, the nearest point of $A$:
+
+$$
+\alpha^*(p) = P_A(-p/\lambda), \qquad \frac{\partial H_{\text{control}}}{\partial p} = -\alpha^*, \qquad
+\mathrm{prox}_{\tau\ell}(z) = P_A\!\left(\frac{z}{1 + \tau\lambda}\right).
+$$
+
+A limit on the Euclidean speed, on the default route:
+
+```python
+import numpy as np
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.core.hamiltonian import ControlCostBase, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
+
+
+class SpeedLimit(ControlCostBase):
+    """The quadratic cost on the ball |alpha| <= radius."""
+
+    def __init__(self, lambda_, radius):
+        super().__init__(lambda_=lambda_)
+        self.radius = radius
+
+    def project(self, z):
+        speed = np.linalg.norm(z, axis=-1, keepdims=True)
+        return z * self.radius / np.maximum(speed, self.radius)
+
+    def optimal_control(self, p):
+        return self.project(-np.asarray(p, dtype=float) / self.lambda_)
+
+    def dp(self, p):
+        return -self.optimal_control(p)
+
+    def lagrangian(self, alpha):
+        return 0.5 * self.lambda_ * np.sum(np.asarray(alpha) ** 2, axis=-1)
+
+    def evaluate(self, p):
+        alpha = self.optimal_control(p)
+        return -np.sum(p * alpha, axis=-1) - self.lagrangian(alpha)
+
+    def proximal(self, tau, z):
+        return self.project(np.asarray(z, dtype=float) / (1 + tau * self.lambda_))
+
+    def effective_domain(self):
+        return (-self.radius, self.radius)
+
+
+grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[15, 15], boundary_conditions=no_flux_bc(dimension=2))
+cost = SpeedLimit(lambda_=1.0, radius=0.5)
+problem = MFGProblem(
+    model=Model(hamiltonian=SeparableHamiltonian(cost), volatility=0.3),
+    domain=grid,
+    conditions=Conditions(
+        m_initial=lambda x: 1.0 + 0.5 * np.cos(np.pi * x[0]) * np.cos(np.pi * x[1]),
+        u_terminal=lambda x: 4.0 * ((x[0] - 0.8) ** 2 + (x[1] - 0.8) ** 2),
+        T=0.5,
+    ),
+    Nt=8,
+)
+result = problem.solve(verbose=False)
+assert result.converged
+```
+
+- **`effective_domain()` holds one interval, the same for every component,** so it states a box. For another set, return
+  the interval of the smallest such box that contains it. That box is larger than $A$: a supremum over it is too large.
+- **The default scheme needs $H$ even in each component of $p$.** A set that each reflection $\alpha_i \mapsto -\alpha_i$
+  maps to itself gives that, such as a box or a ball centred at 0. A tilted ellipse, or a box $[-a, b]$ with
+  $a \neq b$, does not. `HJBFDMSolver` tries $H$ at a few momenta when it is built and refuses one that fails there; an
+  asymmetry that shows only at other momenta passes, however large.
+- **The other schemes take fewer costs.** The semi-Lagrangian pair and `FDM_CENTERED` take `QuadraticControlCost` only.
+  So do finite volumes, except that in one dimension they also take a cost whose `is_smooth()` returns `False`, as the
+  two bounded ones do.
+- **A set that depends on $t$, $x$ or $m$** is a Hamiltonian of your own: a control cost is handed $p$ alone.
+
 ### A Lagrangian's numerical Legendre step
 
 A `LagrangianBase` subclass gives the library its $H$ in one of two ways (#3092; user ruling, 2026-12-11, #3088

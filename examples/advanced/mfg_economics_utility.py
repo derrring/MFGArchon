@@ -374,7 +374,7 @@ def main():
 6. The control costs in mfgarchon/core/hamiltonian.py:
    - QuadraticControlCost: Standard L = ½λ|α|²
    - L1ControlCost: Bang-bang control L = λ|α|
-   - BoundedControlCost: Constrained control |α| ≤ α_max
+   - BoundedControlCost: Constrained control |α_i| ≤ α_max
     """)
 
 
