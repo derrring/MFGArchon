@@ -62,8 +62,9 @@ class GridMeasureField:
     A read takes the stored measure nearest to the one asked for, and the time node nearest to t. Neither is
     interpolated, and ``evaluate`` returns the values at the stored nodes whatever points it is given.
 
-    Two measures are compared by W_2 where both are `ParticleMeasure`, and otherwise by the root mean square
-    difference of their densities at the nodes, which is not a Wasserstein distance.
+    Two measures are compared by `ParticleMeasure.wasserstein_distance` at p = 2, with the limits it states, where both
+    are of that class, and otherwise by the root mean square difference of their densities at the nodes, which is not
+    a Wasserstein distance.
 
     Parameters
     ----------
@@ -186,11 +187,10 @@ class GridMeasureField:
     ) -> NDArray:
         """The difference quotient of v between two stored measures at time t,
 
-            (v(t, x, mu_2) - v(t, x, mu_1)) / W_2(mu_1, mu_2),
+            (v(t, x, mu_2) - v(t, x, mu_1)) / d(mu_1, mu_2),
 
-        of shape (Nx,). It is a slope along one direction in measure space, not the Lions derivative, which
-        `mfgarchon.utils.functional_calculus.FunctionalDerivative` computes. Zero where the two measures coincide.
-        The distance is the class's: see `GridMeasureField` for measures that are not `ParticleMeasure`.
+        of shape (Nx,), with d the class's distance (see `GridMeasureField`), and zero where d is below 1e-15. It is a
+        slope along one direction in measure space, not the Lions derivative.
 
         Args:
             mu: Not read.

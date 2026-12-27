@@ -335,7 +335,8 @@ class Model:
             its source at its collocation points, reads ``delta F / delta m`` there. Off a grid the HJB solver that
             evaluates it binds it on its own points and weights: HJB-FEM P1 on its dofs with the mesh's own
             measure, on a triangle, quad, tetrahedron or hexahedron mesh or a generated ``Mesh1D``. A solver or a
-            loop that binds none refuses it by name at solve time, the meshless Galerkin solver at construction.
+            loop that binds none refuses it by name at solve time, HJB-FEM P2 and the meshless Galerkin solver at
+            construction.
             Refused on a network.
             In a multi-population problem each population's own ``Model`` carries its own F_k, which reads that
             population's density m_k alone; coupling across populations belongs in each H_k, through the stacked
@@ -384,7 +385,7 @@ class Conditions:
     """The data of the problem: the horizon and the initial and terminal conditions.
 
     Both conditions are callables, not arrays: they are functions on the continuum, so one ``Conditions`` serves
-    any grid. `MFGProblem` evaluates each once, at construction, and holds the arrays as ``problem.m_initial`` and
+    any grid. `MFGProblem` evaluates each at construction, and holds the arrays as ``problem.m_initial`` and
     ``problem.u_terminal``. A density known at points only goes in as its interpolant, such as
     ``lambda x: np.interp(x[0], nodes, values)`` in 1-D; ``lambda x: values`` is refused, since a read of one point
     must give one number.

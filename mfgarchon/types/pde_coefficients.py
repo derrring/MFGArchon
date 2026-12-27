@@ -42,7 +42,8 @@ class DiffusionCallable(Protocol):
     """
     A diffusion coefficient D(t, x, m) of ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m): D = ½ σ², or ½ Σ Σᵀ for a volatility matrix.
 
-    No solver reads one. Every door that takes a callable, ``volatility=`` among them, reads the volatility σ: see
+    ``MFGProblem(diffusion=)`` alone reads a callable as D, and converts it. Every other door that takes a callable,
+    ``volatility=`` and the solvers' among them, reads the volatility σ: see
     `mfgarchon.types.callable_protocols.DiffusionFieldCallable`.
 
     Returns:

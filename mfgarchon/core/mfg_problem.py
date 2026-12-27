@@ -860,8 +860,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # After this block `vola_value` is the SDE volatility Sigma, as supplied or as implied by D.
         if volatility is not None:
-            # A scalar 0 is deterministic, and accepted; a negative one is refused. An array or a callable is checked
-            # where it is evaluated.
+            # A scalar 0 is deterministic, and accepted; a negative one is refused. The sign of an array or of a
+            # callable's values is not checked.
             if isinstance(volatility, float) and volatility < 0:
                 raise ValueError(
                     f"volatility (the SDE volatility) must be >= 0, got {volatility}. "
@@ -907,9 +907,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # The terms beyond the classical system:
         #   HJB: -du/dt + H(t, x, Du, m) - (sigma^2/2) Lap u = S_hjb(t, x, v, m)
         #   FP:   dm/dt - (sigma^2/2) Lap m + div(m alpha*) = S_fp(t, x, v, m)
-        # A source is handed one level of the density, the one its HJB step reads (`compose_hjb_source`), not the (Nt+1,
-        # Nx) trajectory. A positive source_term_hjb is a cost, the sign of `potential` and `coupling`: for a repulsive
-        # coupling F[m] write source_term_hjb = +gamma * dF/dm.
+        # A source is handed one level of the density, not the (Nt+1, Nx) trajectory: the HJB's the level its step reads
+        # (`compose_hjb_source`), the FP's the level at its t (`compose_fp_source`). A positive source_term_hjb is a
+        # cost, the sign of `potential` and `coupling`: for a repulsive coupling F[m] write source_term_hjb = +gamma *
+        # dF/dm.
         self._hold("source_term_hjb", source_term_hjb)
         self._hold("source_term_fp", source_term_fp)
         # Bound at acceptance, so a signature that cannot be matched is refused here
@@ -2014,7 +2015,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # The derivatives are compared with H, and the optimal control with -dH/dp, since the HJB solvers read H and dp
         # and the FP solvers read the control, at 0, T/2 and T: a wrong one is refused here instead of steering every
-        # sweep. It refuses only on an exhibited witness, or on a return the owner of its shape refuses.
+        # sweep. It refuses only on an exhibited witness, on a return the owner of its shape refuses, or where H, dp or
+        # the control can be evaluated at no probe.
         if has_components and self.geometry is not None:
             from mfgarchon.utils.validation import ValidationError, validate_custom_functions
 
@@ -2615,7 +2617,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
           network solver.
         - ``solve(scheme=)``: Safe Mode, the pair of that scheme.
         - ``solve(hjb_solver=, fp_solver=)``: Expert Mode, your own pair, both required. A pair from two scheme
-          families is used, with a warning.
+          families is used, with a warning. ``FPParticleSolver`` and a solver of your own that declares no family go
+          with any other, without one.
 
         Args:
             Nt: Number of time steps, an integer of at least 1, in place of the one given at construction. Another Nt
@@ -2754,7 +2757,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "  • Use Auto Mode: problem.solve() [omit both]"
                 )
 
-            # It warns where the two are not of one scheme family
+            # It warns where the two are of different scheme families, neither of them GENERIC
             result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
 
             if verbose and not result.is_valid_pairing():

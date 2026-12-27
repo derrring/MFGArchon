@@ -119,8 +119,8 @@ class BackendFactory:
     @staticmethod
     def get_backend_recommendations(problem: MFGProblem) -> dict[str, Any]:
         """
-        Backends to consider for a problem, by its number of space-time nodes alone. The thresholds and the reasons
-        are not measurements.
+        Backends to consider for a problem: a list by its number of space-time nodes, less those not installed. The
+        thresholds and the reasons are not measurements.
 
         Args:
             problem: MFG problem to analyze

@@ -102,7 +102,8 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     A subclass implements ``optimal_control``, ``dp``, ``evaluate`` and ``lagrangian``. It overrides
     ``effective_domain`` where its controls are bounded, ``is_smooth`` where H is not C^1, and ``proximal`` where it
     has a closed form. A subclass of a cost that has a ``proximal`` and redefines ``evaluate``, ``dp`` and
-    ``optimal_control`` writes its own ``proximal`` too: a regularized cost reads that one, and not the other three.
+    ``optimal_control`` writes its own ``proximal`` too: a regularized cost takes its ``dp`` and its control from that
+    one alone, and its value from it and ``evaluate``.
 
     Parameters
     ----------
@@ -249,7 +250,7 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     def is_smooth(self) -> bool:
         """Whether H_control is C^1 in p; a class may return False for an H that is C^1 too, as ``BoundedControlCost``
         does, to have it treated as one that is not. HJB-SL solves a separable Hamiltonian that says False on its
-        dynamic-programming path.
+        dynamic-programming path where it and its cost are as the library ships them, and refuses any other.
 
         Default True. ``regularize`` does not read the default as an answer: it regularizes a cost for which no
         class overrides this."""
@@ -386,7 +387,7 @@ class L1ControlCost(ControlCostBase):
     >>> cost = L1ControlCost(lambda_=0.5)
     >>> cost.optimal_control(np.array([0.3, 0.7, -0.8]))
     array([ 0., -1.,  1.])
-    >>> cost.evaluate(np.array([0.3, 0.7, -0.8])) # 0.5 -- one total 0.5
+    >>> cost.evaluate(np.array([0.3, 0.7, -0.8]))  # one total, about 0.5
     """
 
     def optimal_control(self, p: np.ndarray) -> np.ndarray:
@@ -1065,8 +1066,8 @@ class HamiltonianValues:
 
 class Regularizer(Protocol):
     """What :meth:`HamiltonianBase.with_regularizer` takes: an object that returns a regularized copy of a
-    Hamiltonian, with ``epsilon`` its strength. The library ships none (#1071); a Hamiltonian's own ``regularize``
-    smooths its control cost.
+    Hamiltonian, with ``epsilon`` its strength. The library ships none (#1071); the ``regularize`` of
+    ``SeparableHamiltonian`` and ``CongestionHamiltonian`` smooths their control cost.
 
     It is for a regularization of the model. A numerical viscosity, which vanishes with the mesh, belongs to a
     solver.
@@ -1168,16 +1169,19 @@ class HamiltonianBase(MFGOperatorBase):
     ``SeparableHamiltonian`` is the usual one, H = H_control(p) - V(t, x) - f(m), with the potential V and the
     coupling f costs (``MFGOperatorBase``). For another, subclass this class and write ``__call__``.
 
-    **One Hamiltonian.** ``__call__``, ``dp``, ``dm`` and ``optimal_control`` describe one Hamiltonian. One that a
-    subclass does not override is derived from ``__call__``: ``dp``, ``dm`` and ``dx`` by central differences, and
-    ``optimal_control`` as ``-dp``. One that it overrides is its author's, who keeps it consistent with ``__call__``.
+    **One Hamiltonian.** ``__call__``, ``dp``, ``dm`` and ``optimal_control`` describe one Hamiltonian. This class
+    derives the others from ``__call__``: ``dp``, ``dm`` and ``dx`` by central differences, and ``optimal_control`` as
+    ``-dp``. One that a subclass overrides is its author's, who keeps it consistent with ``__call__``.
+    ``SeparableHamiltonian``, ``CongestionHamiltonian`` and ``DualHamiltonian`` override them, from their control cost
+    or their Lagrangian, so a subclass of those that redefines ``__call__`` redefines the others too.
 
     **Each method reads a batch as its points:** the value at a row is the value at that point alone. A class whose
     methods read one point only declares ``reads_a_batch = False``, and the solvers that hand a batch raise on it.
 
     A problem compares both when it is built, at the few probes that docs/user/CONVENTIONS.md § What construction
-    compares lists, so a class that passes is not shown to keep either: a difference elsewhere is not seen, and
-    ``MFGARCHON_COMPARE_EVERY_READ=1`` does not reach a class's methods.
+    compares lists: ``dm`` at one point only, and nothing on a network. So a class that passes is not shown to keep
+    either: a difference elsewhere is not seen, and ``MFGARCHON_COMPARE_EVERY_READ=1`` does not reach a class's
+    methods.
 
     Parameters
     ----------
@@ -1235,7 +1239,9 @@ class HamiltonianBase(MFGOperatorBase):
     # === What the solvers read ===
 
     def evaluate_H(self, state: HEvalState) -> NDArray:
-        """``H`` at a state's points, a float array of the shape ``__call__`` returns. The solvers read H here."""
+        """``H`` at a state's points, a float array of the shape ``__call__`` returns. The solvers read H here, the
+        network HJB solver apart, which calls the Hamiltonian itself.
+        """
         return np.asarray(self(x=_state_x(state), m=state.m, p=state.p, t=state.t), dtype=float)
 
     def evaluate_dp(self, state: HEvalState) -> NDArray:
@@ -1731,6 +1737,11 @@ class LagrangianBase(MFGOperatorBase):
     A subclass writes ``__call__``, overrides ``control_bounds`` where its controls are bounded, and
     ``conjugate_argmax`` where it has the closed form.
 
+    An override of ``conjugate_argmax`` or ``evaluate_hamiltonian`` is its author's, as ``HamiltonianBase`` says of a
+    Hamiltonian's methods: it agrees with ``__call__``, and one that takes a batch gives each row the value of that
+    row's own read. A problem compares the two with each other, and their batch with their point reads, at its probes
+    only. Where both are overridden, nothing compares them with ``__call__``.
+
     The numerical Legendre step, the default bodies of ``conjugate_argmax`` and ``proximal``, is a local search over
     alpha, which can stop at a local optimum unless L is convex in alpha. So it runs only for a subclass that declares
     ``convex_in_alpha = True``, on the class or on an instance; the declaration is its author's. A subclass that
@@ -2144,6 +2155,9 @@ class DualHamiltonian(HamiltonianBase):
     overrides ``conjugate_argmax``. An override that hands the call to the default body with ``super()`` is admitted
     there, and an undeclared Lagrangian is then refused at the first default body it reaches.
 
+    A subclass that redefines ``__call__`` alone keeps the ``dp`` and the ``optimal_control`` of its Lagrangian, as
+    ``SeparableHamiltonian`` says of its control cost.
+
     For separable Lagrangians, ``SeparableLagrangian.as_hamiltonian()`` gives the analytic SeparableHamiltonian.
 
     Parameters
@@ -2414,6 +2428,10 @@ class SeparableHamiltonian(HamiltonianBase):
     - V(t, x): Potential
     - f(m): Density coupling term
 
+    A subclass that redefines ``__call__`` alone keeps the ``dp`` and the ``optimal_control`` of its control cost, which
+    the solvers read beside ``__call__``. Construction refuses it where they disagree at a probe, and only there: a cap
+    on H that binds beyond the probes' momenta, such as |p| > 2 in 1-D, is accepted and gives a wrong density.
+
     Sign convention
     --------------------------------
     ``V`` and ``f`` are costs the agent pays, so they enter ``H`` with a minus sign and the HJB equation reads
@@ -2644,7 +2662,8 @@ class CongestionHamiltonian(HamiltonianBase):
     H(t, x, p, m) = H_control(p) / c(m) - V(t, x) - f(m)
 
     which is |p|^2 / (2*lambda*c(m)) - V(t, x) - f(m) for a ``QuadraticControlCost``. A larger congestion factor c(m)
-    makes movement costlier. V and f are costs, as in ``SeparableHamiltonian``.
+    makes movement costlier. V and f are costs, as in ``SeparableHamiltonian``. As there, a subclass that redefines
+    ``__call__`` alone keeps the ``dp`` and the ``optimal_control`` of its control cost.
 
     Congestion as Gomes, Pimentel and Voskanyan state it (*Regularity Theory for Mean-Field Game Systems*, p. 116), H
     = (m^alpha / gamma) * (|p| / m^alpha)^gamma with 1 <= gamma < 2 and 0 < alpha < 1, is this family at gamma = 2:
@@ -2656,8 +2675,9 @@ class CongestionHamiltonian(HamiltonianBase):
     control_cost : ControlCostBase
         The control cost, which gives H_control
     congestion_factor : callable
-        c(m) -> float or ndarray. It must be positive at every density of the solve, which is not checked: H is
-                concave in p where c(m) < 0. Example: ``lambda m: 1 + gamma * domain_volume * m``
+        c(m) -> float or ndarray. It must be positive at every density of the solve: H is concave in p where
+        c(m) < 0. A problem does not check it; HJB-FDM's upwind scheme does, at the densities 0.5 and 1. Example:
+        ``lambda m: 1 + gamma * domain_volume * m``
     congestion_factor_dm : callable or None
         c'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
     potential : callable or None
@@ -3020,10 +3040,10 @@ def create_hamiltonian(
         )
 
 
-#: The doors the solvers read, each with the method it must agree with and the readers that hand it each form, at one
-#: point and on a batch: HJB-SL's `_sl_value_update` reads the value and dp doors at one point, and the HJB batch paths
-#: on a batch; only `compute_fp_velocity_field` reads the control door, on a batch. None means no reader hands that
-#: form, and the door is not compared in it. No solver reads the ``dH_dm`` door or ``evaluate``.
+#: The doors the solvers read, each with the method it must agree with and a reader that hands it each form, at one
+#: point and on a batch. None means the door is not compared in that form. The control door has other readers than the
+#: one named: the FVM, particle, FEM and meshless Galerkin FP solvers. No solver reads the ``dH_dm`` door or
+#: ``evaluate``.
 _DOORS = (
     (
         "evaluate_H",
@@ -3055,9 +3075,9 @@ def refuse_a_hamiltonian_whose_reads_disagree(
 
     The solvers read the doors in the forms `_DOORS` names with their readers: HJB-SL's `_sl_value_update` hands
     ``evaluate_H`` and ``evaluate_dp`` one point, the HJB batch paths hand them a batch, and
-    ``evaluate_optimal_control``'s one reader, `compute_fp_velocity_field`, hands it a batch. A problem compares
-    each door with its method, ``__call__``, ``dp`` and ``optimal_control``, read at each row alone as the
-    consistency check reads it, at each of ``times``, in the forms its readers hand it:
+    `compute_fp_velocity_field` hands ``evaluate_optimal_control`` a batch. A problem compares each door with its
+    method, ``__call__``, ``dp`` and ``optimal_control``, read at each row alone as the consistency check reads it, at
+    each of ``times``, in the forms its readers hand it:
 
     - the rows: x the consistency check's probe nodes of ``grid`` (`_probe_nodes`), with the node where the soft
       wall is largest when ``unwalled``, the Hamiltonian before the wall was composed, is given; (m, p) the check's

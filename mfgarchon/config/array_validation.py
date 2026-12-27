@@ -39,8 +39,9 @@ class MFGGridConfig(BaseConfig):
     """
     A uniform grid of ``Nx`` intervals on [xmin, xmax] and ``Nt`` steps on [0, T], with a scalar volatility.
 
-    It warns where the diffusive CFL number passes 0.5, the limit of an explicit step, when it is built and when
-    ``volatility`` is assigned. The library's FDM steps are implicit, and that limit is not theirs.
+    It warns where the diffusive CFL number passes 0.5, the limit of an explicit step, when it is built with
+    ``volatility`` given and when ``volatility`` is assigned; a grid built with the default volatility is not checked.
+    The library's FDM steps are implicit, and that limit is not theirs.
     """
 
     Nx: int = Field(..., ge=10, le=2000, description="Number of spatial grid points")
@@ -111,7 +112,8 @@ class MFGArrays(BaseConfig):
 
     Refused: a shape other than (Nt+1, Nx+1), a dtype that is not floating point, NaN or inf, and a negative entry of
     M, at round-off size too. Warned of: a trapezoid mass of M away from 1 by more than ``mass_conservation_rtol``, at
-    the first and the last time level only, and a second difference of U above ``smoothness_threshold``.
+    the first and the last time level only, and a second difference of U above ``smoothness_threshold``, or
+    above 1e3 when U is assigned.
     """
 
     U_solution: NDArray[np.floating] = Field(..., description="HJB solution array")

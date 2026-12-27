@@ -319,7 +319,7 @@ def _create_fem_pair(
     At a wall that no mass crosses the FP step conserves mass whatever its drift, since the basis functions sum to 1.
 
     Args:
-        problem: MFG problem on a triangle or tetrahedron mesh (Mesh2D or Mesh3D, with its mesh_data)
+        problem: MFG problem on a mesh (Mesh1D, Mesh2D or Mesh3D, with its mesh_data)
         scheme: FEM_P1 or FEM_P2. FEM_P2 needs a mesh with edge midpoints.
         hjb_config: HJB solver config
         fp_config: FP solver config

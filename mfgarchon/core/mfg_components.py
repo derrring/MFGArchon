@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
     from mfgarchon.geometry.protocol import GeometryProtocol
 
-# Values are cut at this magnitude before squaring, against overflow
+# No code reads this
 VALUE_BEFORE_SQUARE_LIMIT = 1e150
 
 
@@ -85,9 +85,10 @@ class MFGComponents(_RefusesWritesOnceBuilt):
     lagrangian : LagrangianBase, optional
         The alternative to ``hamiltonian``. The problem built from these components derives its Hamiltonian from it:
         the ``SeparableHamiltonian`` on a ``SeparableLagrangian``'s control cost, potential and coupling, and
-        ``DualHamiltonian`` of any other ``LagrangianBase``. The latter reads one point at a time, so the FDM, FVM and
-        semi-Lagrangian schemes, which hand it a batch, raise on it. ``hamiltonian`` stays ``None``, as given; the
-        derived one is ``MFGProblem.hamiltonian_class``.
+        ``DualHamiltonian`` of any other ``LagrangianBase``. The latter's numerical Legendre step reads one point at a
+        time, so the FDM, FVM and semi-Lagrangian schemes, which hand it a batch, raise on it. Under FDM_UPWIND and the
+        FVM schemes a Lagrangian that overrides ``conjugate_argmax`` and ``evaluate_hamiltonian``, both reading a
+        batch, solves. ``hamiltonian`` stays ``None``, as given; the derived one is ``MFGProblem.hamiltonian_class``.
     m_initial : Callable | NDArray
         The initial density m_0(x), or its values on the problem's grid.
     u_terminal : Callable | NDArray
@@ -180,7 +181,7 @@ class HamiltonianMixin:
     The problem's Hamiltonian and its derivatives read at one grid point, with the momentum given as derivatives of u.
 
     Read from the inheriting class: ``components``, ``_hamiltonian`` (the one the problem's construction derived),
-    ``is_custom``, ``tSpace``, ``spatial_shape``, ``dimension``, ``geometry``, ``_get_spatial_grid_internal()``.
+    ``tSpace``, ``spatial_shape``, ``dimension``, ``geometry``, ``_get_spatial_grid_internal()``.
     """
 
     # Declared for a type checker: MFGProblem holds them
