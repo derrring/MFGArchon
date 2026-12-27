@@ -1,4 +1,4 @@
-"""A coupled solve's result, built in one place for every coupled route (#2997, rulings 4 and 7, and stage 1c's plan).
+"""A coupled solve's result, built in one place for every coupled route.
 
 Every coupling route returns one `SolverResult`. The fields every route has are decided here, from what the route
 hands over:
@@ -51,12 +51,12 @@ class MassInvariant(Enum):
 
 class DensityRecord:
     """What produced the density a coupled solve publishes, and from it whether that density is measured: the one
-    decider every coupled route asks (#1717; #3002 class line 6, #3008). A route keeps one per solve and counts on it
-    each event that hands the solve a density of its own making.
+    decider every coupled route asks. A route keeps one per solve and counts on it each event that hands the solve a
+    density of its own making.
     """
 
     def __init__(self) -> None:
-        #: FP outputs the FP-output rule published on a stop (the approver's ruling E)
+        #: FP outputs the FP-output rule published on a stop
         self.fp_outputs_published = 0
         #: Fixed-point updates carried forward
         self.updates = 0
@@ -77,7 +77,7 @@ class SweepRecord:
 
     A route records every sweep it runs: `measured` with the sweep's changes, or `diverged` for a sweep that stopped
     before its change was measured. The diverged sweep counts, and its entries are NaN, so a diverged solve's final
-    change is not the last finite sweep's (#1672's shape).
+    change is not the last finite sweep's.
     """
 
     def __init__(self, components: int) -> None:
@@ -111,7 +111,7 @@ class SweepRecord:
 
 def _mass_history(M: Any, problem: Any, reader: str) -> np.ndarray | None:
     """The total mass at each time level, on the problem's own measure, `MFGProblem.spatial_measure`, or None where that
-    is no measure of the domain: a point average (#3065), or ``uniform-cell``, whose equal weights on scattered points no
+    is no measure of the domain: a point average, or ``uniform-cell``, whose equal weights on scattered points no
     solver conserves.
 
     A non-positive initial mass is refused: the drift from it is undefined, and the solve that produced it is already
@@ -132,7 +132,7 @@ def _mass_history(M: Any, problem: Any, reader: str) -> np.ndarray | None:
 
 
 def _override(fp_solver: Any) -> float | None:
-    """The FP solver's own number, `BaseFPSolver.mass_conservation_error_override` (#2188), or None: the coupling layer
+    """The FP solver's own number, `BaseFPSolver.mass_conservation_error_override`, or None: the coupling layer
     duck-types its solvers, and one without the seam reports nothing solver-specific, as the base class's does."""
     method = getattr(fp_solver, "mass_conservation_error_override", None)
     return method() if callable(method) else None
@@ -153,18 +153,17 @@ def mass_conservation_error(
 ) -> tuple[float | None, list[float | None]]:
     """``(top level, per component)``: max over t of ``|mass(t) / mass(0) - 1|``, the drift from the initial mass.
 
-    None means not measured (#1672), and None and 0.0 are different statements:
+    None means not measured, which is not 0.0:
     - ``measured`` is False when the density is not one this solve produced (`DensityRecord.measured`): M is then the
-      cold start or a warm start (#1717);
+      cold start or a warm start;
     - a component whose density is not finite has no drift to measure: a solve the FP-output rule or the post-update
-      rule stopped publishes it with its bad values kept (#3002, the approver's ruling E). That component's figure is
-      None and the other components' stand; the top level is then None, since the worst drift, or the total's, is not
-      known (#3002 class line 6, review 2's code N6);
+      rule stopped publishes it with its bad values kept. That component's figure is None and the other components'
+      stand; the top level is then None, since the worst drift, or the total's, is not known;
     - a problem whose measure is an average has no total mass (`_mass_history`).
 
     An FP solver whose state holds what the grid density discards, the particles still alive, reports its own number
-    (`mass_conservation_error_override`, #2188). A total over components cannot combine such a number with the others,
-    so under `MassInvariant.TOTAL` it leaves the top level None, and each component's number stands.
+    (`mass_conservation_error_override`). A total over components cannot combine such a number with the others, so
+    under `MassInvariant.TOTAL` it leaves the top level None, and each component's number stands.
     """
     if not measured:
         return None, [None] * len(Ms)
@@ -193,12 +192,11 @@ def mass_conservation_error(
 def refuse_components_off_one_grid(
     problems: Sequence[Any], shapes: Sequence[tuple[int, ...]], *, reader: str, component: str
 ) -> None:
-    """Refuse, by name and before the first sweep, components that do not share one time grid and one iterate shape
-    (#2997, the user's rulings of 2026-11-25).
+    """Refuse, by name and before the first sweep, components that do not share one time grid and one iterate shape.
 
     - **The time grid, (T, Nt), compared exactly.** A route reads every other component's level at the step it is
-      solving, by index: RegimeSwitching's sources read regime j's level ``round(t / dt_k)``, so regimes with different
-      time steps were coupled at different times, with no error.
+      solving, by index: RegimeSwitching's sources read regime j's level ``round(t / dt_k)``, so regimes with
+      different time steps would be coupled at different times.
     - **The shape.** The result holds every component's U and M in one array each, of shape ``(K, Nt + 1, *shape)``.
     """
     times = [(problem.T, problem.Nt) for problem in problems]

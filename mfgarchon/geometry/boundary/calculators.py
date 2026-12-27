@@ -364,6 +364,7 @@ class ZeroFluxCalculator:
     Formula, which depends on `grid_type`:
         cell-centred:   u_ghost = (2D + v*dx) / (2D - v*dx) * u_interior     (2nd order)
         vertex-centred: u_ghost = (D + v*dx) / D * u_interior                (1st order)
+    with v the drift's outward component, which `compute` takes from the drift along the axis and ``side``.
 
     Physical meaning: No mass/probability crosses the boundary.
     Use cases:
@@ -388,7 +389,7 @@ class ZeroFluxCalculator:
         Initialize FP no-flux calculator.
 
         Args:
-            drift_velocity: Normal component of drift (positive = outward)
+            drift_velocity: The drift along the axis; `compute` takes its outward part from ``side``
             diffusion_coeff: Diffusion coefficient D = sigma^2/2
             grid_type: Grid type
         """
@@ -411,7 +412,7 @@ class ZeroFluxCalculator:
             interior_value: Density at interior point(s)
             dx: Grid spacing
             side: Boundary side ('min' or 'max')
-            drift_velocity: Override drift velocity (optional)
+            drift_velocity: The drift along the axis for this call, in place of the constructor's
 
         Returns:
             Ghost value(s) ensuring zero total flux J*n = 0

@@ -1,31 +1,34 @@
-"""One driver loop for the coupled routes (#3002, stage 2a).
+"""One driver loop for the coupled routes.
 
-FixedPointIterator, FictitiousPlayIterator, the Block iterators and NewtonMFGSolver each run their solve here. A route
-is a configuration of the driver: its phases, the map each phase evaluates, its share of the budget, and a damping
-policy.
+FixedPointIterator, FictitiousPlayIterator, the Block iterators and NewtonMFGSolver each run their solve here. A
+route is a configuration of the driver: its phases, the map each phase evaluates, its share of the budget, and a
+damping policy.
 
-**One per-step pipeline** (`CoupledDriver.evaluate`, plans v1.1 and v1.2 on #3002). Every evaluation of the sweep map
-T whose output reaches a measure or a verdict goes through it, in every phase: a fixed-point phase's sweep, Newton's
-warm-up sweep, its post-warm-up check, and the iterate each Newton step's verdict judges. The phase supplies T's two
-halves and their order. The driver reads the owner (`IterationState.read_owner`, #3005), then runs T's HJB half and
-records its inner failures (#1878). On a Gauss-Seidel map it then applies the HJB guard (#1718) and runs T's FP half; on
-a Jacobi map it runs the FP half, fed the input U, and then the guard. The FP-output rule (`FPOutputRule`, #2997) and
-the measure follow. A stop publishes the evaluation's HJB output and, after the FP half, its FP output with its bad
-values kept (the approver's ruling E). After each update, a fixed-point sweep's or a Newton step's, the post-update
-rule (`updated_iterate_stop`) reads the iterate, and a stop publishes it as it is. The Newton step's own evaluations of
-F, the finite-difference Jacobian's probes and the line search's trials, feed the Jacobian and the Armijo test and are
-outside the verdict rules (ruling D); a non-finite probe is #2996's folded item. The owner is read before each Newton
-step, so its probes and trials are evaluated under the owner too, and before the F of an exhausted budget.
+**One per-step pipeline** (`CoupledDriver.evaluate`). Every evaluation of the sweep map T whose output reaches a
+measure or a verdict goes through it, in every phase: a fixed-point phase's sweep, Newton's warm-up sweep, its
+post-warm-up check, and the iterate each Newton step's verdict judges. The phase supplies T's two halves and their
+order. The driver reads the owner (`IterationState.read_owner`), then runs T's HJB half and records its inner
+failures. On a Gauss-Seidel map it then applies the HJB guard and runs T's FP half; on a Jacobi map it runs the FP
+half, fed the input U, and then the guard. The FP-output rule (`FPOutputRule`) and the measure follow. A stop
+publishes the evaluation's HJB output and, after the FP half, its FP output with its bad values kept. After each
+update, a fixed-point sweep's or a Newton step's, the post-update rule (`updated_iterate_stop`) reads the iterate,
+and a stop publishes it as it is.
+
+The Newton step's own evaluations of F, the finite-difference Jacobian's probes and the line search's trials, feed
+the Jacobian and the Armijo test and are outside the verdict rules; a non-finite probe is a case of #2996. The
+owner is read before each Newton step, so its probes and trials are evaluated under the owner too, and before the F
+of an exhausted budget.
 
 - **The fixed-point step** (`FixedPointStep`): T through the iterator's hand-off (`hjb_solve_kwargs`,
-  `fp_solve_kwargs`, `resolve_fp_drift_kwargs`), Gauss-Seidel or Jacobi between the fields, then `DampingRun.update`.
+  `fp_solve_kwargs`, `resolve_fp_drift_kwargs`), Gauss-Seidel or Jacobi between the fields, then
+  `DampingRun.update`.
 - **Newton's residual map** (`ResidualMap`): `MFGResidual.compute_hjb_output` then `compute_fp_output`, Jacobi, as
-  `MFGResidual.compute_residual` runs them; the Newton step is `NewtonRun.step`, the step `NewtonSolver.solve` is made
-  of.
+  `MFGResidual.compute_residual` runs them; the Newton step is `NewtonRun.step`, the step `NewtonSolver.solve` is
+  made of.
 
 The driver also owns the budget (`max_iterations` counts every evaluation that is a sweep of the solve, every
-phase's, and 0 runs none), the record and the verdict, the callback's one convention (False stops, #2886), the stops
-and their reasons, one progress display, and the measure-field and damping-rate records any route may take.
+phase's, and 0 runs none), the record and the verdict, the callback's one convention (False stops), the stops and
+their reasons, one progress display, and the measure-field and damping-rate records any route may take.
 """
 
 from __future__ import annotations
@@ -70,8 +73,8 @@ class Evaluation:
     """One evaluation of the sweep map T through the pipeline: T's outputs, and their change, or the stop it met.
 
     ``stop`` is the HJB guard's or the FP-output rule's reason, and ``published`` the pair a stop publishes: the
-    published HJB output (#1718) with the density the evaluation was handed, or, after the FP half, the HJB output with
-    the FP output, its bad values kept (ruling E). ``M_new`` is None when the guard stopped before the FP half.
+    published HJB output with the density the evaluation was handed, or, after the FP half, the HJB output with the
+    FP output, its bad values kept. ``M_new`` is None when the guard stopped before the FP half.
     """
 
     U_new: NDArray
@@ -87,10 +90,10 @@ class FixedPointStep:
 
     ``iterator`` is the route: a `BaseCouplingIterator` that holds its pair (``hjb_solver``, ``fp_solver``), its
     overrides (``volatility``, ``volatility_kind``, ``drift_field``) and its solvers' signatures
-    (``_init_solver_signatures``). ``order`` is ``"gauss_seidel"`` or
-    ``"jacobi"``. ``site`` names the route in the guards' warnings. ``fp_solve``, when given, replaces the FP half's
-    hand-off: Block's ``adjoint_mode`` solves the FP with the transposed HJB operator (#622). It is handed m(0), the U
-    the FP half reads, and the density this evaluation's HJB half was handed.
+    (``_init_solver_signatures``). ``order`` is ``"gauss_seidel"`` or ``"jacobi"``. ``site`` names the route in the
+    guards' warnings. ``fp_solve``, when given, replaces the FP half's hand-off: Block's ``adjoint_mode`` solves the
+    FP with the transposed HJB operator. It is handed m(0), the U the FP half reads, and the density this
+    evaluation's HJB half was handed.
     """
 
     def __init__(
@@ -111,23 +114,23 @@ class FixedPointStep:
         self.order = order
         self.site = site
         self.fp_solve = fp_solve
-        self.measure = iterator.problem.spatial_measure()  # #2555; its norms are #2566's owner
+        self.measure = iterator.problem.spatial_measure()
         self.time_step = iterator.problem.dt
 
     def terminal(self, M_in: NDArray) -> NDArray:
-        """u(T) at the density this evaluation's HJB solve uses (#1642 stage 2): the solve, the restore after a diverged
-        step and the re-imposition after the update all read this one."""
+        """u(T) at the density this evaluation's HJB solve uses: the solve, the restore after a diverged step and the
+        re-imposition after the update all read this one."""
         return self.state.terminal_at(M_in[-1])
 
     def hjb(self, U_in: NDArray, M_in: NDArray, U_terminal: NDArray) -> NDArray:
-        """T's HJB half: u solved backward at the density ``M_in``, with the problem's sources composed (#2207)."""
+        """T's HJB half: u solved backward at the density ``M_in``, with the problem's sources composed."""
         it = self.iterator
         kwargs = it._build_hjb_kwargs(M=M_in, U=U_in, volatility=it.volatility, volatility_kind=it.volatility_kind)
         return call_handed(it.hjb_solver.solve_hjb_system, M_in, U_terminal, U_in, **kwargs)
 
     def fp(self, U_for_fp: NDArray, M_in: NDArray) -> NDArray:
-        """T's FP half: m solved forward from m(0), driven by ``U_for_fp`` through the one drift convention (#1233). The
-        FP solver's signature was read when the route was built, which refuses one it cannot read or that names neither
+        """T's FP half: m solved forward from m(0), driven by ``U_for_fp`` through the one drift convention. The FP
+        solver's signature was read when the route was built, which refuses one it cannot read or that names neither
         ``potential_field`` nor ``drift_field`` (`solver_signature`)."""
         M_initial = self.state.m0
         if self.fp_solve is not None:
@@ -158,8 +161,8 @@ class FixedPointStep:
 
 class ResidualMap:
     """Newton's map at an iterate: `MFGResidual.compute_hjb_output` then `compute_fp_output`, the FP fed the input U
-    (Jacobi), as `MFGResidual.compute_residual` runs them and counts them. The change is measured on ``U + F_HJB`` and
-    ``M + F_FP``, the map's outputs as the residual ``F`` carries them (#2565)."""
+    (Jacobi), as `MFGResidual.compute_residual` runs them and counts them. The change is measured on ``U + F_HJB``
+    and ``M + F_FP``, the map's outputs as the residual ``F`` carries them."""
 
     order = "jacobi"
 
@@ -205,14 +208,14 @@ class CoupledDriver:
     Args:
         route: The route's name, in the progress display.
         reader: The route's class, which a refusal names.
-        state: The iterate's owner (#2997), whose `read_owner` runs before every step (#3005).
-        hjb_solver: The HJB solver whose inner failures the verdict reads (#1878).
+        state: The iterate's owner, whose `read_owner` runs before every step.
+        hjb_solver: The HJB solver whose inner failures the verdict reads.
         budget: Sweeps the solve may run, every phase's; 0 runs none.
         tolerance, absolute_tolerance: The verdict's criteria (`check_convergence_criteria`).
-        iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and the
-            verdict is then read at that iterate (#1684, #2886). True and None continue.
+        iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and
+            the verdict is then read at that iterate. True and None continue.
         verbose: Whether the progress display shows.
-        track_measure_field: Record the start and each update as a measure-field snapshot (#956); a `CartesianGrid` only.
+        track_measure_field: Record the start and each update as a measure-field snapshot, on a 1-D `CartesianGrid`.
         track_rates: Record each update's M damping factor.
     """
 
@@ -235,7 +238,7 @@ class CoupledDriver:
         self.route = route
         self.state = state
         self.hjb_solver = hjb_solver
-        # The tolerances' one rule, for every route this driver runs (#2922)
+        # The tolerances' one rule, for every route this driver runs
         self.tolerance = validate_tolerance(tolerance, reader)
         self.absolute_tolerance = validate_tolerance(absolute_tolerance, reader, "absolute_tolerance", optional=True)
         self.iteration_callback = iteration_callback
@@ -244,10 +247,10 @@ class CoupledDriver:
         self.converged = False
         self.reason = BUDGET_SPENT
         self.sweeps = 0
-        # What produced the density the solve publishes: the one decider of whether it is measured (#1717; #3008)
+        # What produced the density the solve publishes: the one decider of whether it is measured
         self.density = DensityRecord()
-        # The FP-output rule, which holds this solve's references (the user's ruling of 2026-11-27)
-        # One component: its own mass and the total are the same mass
+        # The FP-output rule, which holds this solve's references. One component: its own mass and the total are the
+        # same mass
         self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1], MassInvariant.EACH)
         self.inner_failures: object = None
         self.rates: list[float] | None = [] if track_rates else None
@@ -295,8 +298,8 @@ class CoupledDriver:
         return self.budget - self.sweeps
 
     def snapshot(self, U: NDArray, M: NDArray) -> None:
-        """A measure-field snapshot of the iterate (#956), its terminal density as the measure's representative: it
-        varies most across iterates, where m(0) is fixed."""
+        """A measure-field snapshot of the iterate, its terminal density as the measure's representative: it varies most
+        across iterates, where m(0) is fixed."""
         if self.measure_field is not None:
             from mfgarchon.core.measure import ParticleMeasure
 
@@ -316,7 +319,7 @@ class CoupledDriver:
 
     def _verdict(self, metrics: dict[str, float], prefix: str = "") -> tuple[bool, bool, str]:
         """``(met, converged, reason)``: the criteria on this change, and the verdict refused over failed inner HJB
-        steps of this sweep (#1878). ``prefix`` names the phase in a met criterion's reason, inside a refusal's text."""
+        steps of this sweep. ``prefix`` names the phase in a met criterion's reason, inside a refusal's text."""
         met, reason = check_convergence_criteria(
             metrics["l2distu_rel"],
             metrics["l2distm_rel"],
@@ -331,8 +334,8 @@ class CoupledDriver:
         return met, converged, reason
 
     def _callback_stops(self, k: int, U: NDArray, M: NDArray, metrics: dict[str, float]) -> bool:
-        """The callback's one convention (#2886): False stops, and the verdict is read at this iterate, so an abort is
-        evidence neither for convergence nor against it (#1684)."""
+        """The callback's one convention: False stops, and the verdict is read at this iterate, so an abort is evidence
+        neither for convergence nor against it."""
         if self.iteration_callback is None:
             return False
         if self.iteration_callback(k, U, M, metrics["l2distu_rel"], metrics["l2distm_rel"]) is not False:
@@ -342,10 +345,10 @@ class CoupledDriver:
         return True
 
     def evaluate(self, k: int, the_map: Any, U_in: NDArray, M_in: NDArray) -> Evaluation:
-        """One evaluation of ``the_map`` at ``(U_in, M_in)``, through every per-step rule: the owner read (#3005), the HJB
-        half and the inner-failure record (#1878); then the HJB guard (#1718) and the FP half on a Gauss-Seidel map, or
-        the FP half and then the guard on a Jacobi map; the FP-output rule (#2997), and the measure. ``k`` is the
-        evaluation's 0-based index, which the guards' warnings report."""
+        """One evaluation of ``the_map`` at ``(U_in, M_in)``, through every per-step rule: the owner read, the HJB half
+        and the inner-failure record; then the HJB guard and the FP half on a Gauss-Seidel map, or the FP half and
+        then the guard on a Jacobi map; the FP-output rule, and the measure. ``k`` is the evaluation's 0-based index,
+        which the guards' warnings report."""
         self.state.read_owner()
         U_terminal = the_map.terminal(M_in)
         U_new = the_map.hjb(U_in, M_in, U_terminal)
@@ -372,9 +375,9 @@ class CoupledDriver:
     def run_fixed_point(
         self, step: FixedPointStep, U: NDArray, M: NDArray, budget: int, *, reason_prefix: str = ""
     ) -> Outcome:
-        """Up to ``budget`` sweeps of ``step``, from ``(U, M)``. Each sweep's change judges the pair the sweep started from:
-        a met criterion stops the phase at that pair, and only an unmet one takes the update. It stops whether or not its
-        verdict is refused over failed inner steps: further sweeps only re-certify the same point (#1878).
+        """Up to ``budget`` sweeps of ``step``, from ``(U, M)``. Each sweep's change judges the pair the sweep started
+        from: a met criterion stops the phase at that pair, and only an unmet one takes the update. It stops whether
+        or not its verdict is refused over failed inner steps: further sweeps only re-certify the same point.
         ``reason_prefix`` names the phase in a met criterion's reason."""
         ran = 0
         for _ in range(budget):
@@ -450,7 +453,7 @@ class CoupledDriver:
             )
             if self._callback_stops(k, U_x, M_x, evaluation.metrics):
                 return Outcome(U_x, M_x, "callback", iteration + 1)
-            # The step's probes and line-search trials evaluate the map under the owner too (#3005)
+            # The step's probes and line-search trials evaluate the map under the owner too
             self.state.read_owner()
             stopped = newton.step(F_current, residual_norm, iteration)
             if stopped is not None:

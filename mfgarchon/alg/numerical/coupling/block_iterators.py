@@ -1,27 +1,16 @@
 """
-Block Iteration Solvers for MFG Systems.
+Block Jacobi and block Gauss-Seidel sweeps for the coupled HJB-FP system.
 
-Issue #492 Phase 2: Block methods for coupled HJB-FP systems.
+With U = HJB(M) and M = FP(U) at the equilibrium, a Gauss-Seidel sweep computes
 
-Provides two classical block iteration methods:
-- Block Jacobi: Update U and M using values from previous iteration
-- Block Gauss-Seidel: Use updated U immediately when computing M
+    U^{k+1} = HJB(M^k),    M^{k+1} = FP(U^{k+1}),
 
-Mathematical Background:
-    The MFG system at equilibrium satisfies:
-        U = HJB_solve(M)  (value function)
-        M = FP_solve(U)   (density)
+and a Jacobi sweep, whose two solves do not wait for each other,
 
-    Block Jacobi iteration (parallel updates):
-        U^{k+1} = HJB_solve(M^k)
-        M^{k+1} = FP_solve(U^k)  <- uses OLD U
+    U^{k+1} = HJB(M^k),    M^{k+1} = FP(U^k).
 
-    Block Gauss-Seidel iteration (sequential updates):
-        U^{k+1} = HJB_solve(M^k)
-        M^{k+1} = FP_solve(U^{k+1})  <- uses NEW U
-
-    Gauss-Seidel typically converges faster due to using fresh information,
-    but Jacobi can be parallelized across HJB and FP solves.
+Without damping a Jacobi iteration is two Gauss-Seidel iterations that take turns, so it needs twice the sweeps. The
+library runs its two solves one after the other.
 
 References:
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: Numerical methods
@@ -71,7 +60,7 @@ logger = get_logger(__name__)
 
 
 class BlockMethod(Enum):
-    """Block iteration method selection."""
+    """The order of the two solves in a sweep."""
 
     JACOBI = "jacobi"
     GAUSS_SEIDEL = "gauss_seidel"
@@ -79,34 +68,32 @@ class BlockMethod(Enum):
 
 class BlockIterator(BaseCouplingIterator):
     """
-    Block iteration solver for coupled MFG systems.
-
-    Provides unified implementation of Jacobi and Gauss-Seidel block methods
-    with optional damping for robustness.
+    Jacobi or Gauss-Seidel sweeps with damping, and the option of the strict adjoint for the FP step.
 
     Args:
-        problem: MFG problem definition
-        hjb_solver: HJB solver instance
-        fp_solver: FP solver instance
-        method: Block iteration method ('jacobi' or 'gauss_seidel')
-        damping: U's and M's damping, a `DampingPolicy` (#2997); None is ``DampingPolicy.constant(1.0)``, no damping
-        volatility: Optional volatility override -- the SDE volatility, not a diffusion
-        volatility_kind: 'field' or 'tensor' for an array override (#2378 part 2a)
-        drift_field: Optional drift override for non-MFG problems
-        adjoint_mode: Adjoint enforcement mode (Issue #622, #704, #707).
-            - "off": Independent matrix construction (default)
-            - "jacobian_transpose": FP uses A_Jac^T from linearized HJB operator (Issue #707).
-              Correct for arbitrary Hamiltonians. Requires class-based Hamiltonian.
-        adjoint_verify: Enable runtime adjoint verification for debugging.
+        problem: The problem, on a `CartesianGrid` or an unstructured mesh
+        hjb_solver: The HJB solver
+        fp_solver: The FP solver
+        method: 'jacobi' or 'gauss_seidel'
+        damping: U's and M's damping, a `DampingPolicy`. None is ``DampingPolicy.constant(1.0)``, no damping, here,
+            and ``DampingPolicy.constant(0.5)`` in the two subclasses
+        volatility: The SDE volatility for both solvers, instead of the problem's
+        volatility_kind: 'field' or 'tensor' for an array override
+        drift_field: The drift for the FP solver, instead of the one that U gives; see `FixedPointIterator` for how an
+            FP solver reads it. ``adjoint_mode="jacobian_transpose"`` does not read it: that step keeps the drift of U
+        adjoint_mode: What the FP step advects with
+            - "off": the FP solver's own operator (default)
+            - "jacobian_transpose": the transpose of the HJB's operator, linearised at U and at the density the HJB
+              step read. It needs an HJB solver that builds that operator, `HJBFDMSolver`, and an FP solver that takes
+              it, `FPFDMSolver`. The linearised operator is zero in the wall rows, so this step advects no mass out of
+              a wall node. It carries no FP source and no tensor volatility
+        adjoint_verify: Compare, at each step, the FP solver's own operator with that transpose over the interior
+            nodes, and report it in the result's metadata. For debugging: it builds dense matrices. It needs
+            ``adjoint_mode="jacobian_transpose"``
 
     Example:
-        >>> # Block Gauss-Seidel (faster convergence)
         >>> solver = BlockIterator(problem, hjb_solver, fp_solver, method='gauss_seidel')
         >>> result = solver.solve(max_iterations=50, tolerance=1e-5)
-        >>>
-        >>> # Block Jacobi (can be parallelized)
-        >>> solver = BlockIterator(problem, hjb_solver, fp_solver, method='jacobi')
-        >>> result = solver.solve(max_iterations=100, tolerance=1e-5)
     """
 
     def __init__(
@@ -123,12 +110,7 @@ class BlockIterator(BaseCouplingIterator):
         adjoint_mode: str = "off",
         adjoint_verify: bool = False,
     ):
-        """Initialize block iterator.
-
-        Args:
-            damping: U's and M's damping, a `DampingPolicy` (#2997). None is ``DampingPolicy.constant(1.0)``, no
-                damping, for this base class; its two subclasses default to ``DampingPolicy.constant(0.5)``.
-        """
+        """The class docstring describes the arguments."""
         super().__init__(problem)
 
         self.hjb_solver = hjb_solver
@@ -137,7 +119,6 @@ class BlockIterator(BaseCouplingIterator):
         assert_paired_solver_geometry(hjb_solver, fp_solver, "BlockIterator", problem=problem)
         refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "BlockIterator")
 
-        # Parse method
         if isinstance(method, str):
             method = BlockMethod(method.lower())
         self.method = method
@@ -145,20 +126,16 @@ class BlockIterator(BaseCouplingIterator):
         given = damping_argument(damping, type(self).__name__)
         self.damping = DampingPolicy.constant(1.0) if given is None else given
 
-        # PDE coefficient overrides
         self.volatility = volatility
         self.volatility_kind = volatility_kind
         self.drift_field = drift_field
 
-        # Issue #622, #704, #707: Adjoint mode
         _valid_adjoint_modes = ("off", "jacobian_transpose")
         if adjoint_mode not in _valid_adjoint_modes:
             raise ValueError(f"adjoint_mode must be one of {_valid_adjoint_modes}, got '{adjoint_mode}'")
 
-        # Issue #2338: `adjoint_verify` promises a check, so a configuration where it cannot run is a
-        # configuration error rather than a silent pass. In `off` mode no adjoint coupling is built and none is
-        # used, so there is nothing about this run to verify -- the static question "would these discretisations
-        # be adjoint" belongs to the suite's own adjointness test, not to a solve.
+        # `adjoint_verify` promises a check, so a configuration where it cannot run is refused. In `off` mode no adjoint
+        # operator is built, so there is nothing about the run to verify.
         if adjoint_verify and adjoint_mode == "off":
             raise ValueError(
                 "adjoint_verify=True requires adjoint_mode != 'off' (#2338): in 'off' mode the FP step is the FP "
@@ -174,16 +151,14 @@ class BlockIterator(BaseCouplingIterator):
         if adjoint_mode != "off":
             self._validate_strict_adjoint_capability()
 
-        # Solution state
         self.U: NDArray | None = None
         self.M: NDArray | None = None
 
         self.iterations_run = 0
 
-        # Cache solver signatures via base class (Issue #934)
         self._init_solver_signatures(self.hjb_solver, self.fp_solver)
 
-        # The iterate's owner (#2997), built on first use: the geometry it sizes the state from is checked there.
+        # The iterate's owner, built on first use: the geometry it sizes the state from is checked there.
         self._state: IterationState | None = None
 
     def _iteration_state(self) -> IterationState:
@@ -199,13 +174,11 @@ class BlockIterator(BaseCouplingIterator):
         return self._state
 
     def _validate_strict_adjoint_capability(self) -> None:
-        """Refuse, at construction, a pair the remaining adjoint mode cannot run (Issue #622, #704, #707).
+        """Refuse, at construction, a pair that ``"jacobian_transpose"`` cannot run.
 
-        ``"jacobian_transpose"`` needs the HJB's linearised operator (`LinearizedOperatorCapable`) and the FP's
-        adjoint step (`AdjointCapableFPSolver`), so those are the two protocols asked. The deprecated
-        `validate_adjoint_capability` asked the HJB for ``build_advection_matrix`` instead, which only the removed
-        ``"transpose"`` and ``"auto"`` consumed. `_hjb_linearised_operator` asks the HJB half again at each step,
-        as the narrowing for the call, with the same refusal.
+        The mode needs the HJB's linearised operator (`LinearizedOperatorCapable`) and the FP's adjoint step
+        (`AdjointCapableFPSolver`). `_hjb_linearised_operator` asks for the first again at each step, with the same
+        refusal.
         """
         from mfgarchon.alg.numerical.adjoint.protocols import AdjointCapableFPSolver, LinearizedOperatorCapable
 
@@ -228,27 +201,22 @@ class BlockIterator(BaseCouplingIterator):
 
     def _solve_fp_strict_adjoint(self, M_initial: NDArray, U: NDArray, M_handed: NDArray) -> NDArray:
         """
-        Solve FP forward using adjoint mode (Issue #622, #704).
+        The FP solve with the transposed HJB operator.
 
         Args:
-            M_initial: Initial density at t=0
-            U: Full value function trajectory, shape (Nt+1, *spatial_shape)
-            M_handed: The density trajectory this sweep's HJB half was handed. Step k transposes the HJB operator
+            M_initial: The density at t=0
+            U: The value function at every time level, shape (Nt+1, *spatial_shape)
+            M_handed: The density that this sweep's HJB solve was handed. Step k transposes the HJB operator
                 linearised at the density HJB step k read from it (`density_the_hjb_step_reads`), so the transpose is
-                that of the operator the HJB step solved with (#2557).
+                that of the operator the HJB step solved with.
 
         Returns:
-            M_solution: Full density trajectory, shape (Nt+1, *spatial_shape)
+            The density at every time level, shape (Nt+1, *spatial_shape)
 
         Raises:
-            NotImplementedError: the problem carries an FP source. This path does not call
-                ``fp_solver.solve_fp_system`` at all -- it assembles its own operator and steps it
-                here -- so there is no ``source_term=`` to thread and no owner to route through.
-                Adding one means adding ``+ dt * s`` to this timestep, which is a numerical change
-                to the adjoint scheme and not this issue's. Until then it must refuse: dropping the
-                source silently is #1424, and dropping it on THIS path while the HJB source arrives
-                through the builder is worse than either, because the two halves of one problem
-                would then be solved from different equations (#2207).
+            NotImplementedError: For a problem with an FP source, and for a tensor volatility. This path steps its own
+                operator and never calls ``fp_solver.solve_fp_system``, so it has no term for the source; without it
+                the two halves would solve different equations.
         """
         if fp_source_is_active(self.problem):
             raise NotImplementedError(
@@ -273,8 +241,7 @@ class BlockIterator(BaseCouplingIterator):
             consumer=f"{type(self).__name__} strict-adjoint FP step",
         )
         if sigma_kind == "tensor":
-            # Before #2378 part 2a a tensor reached solve_fp_step_adjoint_mode, which reads a
-            # non-constant array per point: a noise matrix read as a spatial field.
+            # `solve_fp_step_adjoint_mode` reads an array per point, and would take a noise matrix for a field.
             raise NotImplementedError(
                 f"{type(self).__name__}: the strict-adjoint FP step reads a scalar or per-point field "
                 "volatility, and this one is a tensor (volatility_kind='tensor'). Use adjoint_mode='off'."
@@ -285,15 +252,11 @@ class BlockIterator(BaseCouplingIterator):
             M_current = M_solution[k]
             m_of_step = density_the_hjb_step_reads(M_handed, k)
 
-            # Issue #707: True adjoint via linearized HJB Jacobian
-            # A_fp = A_Jac^T where A_Jac = dH/dp * dp/dU (correct for any Hamiltonian)
+            # J is dH/dp composed with the discrete gradient, for any H; the FP step advects with its transpose.
             A_jac = self._hjb_linearised_operator(U_k, m_of_step, k * self.problem.dt)
             A_fp = A_jac.T.tocsr()
 
-            # Issue #704/#2338: verify against the FP solver's OWN operator. In `jacobian_transpose`, the one
-            # mode left, the A_fp above is the transpose by construction, so comparing it to the
-            # Jacobian would verify the assignment and nothing else; what the adjoint claim is about is whether
-            # the FP solver's own discretisation is that transpose.
+            # The check is against the FP solver's own operator: A_fp above is the transpose by construction.
             if self.adjoint_verify:
                 self._verify_adjoint_at_step(U_k, m_of_step, k)
 
@@ -310,13 +273,7 @@ class BlockIterator(BaseCouplingIterator):
         return M_solution
 
     def _hjb_linearised_operator(self, U_k: NDArray, M_current: NDArray, time: float) -> sparse.spmatrix:
-        """The exact HJB Jacobian, or a refusal naming the solver that builds none (#707, #2338).
-
-        `BaseHJBSolver` declares no such method and only `HJBFDMSolver` defines one, so this is the same question the
-        FP side asks and it was previously asked nowhere: every call site reached through the base class and would
-        have raised `AttributeError` mid-solve for any other HJB solver. `LinearizedOperatorCapable` is the protocol
-        that states the capability, so asking it is both the check and the narrowing.
-        """
+        """The HJB's linearised operator at one time level, or a refusal that names a solver which builds none."""
         from mfgarchon.alg.numerical.adjoint.protocols import LinearizedOperatorCapable
 
         hjb_solver = self.hjb_solver
@@ -334,19 +291,11 @@ class BlockIterator(BaseCouplingIterator):
         return np.array([k for k in range(int(np.prod(grid_shape))) if k not in boundary], dtype=int)
 
     def _windowed_to_interior(self, matrix: sparse.spmatrix | NDArray) -> NDArray:
-        """Dense copy with every entry outside the interior x interior window zeroed (#1564, #2338).
+        """A dense copy in which every entry outside the interior x interior window is 0.
 
-        The per-step check takes that window as a submatrix. `diagnose_adjoint_error` cannot: it indexes boundary
-        faces from the geometry, so it needs the full shape. Zeroing instead of slicing gives it both -- the window's
-        content, at the grid's own dimensions -- and zeroing BOTH operands means the excluded entries agree rather
-        than disappear.
-
-        Without this the report was the false alarm the per-step check exists to avoid. Measured at 33668bc5 on the
-        41-point no-flux fixture, `engquist_osher`, whose per-step check reports 0 mismatches at 1.28e-16: the report
-        returned severity HIGH, source BOUNDARY, total error 1.866e-01, with the recommendation to go and fix the
-        boundary conditions. The whole of that residual sits at (interior row, WALL column): `build_linearized_operator`
-        zeroes its wall rows by design, so J^T has a zero COLUMN there while the FP operator has real outflow entries.
-        Those entries are excluded here, not verified, and this check makes no claim about them (#2338's sibling).
+        The per-step check takes that window as a submatrix. `diagnose_adjoint_error` finds the boundary faces from
+        the geometry, so it needs the full shape. Both operands are windowed, so the entries left out agree: they
+        are not verified, and neither check says anything about them (`_verify_adjoint_at_step`).
         """
         sparse_matrix = cast("sparse.spmatrix", matrix) if sparse.issparse(matrix) else None
         dense = np.asarray(sparse_matrix.toarray() if sparse_matrix is not None else matrix, dtype=float)
@@ -357,7 +306,7 @@ class BlockIterator(BaseCouplingIterator):
         return windowed
 
     def _fp_advection_operator(self, U_k: NDArray) -> sparse.spmatrix:
-        """The FP solver's own advection operator, or a refusal naming the solver that cannot supply one (#2338)."""
+        """The FP solver's own advection operator, or a refusal that names a solver which cannot supply one."""
         build = getattr(self.fp_solver, "build_advection_operator", None)
         if not callable(build):
             raise NotImplementedError(
@@ -368,57 +317,34 @@ class BlockIterator(BaseCouplingIterator):
         try:
             return call_handed(build, U_k)
         except NotImplementedError as exc:
-            # `build_advection_operator` refuses from three sites -- the coefficient (#1542, the class
-            # `jacobian_transpose` exists to serve, #707), the scheme, and the geometry -- so this says which LAYER
-            # refused and lets the original say why, rather than attributing every refusal to the Hamiltonian
-            # (review of #2344).
+            # The FP solver refuses for the coefficient, the scheme or the geometry, and its message says which.
             raise NotImplementedError(f"adjoint_verify=True could not build the FP operator (#2338): {exc}") from exc
 
     def _verify_adjoint_at_step(self, U_k: NDArray, M_current: NDArray, step: int) -> None:
-        """Check that the FP solver's own operator is the transpose of the HJB linearisation (#704, #707, #2338).
+        """Check that the FP solver's own operator is the transpose of the HJB linearisation, at one step.
 
-        This is the property the FDM pair is advertised on (#580, #622) and the one #2313 found violated: under
-        Rouy-Tourin the HJB linearisation at a discrete local maximum uses one one-sided difference while the FP
-        upwinds both faces. Measured on a 41-point no-flux fixture at 5d232f62, over the interior window this
-        compares: relative error 1.085e-16 under `engquist_osher` against 3.021e-02 under `rouy_tourin`
-        (absolute max|A_fp - J^T| 2.8e-14 against 18.5), so the existing 1e-10 tolerance separates them by orders.
+        The default pair has this property over the interior. A numerical Hamiltonian whose linearisation at a
+        local maximum uses one of the two one-sided differences, as Rouy-Tourin's does, does not: the FP upwinds
+        both faces there.
 
-        **Window.** Strictly interior rows AND columns. Outside it lie two blocks, and in each one exactly one
-        side has anything to say, which is why neither is a comparison:
+        **Window.** The interior rows and columns, chosen by the geometry. The entries outside it are not verified,
+        since only one side has any there:
+        - in a wall row, `build_advection_operator` has none, because the FP solver's boundary handlers write that
+          row;
+        - in an interior row at a wall column, the transpose has none, because `build_linearized_operator` zeroes its
+          wall rows.
 
-        - the WALL ROWS, where the FP side is silent because THIS METHOD leaves them to the boundary handlers, not
-          because of #1564 -- the real assembly does fill them, 136.2 in wall row 0 where `build_advection_operator`
-          has 0 -- while the HJB side is not silent: the difference is J's wall COLUMNS transposed against nothing.
-          Measured at 64cb4d03: 18.5 under `engquist_osher` and 0.0 under `rouy_tourin` in 1-D, 40.0 and 19.2 on
-          11x11 -- it moves with the preset, because which one-sided difference an interior node takes decides
-          whether it depends on the wall node at all. So this gap could be closed later by assembling through
-          `_BOUNDARY_HANDLERS`;
-        - the (INTERIOR ROW, WALL COLUMN) entries, where `build_linearized_operator` zeroes by design (#1564) so
-          J^T contributes nothing for any state, preset or scheme, and the difference is exactly the FP's real
-          outflow: 94.6 in 1-D and 78.3 on 11x11, identical under both presets because the block does not depend on
-          the HJB side at all. This one cannot be closed without changing `build_linearized_operator`.
+        A window of the rows that are not zero would also leave out the interior rows where the Jacobian's row
+        vanishes, which is where the two can disagree.
 
-        So these entries are EXCLUDED, not verified, and the check makes no claim about them; that gap is #1564 /
-        RFC #1574's subject. A check that included them would report the design as a defect on every correct run,
-        which is exactly what the report beside this one did before the review of #2344 windowed it too.
-
-        Selecting the window by which rows happen to be nonzero is worse than the geometric rule and was measured
-        to be: it also drops the interior rows where the Jacobian's row vanishes -- 2 of 39 at every step of the
-        fixture's own solve -- while the FP operator has entries up to 109.3 there, which is exactly where a
-        disagreement would hide.
-
-        **Cost.** `check_operator_adjoint` densifies, so an armed run allocates O(N^2) per step, not one assembly:
-        measured peak 2.7 MB at 17x17, 13.1 MB at 25x25 and 41.4 MB at 33x33, which extrapolates to ~0.6 GB at
-        64x64. It is a debugging flag and priced like one.
+        **Cost.** Each step builds dense N x N matrices.
         """
         from mfgarchon.alg.numerical.adjoint import check_operator_adjoint
 
         time = step * self.problem.dt
         A_fp_own = self._fp_advection_operator(U_k)
-        # Built here rather than taken from the caller, which has one in hand: a parameter that was only ever None in the removed velocity modes was a branch the verified mode never ran,
-        # and a mutation swapping this call for `build_advection_matrix` survived the whole suite while it existed
-        # (#2338, mutation check). `audits/mathematical.md` states the same rule for this identity -- an operator
-        # accepted from the side under test makes the check tautological.
+        # Built here and not taken from the caller: an operator handed in by the side under test would make the check
+        # compare it with itself.
         A_jac = self._hjb_linearised_operator(U_k, M_current, time)
         interior = self._interior_flat_indices()
         if interior.size == 0:
@@ -446,11 +372,8 @@ class BlockIterator(BaseCouplingIterator):
 
     def _generate_adjoint_report(self):
         """
-        Generate comprehensive adjoint diagnostic report (Issue #704).
-
-        Returns:
-            AdjointDiagnosticReport if both solvers support matrix building,
-            None otherwise.
+        The diagnosis of the last solve's adjoint relation, at its first time step from the end; None before a solve
+        or when the diagnosis fails. A refusal and a non-finite read are raised.
         """
         from mfgarchon.alg.numerical.adjoint import diagnose_adjoint_error
 
@@ -468,17 +391,14 @@ class BlockIterator(BaseCouplingIterator):
             A_fp_own = self._fp_advection_operator(U_for_diagnosis)
             A_jac = self._hjb_linearised_operator(U_for_diagnosis, M_for_diagnosis, time)
             geometry = getattr(self.problem, "geometry", None)
-            # Same orientation as the per-step check: the report's A_fp argument is compared against A_hjb^T, so
-            # the Jacobian goes in as A_hjb and the FP operator as itself. Before #2338 this passed `A_fp_ind.T`
-            # into that slot while `diagnose_adjoint_error` transposes the other argument, so the two transposes
-            # cancelled and it diagnosed A_fp == A_hjb -- not the adjoint relation it reports on.
+            # As in the per-step check: the Jacobian and the FP operator as they are, since the report takes the
+            # transpose.
             return diagnose_adjoint_error(
                 self._windowed_to_interior(A_jac), self._windowed_to_interior(A_fp_own), geometry=geometry
             )
 
         except (NotImplementedError, NonFiniteReadError):
-            # A non-finite read named on the way raised NotImplementedError at 4ca7c9e0, re-raised here; as a
-            # NonFiniteReadError, a ValueError, it would become a warning below (#2981's review 3).
+            # A refusal and a non-finite read are errors of the solve, not of the report.
             raise
         except Exception as e:
             logger.warning(f"Failed to generate adjoint report: {e}")
@@ -497,41 +417,39 @@ class BlockIterator(BaseCouplingIterator):
         track_rate_history: bool = False,
     ) -> SolverResult:
         """
-        Solve MFG system using block iteration.
+        Solve the coupled system.
 
         Args:
-            max_iterations: The sweeps the solve may run; None is 100, and 0 runs none (#3002)
+            max_iterations: The sweeps the solve may run; None is 100, and 0 runs none
             tolerance: Bound on the relative L2 change of one sweep (docs/user/CONVENTIONS.md § 9)
             verbose: Show the progress display
-            absolute_tolerance: If given, the absolute L2 change must also fall below it (#2555)
-            iteration_callback: Optional ``callback(iteration, U, M, error_U, error_M)`` after each sweep; a return of
-                False stops the solve, True or None continues (#2886)
-            track_measure_field: If True, store each iterate as a MeasureField snapshot in
-                SolverResult.metadata["measure_field"] (#956)
-            track_rate_history: If True, record each update's M damping factor in
-                SolverResult.metadata["learning_rate_history"]
+            absolute_tolerance: If given, the absolute L2 change must also fall below it
+            iteration_callback: ``(iteration, U, M, error_U, error_M) -> bool | None``, called after each sweep. False
+                stops the solve; True or None continues
+            track_measure_field: True keeps each iterate, U and the density at T, in ``metadata["measure_field"]`` of
+                the result
+            track_rate_history: True keeps each update's damping factor of M in ``metadata["learning_rate_history"]``
 
         Returns:
-            SolverResult with solution and convergence info
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and its HJB solve recorded
+            no time step that failed to converge. A solver that keeps no such record, as HJB-SL, does not show whether
+            one did (`BaseHJBSolver.inner_solve_failures`)
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "BlockIterator.solve")
 
-        # The iterate's layout, its cold or warm start, and m(0), from its one owner (#2997)
+        # The iterate's layout, its cold or warm start, and m(0), from its one owner
         state = self._iteration_state()
         self.U, self.M = state.start()
         run = DampingRun(self.damping)
 
-        # Issue #704: Reset adjoint verification counter
         if self.adjoint_verify:
             self._adjoint_mismatch_count = 0
             self._adjoint_rows_compared = 0
             self._adjoint_max_rel_error = 0.0
 
-        # The order between the fields is the sweep map's option (#3002 stage 2a): Jacobi feeds the FP the input U,
-        # and its two solves could run in parallel; Gauss-Seidel feeds it the HJB's output.
+        # Jacobi feeds the FP the U that the sweep started from, Gauss-Seidel the one its HJB solve returned.
         jacobi = self.method == BlockMethod.JACOBI
         method_name = "Block Jacobi" if jacobi else "Block Gauss-Seidel"
-        # Issue #622: in adjoint mode the FP is solved with the transposed HJB operator
         fp_solve = self._solve_fp_strict_adjoint if self.adjoint_mode != "off" else None
         with CoupledDriver(
             method_name,
@@ -560,19 +478,17 @@ class BlockIterator(BaseCouplingIterator):
         self.iterations_run = driver.sweeps
         self._solution_computed = True
 
-        # Block's own metadata; the fields every route has are the result owner's (#2997)
+        # The method's own metadata; the fields every route has are the result owner's
         metadata: dict[str, Any] = {"method": self.method.value, "adjoint_mode": self.adjoint_mode}
         if driver.measure_field is not None:
             metadata["measure_field"] = driver.measure_field
         if driver.rates is not None:
             metadata["learning_rate_history"] = driver.rates
 
-        # Issue #704: Include adjoint verification results
         if self.adjoint_verify:
             metadata["adjoint_verify"] = True
             metadata["adjoint_mismatch_count"] = self._adjoint_mismatch_count
-            # Issue #2338: a reader could not previously tell a passing check from one that never ran, because
-            # the check silently skipped for every FP solver. These say what was actually compared.
+            # What was compared, so that a check that passed can be told from one that never ran
             metadata["adjoint_rows_compared"] = getattr(self, "_adjoint_rows_compared", 0)
             metadata["adjoint_max_rel_error"] = getattr(self, "_adjoint_max_rel_error", 0.0)
 
@@ -611,13 +527,9 @@ class BlockIterator(BaseCouplingIterator):
         return self.U, self.M
 
 
-# Convenience aliases
 class BlockJacobiIterator(BlockIterator):
     """
-    Block Jacobi iterator for MFG systems.
-
-    Updates U and M using values from the previous iteration only.
-    Can be parallelized since HJB and FP solves are independent.
+    `BlockIterator` with Jacobi sweeps, damped by ``DampingPolicy.constant(0.5)`` unless told otherwise.
 
     Example:
         >>> solver = BlockJacobiIterator(problem, hjb_solver, fp_solver)
@@ -645,10 +557,7 @@ class BlockJacobiIterator(BlockIterator):
 
 class BlockGaussSeidelIterator(BlockIterator):
     """
-    Block Gauss-Seidel iterator for MFG systems.
-
-    Uses freshly computed U when solving FP (sequential dependency).
-    Typically converges faster than Jacobi.
+    `BlockIterator` with Gauss-Seidel sweeps, damped by ``DampingPolicy.constant(0.5)`` unless told otherwise.
 
     Example:
         >>> solver = BlockGaussSeidelIterator(problem, hjb_solver, fp_solver)

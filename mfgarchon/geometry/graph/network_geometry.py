@@ -1,14 +1,9 @@
 """
-Network Geometry for Mean Field Games on Graphs.
+Networks as the state space of a mean field game: the players sit on nodes and move along edges.
 
-This module implements geometric representations for MFG problems on network/graph structures,
-extending the MFG framework from continuous domains to discrete network topologies.
-
-Key concepts:
-- Nodes: Discrete locations where players can position themselves
-- Edges: Connections between nodes allowing player movement
-- Network flows: Discrete analogue of continuous density evolution
-- Graph Laplacians: Discrete operators for diffusion and gradient terms
+`NetworkData` holds a graph and the matrices derived from it. `NetworkGeometry` is the geometry a problem takes;
+`GridNetwork`, `RandomNetwork` and `ScaleFreeNetwork` build their graph, and `CustomNetwork` takes an adjacency matrix
+or a networkx graph.
 """
 
 from __future__ import annotations
@@ -26,21 +21,16 @@ from mfgarchon.utils.mfg_logging import get_logger
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-# Import base geometry class
 from mfgarchon.geometry.base import GraphGeometry
-
-# Import geometry protocol
 from mfgarchon.geometry.protocol import GeometryType
 from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
-# Import unified backend system
 from .network_backend import (
     NetworkBackendType,
     OperationType,
     get_backend_manager,
 )
 
-# Legacy compatibility - keep old imports for fallback
 try:
     import networkx as nx
 
@@ -57,12 +47,13 @@ except ImportError:
     IGRAPH_AVAILABLE = False
     ig = None
 
-# Module logger
 logger = get_logger(__name__)
 
 
 class NetworkType(Enum):
-    """Types of network structures for MFG problems."""
+    """What kind of network a geometry is. `create_network` builds GRID, RANDOM, SCALE_FREE and CUSTOM, and refuses
+    the others.
+    """
 
     GRID = "grid"
     RANDOM = "random"
@@ -77,109 +68,99 @@ class NetworkType(Enum):
 @dataclass
 class NetworkData(_RefusesWritesOnceBuilt):
     """
-    Network data container for MFG on graphs.
-
-    This class stores all geometric and topological information needed
-    to solve MFG problems on network structures.
+    A graph on N nodes, with the matrices computed from its adjacency matrix when it is built.
 
     Attributes:
-        adjacency_matrix: (N, N) sparse adjacency matrix
-        node_positions: (N, d) coordinates for visualization [optional]
-        edge_weights: Edge weight vector [optional, defaults to 1]
-        node_weights: Node weight vector [optional, defaults to 1]
-        laplacian_matrix: Graph Laplacian for diffusion operators
-        degree_matrix: Node degree matrix
-        incidence_matrix: Node-edge incidence matrix
-        num_nodes: Number of nodes in network
-        num_edges: Number of edges in network
-        network_type: Type of network structure
-        metadata: Additional network properties
+        adjacency_matrix: (N, N), sparse. Entry [i, j] is the weight of the edge from i to j, 0 for no edge
+        num_nodes: N, which has to match the matrix
+        num_edges: Number of edges. The incidence matrix has this many columns
+        network_type: What kind of network it is
+        node_positions: (N, d) coordinates, or None
+        edge_weights: One value per edge; ones when not given, whatever the entries of the adjacency matrix
+        node_weights: One value per node; ones when not given
+        laplacian_matrix: L = D - A
+        degree_matrix: D, the diagonal matrix of the row sums of A
+        incidence_matrix: (N, num_edges), with 1 at i and -1 at j for the edge {i, j}, i < j. Read from the entries of
+            A above the diagonal, so it describes an undirected graph
+        is_directed: Whether A differs from its transpose
+        is_weighted: Whether a nonzero entry of A differs from 1
+        is_connected: Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that
+            differs from its transpose raises here
+        metadata: Average and largest degree, density of the undirected graph, clustering coefficient (0 without
+            networkx)
     """
 
-    adjacency_matrix: csr_matrix  # Required field, never None
+    adjacency_matrix: csr_matrix
     num_nodes: int
     num_edges: int
     network_type: NetworkType = NetworkType.CUSTOM
 
-    # Optional geometric information
-    node_positions: np.ndarray | None = None  # (N, d) coordinates
-    edge_weights: np.ndarray | None = None  # Edge weights
-    node_weights: np.ndarray | None = None  # Node weights/capacities
+    node_positions: np.ndarray | None = None
+    edge_weights: np.ndarray | None = None
+    node_weights: np.ndarray | None = None
 
-    # Derived matrices (computed automatically)
+    # Computed in __post_init__
     laplacian_matrix: csr_matrix | None = None
     degree_matrix: csr_matrix | None = None
     incidence_matrix: csr_matrix | None = None
 
-    # Network properties
     is_directed: bool = False
     is_weighted: bool = False
     is_connected: bool = True
 
-    # Additional data
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    # Backend information
     backend_type: NetworkBackendType | None = None
-    backend_graph: Any | None = None  # Original backend graph object
+    backend_graph: Any | None = None  # The backend's own graph object
 
     def __post_init__(self):
-        """Compute derived network properties and matrices."""
+        """Check the sizes, then compute the derived matrices and properties."""
         self._validate_network_data()
         self._compute_derived_matrices()
         self._compute_network_properties()
 
     def _validate_network_data(self):
-        """Validate network data consistency."""
-        # Validate adjacency matrix
+        """Refuse sizes that do not match."""
         adjacency = self.adjacency_matrix
         if adjacency.shape[0] != adjacency.shape[1]:
             raise ValueError("Adjacency matrix must be square")
         if adjacency.shape[0] != self.num_nodes:
             raise ValueError(f"Adjacency matrix size {adjacency.shape[0]} != num_nodes {self.num_nodes}")
 
-        # Validate node positions with explicit type narrowing
         node_positions = self.node_positions
         if node_positions is not None:
             if node_positions.shape[0] != self.num_nodes:
                 raise ValueError("Node positions must match number of nodes")
 
-        # Validate edge weights with explicit type narrowing
         edge_weights = self.edge_weights
         if edge_weights is not None:
             if len(edge_weights) != self.num_edges:
                 raise ValueError("Edge weights must match number of edges")
 
-        # Validate node weights with explicit type narrowing
         node_weights = self.node_weights
         if node_weights is not None:
             if len(node_weights) != self.num_nodes:
                 raise ValueError("Node weights must match number of nodes")
 
     def _compute_derived_matrices(self):
-        """Compute graph Laplacian and other derived matrices."""
+        """Degree matrix, Laplacian and incidence matrix, and ones for weights not given."""
         A = self.adjacency_matrix
 
-        # Default edge weights
         if self.edge_weights is None:
             self.edge_weights = np.ones(self.num_edges)
 
-        # Default node weights
         if self.node_weights is None:
             self.node_weights = np.ones(self.num_nodes)
 
-        # Degree matrix
         degrees = np.array(A.sum(axis=1)).flatten()
         self.degree_matrix = csr_matrix(diags(degrees, format="csr"))
 
-        # Graph Laplacian (L = D - A)
         self.laplacian_matrix = self.degree_matrix - A
 
-        # Incidence matrix (for edge-based operations)
         self.incidence_matrix = self._compute_incidence_matrix()
 
     def _compute_incidence_matrix(self) -> csr_matrix:
-        """Compute node-edge incidence matrix."""
+        """Node-edge incidence matrix of the undirected graph above the diagonal of A."""
         rows, cols = [], []
         data = []
 
@@ -187,28 +168,23 @@ class NetworkData(_RefusesWritesOnceBuilt):
         for i in range(self.num_nodes):
             for j in range(i + 1, self.num_nodes):
                 if self.adjacency_matrix[i, j] != 0:
-                    # Edge connects nodes i and j
                     rows.extend([i, j])
                     cols.extend([edge_idx, edge_idx])
-                    data.extend([1, -1])  # Oriented incidence
+                    data.extend([1, -1])
                     edge_idx += 1
 
         return csr_matrix((data, (rows, cols)), shape=(self.num_nodes, self.num_edges))
 
     def _compute_network_properties(self):
-        """Compute basic network properties."""
+        """Set ``is_directed``, ``is_weighted``, ``is_connected`` and the metadata."""
         A = self.adjacency_matrix
 
-        # Check if directed
         self.is_directed = (A != A.T).nnz != 0
 
-        # Check if weighted
         self.is_weighted = not np.allclose(A.data, 1.0)
 
-        # Check connectivity (simplified check)
         self.is_connected = self._check_connectivity()
 
-        # Store additional properties with safe metadata access
         metadata = getattr(self, "metadata", {})
         metadata.update(
             {
@@ -220,16 +196,17 @@ class NetworkData(_RefusesWritesOnceBuilt):
         )
 
     def _check_connectivity(self) -> bool:
-        """Check if network is connected (simplified version)."""
+        """Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that differs from
+        its transpose raises.
+        """
         if not NETWORKX_AVAILABLE or nx is None:
-            return True  # Assume connected if NetworkX not available
+            return True
 
-        # Convert to NetworkX for connectivity check
         G = nx.from_scipy_sparse_array(self.adjacency_matrix)
         return nx.is_connected(G) if not self.is_directed else nx.is_strongly_connected(G)
 
     def _compute_clustering_coefficient(self) -> float:
-        """Compute average clustering coefficient."""
+        """Average clustering coefficient; 0 without networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             return 0.0
 
@@ -237,45 +214,25 @@ class NetworkData(_RefusesWritesOnceBuilt):
         return nx.average_clustering(G)
 
     def get_neighbors(self, node_id: int) -> list[int]:
-        """Get neighbors of a given node."""
+        """The nodes j with a nonzero entry [node_id, j]."""
         return self.adjacency_matrix.getrow(node_id).nonzero()[1].tolist()
 
     def get_edge_weight(self, node_i: int, node_j: int) -> float:
-        """Get weight of edge between two nodes."""
+        """Entry [node_i, node_j] of the adjacency matrix."""
         return self.adjacency_matrix[node_i, node_j]
 
     def get_node_degree(self, node_id: int) -> int:
-        """Get degree of a node."""
+        """Row sum of the adjacency matrix, cut to an integer. It counts the neighbours only where every weight is 1."""
         return int(self.adjacency_matrix.getrow(node_id).sum())
 
 
 class NetworkGeometry(GraphGeometry):
     """
-    Abstract base class for network geometries in MFG problems.
+    Abstract base class of the network geometries.
 
-    This class defines the interface for creating and managing
-    network structures for Mean Field Games on graphs.
-
-    Inherits from GraphGeometry to participate in the geometry hierarchy:
-        Geometry -> GraphGeometry -> NetworkGeometry -> GridNetwork, etc.
-
-    Implemented Geometry Traits (Issue #596 Phase 2.4):
-        - SupportsGraphLaplacian: Discrete Laplacian operator L = D - A for diffusion
-        - SupportsAdjacency: Adjacency matrix and neighbor queries
-        - SupportsSpatialEmbedding: Node positions for positioned graphs (optional)
-        - SupportsGraphDistance: Shortest path distances on graph topology
-
-    Compatible Solvers:
-        - Network HJB solvers (using graph Laplacian for diffusion)
-        - Network FP solvers (using graph operators for density evolution)
-        - Network MFG solvers (coupling HJB and FP on graphs)
-
-    Key features:
-        - Unified interface with MazeGeometry and other graph types
-        - Optional spatial embedding (node positions)
-        - Multiple backend support (igraph, networkx, networkit)
-        - Sparse matrix operations for efficiency
-        - Trait-based operator access for solver integration
+    A subclass builds its graph in ``create_network``, which sets ``network_data``, and gives the adjacency matrix and
+    the distances. The graph Laplacian L = D - A is positive semi-definite for a symmetric A with no negative weight,
+    so diffusion on the graph is dm/dt = -(σ²/2) L m.
     """
 
     def __init__(
@@ -285,7 +242,7 @@ class NetworkGeometry(GraphGeometry):
         backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
         boundary_conditions=None,
     ):
-        super().__init__(boundary_conditions=boundary_conditions)  # Issue #1471: node-BC on the geometry
+        super().__init__(boundary_conditions=boundary_conditions)  # The node boundary conditions sit on the geometry
         self._num_nodes = num_nodes
         self.network_type = network_type
         self._network_data: NetworkData | None = None
@@ -295,7 +252,7 @@ class NetworkGeometry(GraphGeometry):
 
     @property
     def network_data(self) -> NetworkData | None:
-        """The network's graph. The geometry is its one holder: a Hamiltonian, a problem and a solver read it here (#1472)."""
+        """The network's graph. The geometry is its one holder: a Hamiltonian, a problem and a solver read it here."""
         return self._network_data
 
     @network_data.setter
@@ -303,102 +260,74 @@ class NetworkGeometry(GraphGeometry):
         self._network_data = data
 
     # =========================================================================
-    # Pickle Support (Phase 5 of Issue #435)
+    # Pickling
     # =========================================================================
 
     def __getstate__(self) -> dict[str, Any]:
         """
-        Get state for pickling.
-
-        Excludes backend_manager which contains module references that
-        cannot be pickled. It will be recreated on unpickling. Built on `_RefusesWritesOnceBuilt`'s, so the state
-        carries no mark (#3092).
+        The state without ``backend_manager``, which holds modules and cannot be pickled. Built on
+        `_RefusesWritesOnceBuilt`'s, so the state carries no mark.
         """
         state = super().__getstate__()
-        # Remove unpickleable backend manager
         state.pop("backend_manager", None)
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """
-        Restore state from pickle.
-
-        Recreates backend_manager from backend_preference.
+        Restore the state, and build ``backend_manager`` again from ``backend_preference``.
         """
         self.__dict__.update(state)
-        # Recreate backend manager
         backend_pref = getattr(self, "backend_preference", NetworkBackendType.IGRAPH)
         self.backend_manager = get_backend_manager(backend_pref)
 
     # =========================================================================
-    # GraphGeometry abstract method implementations
+    # What GraphGeometry asks for
     # =========================================================================
 
     @property
     def dimension(self) -> int:
         """
-        Spatial dimension of network geometry.
-
-        For networks, dimension represents the embedding space dimension
-        if node_positions are available, or 1 (topological dimension) otherwise.
-
-        Note: This overrides GraphGeometry.dimension (which returns 0 for
-        topological dimension) because networks often have spatial embedding.
+        Dimension of the space the nodes are placed in, or 1 for a network without node positions. `GraphGeometry`
+        gives 0.
         """
         if self.network_data is not None and self.network_data.node_positions is not None:
             return self.network_data.node_positions.shape[1]
-        return 1  # Default for abstract networks
+        return 1
 
     @property
     def geometry_type(self) -> GeometryType:
-        """Type of geometry (always NETWORK for network geometries)."""
+        """NETWORK."""
         return GeometryType.NETWORK
 
     @property
     def num_spatial_points(self) -> int:
-        """Total number of discrete spatial points (network nodes)."""
+        """Number of nodes."""
         return self._num_nodes
 
-    # Alias for backward compatibility
     @property
     def num_nodes(self) -> int:
-        """Number of nodes in the network (alias for num_spatial_points)."""
+        """Number of nodes, as ``num_spatial_points``."""
         return self._num_nodes
 
     @abstractmethod
     def get_adjacency_matrix(self) -> NDArray:
         """
-        Get adjacency matrix for the network (SupportsAdjacency trait).
-
-        Returns:
-            Adjacency matrix A of shape (N, N) where:
-                A[i,j] = weight of edge from node i to node j
-                A[i,j] = 0 if no edge exists
-
-        Note: Required by GraphGeometry ABC and SupportsAdjacency protocol.
-        Concrete implementations should return the adjacency matrix from their network_data.
+        The (N, N) adjacency matrix as a dense array: entry [i, j] is the weight of the edge from i to j, 0 for no
+        edge.
         """
         ...
 
     def get_neighbors(self, node_idx: int) -> list[int]:
         """
-        Get neighbor indices for a node (SupportsAdjacency trait).
-
-        Args:
-            node_idx: Node index (0 ≤ node_idx < N)
-
-        Returns:
-            List of neighbor node indices (nodes connected by edges)
+        The nodes that an edge from ``node_idx`` reaches.
 
         Raises:
-            IndexError: If node_idx out of range
-            ValueError: If network data not initialized
+            IndexError: If ``node_idx`` is N or more
+            ValueError: If the network has not been created
 
         Example:
-            >>> network = GridNetwork(width=5, height=5)
-            >>> network.create_network()
-            >>> neighbors = network.get_neighbors(node_idx=5)
-            >>> # [0, 4, 6, 10] - nodes connected to node 5 in grid
+            >>> GridNetwork(width=5, height=5).get_neighbors(5)
+            [0, 6, 10]
         """
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
@@ -407,37 +336,24 @@ class NetworkGeometry(GraphGeometry):
 
     def get_spatial_grid(self) -> np.ndarray:
         """
-        Get spatial grid representation.
-
-        Returns:
-            For networks with positions: (num_nodes, dimension) position array
-            For abstract networks: (num_nodes, num_nodes) adjacency matrix
+        The (N, d) node positions, or the (N, N) adjacency matrix for a network without positions.
         """
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
 
-        # Return node positions if available
         if self.network_data.node_positions is not None:
             return self.network_data.node_positions
 
-        # Otherwise return adjacency matrix as network structure representation
         return self.network_data.adjacency_matrix.toarray()
 
     @abstractmethod
     def create_network(self, **kwargs) -> NetworkData:
-        """Create network with specified parameters."""
+        """Build the graph, store it as ``network_data`` and return it."""
 
     @abstractmethod
     def compute_distance_matrix(self) -> np.ndarray:
         """
-        Compute shortest path distances between all node pairs.
-
-        Returns:
-            Distance matrix D of shape (N, N) where D[i, j] = shortest path from i to j
-
-        Note: This abstract method is implemented by subclasses using their preferred
-        backend (NetworkX, iGraph, etc.). For protocol-compliant interface,
-        use compute_all_pairs_distance() which wraps this method.
+        Shortest-path distances between all pairs of nodes, (N, N), as `get_graph_distance` states them.
         """
 
     def get_graph_distance(
@@ -446,59 +362,37 @@ class NetworkGeometry(GraphGeometry):
         node_j: int,
     ) -> float:
         """
-        Compute graph distance (shortest path length) between nodes (SupportsGraphDistance trait).
+        Length of the shortest path from one node to another; inf if there is none.
 
-        On a `GridNetwork` this is the Manhattan distance, the shorter way round each axis where it is periodic. On the
-        other networks an edge is as long as its entry in the adjacency matrix, so the distance counts hops only where
-        every entry is 1.
+        On a `GridNetwork` this is the Manhattan distance, the shorter way round each axis where it is periodic. On
+        the other networks an edge is as long as its entry in the adjacency matrix, so the distance counts hops only
+        where every entry is 1.
 
-        Args:
-            node_i: Source node index
-            node_j: Target node index
-
-        Returns:
-            Shortest path length from node_i to node_j
-                - Returns inf if no path exists
+        Each call computes the whole distance matrix: for more than one pair take `compute_all_pairs_distance` once.
 
         Example:
-            >>> network = GridNetwork(width=5, height=5)
-            >>> network.create_network()
-            >>> network.get_graph_distance(0, 24)  # from corner to opposite corner
+            >>> GridNetwork(width=5, height=5).get_graph_distance(0, 24)
             8.0
-
-        Note:
-            For better performance when computing many distances, use
-            compute_all_pairs_distance() to get the full distance matrix.
         """
-        # Use precomputed distance matrix if available
         distance_matrix = self.compute_distance_matrix()
         return float(distance_matrix[node_i, node_j])
 
     def compute_all_pairs_distance(self) -> np.ndarray:
         """
-        Compute distance matrix for all node pairs (SupportsGraphDistance trait), each as `get_graph_distance` states.
+        Distances between all pairs of nodes, each as `get_graph_distance` states.
 
         Returns:
-            Distance matrix D of shape (N, N) where D[i, j] = distance from i to j
+            D of shape (N, N), with D[i, j] the distance from i to j
 
         Example:
-            >>> network = GridNetwork(width=5, height=5)
-            >>> network.create_network()
-            >>> D = network.compute_all_pairs_distance()
-            >>> diameter = np.max(D[D < np.inf])  # Graph diameter
-            >>> # 8 (maximum distance in 5x5 grid)
+            >>> float(GridNetwork(width=5, height=5).compute_all_pairs_distance().max())
+            8.0
         """
         return self.compute_distance_matrix()
 
     def get_node_positions(self) -> NDArray | None:
         """
-        Get physical coordinates for spatially-embedded networks (SupportsSpatialEmbedding trait).
-
-        Returns:
-            (N, d) array of node positions in R^d, or None if abstract network
-
-        Note: Overrides GraphGeometry.get_node_positions() which returns None.
-        Implements SupportsSpatialEmbedding protocol for positioned graphs.
+        The (N, d) array of node positions, or None for a network without positions.
         """
         if self.network_data is not None:
             return self.network_data.node_positions
@@ -510,30 +404,15 @@ class NetworkGeometry(GraphGeometry):
         node_j: int,
     ) -> float:
         """
-        Compute Euclidean distance between nodes in embedding space (SupportsSpatialEmbedding trait).
-
-        Args:
-            node_i: First node index
-            node_j: Second node index
-
-        Returns:
-            Euclidean distance |xᵢ - xⱼ| in embedding space
+        Euclidean distance |x_i - x_j| between the positions of two nodes, which is not the graph distance.
 
         Raises:
-            ValueError: If network has no spatial embedding
-            IndexError: If node indices out of range
-
-        Note:
-            This is DIFFERENT from graph distance (shortest path length).
-            Euclidean distance is "as the crow flies", while graph distance
-            respects network topology and can only travel along edges.
+            ValueError: If the network has no node positions
+            IndexError: If a node index is out of range
 
         Example:
-            >>> network = GridNetwork(width=5, height=5)
-            >>> network.create_network()
-            >>> # Nodes at (0,0) and (3,4) in grid
-            >>> dist = network.get_euclidean_distance(0, 19)
-            >>> # 5.0 (Euclidean distance √(3² + 4²))
+            >>> GridNetwork(width=5, height=5).get_euclidean_distance(0, 19)  # (0, 0) and (4, 3)
+            5.0
         """
         positions = self.get_node_positions()
         if positions is None:
@@ -546,28 +425,23 @@ class NetworkGeometry(GraphGeometry):
 
     def get_sparse_laplacian(self, operator_type: str = "combinatorial") -> csr_matrix:
         """
-        Get graph Laplacian as sparse matrix for efficient computations.
-
-        This method provides direct access to the sparse Laplacian matrix,
-        which is more efficient for matrix operations than the dense
-        matrix from get_graph_laplacian().
+        The graph Laplacian as a sparse matrix.
 
         Args:
-            operator_type: Type of Laplacian:
-                - "combinatorial": L = D - A (default)
-                - "normalized": L_norm = D^(-1/2) L D^(-1/2)
-                - "random_walk": L_rw = D^(-1) L
+            operator_type:
+                - "combinatorial" (default): L = D - A
+                - "normalized": D^(-1/2) L D^(-1/2)
+                - "random_walk": D^(-1) L
 
-        Returns:
-            Sparse Laplacian matrix (csr_matrix)
+                On a node without edges the last two give 0 on the diagonal, where
+                ``get_graph_laplacian(normalized=True)`` gives 1.
 
         Raises:
-            ValueError: If network data not initialized or invalid operator_type
+            ValueError: If the network has not been created, or ``operator_type`` is none of the three
         """
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
 
-        # Type-safe attribute access after null check
         network_data = self.network_data
         A = network_data.adjacency_matrix
         D = network_data.degree_matrix
@@ -578,12 +452,10 @@ class NetworkGeometry(GraphGeometry):
         if operator_type == "combinatorial":
             return D - A
         elif operator_type == "normalized":
-            # L_norm = D^(-1/2) * L * D^(-1/2)
             D_inv_sqrt = csr_matrix(diags(1.0 / np.sqrt(D.diagonal() + 1e-12), format="csr"))
             L = D - A
             return D_inv_sqrt @ L @ D_inv_sqrt
         elif operator_type == "random_walk":
-            # L_rw = D^(-1) * L
             D_inv = csr_matrix(diags(1.0 / (D.diagonal() + 1e-12), format="csr"))
             L = D - A
             return D_inv @ L
@@ -597,34 +469,26 @@ class NetworkGeometry(GraphGeometry):
         node_positions: np.ndarray | None = None,
     ) -> NetworkData:
         """
-        Convert backend graph to NetworkData format.
+        `NetworkData` from a backend's graph.
 
         Args:
-            backend_graph: Graph object from backend
-            backend_type: Which backend was used
-            node_positions: Optional node positions for visualization
-
-        Returns:
-            NetworkData object with all matrices computed
+            backend_graph: The backend's graph object
+            backend_type: Which backend built it
+            node_positions: (N, d) node positions, or None
         """
-        # Type-safe backend access
         backend_manager = self.backend_manager
         backend = backend_manager.get_backend(backend_type)
 
-        # Get adjacency matrix
         adjacency_matrix = backend.get_adjacency_matrix(backend_graph)
 
-        # Issue #543: Use try/except instead of hasattr() for optional backend method
-        # Count edges (handle directed/undirected)
+        # Not every backend's graph object has is_directed
         try:
             is_directed = backend_graph.is_directed()
         except AttributeError:
-            # Check if matrix is symmetric
             is_directed = (adjacency_matrix != adjacency_matrix.T).nnz != 0
 
         num_edges = adjacency_matrix.nnz if is_directed else adjacency_matrix.nnz // 2
 
-        # Create NetworkData
         network_data = NetworkData(
             adjacency_matrix=adjacency_matrix,
             num_nodes=self.num_nodes,
@@ -644,22 +508,17 @@ class NetworkGeometry(GraphGeometry):
         edge_values: np.ndarray | None = None,
         **kwargs,
     ) -> Any:
-        """Visualize network structure with optional node/edge values."""
+        """Not implemented: draws nothing and returns None."""
         if not NETWORKX_AVAILABLE:
             raise ImportError("NetworkX required for network visualization")
 
-        # Implementation will be in visualization module
-
     # =========================================================================
-    # Boundary Methods (GeometryProtocol - mandatory)
+    # Boundary
     # =========================================================================
 
     def get_bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
         """
-        Get bounding box for spatially-embedded networks.
-
-        Returns:
-            (min_coords, max_coords) tuple, or None if abstract network
+        The least and the greatest coordinates of the nodes, as (min, max), or None for a network without positions.
         """
         if self.network_data is None:
             return None
@@ -674,10 +533,8 @@ class NetworkGeometry(GraphGeometry):
 
     def get_problem_config(self) -> dict:
         """
-        Return configuration dict for MFGProblem initialization.
-
-        Returns:
-            Dictionary with network-specific configuration
+        What `MFGProblem` reads from the geometry: the number of points, the shape of a field and the spatial bounds,
+        None for a network without positions.
         """
         config = {
             "num_spatial_points": self.num_spatial_points,
@@ -702,7 +559,11 @@ class NetworkGeometry(GraphGeometry):
 
 
 class GridNetwork(NetworkGeometry):
-    """Grid/lattice network for MFG problems."""
+    """The width x height grid graph, each node joined to its neighbours along the two axes.
+
+    Node (row i, column j) has index i·width + j and position (j, i). ``height`` defaults to ``width``. With
+    ``periodic=True`` the last node of an axis is joined to the first.
+    """
 
     def __init__(
         self,
@@ -721,30 +582,28 @@ class GridNetwork(NetworkGeometry):
             backend_preference,
             boundary_conditions=boundary_conditions,
         )
-        # Issue #875: Auto-initialize network so users don't need to call create_network()
         self.create_network()
 
     def get_adjacency_matrix(self) -> NDArray:
-        """Get adjacency matrix for the grid network."""
+        """The adjacency matrix as a dense array."""
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, **kwargs) -> NetworkData:
-        """Create grid network using optimal backend."""
+        """Build the grid. ``force_backend=`` names the graph backend; where that is not given or not installed, the
+        size and what is installed decide.
+        """
         nodes = self.width * self.height
 
-        # Choose optimal backend for this size
         backend_manager = self.backend_manager
         backend_type = backend_manager.choose_backend(
             nodes, OperationType.GENERAL, force_backend=kwargs.get("force_backend")
         )
         backend = backend_manager.get_backend(backend_type)
 
-        # Create graph using chosen backend
         graph = backend.create_graph(nodes, directed=False)
 
-        # Generate node positions
         positions = np.zeros((nodes, 2))
         edges = []
 
@@ -753,24 +612,21 @@ class GridNetwork(NetworkGeometry):
                 node_id = i * self.width + j
                 positions[node_id] = [j, i]
 
-                # Connect to neighbors
                 neighbors = self._get_grid_neighbors(i, j)
                 for ni, nj in neighbors:
                     neighbor_id = ni * self.width + nj
-                    if node_id < neighbor_id:  # Avoid duplicate edges
+                    if node_id < neighbor_id:  # Each edge once, and twice on a periodic axis of two nodes
                         edges.append((node_id, neighbor_id))
 
-        # Add edges to backend graph
         if edges:
             backend.add_edges(graph, edges)
 
-        # Convert to NetworkData
         self.network_data = self._create_network_data_from_backend(graph, backend_type, positions)
 
         return self.network_data
 
     def _walls(self) -> tuple[NDArray, NDArray] | None:
-        """None of the four sides of a periodic network is a wall (#2911)."""
+        """None of the four sides of a periodic network is a wall."""
         walls = super()._walls()
         if walls is None or not self.periodic:
             return walls
@@ -781,10 +637,9 @@ class GridNetwork(NetworkGeometry):
         return np.mod(points, [self.width, self.height]) if self.periodic else points
 
     def _get_grid_neighbors(self, i: int, j: int) -> list[tuple[int, int]]:
-        """Get grid neighbors with optional periodic boundary conditions."""
+        """The nodes next to (i, j) along the two axes, as (row, column)."""
         neighbors = []
 
-        # 4-connected grid (can be extended to 8-connected)
         directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
 
         for di, dj in directions:
@@ -813,7 +668,12 @@ class GridNetwork(NetworkGeometry):
 
 
 class RandomNetwork(NetworkGeometry):
-    """Random network (Erdos-Renyi model) for MFG problems."""
+    """Erdős–Rényi network: each pair of nodes is joined with probability ``connection_prob``, independently.
+
+    The edges are drawn from NumPy's global generator when the object is built. ``create_network(seed=...)`` draws
+    them again from a seed, which it sets on that generator. The node positions are random too and carry no
+    meaning. The network need not be connected.
+    """
 
     def __init__(
         self,
@@ -823,21 +683,21 @@ class RandomNetwork(NetworkGeometry):
     ):
         self.connection_prob = connection_prob
         super().__init__(num_nodes, NetworkType.RANDOM, backend_preference)
-        # Issue #875: Auto-initialize network
         self.create_network()
 
     def get_adjacency_matrix(self) -> NDArray:
-        """Get adjacency matrix for the random network."""
+        """The adjacency matrix as a dense array."""
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Create random network using optimal backend."""
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
+        is installed.
+        """
         if seed is not None:
             np.random.seed(seed)
 
-        # Choose optimal backend for this size
         backend_manager = self.backend_manager
         backend_type = backend_manager.choose_backend(
             self.num_nodes,
@@ -846,30 +706,25 @@ class RandomNetwork(NetworkGeometry):
         )
         backend = backend_manager.get_backend(backend_type)
 
-        # Create graph using chosen backend
         graph = backend.create_graph(self.num_nodes, directed=False)
 
-        # Generate random edges
         edges = []
         for i in range(self.num_nodes):
             for j in range(i + 1, self.num_nodes):
                 if np.random.random() < self.connection_prob:
                     edges.append((i, j))
 
-        # Add edges to backend graph
         if edges:
             backend.add_edges(graph, edges)
 
-        # Generate random node positions for visualization
         positions = np.random.rand(self.num_nodes, 2)
 
-        # Convert to NetworkData
         self.network_data = self._create_network_data_from_backend(graph, backend_type, positions)
 
         return self.network_data
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Compute shortest path distances using BFS."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -877,11 +732,10 @@ class RandomNetwork(NetworkGeometry):
             raise ValueError("Network data not initialized. Call create_network() first.")
 
         G = nx.from_scipy_sparse_array(self.network_data.adjacency_matrix)
-        # Use floyd_warshall_numpy for distance matrix computation
         try:
             return np.array(nx.floyd_warshall_numpy(G))
         except AttributeError:
-            # Fallback for older NetworkX versions
+            # Hop counts, where networkx has no floyd_warshall_numpy
             paths = dict(nx.all_pairs_shortest_path_length(G))
             n = len(G.nodes())
             distance_matrix = np.full((n, n), np.inf)
@@ -892,7 +746,13 @@ class RandomNetwork(NetworkGeometry):
 
 
 class ScaleFreeNetwork(NetworkGeometry):
-    """Scale-free network (Barabasi-Albert model) for MFG problems."""
+    """Barabási–Albert network: from a complete graph on m + 1 nodes, each new node is joined to m older ones, chosen
+    with probability proportional to their degree. ``num_edges_per_node`` is m.
+
+    The edges are drawn from NumPy's global generator when the object is built. ``create_network(seed=...)`` draws
+    them again from a seed, which it sets on that generator. The nodes are placed near a circle, with random
+    offsets; the positions carry no meaning.
+    """
 
     def __init__(
         self,
@@ -902,21 +762,21 @@ class ScaleFreeNetwork(NetworkGeometry):
     ):
         self.num_edges_per_node = num_edges_per_node
         super().__init__(num_nodes, NetworkType.SCALE_FREE, backend_preference)
-        # Issue #875: Auto-initialize network
         self.create_network()
 
     def get_adjacency_matrix(self) -> NDArray:
-        """Get adjacency matrix for the scale-free network."""
+        """The adjacency matrix as a dense array."""
         if self.network_data is None:
             raise ValueError("Network data not initialized. Call create_network() first.")
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Create scale-free network using optimal backend."""
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
+        is installed.
+        """
         if seed is not None:
             np.random.seed(seed)
 
-        # Choose optimal backend for this size
         backend_manager = self.backend_manager
         backend_type = backend_manager.choose_backend(
             self.num_nodes,
@@ -925,33 +785,28 @@ class ScaleFreeNetwork(NetworkGeometry):
         )
         backend = backend_manager.get_backend(backend_type)
 
-        # Create graph using chosen backend
         graph = backend.create_graph(self.num_nodes, directed=False)
 
-        # Generate Barabási-Albert network edges
         edges = self._generate_barabasi_albert_edges(seed)
 
-        # Add edges to backend graph
         if edges:
             backend.add_edges(graph, edges)
 
-        # Generate positions using spring-like layout
         positions = self._generate_spring_positions(seed)
 
-        # Convert to NetworkData
         self.network_data = self._create_network_data_from_backend(graph, backend_type, positions)
 
         return self.network_data
 
     def _generate_barabasi_albert_edges(self, seed: int | None = None) -> list[tuple[int, int]]:
-        """Generate Barabási-Albert network edges using preferential attachment."""
+        """The edges, by preferential attachment."""
         if seed is not None:
             np.random.seed(seed)
 
         edges = []
         node_degrees = np.zeros(self.num_nodes)
 
-        # Start with a complete graph of m+1 nodes
+        # A complete graph on m + 1 nodes to start from
         initial_nodes = min(self.num_edges_per_node + 1, self.num_nodes)
         for i in range(initial_nodes):
             for j in range(i + 1, initial_nodes):
@@ -959,14 +814,11 @@ class ScaleFreeNetwork(NetworkGeometry):
                 node_degrees[i] += 1
                 node_degrees[j] += 1
 
-        # Add remaining nodes with preferential attachment
         for new_node in range(initial_nodes, self.num_nodes):
-            # Select m existing nodes to connect to based on their degrees
             targets: list[int] = []
             total_degree = np.sum(node_degrees[:new_node])
 
             if total_degree > 0:
-                # Preferential attachment: probability proportional to degree
                 probabilities = node_degrees[:new_node] / total_degree
                 targets = np.random.choice(
                     new_node,
@@ -975,12 +827,11 @@ class ScaleFreeNetwork(NetworkGeometry):
                     p=probabilities,
                 ).tolist()
             else:
-                # Fallback: random attachment
+                # No edges yet, so no degrees to weight by
                 targets = np.random.choice(
                     new_node, size=min(self.num_edges_per_node, new_node), replace=False
                 ).tolist()
 
-            # Add edges
             for target in targets:
                 edges.append((new_node, target))
                 node_degrees[new_node] += 1
@@ -989,22 +840,20 @@ class ScaleFreeNetwork(NetworkGeometry):
         return edges
 
     def _generate_spring_positions(self, seed: int | None = None) -> np.ndarray:
-        """Generate node positions using spring-like layout."""
+        """Positions on the unit circle, with a normal offset of standard deviation 0.1."""
         if seed is not None:
             np.random.seed(seed)
 
-        # Simple circular layout as fallback
         angles = np.linspace(0, 2 * np.pi, self.num_nodes, endpoint=False)
         radius = 1.0
         positions = np.column_stack([radius * np.cos(angles), radius * np.sin(angles)])
 
-        # Add some randomness
         positions += 0.1 * np.random.randn(self.num_nodes, 2)
 
         return positions
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Compute shortest path distances."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -1012,11 +861,10 @@ class ScaleFreeNetwork(NetworkGeometry):
             raise ValueError("Network data not initialized. Call create_network() first.")
 
         G = nx.from_scipy_sparse_array(self.network_data.adjacency_matrix)
-        # Use floyd_warshall_numpy for distance matrix computation
         try:
             return np.array(nx.floyd_warshall_numpy(G))
         except AttributeError:
-            # Fallback for older NetworkX versions
+            # Hop counts, where networkx has no floyd_warshall_numpy
             paths = dict(nx.all_pairs_shortest_path_length(G))
             n = len(G.nodes())
             distance_matrix = np.full((n, n), np.inf)
@@ -1028,16 +876,16 @@ class ScaleFreeNetwork(NetworkGeometry):
 
 class CustomNetwork(NetworkGeometry):
     """
-    Custom network from an existing networkx graph or adjacency matrix.
+    A network from an adjacency matrix, or from a networkx graph with `from_networkx`.
 
-    This class wraps an existing graph structure to provide a NetworkGeometry
-    interface, enabling integration with MFGProblem's geometry-first API.
+    The graph is undirected: the number of edges is half the number of nonzero entries, so the matrix has to be
+    symmetric, with a zero diagonal. A matrix that is not is not refused by name.
 
     Example:
         >>> import networkx as nx
-        >>> G = nx.grid_2d_graph(10, 10)
-        >>> geometry = CustomNetwork.from_networkx(G)
-        >>> problem = MFGProblem(geometry=geometry, T=1.0, Nt=50)
+        >>> network = CustomNetwork.from_networkx(nx.path_graph(4))
+        >>> network.num_nodes, network.network_data.num_edges
+        (4, 3)
     """
 
     def __init__(
@@ -1047,14 +895,11 @@ class CustomNetwork(NetworkGeometry):
         backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
     ):
         """
-        Create a custom network from an adjacency matrix.
-
         Args:
-            adjacency_matrix: Sparse or dense adjacency matrix (N x N)
-            node_positions: Optional (N, d) array of node coordinates
-            backend_preference: Preferred backend for operations
+            adjacency_matrix: (N, N), sparse or dense, symmetric with a zero diagonal
+            node_positions: (N, d) node positions, or None
+            backend_preference: The graph backend recorded with the network
         """
-        # Convert to sparse if needed
         if isinstance(adjacency_matrix, np.ndarray):
             adjacency_matrix = csr_matrix(adjacency_matrix)
 
@@ -1064,7 +909,6 @@ class CustomNetwork(NetworkGeometry):
         self._adjacency_matrix = adjacency_matrix
         self._node_positions = node_positions
 
-        # Create network immediately
         self.create_network()
 
     @classmethod
@@ -1075,40 +919,34 @@ class CustomNetwork(NetworkGeometry):
         backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
     ) -> CustomNetwork:
         """
-        Create CustomNetwork from a NetworkX graph.
+        A network from a networkx graph, its nodes in the graph's order.
 
         Args:
-            graph: NetworkX graph object
-            node_positions: Optional node positions. If None and graph has 'pos'
-                           attribute, those positions will be used.
-            backend_preference: Preferred backend for operations
-
-        Returns:
-            CustomNetwork instance wrapping the graph
+            graph: An undirected networkx graph. An edge's ``weight`` attribute is its entry in the adjacency matrix,
+                1 without one
+            node_positions: (N, d) node positions. None takes the graph's ``pos`` node attribute if it has one
+            backend_preference: The graph backend recorded with the network
         """
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX is required for from_networkx()")
 
-        # Get adjacency matrix
         adjacency_matrix = nx.adjacency_matrix(graph)
 
-        # Try to get positions from graph if not provided
         if node_positions is None:
             pos_dict = nx.get_node_attributes(graph, "pos")
             if pos_dict:
-                # Convert position dict to array
                 nodes = list(graph.nodes())
                 node_positions = np.array([pos_dict[n] for n in nodes])
 
         return cls(adjacency_matrix, node_positions, backend_preference)
 
     def get_adjacency_matrix(self) -> np.ndarray:
-        """Get adjacency matrix as dense array."""
+        """The adjacency matrix as a dense array."""
         return self._adjacency_matrix.toarray()
 
     def create_network(self, **kwargs) -> NetworkData:
-        """Create NetworkData from the stored adjacency matrix."""
-        # Count edges (for undirected: number of non-zero entries / 2)
+        """Build `NetworkData` from the stored matrix."""
+        # Each edge of an undirected graph is two entries
         num_edges = self._adjacency_matrix.nnz // 2
 
         self.network_data = NetworkData(
@@ -1123,7 +961,7 @@ class CustomNetwork(NetworkGeometry):
         return self.network_data
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Compute shortest path distances using BFS."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -1132,7 +970,7 @@ class CustomNetwork(NetworkGeometry):
         try:
             return np.array(nx.floyd_warshall_numpy(G))
         except AttributeError:
-            # Fallback for older NetworkX versions
+            # Hop counts, where networkx has no floyd_warshall_numpy
             paths = dict(nx.all_pairs_shortest_path_length(G))
             n = len(G.nodes())
             distance_matrix = np.full((n, n), np.inf)
@@ -1142,7 +980,6 @@ class CustomNetwork(NetworkGeometry):
             return distance_matrix
 
 
-# Factory function for creating networks
 def create_network(
     network_type: str | NetworkType,
     num_nodes: int,
@@ -1150,16 +987,18 @@ def create_network(
     **kwargs,
 ) -> NetworkGeometry:
     """
-    Factory function for creating network geometries with backend selection.
+    Build a network by its kind.
 
     Args:
-        network_type: Type of network to create
-        num_nodes: Number of nodes in network
-        backend_preference: Preferred backend (igraph, networkit, networkx)
-        **kwargs: Network-specific parameters
-
-    Returns:
-        Configured network geometry object with optimal backend
+        network_type: GRID, RANDOM, SCALE_FREE or CUSTOM, as a member or its value. The other kinds raise ValueError
+        num_nodes: Number of nodes, for RANDOM and SCALE_FREE. GRID reads it for a side that is not given, ``width`` =
+            int(sqrt(num_nodes)) and ``height`` = num_nodes // width, so 7 gives a grid of 6 nodes. CUSTOM takes the
+            size of its graph
+        backend_preference: The graph backend to build with where none of the two that the size calls for is
+            installed; for CUSTOM, the one recorded with the network
+        **kwargs: For GRID ``width``, ``height``, ``periodic``; for RANDOM ``connection_prob``; for SCALE_FREE
+            ``num_edges_per_node``; for CUSTOM ``graph`` or ``adjacency_matrix``, and ``node_positions``. Another name
+            is ignored
     """
     if isinstance(network_type, str):
         network_type = NetworkType(network_type)
@@ -1179,20 +1018,17 @@ def create_network(
         return ScaleFreeNetwork(num_nodes, num_edges_per_node, backend_preference)
 
     elif network_type == NetworkType.CUSTOM:
-        # CUSTOM type requires either a graph or adjacency_matrix in kwargs
         graph = kwargs.get("graph")
         adjacency_matrix = kwargs.get("adjacency_matrix")
         node_positions = kwargs.get("node_positions")
 
         if graph is not None:
-            # Create from networkx graph (use keyword args to avoid position confusion)
             return CustomNetwork.from_networkx(
                 graph,
                 node_positions=node_positions,
                 backend_preference=backend_preference,
             )
         elif adjacency_matrix is not None:
-            # Create from adjacency matrix
             return CustomNetwork(
                 adjacency_matrix,
                 node_positions=node_positions,
@@ -1207,9 +1043,11 @@ def create_network(
         raise ValueError(f"Unsupported network type: {network_type}")
 
 
-# Utility functions for network analysis
 def compute_network_statistics(network_data: NetworkData) -> dict[str, float]:
-    """Compute comprehensive network statistics."""
+    """The network's size, density, degrees, clustering and connectivity, with three figures from the spectrum of its
+    Laplacian: the second smallest eigenvalue, its distance from the smallest, and the largest. If the spectrum
+    cannot be computed they are left out, with a warning and ``spectral_analysis_failed``.
+    """
     stats = {
         "num_nodes": network_data.num_nodes,
         "num_edges": network_data.num_edges,
@@ -1222,7 +1060,6 @@ def compute_network_statistics(network_data: NetworkData) -> dict[str, float]:
         "is_weighted": network_data.is_weighted,
     }
 
-    # Add spectral properties if possible
     try:
         if network_data.laplacian_matrix is not None:
             L = network_data.laplacian_matrix.toarray()
@@ -1237,8 +1074,6 @@ def compute_network_statistics(network_data: NetworkData) -> dict[str, float]:
                 }
             )
     except (ValueError, np.linalg.LinAlgError, MemoryError) as e:
-        # Issue #547: Replace silent fallback with logged warning
-        # Spectral analysis can fail for large graphs or numerical issues
         logger.warning(
             "Spectral analysis failed for network with %d nodes: %s. "
             "Spectral properties will be omitted from statistics.",

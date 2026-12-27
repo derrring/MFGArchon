@@ -1,4 +1,4 @@
-"""The coupled iterate's one owner (#2997, stage 1).
+"""The coupled iterate's one owner.
 
 A coupling route iterates on U and M, each of shape ``(Nt + 1, *shape)``: ``shape`` is the grid's shape on a
 Cartesian grid, and ``(n_dof,)`` on an unstructured mesh. `IterationState` decides, once for every route that holds
@@ -6,7 +6,7 @@ one:
 
 - that shape;
 - the cold start: U is u(T) at the initial density in every row, and M is the initial density at level 0 and
-  `cold_start_density_at_level` at each later level (#2991);
+  `cold_start_density_at_level` at each later level;
 - the warm start, checked against that shape;
 - the write-back after each sweep: level 0 to the initial density, and the terminal row to the u(T) that sweep's HJB
   solve was given;
@@ -33,9 +33,9 @@ def _state_shape(
 ) -> tuple[int, ...]:
     """The spatial shape of one level of the iterate.
 
-    On an unstructured mesh it is the solver's DOF count, not ``num_spatial_points`` (the vertex count): P2 FEM has more
-    DOFs than vertices, and a state sized on the vertices fails deep in the update with an opaque broadcast error
-    (#1489 S6). A route that has not been shown to run on a mesh passes ``unstructured_mesh=False`` and is refused here.
+    On an unstructured mesh it is the solver's DOF count, not ``num_spatial_points`` (the vertex count): P2 FEM has
+    more DOFs than vertices, and a state sized on the vertices fails in the update with a broadcast error. A route
+    that has not been shown to run on a mesh passes ``unstructured_mesh=False`` and is refused here.
     """
     from mfgarchon.geometry import GeometryType
     from mfgarchon.geometry.base import CartesianGrid
@@ -53,12 +53,13 @@ def _state_shape(
 
 
 def allocate_iterate(backend: Any, shape: tuple[int, ...], reader: str) -> tuple[Any, Any]:
-    """``(U, M)`` of ``shape``, refusing a backend whose arrays the coupling loop cannot write (#2250).
+    """``(U, M)`` of ``shape``, refusing a backend whose arrays the coupling loop cannot write.
 
     The loop assigns NumPy rows into U and M by index. A JAX array is immutable and a torch tensor rejects a NumPy
-    right-hand side, so allocate, then probe one write of a NumPy row: a self-assignment probe is symmetric, and torch
-    passes it while failing the real write. ``backend`` is resolved again here because ``backend`` is a public
-    attribute and a name assigned to it after construction reaches this call unresolved (#1922 is the capability).
+    right-hand side, so allocate, then probe one write of a NumPy row: a self-assignment probe is symmetric, and
+    torch passes it while failing the real write. ``backend`` is resolved again here because ``backend`` is a public
+    attribute and a name assigned to it after construction reaches this call unresolved. A backend that carries a
+    solve is #1922.
     """
     backend = resolve_backend(backend, reader)
     if backend is None:
@@ -78,7 +79,7 @@ def allocate_iterate(backend: Any, shape: tuple[int, ...], reader: str) -> tuple
 
 
 class IterationState:
-    """One component's iterate: its layout, cold and warm start, write-back and packing (#2997).
+    """One component's iterate: its layout, cold and warm start, write-back and packing.
 
     Args:
         problem: The problem the route solves.
@@ -89,13 +90,13 @@ class IterationState:
         unstructured_mesh: Whether the route runs on an unstructured mesh.
 
     The state reads the problem's boundary conditions from their one owner, ``problem.get_boundary_conditions()``,
-    whatever boundary conditions the pair carries, so the owner's refusals answer on every coupled route (#3005): two
-    declarations that differ (#2530), and a FLUX on the shared BC (#2581). It reads them when it is built and at each
-    `start`. `MFGResidual` builds its state when it is built, and Newton when it builds its residual; FixedPoint,
-    FictitiousPlay and the Block iterators build theirs at the first solve or the first warm-start accessor called, and
-    Graph, RegimeSwitching and MultiPopulation at each solve. Every coupled route calls `start` at each solve, so a BC
-    changed between two solves of one iterator is read too, and `read_owner` before every step of every phase, so a BC
-    changed during one solve is read at the next step (#3002, stage 2a).
+    whatever boundary conditions the pair carries, so the owner's refusals answer on every coupled route: two
+    declarations that differ, and a FLUX on the shared BC. It reads them when it is built and at each `start`.
+    `MFGResidual` builds its state when it is built, and Newton when it builds its residual; FixedPoint,
+    FictitiousPlay and the Block iterators build theirs at the first solve or the first warm-start accessor called,
+    and Graph, RegimeSwitching and MultiPopulation at each solve. Every coupled route calls `start` at each solve, so
+    a BC changed between two solves of one iterator is read too, and `read_owner` before every step of every phase,
+    so a BC changed during one solve is read at the next step.
     """
 
     def __init__(
@@ -121,8 +122,8 @@ class IterationState:
 
     def read_owner(self) -> None:
         """Read the problem's BC from its owner, so the owner's refusals answer at the next step of a solve whose BC
-        changed during it, whatever BC the pair carries (#3005; #3002 stage 2a): the coupled driver calls it before
-        every step of every phase, and Graph, RegimeSwitching and MultiPopulation before each sweep."""
+        changed during it, whatever BC the pair carries: the coupled driver calls it before every step of every
+        phase, and Graph, RegimeSwitching and MultiPopulation before each sweep."""
         self.problem.get_boundary_conditions()
 
     def initial_density(self) -> np.ndarray:
@@ -131,14 +132,14 @@ class IterationState:
 
     def terminal_at(self, m_terminal: np.ndarray) -> np.ndarray:
         """u(T) at the density ``m_terminal`` (the m(T) of the HJB solve it is the terminal of), in this state's shape:
-        the terminal datum's one owner, ``problem.terminal_value`` (#1642)."""
+        the terminal datum's one owner, ``problem.terminal_value``."""
         return np.asarray(
             self.problem.terminal_value(m_terminal, binding=self.terminal_binding, reader=self.reader)
         ).reshape(self.shape)
 
     def set_warm_start(self, U: np.ndarray, M: np.ndarray) -> None:
         """Start the next solve from ``(U, M)``, copied, each of this state's shape ``(Nt + 1, *shape)`` and finite: the
-        start is an iterate the solve carries forward, and publishes as it is when its budget is 0 (#3002 class line 1)."""
+        start is an iterate the solve carries forward, and publishes as it is when its budget is 0."""
         for name, array in (("U", U), ("M", M)):
             if np.shape(array) != self.solution_shape:
                 raise ValueError(
@@ -165,8 +166,8 @@ class IterationState:
 
         The cold start's U is u(T) at the initial density in every row; its M is the initial density at level 0 and
         `cold_start_density_at_level` at each later level, which holds the FP step's value at a node the step
-        prescribes (#2991). Either way it reads m(0) for the solve that follows (`m0`), and it reads the problem's BC
-        from its owner first, so the owner's refusals answer at each solve (#3005).
+        prescribes. Either way it reads m(0) for the solve that follows (`m0`), and it reads the problem's BC from
+        its owner first, so the owner's refusals answer at each solve.
         """
         self.problem.get_boundary_conditions()
         m0 = self.initial_density()
@@ -193,13 +194,13 @@ class IterationState:
     @staticmethod
     def level_at_points(level: Any) -> np.ndarray:
         """One time level of an iterate, of a state's shape, as its values at the geometry's points, shape ``(N,)``: for
-        the coupling closures that combine levels pointwise into a source (#2997).
+        the coupling closures that combine levels pointwise into a source.
 
         The order is the geometry's enumeration of its points: a tensor grid lists them in the C order of its shape,
         axis 0 slowest (`TensorProductGrid.flatten`, as `get_multi_index` reads an index). HJB-FDM, the base HJB
         solver's timestep and FP-FDM evaluate a source at ``geometry.get_spatial_grid()`` and read its values in that
-        order. On a mesh the shape is ``(n_dof,)`` and the level is already in it. A solver that evaluates a source at
-        its own points, as HJB-GFDM does at its collocation points, still reads these values by index, which is #2765.
+        order. On a mesh the shape is ``(n_dof,)`` and the level is already in it. A solver that evaluates a source
+        at its own points, as HJB-GFDM does at its collocation points, still reads these values by index (#2765).
         """
         return np.reshape(level, -1, order="C")
 

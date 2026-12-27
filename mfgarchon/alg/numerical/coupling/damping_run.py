@@ -1,5 +1,5 @@
-"""One solve's application of a `DampingPolicy` (#2997): its theta history, and what Aitken relaxation keeps of the last
-sweep. The policy itself, and the arithmetic of its schedules, is `mfgarchon.config.damping`."""
+"""One solve's application of a `DampingPolicy`: its theta history, and what Aitken relaxation keeps of the last sweep.
+The policy itself, and the arithmetic of its schedules, is `mfgarchon.config.damping`."""
 
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ class DampingRun:
         return scheduled_theta(spec.schedule, spec.theta, k, spec.floor)
 
     def update(self, k: int, U_old: Any, U_new: Any, M_old: Any, M_new: Any) -> tuple[Any, Any]:
-        """The next iterate after sweep ``k``: each field blended by its ``theta_k``. A field whose ``theta_k`` is 1 takes
-        a copy of the map's output: the next iterate is never an input array, which the write-back edits in place while
-        the caller still measures the map's output (#2997 review 1)."""
+        """The next iterate after sweep ``k``: each field blended by its ``theta_k``. A field whose ``theta_k`` is 1
+        takes a copy of the map's output: the next iterate is never an input array, which the write-back edits in
+        place while the caller still measures the map's output."""
         if self.policy.aitken_start is None:
             theta_U, theta_M = self.theta("U", k), self.theta("M", k)
         else:

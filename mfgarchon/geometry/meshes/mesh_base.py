@@ -1,11 +1,4 @@
-"""Shared mesh generator base class for 2D and 3D unstructured meshes.
-
-Extracts common constructor, ``set_mesh_parameters``, and ``create_gmsh_geometry``
-from Mesh2D and Mesh3D into a single intermediate base class using the
-Template Method pattern.
-
-Part of: Issue #802 Phase 3 - Mesh class consolidation
-"""
+"""What `Mesh2D` and `Mesh3D` share: the constructor, the gmsh pipeline, and the cutting of holes."""
 
 from __future__ import annotations
 
@@ -26,8 +19,8 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
     """The nodes of the current gmsh model that ``element_nodes``, a connectivity of node tags, uses: their tags,
     ascending, and their coordinates ``(n, 3)`` in the same order.
 
-    A node's row is ``np.searchsorted(tags, tag)``. Neither ``tag - 1`` nor the position in ``getNodes()`` is one: gmsh
-    lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center (#3141).
+    A node's row is ``np.searchsorted(tags, tag)``. Neither ``tag - 1`` nor the position in ``getNodes()`` is one:
+    gmsh lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center.
 
     ``element_nodes`` holds simplices, one per row. A model that also has elements of another type in that dimension is
     refused: the mesh would cover only the simplices' part of the model.
@@ -51,7 +44,7 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
 
 def faces_of_one_element(elements: NDArray) -> NDArray:
     """The boundary of a mesh of simplices: each side that belongs to one element only, as a row of ascending nodes, in
-    the order the elements list them. A side of two elements is inside the domain (#3131)."""
+    the order the elements list them. A side of two elements is inside the domain."""
     sides = np.stack([np.delete(elements, i - 1, axis=1) for i in range(elements.shape[1])], axis=1)
     sides = np.sort(sides.reshape(-1, elements.shape[1] - 1), axis=1)
     _, first, count = np.unique(sides, axis=0, return_index=True, return_counts=True)
@@ -59,11 +52,8 @@ def faces_of_one_element(elements: NDArray) -> NDArray:
 
 
 class _MeshGeneratorBase(UnstructuredMesh):
-    """Shared mesh generation logic for 2D and 3D meshes.
-
-    Uses the Template Method pattern: ``create_gmsh_geometry`` defines the
-    Gmsh pipeline (initialise -> create shape -> cut holes -> set options),
-    while subclasses supply dimension-specific hooks.
+    """Base class of the gmsh meshes. ``create_gmsh_geometry`` runs the steps: draw the shape, cut the holes, set the
+    options.
 
     Subclasses **must** implement::
 
@@ -93,14 +83,16 @@ class _MeshGeneratorBase(UnstructuredMesh):
         mesh_size: float = 0.1,
         **kwargs: Any,
     ) -> None:
-        """Initialize Gmsh mesh domain.
+        """Take the shape and what draws it.
 
         Args:
-            dimension: Spatial dimension (2 or 3)
-            domain_type: Domain shape identifier (e.g. "rectangle", "box")
+            dimension: 2 or 3
+            domain_type: The shape, one that the subclass draws
             bounds: The box of a shape that is one; any other shape refuses it
-            holes: List of hole specifications
-            mesh_size: Target mesh element size
+            holes: The holes, in the subclass's form
+            mesh_size: The largest element size asked of gmsh; a tenth of it is the smallest. gmsh's own default is a
+                tenth of the diagonal of the domain's bounding box, so a ``mesh_size`` between that and the diagonal
+                changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain shape's own keywords; any other is refused
         """
         super().__init__(dimension=dimension)
@@ -115,7 +107,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
             raise TypeError(f"{type(self).__name__}(domain_type={domain_type!r}) does not read: {', '.join(kwargs)}")
 
     # ------------------------------------------------------------------
-    # Abstract / hook methods
+    # What a subclass supplies
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -125,12 +117,12 @@ class _MeshGeneratorBase(UnstructuredMesh):
 
     @abstractmethod
     def _get_domain_type_dispatch(self) -> dict[str, Callable[[], None]]:
-        """Return mapping from domain_type string to Gmsh geometry creator."""
+        """The method that draws each domain type."""
         ...
 
     @abstractmethod
     def _get_model_name(self) -> str:
-        """Return Gmsh model name (e.g. ``'domain_2d'``)."""
+        """The gmsh model's name."""
         ...
 
     @abstractmethod
@@ -139,10 +131,10 @@ class _MeshGeneratorBase(UnstructuredMesh):
         ...
 
     def _post_gmsh_options(self) -> None:
-        """Hook for additional Gmsh options after standard mesh size setup."""
+        """More gmsh options, set after the element size."""
 
     # ------------------------------------------------------------------
-    # Concrete shared methods
+    # Shared
     # ------------------------------------------------------------------
 
     def set_mesh_parameters(
@@ -151,14 +143,17 @@ class _MeshGeneratorBase(UnstructuredMesh):
         algorithm: str = "delaunay",
         **kwargs: Any,
     ) -> None:
-        """Set mesh generation parameters."""
+        """Set ``mesh_size``, before the mesh is generated: a mesh that exists is kept (#3114).
+
+        ``algorithm`` and the other keywords are stored, and change nothing.
+        """
         if mesh_size is not None:
             self.mesh_size = mesh_size
         self.mesh_algorithm = algorithm
         self.mesh_kwargs = kwargs
 
     def _refuse_unjoined_bodies(self) -> None:
-        """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh (#3151).
+        """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh.
 
         Bodies are volumes and sides are faces in 3-D, surfaces and curves in 2-D. A copy is joined and compared, so the
         user's bodies, groups and mesh sizes stay as they are.
@@ -189,7 +184,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
             )
 
     def _refuse_an_unknown_hole(self) -> None:
-        """Refuse by its place the first hole that is not one of `_HOLES`, with each of its keys and no other (#3220)."""
+        """Refuse by its place the first hole that is not one of `_HOLES`, with each of its keys and no other."""
         for number, hole in enumerate(self.holes):
             fault = self._fault_of(hole)
             if fault is not None:
@@ -244,8 +239,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
         return f"The holes of a {type(self).__name__}, each of which overlaps the domain, are {known}."
 
     def _add_holes_gmsh(self) -> None:
-        """Cut every hole from every body, in one cut, and carry the physical groups over (#3149). Bodies are volumes and
-        walls are faces in 3-D, surfaces and curves in 2-D.
+        """Cut every hole from every body, in one cut, and carry the physical groups over. Bodies are volumes and walls
+        are faces in 3-D, surfaces and curves in 2-D.
 
         gmsh gives a cut body and its walls new tags. A body is followed by gmsh's own map. A wall is not: the map can
         be empty for one, or name another. It is found by its center and size, so a wall that a hole cuts is not found,
@@ -321,10 +316,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
         return shared > 1e-9 * min(occ.getMass(*body) for body in [hole, *bodies])
 
     def create_gmsh_geometry(self) -> Any:
-        """Create geometry using Gmsh API (template method).
-
-        Pipeline: initialise Gmsh -> dispatch to shape creator ->
-        boolean-cut holes -> set mesh size options -> subclass hook.
+        """Build the domain in a new gmsh model and return the model: draw the shape, cut the holes, set the element
+        size and the subclass's options. The gmsh session stays open.
         """
         try:
             import gmsh

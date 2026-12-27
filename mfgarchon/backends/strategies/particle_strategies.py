@@ -210,7 +210,7 @@ class GPUParticleStrategy(ParticleStrategy):
         overhead_cost = num_kernels * kernel_overhead_us * 1e-6  # Convert to seconds
 
         # Compute cost (GPU is faster per operation than CPU)
-        kde_speedup = 5.0  # GPU KDE is ~5x faster than CPU scipy
+        kde_speedup = 5.0  # Assumed for the GPU over the CPU's scipy
         kde_cost = Nt * N * Nx * 1e-8 / kde_speedup
 
         other_speedup = 2.0  # Other ops get modest GPU speedup
@@ -355,7 +355,7 @@ class HybridParticleStrategy(ParticleStrategy):
             num_kernels = Nt * kernels_per_iteration
             overhead_cost = num_kernels * kernel_overhead_us * 1e-6
 
-            kde_speedup = 5.0  # GPU KDE ~5x faster
+            kde_speedup = 5.0  # Assumed for the GPU over the CPU
             kde_cost = Nt * N * Nx * 1e-8 / kde_speedup
 
             other_speedup = 2.0  # Other ops get modest GPU speedup

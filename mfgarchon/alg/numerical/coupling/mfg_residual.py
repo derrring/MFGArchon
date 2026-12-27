@@ -1,18 +1,10 @@
 """
-MFG System Residual Computation.
+The residual of the coupled HJB-FP system, whose root `NewtonMFGSolver` looks for.
 
-Issue #492 Phase 1: Foundation for Newton family solvers.
-
-Computes the residual F(U, M) of the coupled MFG system:
     F_HJB(U, M) = HJB_solve(M) - U
-    F_FP(U, M) = FP_solve(U) - M
+    F_FP(U, M)  = FP_solve(U) - M
 
-At a fixed point (equilibrium), F(U, M) = 0.
-
-Usage:
-    residual_computer = MFGResidual(problem, hjb_solver, fp_solver)
-    F = residual_computer.compute_residual(U, M)  # Returns flattened residual
-    ||F|| < tol indicates convergence
+F(U, M) = 0 at an equilibrium.
 
 References:
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: Numerical methods
@@ -54,66 +46,21 @@ logger = get_logger(__name__)
 
 class MFGResidual:
     """
-    Computes residuals of the coupled MFG system.
+    The residual F(U, M) = [HJB_solve(M) - U, FP_solve(U) - M] of a problem with a pair of solvers.
 
-    The MFG system at equilibrium satisfies:
-        U = HJB_solve(M)  (value function solves HJB given density)
-        M = FP_solve(U)   (density solves FP given value function)
-
-    The residual measures deviation from this fixed point:
-        F(U, M) = [HJB_solve(M) - U, FP_solve(U) - M]
-
-    Source / nonlocal terms (Issue #1361):
-        ``source_term_hjb``, a bound ``coupling_cost``, ``nonlocal_operator`` and
-        ``source_term_fp`` are composed via the single-source helpers
-        :func:`source_composition.compose_hjb_source` /
-        :func:`source_composition.compose_fp_source` — the *same* copy the Picard
-        ``FixedPointIterator`` consumes (no private second copy; that was the bug
-        class behind #1259 and #1285).
-
-        Design choice (option A): the source is composed from the ``(U, M)``
-        **arguments** of :meth:`compute_hjb_output` / :meth:`compute_fp_output`,
-        not frozen at an outer iterate. The finite-difference Jacobian
-        (``NewtonMFGSolver`` drives ``NewtonSolver`` with an FD Jacobian) then
-        differentiates through the source dependence automatically — no separate
-        analytic Jacobian term is needed. At convergence ``U = U_new`` and
-        ``M = M_new``, so the residual root coincides with the Picard fixed point
-        including the source/nonlocal terms.
-
-        ~~Obstacle handling matches the Picard path exactly: the same
-        ``(1/eps) * max(0, psi)`` from the one ``compose_hjb_source``.~~
-        [CORRECTED 2026-08-21, #2002] There is no obstacle term on either path any more.
-        It resolved as a soft wall -- a cost that is ``alpha``-free and ``u``-free is a
-        POTENTIAL -- so it is ``problem.state_penalty``, composed into the Hamiltonian's
-        ``V`` at problem construction, and both couplers get it by evaluating ``H``
-        rather than by each remembering to consume a source closure. The branch is
-        deleted from ``compose_hjb_source``; ``problem.obstacle`` raises.
-
-        The rest holds and is the point of #1361: source and nonlocal come from one
-        implementation, so the two coupling paths cannot silently diverge on them.
-
-        Two corrections to what this paragraph used to say (#2002):
-
-        - *"Proper handling is the ``PenaltyHJBSolver`` wrapper (#924)"* is withdrawn.
-          That wrapper carries the same stub, and scales it by ``penalty_parameter``
-          (``1e4``) where this path divides by ``eps`` (``1e6``) -- 1e10 apart.
-        - ``v = 0`` understates it. ``max(0, psi)`` contains no ``v``, so it is identical
-          at a node satisfying ``v >= Psi`` and one violating it: a position penalty, not
-          a weakened constraint. It cannot enforce the inequality at any ``eps``.
-
-        Corrected here as well as in ``compose_hjb_source`` because this is a second
-        copy of the same claim -- the fork this module exists to close.
+    The problem's sources are composed as every coupled route composes them (`source_composition`), from the
+    ``(U, M)`` at which the residual is evaluated. A finite-difference Jacobian therefore differentiates through them,
+    and a root of F is a Picard fixed point with the sources included.
 
     Attributes:
-        problem: MFG problem definition
-        hjb_solver: HJB solver instance
-        fp_solver: FP solver instance
-        state: The iterate's owner (`IterationState`, #2997): its layout, m(0), u(T) and packing
-        M_initial: Initial density condition, read from the owner at construction
+        problem: The problem
+        hjb_solver: The HJB solver
+        fp_solver: The FP solver
+        state: The iterate's owner (`IterationState`): its layout, m(0), u(T) and packing
+        M_initial: The initial density, read from the owner when this is built
 
     Example:
         >>> residual_computer = MFGResidual(problem, hjb_solver, fp_solver)
-        >>> U, M = initial_guess(problem)
         >>> F = residual_computer.compute_residual(U, M)
         >>> print(f"Residual norm: {np.linalg.norm(F):.2e}")
     """
@@ -129,17 +76,15 @@ class MFGResidual:
         drift_field: NDArray | Any | None = None,
     ):
         """
-        Initialize MFG residual computer.
-
         Args:
-            problem: MFG problem definition
-            hjb_solver: HJB solver instance
-            fp_solver: FP solver instance
-            volatility: Optional volatility override -- the SDE volatility, not a diffusion (Phase 2.3)
-            volatility_kind: 'field' or 'tensor' for an array override (#2378 part 2a)
-            drift_field: Optional drift override for non-MFG problems
+            problem: The problem
+            hjb_solver: The HJB solver
+            fp_solver: The FP solver
+            volatility: The SDE volatility for both solvers, instead of the problem's
+            volatility_kind: 'field' or 'tensor' for an array override
+            drift_field: The drift for the FP solver, instead of the one that U gives
         """
-        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
+        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base
         self.problem = problem
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver
@@ -149,7 +94,7 @@ class MFGResidual:
         self.volatility_kind = volatility_kind
         self.drift_field = drift_field
 
-        # The iterate's layout, m(0), u(T) and packing, from its one owner (#2997)
+        # The iterate's layout, m(0), u(T) and packing, from its one owner
         self.state = IterationState(
             problem,
             hjb_solver,
@@ -163,47 +108,35 @@ class MFGResidual:
         self.solution_shape = self.state.solution_shape
         self.M_initial: NDArray = self.state.initial_density()
 
-        # Issue #1489 (S1): FP solver's declared drift-input convention (routes drift vs potential).
+        # The FP solver's declared reading of its drift input, a velocity or a potential
         self._fp_drift_convention: DriftConvention | None = None
-        # The solvers' signatures, through the one reader every coupled route builds with, which refuses one it cannot
-        # read (#2209; #3002 class line 5)
+        # The solvers' signatures; one that cannot be read is refused
         self._hjb_sig_params = solver_signature(self.hjb_solver, "HJB")
         self._fp_sig_params = solver_signature(self.fp_solver, "FP")
         self._fp_drift_convention = getattr(self.fp_solver, "_drift_convention", None)
 
-        # Evaluation counter for diagnostics
         self.residual_evaluations = 0
 
     def terminal_at(self, M: NDArray) -> NDArray:
-        """u(T) for the density trajectory ``M``: the owner's terminal value at ``M[-1]`` (#1642, #2997)."""
+        """u(T) for the density trajectory ``M``: the owner's terminal value at ``M[-1]``."""
         return self.state.terminal_at(M[-1])
 
     def compute_hjb_output(self, M: NDArray, U_prev: NDArray) -> NDArray:
         """
-        Compute HJB solver output for given density.
-
-        Issue #1361: composes the problem's HJB source (the fields
-        ``hjb_source_fields`` names) from the ``(M, U_prev)`` arguments via the single-source
-        :func:`source_composition.compose_hjb_source` (shared with Picard) and
-        passes it as ``source_term=`` when the solver accepts it. Composing from
-        the arguments (option A) lets the finite-difference Jacobian differentiate
-        through the source dependence; at convergence this matches the Picard
-        fixed point.
+        The HJB solve at a given density.
 
         Args:
-            M: Current density field (Nt+1, *spatial_shape)
-            U_prev: Previous value function (for Newton linearization)
+            M: The density, shape (Nt+1, *spatial_shape)
+            U_prev: The value function that the problem's source is composed from, and that the solver is handed as its
+                previous iterate
 
         Returns:
-            U_new: Value function from HJB solve
+            The value function, of the same shape
         """
         kwargs: dict[str, Any] = {}
 
         if "show_progress" in self._hjb_sig_params:
             kwargs["show_progress"] = False
-        # Issue #1783: one owner with Picard. This site carried a private copy that
-        # silently dropped the field for a solver taking **kwargs -- three lines above a
-        # branch already raising for exactly that situation with source_term (#1430).
         kwargs.update(
             resolve_volatility_kwarg(
                 self._hjb_sig_params,
@@ -215,10 +148,7 @@ class MFGResidual:
                 "HJB",
             )
         )
-        # Issue #1430: fail loud like the Picard path (Issue #1424) instead of silently
-        # dropping a composed source the solver cannot accept. Compose unconditionally; if
-        # the problem defines a source but this HJB solver's signature lacks source_term,
-        # raise rather than solve the wrong problem. (Picard: base_mfg._build_hjb_kwargs.)
+        # A problem with a source is refused if the solver's signature does not take one.
         hjb_source = compose_hjb_source(self.problem, M, U_prev, reader="MFGResidual")
         kwargs.update(
             resolve_source_kwarg(
@@ -234,27 +164,16 @@ class MFGResidual:
 
     def compute_fp_output(self, U: NDArray, M: NDArray | None = None) -> NDArray:
         """
-        Compute FP solver output for given value function.
-
-        Issue #1233: the drift/potential convention is single-sourced through
-        :func:`resolve_fp_drift_kwargs`, identical to the Picard ``FixedPointIterator``.
-        Previously this method always passed the value function as ``drift_field``,
-        which the v0.18.6 rename redefined as the *velocity* — so the Newton residual
-        was inconsistent with the Picard fixed point and the solvers diverged.
-
-        Issue #1361: composes ``source_term_fp`` from the ``(M, U)`` arguments via
-        the single-source :func:`source_composition.compose_fp_source` (shared with
-        Picard) and passes it as ``source_term=`` when the solver accepts it.
+        The FP solve at a given value function, handed over as the potential or the velocity that the solver declares
+        it reads (`resolve_fp_drift_kwargs`).
 
         Args:
-            U: Current value function (Nt+1, *spatial_shape)
-            M: Current density (Nt+1, *spatial_shape), used both for non-smooth $H$
-                to evaluate the density-dependent velocity and for the time-``t``
-                density slice of ``source_term_fp``. Defaults to the time-broadcast
-                initial density when not supplied.
+            U: The value function, shape (Nt+1, *spatial_shape)
+            M: The density, of the same shape, at which a density-dependent velocity and the problem's FP source are
+                evaluated. None is the initial density at every time
 
         Returns:
-            M_new: Density field from FP solve
+            The density, of the same shape
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "MFGResidual.compute_fp_output")
         params = self._fp_sig_params
@@ -276,8 +195,7 @@ class MFGResidual:
         if M is None:
             M = np.broadcast_to(self.M_initial, self.solution_shape)
 
-        # Issue #1430: fail loud like Picard (Issue #1424) rather than silently dropping a
-        # composed FP source the solver cannot accept.
+        # As for the HJB source: refused if the solver's signature does not take one.
         fp_source = compose_fp_source(self.problem, M, U)
         kwargs.update(resolve_source_kwarg(params, fp_source, type(self.fp_solver).__name__, "solve_fp_system", "FP"))
 
@@ -302,33 +220,24 @@ class MFGResidual:
         return_components: bool = False,
     ) -> NDArray | tuple[NDArray, NDArray, NDArray]:
         """
-        Compute MFG system residual F(U, M).
-
-        The residual is defined as:
-            F_HJB = HJB_solve(M) - U
-            F_FP = FP_solve(U) - M
-            F = [F_HJB, F_FP]  (flattened)
+        F(U, M) as one vector, in the packing of `IterationState.pack`.
 
         Args:
-            U: Value function (Nt+1, *spatial_shape)
-            M: Density field (Nt+1, *spatial_shape)
-            return_components: If True, return (F, F_HJB, F_FP) tuple
+            U: The value function, shape (Nt+1, *spatial_shape)
+            M: The density, of the same shape
+            return_components: True returns ``(F, F_HJB, F_FP)``, the last two of the arguments' shape
 
         Returns:
-            F: Flattened residual vector (2 * total_size,)
-            Or tuple (F, F_HJB, F_FP) if return_components=True
+            F, or the three of them
         """
         self.residual_evaluations += 1
 
-        # Compute solver outputs
         U_new = self.compute_hjb_output(M, U)
         M_new = self.compute_fp_output(U, M)
 
-        # Compute residuals (difference from fixed point)
         F_HJB = U_new - U
         F_FP = M_new - M
 
-        # One vector for the Newton solver, in the state's packing (`IterationState.pack`, #2997)
         F = self.state.pack(F_HJB, F_FP)
 
         if return_components:
@@ -343,15 +252,16 @@ class MFGResidual:
         norm_type: str = "l2",
     ) -> float:
         """
-        Compute norm of MFG residual.
+        A norm of F(U, M).
 
         Args:
-            U: Value function
-            M: Density field
-            norm_type: 'l2', 'linf', or 'relative'
+            U: The value function
+            M: The density
+            norm_type: 'l2', the Euclidean norm of the packed vector; 'linf', its largest entry; 'relative', the first
+                divided by the Euclidean norm of the packed (U, M)
 
         Returns:
-            Residual norm
+            The norm
         """
         F = self.compute_residual(U, M)
 
@@ -375,17 +285,11 @@ class MFGResidual:
 
     def residual_function(self, x: NDArray) -> NDArray:
         """
-        Residual function in form suitable for Newton solver.
-
-        Args:
-            x: Flattened state [U_flat, M_flat]
-
-        Returns:
-            F(x): Flattened residual
+        F of the packed state ``x``, for the Newton solver.
         """
         U, M = self.unpack_state(x)
         return self.compute_residual(U, M)
 
     def reset_evaluation_count(self) -> None:
-        """Reset residual evaluation counter."""
+        """Set ``residual_evaluations`` to 0."""
         self.residual_evaluations = 0
