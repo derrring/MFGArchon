@@ -249,9 +249,7 @@ WALLS = {
 def _problem(hamiltonian, *, d=1, walls="no_flux", centre=0.3, volatility=0.3, n=None):
     n = n or (21 if d == 1 else 11)
     nodes = np.linspace(0.0, 1.0, n)
-    # The distance from c to x, the shorter way round where the axis wraps
-    away = (lambda x, c: (x - c) - np.round(x - c)) if walls == "periodic" else (lambda x, c: x - c)
-    mass = np.trapezoid(0.2 + np.exp(-40 * away(nodes, centre) ** 2), nodes)  # the grid's measure: the 1-D mass is 1
+    mass = np.trapezoid(0.2 + np.exp(-40 * (nodes - centre) ** 2), nodes)  # the grid's measure, so the 1-D mass is 1
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * d,
         Nx_points=[n] * d,
@@ -262,8 +260,8 @@ def _problem(hamiltonian, *, d=1, walls="no_flux", centre=0.3, volatility=0.3, n
         model=Model(hamiltonian=hamiltonian, volatility=volatility),
         domain=grid,
         conditions=Conditions(
-            m_initial=lambda x: (0.2 + np.exp(-40 * away(x[0], centre) ** 2)) / mass,
-            u_terminal=lambda x: 2.0 * sum(away(x[i], 0.8) ** 2 for i in range(d)),
+            m_initial=lambda x: (0.2 + np.exp(-40 * (x[0] - centre) ** 2)) / mass,
+            u_terminal=lambda x: 2.0 * sum((x[i] - 0.8) ** 2 for i in range(d)),
             T=0.5,
         ),
         Nt=10,

@@ -259,44 +259,6 @@ def test_the_builder_checks_u_against_the_grid_before_reading_the_layout():
         compute_fp_velocity_field(_Problem(grid, grid.get_boundary_conditions()), U, U, _QUADRATIC)
 
 
-def test_data_with_two_values_at_a_repeated_node_are_refused():
-    """#2906: x[0] and x[-1] of a periodic axis are one point, and data that differ there were solved in silence.
-    Refused at the build; through the value function; and where only the FP step reads them, by name. Rounding is no
-    second value: not on a box so long that every entry of the Laplacian is small, nor in data that are zero up to it."""
-
-    def solve(length=1.0, m_initial=None, u_terminal=None, potential=None, rtol=None, **sources):
-        problem = MFGProblem(
-            model=Model(
-                hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0), potential=potential),
-                volatility=0.3 * length,
-            ),
-            domain=TensorProductGrid(bounds=[(0.0, length)], Nx_points=[21], periodic_dims=(0,)),
-            conditions=Conditions(
-                m_initial=m_initial or (lambda x: (1.0 + 0.0 * x[0]) / length),
-                u_terminal=u_terminal or (lambda x: np.sin(2 * np.pi * x[0] / length)),
-                T=0.5,
-            ),
-            Nt=10,
-            **sources,
-        )
-        pair = {"hjb_solver": HJBFDMSolver(problem, newton_tolerance=rtol), "fp_solver": FPFDMSolver(problem)}
-        return problem.solve(**pair, max_iterations=50, tolerance=rtol or 1e-6, verbose=False)
-
-    with pytest.raises(ValueError, match="m_initial"):
-        solve(m_initial=lambda x: 1.0 + 0.5 * x[0])
-    with pytest.raises(ValueError, match="value function"):
-        solve(potential=lambda t, x: x[0])
-    with pytest.raises(ValueError, match="source_term_fp"):
-        solve(source_term_fp=lambda t, x: 0.1 * (x[0] - 0.5))
-    assert solve(length=1e7, rtol=1e-3).converged
-
-    def zero(x):
-        return np.sin(2 * np.pi * x[0] - 1.6) ** 2 + np.cos(2 * np.pi * x[0] - 1.6) ** 2 - 1.0
-
-    assert zero((0.0,)) != zero((1.0,))
-    assert solve(u_terminal=zero, source_term_fp=lambda t, x: zero(x)).converged
-
-
 def test_an_array_whose_spacing_fits_neither_layout_is_refused():
     """12 nodes at h = 0.1 on a period of 1.0 give L/h = 10, neither 11 (the last node the first's twin) nor 12: an array
     that still holds its ghost nodes, say. The layout owner refuses it (`periodic_layout`), asked through

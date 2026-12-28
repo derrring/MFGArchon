@@ -389,7 +389,6 @@ EXCLUDED = {
                 "weighted accumulation",
             ),
         ),
-        "solve_fp_nd_full_system": (INPUT, ("max-abs",)),
         "solve_timestep_explicit_with_drift": (STEP, ("weighted accumulation",)),
         "solve_timestep_tensor_explicit": (STEP, ("weighted accumulation",)),
     },
@@ -854,7 +853,6 @@ EXCLUDED = {
     },
     "mfgarchon/geometry/grids/tensor_grid.py": {
         "TensorProductGrid.get_outward_normal": (GEOMETRY, ("norm",)),
-        "refuse_two_values_at_a_repeated_node": (INPUT, ("max-abs",)),
     },
     "mfgarchon/geometry/implicit/hyperrectangle.py": {
         "Hyperrectangle.get_boundary_normal": (GEOMETRY, ("norm",)),

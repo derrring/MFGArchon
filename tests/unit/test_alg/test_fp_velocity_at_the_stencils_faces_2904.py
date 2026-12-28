@@ -122,9 +122,7 @@ def test_the_velocity_route_carries_the_value_route_drift(dimension, walls, n, f
     hamiltonian = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0))
     sizes = list(n) if isinstance(n, tuple) else [n] * dimension
     x = np.meshgrid(*[np.linspace(0.0, 1.0, size) for size in sizes], indexing="ij")
-    # sin(pi x)^2 for x on a torus: one value at the two ends of an axis
-    rises = [np.sin(np.pi * axis) ** 2 for axis in x] if walls == "periodic" else x
-    volatility = 0.2 + 0.1 * sum(rises) if field else 0.3
+    volatility = 0.2 + 0.1 * sum(x) if field else 0.3
     kind = {"volatility_kind": "field"} if field else {}
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,

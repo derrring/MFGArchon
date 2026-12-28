@@ -40,7 +40,7 @@ def _problem(bc) -> MFGProblem:
     comps = MFGComponents(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
         m_initial=lambda x: np.ones_like(np.asarray(x[0], dtype=float)),
-        u_terminal=lambda x: np.cos((2 if bc is None else 1) * np.pi * np.asarray(x[0], dtype=float)),
+        u_terminal=lambda x: np.cos(np.pi * np.asarray(x[0], dtype=float)),
     )
     walls = {"periodic_dims": (0,)} if bc is None else {"boundary_conditions": bc}  # None: a periodic axis (#3125)
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[NX], **walls)

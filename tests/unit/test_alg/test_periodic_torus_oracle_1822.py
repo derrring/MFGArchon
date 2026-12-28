@@ -76,8 +76,7 @@ def _problem(nx, sigma, k=1.0):
 def _diffuse(name, nx, sigma=SIGMA, k=1.0, scheme=None):
     """Zero drift: the optimal control vanishes and FP reduces to the heat equation."""
     kwargs = {"advection_scheme": scheme} if scheme else {}
-    # A k that is no integer has two values at the seam: only the solver is handed it, since a problem refuses it.
-    solver = SOLVERS[name](_problem(nx, sigma, k if float(k).is_integer() else 1.0), **kwargs)
+    solver = SOLVERS[name](_problem(nx, sigma, k), **kwargs)
     x = np.linspace(0.0, 1.0, nx)
     return np.asarray(solver.solve_fp_system(_datum(x, k), np.zeros((NT + 1, nx)))), x
 

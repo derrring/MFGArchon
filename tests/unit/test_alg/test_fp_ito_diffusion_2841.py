@@ -290,17 +290,17 @@ def test_a_dirichlet_wall_holds_its_value_under_a_field_volatility():
 )
 def test_a_periodic_grid_reads_its_seam_at_the_first_copy(path: str, dim: int):
     """On an endpoint-inclusive periodic grid the last node is the first, so it has one coefficient, every component of
-    A included. With a sigma that differs at its two copies, by 1e-7 since FP-FDM refuses more (#2906), and for the
-    tensor by 0.2 with an off-diagonal that differs too, each step equals bit for bit the step on sigma with its first copy written into the last, as the implicit
+    A included. With a sigma that differs at its two copies (0.3 + 0.2x), and for the tensor an off-diagonal that does
+    too, each step equals bit for bit the step on sigma with its first copy written into the last, as the implicit
     step's constraint rows read it (#1822); and it conserves mass and keeps the copies equal."""
     n, nt, dt = (9, 10, 0.002) if path == "tensor" else ((9, 10, 0.05) if dim == 2 else (21, 10, 0.05))
     bc = None  # the grid declares every axis periodic (#3125)
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, periodic_dims=tuple(range(dim)))
     x = _nodes(grid)
     m0 = 1 + 0.5 * np.cos(2 * np.pi * x[0]) + (0.3 * np.cos(2 * np.pi * x[1]) if dim == 2 else 0.0)
-    sigma = 0.3 + 0.1 * np.sin(np.pi * x[0]) ** 2 + 1e-7 * x[0]
+    sigma = 0.3 + 0.2 * x[0]
     if path == "tensor":
-        volatility, kind = _tensor(0.3 + 0.2 * x[0], 0.25 + 0.1 * x[1], 0.05 * (1 + x[0] + x[1])), "tensor"
+        volatility, kind = _tensor(sigma, 0.25 + 0.1 * x[1], 0.05 * (1 + x[0] + x[1])), "tensor"
     else:
         volatility, kind = sigma, "field"
 

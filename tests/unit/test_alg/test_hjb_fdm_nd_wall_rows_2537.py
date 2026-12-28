@@ -103,11 +103,6 @@ def _terminal(X, Y):
     return np.cos(np.pi * X) + 0.5 * np.sin(np.pi * Y) + 0.2 * X * Y
 
 
-def _wrapped(X, Y):
-    """``_terminal`` for the torus: one value at the two ends of each axis, and still not symmetric about a midline."""
-    return np.cos(2 * np.pi * X - 0.4) + 0.5 * np.sin(2 * np.pi * Y - 0.9)
-
-
 def _solver(bc, n: int = N, solver_type: str = "newton") -> tuple[HJBFDMSolver, np.ndarray, np.ndarray]:
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=bc, periodic_dims=(0, 1) if bc is None else None
@@ -157,7 +152,7 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
     Dirichlet and Neumann arms failed here; no-flux and periodic, which had no overwrite, are the
     controls that the comparison itself holds.
     """
-    U, steps = _solve(ARMS[arm](), terminal=_wrapped if arm == "periodic" else _terminal)
+    U, steps = _solve(ARMS[arm]())
     assert len(steps) == NT
     for k, (root, info) in enumerate(steps):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"

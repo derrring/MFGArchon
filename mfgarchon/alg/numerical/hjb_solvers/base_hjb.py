@@ -1013,9 +1013,8 @@ def _extract_bands(Nx: int, apply, label: str):
         """
         sub, diag, sup = np.zeros(Nx), np.zeros(Nx), np.zeros(Nx)
         extras: list[tuple[int, int, float]] = []
-        # Relative to the operator's largest entry: at a large spacing every entry of a Laplacian is small.
-        tol = 1e-9 * max(float(np.abs(col).max()) for col in columns.values())
         for j, col in columns.items():
+            tol = 1e-9 * max(float(np.abs(col).max()), 1.0)
             diag[j] = col[j]
             if j >= 1:
                 sup[j - 1] = col[j - 1]

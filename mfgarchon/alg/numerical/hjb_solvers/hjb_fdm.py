@@ -17,7 +17,6 @@ from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_
 from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.grids.tensor_grid import VALUE_ROUNDING, refuse_two_values_at_a_repeated_node
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator, require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import (
@@ -411,10 +410,6 @@ class HJBFDMSolver(BaseHJBSolver):
             volatility_kind: 'field' or 'tensor' for an array override
             source_term: S(t, x), one value per point
             cross_density: The populations' densities stacked, in 1-D only
-
-        Raises:
-            ValueError: On a periodic axis whose last node repeats node 0, the value function has two values there, so
-                the density or an input read at x does.
         """
         # The terminal value is refused here if it is not finite, before any work. Every other array is judged by the
         # step that reads it.
@@ -495,8 +490,10 @@ class HJBFDMSolver(BaseHJBSolver):
                 constraint=self.constraint,
                 jacobian=self._jacobian,
             )
+
+            return U_solution
         else:
-            U_solution = self._solve_hjb_nd(
+            return self._solve_hjb_nd(
                 M_density,
                 U_terminal,
                 U_coupling_prev,
@@ -506,31 +503,6 @@ class HJBFDMSolver(BaseHJBSolver):
                 source_term=source_term,
                 show_progress=show_progress,
             )
-        # The equation at the two copies of a periodic axis's repeated node differs only by what is read at x.
-        where, times = f"{type(self).__name__}.solve_hjb_system", self.problem.tSpace
-        try:
-            refuse_two_values_at_a_repeated_node(
-                U_solution,
-                self.problem.geometry,
-                name=f"{where}: the value function",
-                times=times,
-                rounding=VALUE_ROUNDING,
-                remedy="U_terminal, or an input the equation reads at x, takes two values there: the Hamiltonian, its "
-                "potential, the state_penalty, the coupling cost, source_term_hjb, the volatility, the constraint or, "
-                "in nD, the starting guess. Write it as a function of x modulo the period.",
-            )
-        except ValueError:
-            # The density is no input of the caller's: where it is the one that differs, it is the cause to name.
-            refuse_two_values_at_a_repeated_node(
-                M_density,
-                self.problem.geometry,
-                name=f"{where}: M_density",
-                times=times,
-                remedy="The FP solver returned it so: FPParticleSolver's does not close on a periodic axis (#2804), and "
-                "another's need not where source_term_fp takes two values there.",
-            )
-            raise
-        return U_solution
 
     def _solve_hjb_nd(
         self,

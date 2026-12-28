@@ -288,16 +288,14 @@ def _problem(hamiltonian=None, model_kw=None, dimension=1, bc=None, u_terminal=N
         **_grid_kw(bc if bc is not None else bnd.no_flux_bc(dimension=dimension), dimension),
     )
     # m_initial 1 + x/2 keeps m >= 1 at the start, which the coupling row needs; its mass 1.25 is intended, so the
-    # library's warning that it does not rescale it is silenced as the library says to. On a torus x/2 is sin(pi x)^2 / 2,
-    # which holds one value at the two ends.
-    rises = (lambda a: np.sin(np.pi * a) ** 2) if isinstance(bc, str) and bc == "torus" else (lambda a: a)
+    # library's warning that it does not rescale it is silenced as the library says to.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
         return MFGProblem(
             model=Model(hamiltonian=hamiltonian, **({"volatility": 0.2} | (model_kw or {}))),
             domain=grid,
             conditions=Conditions(
-                m_initial=m_initial or (lambda x: 1.0 + 0.5 * rises(np.asarray(x[0], dtype=float))),
+                m_initial=m_initial or (lambda x: 1.0 + 0.5 * np.asarray(x[0], dtype=float)),
                 u_terminal=u_terminal or (lambda x: np.sin(np.pi * np.asarray(x[0], dtype=float))),
                 T=0.5,
             ),
@@ -2051,7 +2049,7 @@ def test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_read
         Nt=1,
     )
     axes = np.meshgrid(*[np.linspace(0.0, 1.0, n) for n in shape], indexing="ij")
-    sigma = 0.2 + 0.1 * np.sin(np.pi * axes[0]) ** 2 + (0.05 * np.sin(np.pi * axes[1]) ** 2 if dim == 2 else 0.0)
+    sigma = 0.2 + 0.1 * axes[0] + (0.05 * axes[1] if dim == 2 else 0.0)
     handed = (
         {"potential_field": np.zeros((2, *shape))}
         if arm == "implicit"
@@ -2080,7 +2078,7 @@ def test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_read
     moved = set()
     for j in range(sigma.size):
         perturbed = sigma.copy()
-        perturbed.flat[j] *= 1.0 + 1e-7  # a larger step at one copy of a repeated node is refused (#2906)
+        perturbed.flat[j] *= 1.5
         if not np.array_equal(matrix(perturbed), base):
             moved.add(j)
     assert read_set == moved, (sorted(read_set - moved), sorted(moved - read_set))

@@ -572,4 +572,7 @@ def test_a_family_method_that_freezes_an_argument_by_keyword_is_refused(wrap):
 
     with pytest.raises(TypeError, match=r"__call__.*freezes m\b"):
         type("H", (SeparableHamiltonian,), {"__call__": wrap(congested, m=0.0, scale=1.0)})
+    held_by_a_mixin = type("Mixin", (), {"__call__": wrap(congested, m=0.0, scale=1.0)})
+    with pytest.raises(TypeError, match=r"__call__.*freezes m\b"):
+        type("H", (held_by_a_mixin, SeparableHamiltonian), {})
     type("H", (SeparableHamiltonian,), {"__call__": functools.partialmethod(congested, scale=1.0)})

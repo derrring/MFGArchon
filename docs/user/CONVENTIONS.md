@@ -846,9 +846,9 @@ are out of order is refused when the class is created. A `dm` on a `LagrangianBa
 class defines none.
 
 A method that is a `functools.partial` freezing `t`, `x`, `p`, `alpha` or `m` by keyword is refused there too, a
-`partialmethod` included: a solve passes each of them, which would override the frozen value. Write a `def` that takes the
-argument and computes with the value you mean. A partial called inside a function of your own is not seen, and needs no
-check: that function decides what it passes.
+`partialmethod` and one inherited from a class of your own included: a solve passes each of them, which would override the
+frozen value. Write a `def` that takes the argument and computes with the value you mean. A partial called inside a function
+of your own is not seen, and needs no check: that function decides what it passes.
 
 *Not yet met (#2429):* the per-point adapters `problem.H` and `problem.dH_dm` do not take the time first and default it to 0,
 and `LagrangianBase.proximal(tau, z, *, t=0.0, x=None, m=None)` puts its step arguments first.
@@ -947,11 +947,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
-- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. Data with
-  two values there are refused, not averaged. `u_terminal` and `m_initial` are checked when the problem is built. In a
-  solve, HJB-FDM refuses a value function with two values there, which the density or any input read at $x$ can cause, and
-  FP-FDM refuses such a source or volatility. Write the input as a function of $x$ modulo the period. The other solvers do
-  not check.
+- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

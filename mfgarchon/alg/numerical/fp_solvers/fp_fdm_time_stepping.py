@@ -38,7 +38,7 @@ from mfgarchon.geometry.boundary.applicator_base import (
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
 from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror, shared_at_repeated_endpoints
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
-from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans, refuse_two_values_at_a_repeated_node
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, evaluate_solver_source, point_tuple
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise, mass_fabricated_by_clip
@@ -1180,20 +1180,6 @@ def solve_fp_nd_full_system(
             reads["source_term"] = np.ravel(
                 evaluate_solver_source(source_term, t=(k + 1) * dt, x=x_grid, dimension=grid.dimension)
             )
-        # The step keeps one row of a node that a periodic axis repeats, so it would read one of two values there. The
-        # source is added to m/dt, so what is rounding beside that is rounding in it.
-        added_to = 1e-12 * float(np.abs(M_current).max()) / dt
-        for name, t, rounding in (("volatility", k * dt, 0.0), ("source_term", (k + 1) * dt, added_to)):
-            if np.size(reads.get(name)) == M_current.size and not (name == "volatility" and is_per_axis):
-                refuse_two_values_at_a_repeated_node(
-                    np.reshape(reads[name], (1, *shape)),
-                    grid,
-                    name=f"FPFDMSolver.solve_fp_system: {name}"
-                    + (" (source_term_fp)" if name == "source_term" else ""),
-                    times=(t,),
-                    rounding=rounding,
-                    remedy="Write it as a function of x modulo the period.",
-                )
 
         def step(
             read: dict[str, Any],

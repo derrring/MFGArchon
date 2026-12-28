@@ -694,8 +694,7 @@ def _frozen_arguments(member: object) -> list[str]:
     """The ranked arguments that ``member``, a family method, froze by keyword in a ``functools.partial`` or a
     ``partialmethod``. The library passes each of them by keyword, so the frozen value would never be read.
 
-    A partial is found under a ``functools.wraps`` wrapper, and in another callable by its signature, which shows a
-    frozen argument as keyword-only with a default. A ``def`` with such a default of its own froze nothing.
+    A partial is found under a ``functools.wraps`` wrapper too.
     """
     fn: Any = member.__func__ if isinstance(member, (staticmethod, classmethod)) else member
     if isinstance(fn, functools.partialmethod):
@@ -703,15 +702,7 @@ def _frozen_arguments(member: object) -> list[str]:
     if not callable(fn):
         return []
     fn = inspect.unwrap(fn, stop=lambda level: isinstance(level, functools.partial))
-    if inspect.isfunction(fn):
-        return []
-    frozen = set(frozen_by_keyword(fn, _ARGUMENT_RANK))
-    try:
-        shown = list(inspect.signature(fn).parameters.values())
-    except (TypeError, ValueError):
-        shown = []
-    frozen.update(p.name for p in shown if p.kind is p.KEYWORD_ONLY and p.default is not p.empty)
-    return sorted(frozen.intersection(_ARGUMENT_RANK), key=_ARGUMENT_RANK.__getitem__)
+    return sorted(frozen_by_keyword(fn, _ARGUMENT_RANK), key=_ARGUMENT_RANK.__getitem__)
 
 
 def _out_of_ruling8_order(names: Iterable[str]) -> bool:
@@ -853,18 +844,19 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
 
         Checked: a method the subclass defines, under a public name or as ``__call__``, that a class of the library
         among its bases defines too. So a method the library adds is covered without an edit here. Not checked: a
-        subclass's own helpers. A checked method that declares ``cross_density`` is refused as well, and so is one that
-        is a ``functools.partial`` freezing one of those arguments by keyword. Not seen: a partial that a function in
-        the class calls, and a method put on the class once it exists.
+        subclass's own helpers. A checked method that declares ``cross_density`` is refused as well.
+
+        Refused too: such a method, the subclass's or one it inherits from a class outside the library, that is a
+        ``functools.partial`` freezing one of those arguments by keyword. Not seen: a partial that a function or an
+        object in the class calls, and a method put on the class once it exists.
         """
         super().__init_subclass__(**kwargs)
-        api = {
-            name
+        library = [
+            base
             for base in cls.__mro__[1:]
             if isinstance(base, type) and issubclass(base, MFGOperatorBase) and base.__module__.startswith("mfgarchon.")
-            for name in vars(base)
-            if name == "__call__" or not name.startswith("_")
-        }
+        ]
+        api = {name for base in library for name in vars(base) if name == "__call__" or not name.startswith("_")}
         for name, member in cls.__dict__.items():
             if name not in api:
                 continue
@@ -883,7 +875,9 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
                     f"Lagrangian, with any further parameters after them: reorder the parameters, and call the "
                     f"method by keyword."
                 )
-            frozen = ", ".join(_frozen_arguments(member))
+        for name in sorted(api):
+            holder = next(base for base in cls.__mro__ if name in vars(base))
+            frozen = "" if holder in library else ", ".join(_frozen_arguments(vars(holder)[name]))
             if frozen:
                 raise TypeError(
                     f"{cls.__qualname__}.{name} is a functools.partial that freezes {frozen}. A solve passes {frozen} "
