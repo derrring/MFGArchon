@@ -36,9 +36,9 @@
     `NotImplementedError`: each accepted a warm start and never read it (the user's ruling of 2026-11-25).
   - `NewtonMFGSolver` judges each warm-up sweep's change, FixedPoint's sweep, through the one measure, as the Newton
     phase judges the residual it solves. The first warm-up sweep whose change meets the criteria ends the solve there
-    with the pair that sweep judged: converged, unless its HJB steps failed (#1878). `main` ran every warm-up sweep,
-    then judged the residual at their output and went on into Newton steps when that failed. So the count and the
-    iterate change whenever a warm-up sweep's change meets the criteria.
+    with the pair that sweep judged: converged, unless a step of its HJB or FP solve failed (#1878). `main` ran every
+    warm-up sweep, then judged the residual at their output and went on into Newton steps when that failed. So the count
+    and the iterate change whenever a warm-up sweep's change meets the criteria.
   - `GraphMFGSolver`, `RegimeSwitchingIterator` and `MultiPopulationIterator` refuse a `PointCloudGeometry`, on which
     each solved at `main`, as the other four routes do: the iterate's owner takes a tensor grid, or an unstructured mesh
     where the route allows one (the user's ruling of 2026-11-25).

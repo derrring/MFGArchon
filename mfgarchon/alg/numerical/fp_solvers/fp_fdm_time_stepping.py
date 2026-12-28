@@ -796,6 +796,7 @@ def _warn_where_the_flux_falls(
     )
 
 
+@np.errstate(over="ignore", invalid="ignore")  # sigma can be infinite at a node that no row of the step reads
 def _at_its_own_density(
     linear_step: Callable[[np.ndarray, np.ndarray], np.ndarray],
     laplacian: sparse.csr_matrix,
@@ -1529,6 +1530,7 @@ def solve_fp_nd_full_system(
             )
 
         if solves_for_its_density and not warned:
+            # The density at the step's end, which with a callable drift is not the one its diffusion half read.
             read_at = np.maximum(M_next, 0.0)
             d = diffusion_at(read_at)
             slope = np.where(diffusion_at.read, diffusion_at.slope_of_the_flux(read_at, d), d)
@@ -1881,7 +1883,8 @@ def solve_timestep_full_nd(
     outflow : dict[str, float] | None
         When given, each DIRICHLET segment's name gains the mass that left through it over this step, negative where
         mass came in: read off the no-flux row the capped exit uses, at every Dirichlet node. Internal, as on
-        `solve_fp_nd_full_system`.
+        `solve_fp_nd_full_system`. A volatility that reads the density is taken as the step's last solve took it, which
+        at a node that no row of the step reads, a corner between two such segments, can be a pass old.
     judge : bool
         False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
         checks of whether its solution is admissible do not run.
