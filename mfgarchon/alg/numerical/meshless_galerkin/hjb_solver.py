@@ -75,7 +75,7 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
         streamline_diffusion_scale: float = 0.0,
     ) -> None:
         disc = discretization_from_cloud(collocation_points, delta, degree, n_gauss, backend, domain=domain)
-        super().__init__(problem, disc)
+        super().__init__(problem, disc, use_newton=use_newton)
         refuse_what_nitsche_cannot_place(self._bc, self._disc.dim, problem.geometry)
         self.hjb_method_name = "MeshlessGalerkin"
         self._n_gauss = n_gauss
@@ -87,10 +87,9 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
         # streamline diffusion. The inner Newton's budget and tolerance come from solve_hjb_system's arguments.
         # streamline_diffusion_scale is the SUPG strength c: 0 = off, 1 = canonical SUPG, > 1 smears the density, < 1
         # stabilises less.
-        self._use_newton_default = use_newton
         self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinHJBSolver")
         # The SD block S is added to the HJB only on its Newton path, so a positive scale under Picard is refused.
-        refuse_a_scale_the_inner_solver_drops(self._sd_scale, self._use_newton_default)
+        refuse_a_scale_the_inner_solver_drops(self._sd_scale, use_newton)
 
     def _stabilization_terms(self, u: NDArray, D: float):
         """Streamline-diffusion block ``S`` for the HJB Newton path (added to residual and Jacobian of

@@ -205,7 +205,7 @@ class TestRobinSolveLoopWiring:
             coupling=lambda m: 0.0,
         )
         problem = _robin_problem_1d(ne, sigma, g_left, g_right, hamiltonian=ham)
-        solver = HJBFEMSolver(problem, order=1)
+        solver = HJBFEMSolver(problem, order=1, use_newton=False)
         N = solver.n_dof
         x = solver._disc.dof_coordinates[:, 0]
         A_robin, rhs_robin = solver._robin_operator_terms(D)

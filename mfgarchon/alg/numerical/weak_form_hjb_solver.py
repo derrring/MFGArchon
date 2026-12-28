@@ -9,9 +9,9 @@ discretization and the boundary-condition strategy (the BC hooks).
 
 Time discretization: implicit Euler (backward), its time derivative on the discretization's ``time_mass``, as the FP
 solver's. Two nonlinearity modes:
-- Picard (default): ``H`` evaluated at the previous iterate's gradient.
 - Newton (``use_newton=True``): full/semismooth Newton per timestep with the
   Hamiltonian Jacobian ``H.dp()`` (Clarke element for nondifferentiable ``H``).
+- Picard (``use_newton=False``): ``H`` evaluated at the previous iterate's gradient.
 """
 
 from __future__ import annotations
@@ -61,12 +61,10 @@ class WeakFormHJBSolver(BaseHJBSolver):
     boundary nodes for point clouds).
     """
 
-    # The inner solver when solve_hjb_system is not told: Picard. MeshlessGalerkinHJBSolver sets its own from its
-    # constructor.
-    _use_newton_default: bool = False
-
-    def __init__(self, problem: MFGProblem, discretization: WeakFormDiscretization) -> None:
+    def __init__(self, problem: MFGProblem, discretization: WeakFormDiscretization, *, use_newton: bool) -> None:
         super().__init__(problem)
+        # The inner solver when solve_hjb_system is not told.
+        self._use_newton_default = use_newton
         # A weak-form solver binds a coupling cost against its own discretization or refuses it. On a grid problem the
         # energies are the problem's, bound on its grid nodes and measure, and the coupled route would read them at the
         # dofs by index, a coefficient as a point value. Off a grid the problem binds no coupling cost, and this solver
@@ -407,7 +405,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 f"{type(self).__name__}.solve() runs the Picard branch, which evaluates H at the gradient of a "
                 "coupling iterate, and a standalone solve has none: it would linearize at the terminal condition, "
                 "which nobody chose (#2642). Call solve_hjb_system(M_density, U_terminal, U_coupling_prev) with the "
-                "iterate you mean, or solve_hjb_system(..., use_newton=True) -- or build a meshless solver with "
+                "iterate you mean, or solve_hjb_system(..., use_newton=True) -- or build the solver with "
                 "use_newton=True -- since the Newton inner solver does not read it."
             )
         return super().solve()
@@ -437,8 +435,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         A keyword this signature does not name raises.
 
-        ``use_newton=None`` takes the solver's default, ``_use_newton_default``: Picard here, and the
-        constructor's ``use_newton`` on the meshless-Galerkin solver.
+        ``use_newton=None`` takes the constructor's ``use_newton``.
 
         ``newton_tolerance`` is the Newton stop's relative tolerance, the rtol of `base_hjb.hjb_step_threshold`, as on
         FDM and GFDM; None takes its default. ``max_newton_iterations`` is a step's budget of corrections. With

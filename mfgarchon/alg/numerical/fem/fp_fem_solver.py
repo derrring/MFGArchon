@@ -42,7 +42,7 @@ class FPFEMSolver(WeakFormFPSolver):
     diffusion stiffness already does (``sum_i K[i,j] = integral(grad(sum_i phi_i) . grad phi_j)
     = 0`` since ``sum_i phi_i = 1``), and the advection block is assembled as ``-C^T`` (see
     :meth:`_build_advection`) so its column sums vanish too. Forward time stepping is inherited
-    from ``WeakFormFPSolver``.
+    from ``WeakFormFPSolver``, with its correction of a P1 step that goes negative.
 
     Example:
         >>> from mfgarchon.alg.numerical.fem import FPFEMSolver
@@ -52,9 +52,10 @@ class FPFEMSolver(WeakFormFPSolver):
 
     _scheme_family = SchemeFamily.FEM
     _negative_density_note = (
-        "FP-FEM's Galerkin step can go negative at a high cell Peclet number |v|h/(2D), and on rough data or a coarse mesh "
-        "at a lower one; a negative source, load, boundary value or initial density can do it too. What has cleared one: "
-        "a finer mesh, given diffusion; P1 on a simplex mesh; P1 on skfem's MeshTri.init_tensor or MeshTet.init_tensor."
+        "A negative source, load, boundary value or initial density can do it on any element, and so can a Robin wall with "
+        "alpha/beta < 0 at a large time step. Without them, solve_fp_system on a P1 simplex mesh keeps the density at or "
+        "above 0. A step on P2 or Q1, or of adjoint_mode='jacobian_transpose', can go negative at a high cell Peclet "
+        "number |v|h/(2D), and on rough data or a coarse mesh at a lower one."
     )
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,

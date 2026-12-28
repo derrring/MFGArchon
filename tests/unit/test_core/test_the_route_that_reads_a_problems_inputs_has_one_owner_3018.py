@@ -2322,8 +2322,9 @@ def _hjb_fem(problem):
     x = _nodes(problem)
     terminal = (x - 0.7) ** 2
     return _fem_pair(problem)[0].solve_hjb_system(
-        M_density=np.ones((NT + 1, x.size)), U_terminal=terminal, U_coupling_prev=np.tile(terminal, (NT + 1, 1))
-    )
+        M_density=np.ones((NT + 1, x.size)), U_terminal=terminal, U_coupling_prev=np.tile(terminal, (NT + 1, 1)),
+        use_newton=False,
+    )  # fmt: skip
 
 
 def _fp_fem(problem):

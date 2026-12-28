@@ -38,7 +38,7 @@ T, SIGMA, G = 0.5, 0.4, 0.7
 
 
 def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
-    """HJB-FEM P1 on [0, 1], u = g at both ends, u(T) = 0, H = |p|^2 / 2, sigma = 0.4, T = 0.5: the issue's problem.
+    """HJB-FEM P1 with the Picard step on [0, 1], u = g at both ends, u(T) = 0, H = |p|^2 / 2, sigma = 0.4, T = 0.5: the issue's problem.
     m_initial has mass 1; the HJB reads the density it is passed, not this."""
     mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=n)
     mesh.generate_mesh()
@@ -47,7 +47,8 @@ def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=SIGMA
     )
     conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T)
-    solver = HJBFEMSolver(MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=nt), order=1)
+    problem = MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=nt)
+    solver = HJBFEMSolver(problem, order=1, use_newton=False)
     return solver, solver._disc.dof_coordinates[:, 0]
 
 
@@ -58,7 +59,7 @@ def _heat(x: np.ndarray, g: float = G) -> np.ndarray:
 
 
 def test_the_standalone_picard_call_is_refused_by_name():
-    """The issue's call: U_coupling_prev omitted on the default (Picard) branch."""
+    """The issue's call: U_coupling_prev omitted on the Picard branch."""
     solver, x = _fem(32, 80)
     with pytest.raises(ValueError, match=r"^U_coupling_prev is required on the Picard branch"):
         solver.solve_hjb_system(M_density=np.ones((81, x.size)), U_terminal=np.zeros(x.size))

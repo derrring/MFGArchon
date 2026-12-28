@@ -490,7 +490,7 @@ def test_fem_passes_each_dof_as_x_of_shape_d():
     )
     model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.4)
     conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=0.5)
-    solver = HJBFEMSolver(MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=4))
+    solver = HJBFEMSolver(MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=4), use_newton=False)
     x = solver._disc.dof_coordinates[:, 0]
     U = np.asarray(
         solver.solve_hjb_system(

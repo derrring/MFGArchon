@@ -640,25 +640,27 @@ def test_centered_fdm_is_refused_where_the_first_negative_is_off_the_flux_face()
 
 
 def test_fem_is_refused_where_the_first_negative_is_off_the_flux_face():
-    """P1, 10 cells, v 2, sigma 0.12, dt 0.1: the first DOF to go negative as q grows is x_min's, at q* = 1.0991, and the
-    FLUX DOF's is 1.2098 (`p_b3_pick_rows.py`, re-found on the lumped P1 step of #2845); at q = 1.15 the step is refused
-    at x_min's DOF alone."""
+    """P2, whose step stays the Galerkin one, 10 cells, v 2, sigma 0.12, dt 0.1: the first DOF that the flux takes negative
+    as q grows is x_min's, at q* = 1.1526, and the FLUX DOF's is 1.1723; at q = 1.165 the step is refused at x_min's DOF
+    alone."""
     mesh = _mesh(1, 10)
-    solver = FPFEMSolver(_problem(mesh, nt=2, t_end=0.2, sigma=0.12), boundary_conditions=_segments(1, {"x_max": 1.15}))
+    solver = FPFEMSolver(
+        _problem(mesh, nt=2, t_end=0.2, sigma=0.12), order=2, boundary_conditions=_segments(1, {"x_max": 1.165})
+    )
     x = solver._disc.dof_coordinates[:, 0]
     first = int(np.argmin(x))
     u = np.broadcast_to(-2.0 * x, (3, x.size)).copy()
     m_init = np.exp(-((x - 0.66) ** 2) / 0.08) + 1.5e-3
     with pytest.raises(ValueError, match=rf"at 1 DOF\(s\) in the step to t=0\.1, the most at DOF {first} ") as caught:
         solver.solve_fp_system(M_initial=m_init, potential_field=u)
-    # the step without the flux is past the gate (s0 = 0.45): lowering q below q* leaves the step as FP-FEM's own, as the
+    # the step without the flux is past the gate: lowering q below q* leaves the step as FP-FEM's own, as the
     # message says, and the solve runs with its negatives kept (review 3 of #2840, #2845)
     assert (
         "A q on this step with which the flux takes no DOF negative past the threshold leaves the step as FP-FEM's own"
         in str(caught.value)
     )
     lowered = FPFEMSolver(
-        _problem(mesh, nt=2, t_end=0.2, sigma=0.12), boundary_conditions=_segments(1, {"x_max": 0.85})
+        _problem(mesh, nt=2, t_end=0.2, sigma=0.12), order=2, boundary_conditions=_segments(1, {"x_max": 0.85})
     )
     kept = lowered.solve_fp_system(M_initial=m_init, potential_field=u)
     assert float(np.min(kept)) < 0.0

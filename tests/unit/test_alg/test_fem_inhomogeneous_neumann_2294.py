@@ -125,8 +125,9 @@ def _solve(solver_name: str, kind: str, g: float):
         robin = BoundaryConditions(dimension=2, segments=_segments("robin", g), default_bc=BCType.NO_FLUX)
         solver = FPFEMSolver(_problem(_segments("neumann", 0.0)), order=1, boundary_conditions=robin)
     else:
-        cls = HJBFEMSolver if solver_name == "HJBFEMSolver" else FPFEMSolver
-        solver = cls(_problem(_segments(kind, g)), order=1)
+        # The HJB with a zero iterate and no Newton solves the heat equation, so a spelling moves its boundary terms alone.
+        cls, step = (HJBFEMSolver, {"use_newton": False}) if solver_name == "HJBFEMSolver" else (FPFEMSolver, {})
+        solver = cls(_problem(_segments(kind, g)), order=1, **step)
     x = solver._disc.dof_coordinates[:, 0]
     if solver_name == "HJBFEMSolver":
         return np.asarray(
