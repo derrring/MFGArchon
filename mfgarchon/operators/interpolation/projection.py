@@ -12,31 +12,22 @@ Key Components:
     GridToGridProjector: For different grid resolutions
 
 Example:
-    >>> # Particle FP + Grid HJB hybrid solver
+    >>> # An HJB grid finer than the FP grid
     >>> from mfgarchon.geometry import TensorProductGrid
     >>> from mfgarchon.geometry.boundary import no_flux_bc
     >>> from mfgarchon.operators.interpolation.projection import GeometryProjector
     >>>
-    >>> hjb_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51],
-    ...                              boundary_conditions=no_flux_bc(dimension=2))
-    >>> # Assume particle_geometry exists with particles
+    >>> walls = no_flux_bc(dimension=2)
+    >>> hjb_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=walls)
+    >>> fp_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[26, 26], boundary_conditions=walls)
+    >>> projector = GeometryProjector(hjb_geometry=hjb_grid, fp_geometry=fp_grid)
     >>>
-    >>> projector = GeometryProjector.create(
-    ...     hjb_geometry=hjb_grid,
-    ...     fp_geometry=particle_geometry
-    ... )
-    >>>
-    >>> # HJB solver produces U on grid
-    >>> U_on_grid = hjb_solver.solve(...)
-    >>>
-    >>> # Project to particle locations for FP solver
-    >>> U_at_particles = projector.project_hjb_to_fp(U_on_grid)
-    >>>
-    >>> # FP solver produces density at particles
-    >>> M_at_particles = fp_solver.solve(U_at_particles, ...)
-    >>>
-    >>> # Project back to grid for next HJB iteration
-    >>> M_on_grid = projector.project_fp_to_hjb(M_at_particles)
+    >>> U = hjb_grid.meshgrid()[0]  # a value function on the HJB grid
+    >>> projector.project_hjb_to_fp(U).shape
+    (26, 26)
+    >>> M = np.ones((26, 26))  # a density on the FP grid
+    >>> projector.project_fp_to_hjb(M).shape
+    (51, 51)
 
 References:
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: numerical methods

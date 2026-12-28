@@ -167,6 +167,9 @@ def diagnose_adjoint_error(
         AdjointDiagnosticReport with detailed analysis.
 
     Example:
+        >>> A_hjb = sparse.diags([-1.0, 2.0, -1.0], [-1, 0, 1], shape=(50, 50))  # the HJB step's matrix
+        >>> A_fp = A_hjb.T  # and the FP step's
+
         >>> # Preferred: use geometry
         >>> from mfgarchon.geometry import TensorProductGrid
         >>> from mfgarchon.geometry.boundary import no_flux_bc
@@ -175,7 +178,8 @@ def diagnose_adjoint_error(
 
         >>> # Alternative: specify dimension directly
         >>> report = diagnose_adjoint_error(A_hjb, A_fp, dimension=1)
-        >>> print(report)
+        >>> report.severity.value
+        'ok'
     """
     # Convert to dense
     if sparse.issparse(A_hjb):
