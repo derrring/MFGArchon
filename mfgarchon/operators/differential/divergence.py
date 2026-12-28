@@ -206,9 +206,11 @@ class DivergenceOperator(AffineOperator):
             Divergence of F, shape (Nx, Ny, ...)
 
         Example:
-            >>> div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(50, 50))
+            >>> from mfgarchon.geometry.boundary import no_flux_bc
+            >>> div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
             >>> F = np.random.rand(2, 50, 50)
-            >>> div_F = div_op(F)  # Shape: (50, 50)
+            >>> div_op(F).shape
+            (50, 50)
         """
         # Validate input shape
         expected_shape = (self.dimension, *self.field_shape)

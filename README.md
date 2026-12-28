@@ -84,8 +84,8 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - [01 - Hello MFG](examples/tutorials/01_hello_mfg.ipynb) - Your first MFG solve
 - [02 - Custom Hamiltonian](examples/tutorials/02_custom_hamiltonian.ipynb) - Non-quadratic control
 - [03 - 2D Geometry](examples/tutorials/03_2d_geometry.ipynb) - Multi-dimensional problems
-- [04 - Solver Configuration](examples/tutorials/04_particle_methods.ipynb) - Settings of a solve
-- [05 - Problem Variations](examples/tutorials/05_config_system.ipynb) - parameter studies and solution comparison
+- [04 - Solver Configuration](examples/tutorials/04_solver_configuration.ipynb) - Settings of a solve
+- [05 - Problem Variations](examples/tutorials/05_problem_variations.ipynb) - parameter studies and solution comparison
 
 **Guides** (`docs/user/guides/`):
 - [Boundary Conditions](docs/user/guides/boundary_conditions.md) - BC types, mixed BC, ghost cells

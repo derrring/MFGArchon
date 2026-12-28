@@ -65,8 +65,7 @@ configure_research_logging("el_farol_bar_demo", level="INFO")
 logger = get_logger(__name__)
 
 # Output directory
-EXAMPLE_DIR = Path(__file__).parent
-OUTPUT_DIR = EXAMPLE_DIR.parent / "outputs" / "basic"
+OUTPUT_DIR = Path(__file__).resolve().parents[2] / "outputs" / "applications"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # sigma, whose D = sigma^2/2 both network solvers read, and the width of the payoff's smoothed step

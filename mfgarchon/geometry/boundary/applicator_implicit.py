@@ -17,18 +17,12 @@ Architecture:
 
 Example:
     >>> from mfgarchon.geometry.boundary import ImplicitApplicator, neumann_bc
-    >>> from mfgarchon.geometry import ImplicitDomain
+    >>> from mfgarchon.geometry import Hypersphere
     >>>
-    >>> # Create implicit domain (e.g., circle SDF)
-    >>> sdf = lambda x: np.hypot(x[0] - center[0], x[1] - center[1]) - radius
-    >>> domain = ImplicitDomain(sdf_func=sdf, bounds=[(0, 1), (0, 1)])
-    >>>
-    >>> # Create applicator
-    >>> applicator = ImplicitApplicator(geometry=domain)
-    >>>
-    >>> # Apply BC to field on structured grid
-    >>> bc = neumann_bc(dimension=2)
-    >>> field_with_bc = applicator.apply(field, bc, points=grid_points)
+    >>> applicator = ImplicitApplicator(geometry=Hypersphere(center=[0.5, 0.5], radius=0.4))
+    >>> points = np.stack(np.meshgrid(np.linspace(0, 1, 21), np.linspace(0, 1, 21)), axis=-1).reshape(-1, 2)
+    >>> field = points[:, 0]
+    >>> field_with_bc = applicator.apply(field, neumann_bc(dimension=2), points=points)
 """
 
 from __future__ import annotations

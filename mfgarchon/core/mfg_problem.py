@@ -1992,7 +1992,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             raise ValueError(
                 "u_terminal (terminal condition) must be provided in MFGComponents. "
                 "Example: MFGComponents(u_terminal=lambda x: ..., m_initial=lambda x: ...). "
-                "See examples/tutorials/01_hello_mfg.py for the classic LQ-MFG setup."
+                "See examples/tutorials/01_hello_mfg.ipynb for the classic LQ-MFG setup."
             )
 
         if has_m_initial:
@@ -2001,7 +2001,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             raise ValueError(
                 "m_initial (initial density) must be provided in MFGComponents. "
                 "Example: MFGComponents(u_terminal=lambda x: ..., m_initial=lambda x: ...). "
-                "See examples/tutorials/01_hello_mfg.py for the classic LQ-MFG setup."
+                "See examples/tutorials/01_hello_mfg.ipynb for the classic LQ-MFG setup."
             )
 
         # A caller-supplied value or callable that is non-finite where the solvers read it is refused here, where it

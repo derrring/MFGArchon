@@ -15,7 +15,7 @@ Example:
     >>> # Particle FP + Grid HJB hybrid solver
     >>> from mfgarchon.geometry import TensorProductGrid
     >>> from mfgarchon.geometry.boundary import no_flux_bc
-    >>> from mfgarchon.geometry.projection import GeometryProjector
+    >>> from mfgarchon.operators.interpolation.projection import GeometryProjector
     >>>
     >>> hjb_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51],
     ...                              boundary_conditions=no_flux_bc(dimension=2))
@@ -1012,10 +1012,13 @@ def _mesh_to_grid_delaunay(mesh_geo: Any, grid_geo: Any, mesh_values: NDArray, *
     Examples:
         >>> from mfgarchon.geometry import Mesh2D, TensorProductGrid
         >>> mesh = Mesh2D(domain_type="rectangle", bounds=(0,1,0,1), mesh_size=0.05)
-        >>> mesh.generate_mesh()
-        >>> grid = TensorProductGrid(bounds=(0,1,0,1), resolution=(50,50))
-        >>> U_mesh = ...  # Values at mesh vertices
-        >>> U_grid = _mesh_to_grid_delaunay(mesh, grid, U_mesh)
+        >>> _ = mesh.generate_mesh()
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[50, 50], boundary_conditions=walls)
+        >>> U_mesh = mesh.get_spatial_grid()[:, 0]  # Values at mesh vertices
+        >>> _mesh_to_grid_delaunay(mesh, grid, U_mesh).shape
+        (50, 50)
     """
     try:
         from scipy.interpolate import LinearNDInterpolator
@@ -1081,10 +1084,12 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid, Mesh2D
-        >>> grid = TensorProductGrid(bounds=(0,1,0,1), resolution=(50,50))
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[50, 50], boundary_conditions=walls)
         >>> mesh = Mesh2D(domain_type="rectangle", bounds=(0,1,0,1), mesh_size=0.05)
-        >>> mesh.generate_mesh()
-        >>> U_grid = ...  # Values on grid
+        >>> _ = mesh.generate_mesh()
+        >>> U_grid = grid.meshgrid()[0]  # Values on grid
         >>> U_mesh = _grid_to_mesh_interpolation(grid, mesh, U_grid)
     """
     return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)

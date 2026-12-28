@@ -526,7 +526,8 @@ def is_adaptive(geometry: object) -> bool:
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid, is_adaptive
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
         >>> is_adaptive(grid)  # Regular grids are not adaptive
         False
     """
@@ -547,7 +548,8 @@ def is_boundary_aware(geometry: object) -> bool:
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid, Hyperrectangle
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
         >>> is_boundary_aware(grid)
         True
         >>> is_boundary_aware(Hyperrectangle([[0, 1], [0, 1]]))
@@ -596,12 +598,13 @@ def detect_geometry_type(geometry: object) -> GeometryType:
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
         >>> detect_geometry_type(grid)
         <GeometryType.CARTESIAN_GRID: 'cartesian_grid'>
 
-        >>> from mfgarchon.geometry import NetworkGeometry
-        >>> network = NetworkGeometry(topology="scale_free", n_nodes=100)
+        >>> from mfgarchon.geometry.graph.network_geometry import GridNetwork
+        >>> network = GridNetwork(3, 3)
         >>> detect_geometry_type(network)
         <GeometryType.NETWORK: 'network'>
     """
@@ -658,7 +661,8 @@ def is_geometry_compatible(geometry: object) -> bool:
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
         >>> is_geometry_compatible(grid)
         True
 
@@ -700,13 +704,14 @@ def validate_geometry(geometry: object) -> None:
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
         >>> validate_geometry(grid)  # No error
 
         >>> validate_geometry("invalid")
         Traceback (most recent call last):
             ...
-        TypeError: Object does not satisfy GeometryProtocol
+        TypeError: Object of type str does not satisfy GeometryProtocol. ...
     """
     if not is_geometry_compatible(geometry):
         raise TypeError(

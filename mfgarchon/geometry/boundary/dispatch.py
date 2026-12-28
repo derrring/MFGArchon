@@ -85,9 +85,11 @@ def get_applicator_for_geometry(
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
         >>> from mfgarchon.geometry.boundary.dispatch import get_applicator_for_geometry
         >>>
-        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[11, 11])
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[11, 11], boundary_conditions=walls)
         >>> applicator = get_applicator_for_geometry(grid)
         >>> # applicator is an FDMApplicator
     """
@@ -183,15 +185,16 @@ def apply_bc(
             meshfree applicator refuse it (`wrapped_axes`).
 
     Example:
+        >>> import numpy as np
         >>> from mfgarchon.geometry import TensorProductGrid
         >>> from mfgarchon.geometry.boundary import neumann_bc
         >>> from mfgarchon.geometry.boundary.dispatch import apply_bc
         >>>
-        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11])
-        >>> field = np.ones(11)
         >>> bc = neumann_bc(dimension=1)
-        >>> padded = apply_bc(grid, field, bc)
-        >>> # padded.shape == (13,) for ghost_depth=1
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=bc)
+        >>> field = np.ones(11)
+        >>> apply_bc(grid, field, bc).shape  # one ghost node at each end
+        (13,)
 
     Performance Note:
         For repeated application (e.g., time-stepping), use

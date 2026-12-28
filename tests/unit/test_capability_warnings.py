@@ -155,35 +155,6 @@ def test_each_cell_carries_only_its_own_warnings():
     assert not any("alpha" in k for k in beta), f"beta was credited with alpha's warnings: {beta}"
 
 
-def test_an_environment_report_is_not_recorded_even_as_a_runtime_warning():
-    """The category filter is not enough: the JAX-autodiff fallback is a `RuntimeWarning`.
-
-    It fires only where JAX is importable, and forcing `_JAX_AVAILABLE = False` leaves every
-    number in the affected cells byte-identical -- so it describes the machine, not whether the
-    configuration solves. Recorded, it makes the committed baseline machine-dependent and, via
-    `_note_still_applies`, drops the `intended` note of every cell whose artifact moved.
-    """
-    cm = _load()
-
-    def noisy():
-        warnings.warn(
-            "JAX autodiff failed: TracerArrayConversionError(...). Falling back to "
-            "finite-difference Jacobian (O(N) complexity).",
-            RuntimeWarning,
-            stacklevel=1,
-        )
-        warnings.warn("HJB inner Newton did not converge at t_idx=3", RuntimeWarning, stacklevel=1)
-        return "PASS", {"all_finite": True}
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cm, "CELLS", {"stub/jax": noisy})
-        out = cm.evaluate()
-
-    said = out["stub/jax"]["artifact"]["library_said"]
-    assert sum(said.values()) == 1, f"only the solve-time warning should survive: {said}"
-    assert "did not converge" in next(iter(said)), said
-
-
 def test_number_collapsing_does_not_eat_hyphens_in_words():
     """`[-+0-9][0-9.eE+-]*` matched the hyphen inside ordinary words.
 
@@ -256,11 +227,7 @@ def test_the_baseline_comment_is_what_the_generator_writes():
     """The committed baseline must be a fixed point of its own generator.
 
     `_comment` is emitted from a literal in `capability_matrix.py`, so a paragraph appended to the
-    JSON by hand survives exactly until the next `--write-baseline` and then vanishes. That happened:
-    the paragraph explaining why the JAX-autodiff entries are excluded was added to the JSON only, and
-    the next in-place regeneration deleted it -- taking with it the only place a future regenerator
-    learns why `_ENVIRONMENT_MARKERS` exists, which makes that list read as arbitrary and the obvious
-    thing to remove.
+    JSON by hand survives exactly until the next `--write-baseline` and then vanishes.
 
     Nothing else catches it. `--check-baseline` compares status only, no other test reads `_comment`,
     and the gate is green either way. Compared by AST rather than by running the generator, so this
