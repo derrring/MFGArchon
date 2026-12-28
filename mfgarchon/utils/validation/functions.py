@@ -118,9 +118,10 @@ _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
 
 
 #: The gap between an input's two values at one point of a periodic grid that `_refuse_two_values_at_a_repeated_node`
-#: takes for rounding: relative to the input's largest value, which lets data computed in single precision pass, and
-#: absolute, for an input that is zero up to the rounding of its terms. That one is in the input's own unit, as made from
-#: the domain's length L, the horizon T and the uniform density: L^2/T for a value of u, and 1/volume for a density.
+#: takes for rounding. Relative to the input's largest value: some eighty roundings of single precision, which data
+#: computed in it stay below unless they hold tens of periods. Absolute, for an input that is zero up to the rounding of its
+#: terms: nothing shows their size, so it is taken as 1, or as the input's unit where that is larger, as made from the
+#: domain's length L, the horizon T and the uniform density: L^2/T for a value of u.
 _REPEATED_NODE_RTOL = 1e-5
 _REPEATED_NODE_ATOL = 1e-12
 
@@ -173,18 +174,6 @@ def _floats_entry_by_entry(value: Any) -> np.ndarray:
     if array.dtype == object:
         return np.array([float(v) for v in array.reshape(-1).tolist()]).reshape(array.shape)
     return np.asarray(array, dtype=float)
-
-
-def _at_a_probe(call: Callable[[], Any]) -> np.ndarray | None:
-    """What ``call``, the solve's own read of a source on a construction probe's batch, returns, as floats; None where it
-    raises one of ``_EVALUATION_ERRORS`` or has no entry per point of that batch, which the solve does not hand. The
-    solve's own read decides then."""
-    from mfgarchon.types.callable_protocols import NoEntryPerPointError
-
-    try:
-        return _floats_entry_by_entry(call())
-    except (*_EVALUATION_ERRORS, NoEntryPerPointError):
-        return None
 
 
 def _read_source(
@@ -575,6 +564,7 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         POTENTIAL_SLOTS,
         REGION_SLOTS,
         SOURCE_TERM_SLOTS,
+        NoEntryPerPointError,
         _remembered,
         coordinate_tuple,
         point_tuple,
@@ -611,9 +601,11 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         # ``call`` is the solve's own read of the source, so what it returns is what the solver reads. A return that
         # holds no number reaches here only from a read that converts nothing, whose reader at use raises on it, and is
         # left to that reader, as one that cannot be evaluated is.
-        value = _at_a_probe(call)
-        if value is not None:
-            refuse(name, value, where)
+        try:
+            value = _floats_entry_by_entry(call())
+        except (*_EVALUATION_ERRORS, NoEntryPerPointError):  # the probe's own batch, which the solve does not hand
+            return
+        refuse(name, value, where)
 
     def held(bound: Any, slots: Any, **state: Any) -> Any:
         # A node's held source is handed its own slots only, as the network solvers hand them.
@@ -872,22 +864,27 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
     cannot make this check, since the state it holds may have two values where the input has one. Nor is v
     ``u_terminal``, where a penalty on v - ``u_terminal`` is zero and leaves only its rounding to compare.
 
-    A gap counts as rounding up to `_REPEATED_NODE_RTOL` of the input's largest value, or up to `_REPEATED_NODE_ATOL` in
-    the input's own unit where that is larger. The largest value is over all the reads and, at the time of the largest gap,
-    over the whole grid, so an input that is zero at the ends or at one time is not judged by its rounding.
+    A gap counts as rounding up to `_REPEATED_NODE_RTOL` of the input's largest value, or up to `_REPEATED_NODE_ATOL`
+    times the larger of 1 and the input's unit. ``m_initial`` has only the first: it has a mass, so its values are not all
+    rounding. The largest value is over all the reads at the ends and, at the time of the largest gap, over the whole
+    grid, so an input that is zero at the ends or at one time is not judged by its rounding. An input that is zero up to
+    the rounding of terms far larger than 1 and its unit is refused without need.
 
-    **What it does not see.** An input with two values only at another p, m or v than those read, or only at another time
-    than the t_n, which ``solve(Nt=...)`` can read; and one whose values are all below `_REPEATED_NODE_ATOL` of its unit.
+    **What it does not see.** An input with two values only at another p, m or v than those read, or at a time between two
+    t_n, which a semi-Lagrangian sub-step can read; and a gap below the tolerances above. Those let through a potential
+    beside a term of H that is five orders larger anywhere on the grid, and an input of ordinary size on a box that is
+    large for its horizon.
     Not read: a boundary segment's value, ``nonlocal_operator``, and what is handed to a solver rather than to the
-    problem, such as the obstacle of ``HJBFDMSolver(constraint=)`` or a volatility override. A read that raises, or whose
-    shape is neither one number nor one entry per node, is left to the solver that makes it, and a value that is not
-    finite to `_refuse_a_non_finite_source`.
+    problem, such as the obstacle of ``HJBFDMSolver(constraint=)`` or a volatility override. The state is made up, so what
+    a body does there refuses nothing but two values: a read that raises, one whose shape is neither one number nor one
+    entry per node, a value that is not finite, and a batch read otherwise than its points (`reads_left_to_the_solve`)
+    are left to the solve.
     """
     from mfgarchon.core.hamiltonian import HEvalState
     from mfgarchon.core.mfg_problem import _call_problem_source, _coupling_part
     from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
     from mfgarchon.geometry.protocol import GeometryType
-    from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, point_tuple
+    from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, point_tuple, reads_left_to_the_solve
     from mfgarchon.utils.validation import ValidationError
 
     geometry = problem.geometry
@@ -908,27 +905,33 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
     def size(there: np.ndarray) -> float:
         return float(np.max(np.abs(there), initial=0.0, where=np.isfinite(there)))
 
-    def judge(name: str, read: Any, unit: float, levels: Any = (0,), state: str = "") -> None:
+    def judge(name: str, read: Any, terms: float, levels: Any = (0,), state: str = "") -> None:
         """``read(n, rows)`` is the input at t_n and at the nodes ``rows``, whose shape its return leads with."""
 
         def values(n: int, at: np.ndarray) -> np.ndarray:
             # An input may return an array of its own for the whole grid, which only the whole grid's read takes
             for rows in (at, grid):
-                with np.errstate(all="ignore"):  # a state no solve need reach, as v < 0 for a source with sqrt(v)
-                    there = _at_a_probe(lambda rows=rows: read(n, rows))
-                if there is not None and there.shape[: rows.ndim] == rows.shape:
+                try:
+                    with reads_left_to_the_solve(), np.errstate(all="ignore"):
+                        there = _floats_entry_by_entry(read(n, rows))
+                except Exception:  # a body may refuse a state that no solve need reach, and by a class of its own
+                    continue
+                if there.shape[: rows.ndim] == rows.shape:
                     there = there.reshape(rows.size, -1)
                     return there if rows is at else there[at.ravel()]
             return np.zeros((at.size, 1))  # one number for every node, or left to the solver
 
+        def is_rounding(gap: float, largest: float) -> bool:
+            return gap <= max(_REPEATED_NODE_RTOL * largest, _REPEATED_NODE_ATOL * terms)
+
         at_ends, gaps = {n: values(n, ends) for n in levels}, {}
         for n, there in at_ends.items():
             with np.errstate(invalid="ignore"):
-                gap = np.abs(there[:pairs] - there[pairs:])
-            gaps[n] = np.where(np.isfinite(gap), gap, 0.0)
+                gaps[n] = np.abs(there[:pairs] - there[pairs:])
+            gaps[n][~np.isfinite(gaps[n])] = 0.0
         n = max(gaps, key=lambda level: gaps[level].max())
-        largest = max(size(values(n, grid)), *map(size, at_ends.values()))
-        if gaps[n].max() <= max(_REPEATED_NODE_RTOL * largest, _REPEATED_NODE_ATOL * unit):
+        gap = float(gaps[n].max())
+        if is_rounding(gap, max(map(size, at_ends.values()))) or is_rounding(gap, size(values(n, grid))):
             return
         i, entry = np.unravel_index(int(gaps[n].argmax()), gaps[n].shape)
         (x_first, first), (x_last, last) = (
@@ -951,12 +954,13 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
     u_terminal, m_initial = np.reshape(problem.get_u_terminal(), shape), np.reshape(problem.get_m_initial(), shape)
     uniform = float(problem.spatial_measure().mean(m_initial))
     length, horizon = float(np.max(np.ptp(nodes, axis=0))), float(problem.T)
-    value, cost, noise = length**2 / horizon, (length / horizon) ** 2, length / horizon**0.5
+    units = (length**2 / horizon, (length / horizon) ** 2, length / horizon**0.5, uniform / horizon)
+    value, cost, noise, rate = (max(1.0, unit) for unit in units)
     judge("u_terminal", held(u_terminal), value, (every_level[-1],))
-    judge("m_initial", held(m_initial), uniform)
+    judge("m_initial", held(m_initial), 0.0)
     stop_if_refused()
 
-    m, v = np.full(len(nodes), uniform), max(2 * size(u_terminal), value)
+    m, v = np.full(len(nodes), uniform), max(2 * size(u_terminal), units[0])
 
     volatility, tensor = problem.volatility, problem.volatility_kind == "tensor"
     if callable(volatility) and tensor:
@@ -987,7 +991,7 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
 
             walled = "" if problem.state_penalty is None else ", state_penalty included"
             judge("hamiltonian", hamiltonian_at, cost, every_level, f", p = {tuple(p.tolist())}{walled}")
-    for name, unit in (("source_term_hjb", cost), ("source_term_fp", uniform / horizon)):
+    for name, terms in (("source_term_hjb", cost), ("source_term_fp", rate)):
         if callable(getattr(problem, name, None)):
             for at_v in (v, -v):
 
@@ -995,8 +999,8 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
                     there = np.full(rows.shape, at_v)
                     return _call_problem_source(problem, name, t=n * dt, x=nodes[rows], m=m[rows], v=there)
 
-                judge(name, source_at, unit, every_level, f", v = {at_v:.6g}")
-    for name, energy, unit, levels in (
+                judge(name, source_at, terms, every_level, f", v = {at_v:.6g}")
+    for name, energy, terms, levels in (
         ("coupling_cost", problem._coupling_energy, cost, every_level),
         ("terminal_coupling", problem._terminal_energy, value, (every_level[-1],)),
     ):
@@ -1006,7 +1010,7 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
                 lambda n, rows, energy=energy: np.reshape(
                     _coupling_part(energy, nodes, m, nodes[rows].reshape(-1, d), n * dt), rows.shape
                 ),
-                unit,
+                terms,
                 levels,
             )
     stop_if_refused()

@@ -951,9 +951,11 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. An input of
   the problem that has two values there is refused when the problem is built, and not averaged: `u_terminal`, `m_initial`,
   the volatility, the Hamiltonian, both source terms, `state_penalty` and the two coupling costs. Write it as a function of
-  $x$ modulo the period. The callables are read there at each $t_n$ of the problem's own `Nt`, at one uniform density, at two
-  constant $v$, and at $p = 0$ and one other $p$, so two values only at another time or state are not seen. Nor are a
-  boundary segment's value, `nonlocal_operator`, and what you give a solver directly, such as an obstacle.
+  $x$ modulo the period. The callables are read there at each $t_n$, at one uniform density, at two constant $v$, and at
+  $p = 0$ and one other $p$, so two values only at another time or state are not seen. Nor is a gap so small beside the
+  input's largest value on the grid that it could be rounding, such as that of a small potential beside a very large
+  `state_penalty`, since both are read in the Hamiltonian. Nor are a boundary segment's value, `nonlocal_operator`, and
+  what you give a solver directly, such as an obstacle.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 
