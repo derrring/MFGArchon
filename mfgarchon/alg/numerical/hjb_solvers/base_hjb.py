@@ -1315,15 +1315,20 @@ def hjb_step_threshold(
     residual_at_u_next: np.ndarray,
     pde_rows: np.ndarray | None,
     problem: MFGProblem,
+    dirichlet_rows: np.ndarray | None,
 ) -> float:
     """The bound tau_n of the inner HJB stop on the step from U^{n+1} to U^n:
 
-        tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) /
+        tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) /
         dt.
 
     ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE,
     the complement of those the path's boundary writer replaces (None for every row). The norm is ``measure``'s
     `l2_norm`, and ``osc`` its `l2_deviation`, ``osc_P`` in the measure restricted to P. dt and T are the problem's.
+
+    V is U^{n+1} with the walls' values at t_n in the ``dirichlet_rows``, whose residual is u less that value (None where
+    the residual has no such row). Where U^{n+1} and the running cost are constant in space, the wall alone gives the
+    step its size.
 
     The first term scales with U and no constant added to U changes it; the second is the arithmetic's floor, F's
     terms including U^n / dt, with eps double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves
@@ -1333,7 +1338,8 @@ def hjb_step_threshold(
     dt, horizon = float(problem.dt), float(problem.T)
     u = np.asarray(u_next, dtype=float)
     f = np.asarray(residual_at_u_next, dtype=float)
-    relative = rtol * (measure.l2_deviation(u) + dt * measure.l2_deviation(f, rows=pde_rows)) / horizon
+    v = u if dirichlet_rows is None else np.where(dirichlet_rows, u - f, u)
+    relative = rtol * (measure.l2_deviation(v) + dt * measure.l2_deviation(f, rows=pde_rows)) / horizon
     floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2_norm(u) + dt * measure.l2_norm(f)) / dt
     return float(relative + floor)
 
@@ -1573,6 +1579,7 @@ def solve_hjb_timestep_newton(
         residual_at_start,
         ~wall,
         problem,
+        wall,
     )
 
     final_residual_norm = np.inf

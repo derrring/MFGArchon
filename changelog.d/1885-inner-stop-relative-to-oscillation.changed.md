@@ -1,6 +1,7 @@
 - **`newton_tolerance` is the inner HJB stop's relative tolerance** (#1885). On 1-D and n-D FDM (Newton, the fixed
   point and its fallback) and on GFDM, a step from `U^{n+1}` to `U^n` stops at the first iterate `u` with
-  `||F_n(u)|| <= tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n`, `rtol` being `newton_tolerance`.
+  `||F_n(u)|| <= tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + rho_n`, `rtol` being `newton_tolerance` and `V`
+  being `U^{n+1}` with each Dirichlet wall's value at `t_n` in its place (#3259).
   The norm is the problem's measure's L2, `osc` is the L2 distance from the measure's mean, `P` the rows that hold the
   PDE, and `rho_n = 100 eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt` keeps the bound above rounding. So the stop
   adds about `rtol` to `u`'s error relative to its oscillation, at any scale of `u`, and under a constant added to `u`

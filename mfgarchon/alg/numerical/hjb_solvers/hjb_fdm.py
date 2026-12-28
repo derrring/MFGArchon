@@ -906,9 +906,9 @@ class HJBFDMSolver(BaseHJBSolver):
         return self._one_sided_matrices_of[1]
 
     def _step_threshold(self, U_next: NDArray, residual_at_U_next: NDArray, wall: NDArray) -> float:
-        """The step's bound, from F_n at U^{n+1} and the rows its Dirichlet walls do not replace."""
+        """The step's bound, from F_n at U^{n+1} and its Dirichlet walls' rows."""
         return base_hjb.hjb_step_threshold(
-            self.newton_tolerance, self.measure, U_next, residual_at_U_next, ~wall, self.problem
+            self.newton_tolerance, self.measure, U_next, residual_at_U_next, ~wall, self.problem, wall
         )
 
     def _fixed_point_residual(self, step: NDArray, wall: NDArray) -> NDArray:

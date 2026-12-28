@@ -4,11 +4,11 @@ CONVENTIONS.md § *The measure*, *What a tolerance bounds*, states the stop; #18
 section 6, names these pins. With ``||.||`` the problem's measure's L2 norm, ``osc v = ||v - mean v||`` and ``P`` the rows
 that hold the PDE,
 
-    tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n,
+    tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + rho_n,
     rho_n = 100 eps (||U^{n+1} - c|| + dt ||F_n(U^{n+1})||) / dt,
 
-c being the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and GFDM's Newton steps, and 0 where a wall is Dirichlet and on the
-other paths.
+V being U^{n+1} with the Dirichlet walls' values at t_n, and c the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and
+GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
 
 - **The hand oracle** (pin 8, an external oracle): the weights are written by hand, ``h`` inside and ``h/2`` at the two
   walls of the unit interval, ``h^2``, ``h^2/2`` and ``h^2/4`` inside, on an edge and at a corner of the unit square, and
@@ -19,7 +19,8 @@ other paths.
   bound's relative part is unchanged when a constant is added to ``U^{n+1}`` and its ``-c`` to ``F_n`` on ``P``, and
   scales by ``s`` under ``(sU, sF)``, as ``rho_n`` does.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
-- **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
+- **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
+  (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
@@ -189,8 +190,8 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
     events: list[tuple] = []
     bound, norm = base_hjb.hjb_step_threshold, base_hjb.hjb_residual_norm
 
-    def recorded_bound(rtol, measure, u_next, residual, pde_rows, prob):
-        tau = bound(rtol, measure, u_next, residual, pde_rows, prob)
+    def recorded_bound(rtol, measure, u_next, residual, *rows_and_problem):
+        tau = bound(rtol, measure, u_next, residual, *rows_and_problem)
         events.append(("bound", np.array(u_next, dtype=float).ravel(), np.array(residual, dtype=float).ravel(), tau))
         return tau
 
@@ -252,20 +253,21 @@ def test_the_bounds_relative_part_has_the_gauge_and_the_scale_of_u(path, kind, m
     dim, n = (1, 11) if path == "fdm_1d" else (2, 9)
     problem = _problem(dim, n, _bc(kind, dim))
 
-    def spy(rtol, measure, u_next, residual, pde_rows, prob):
-        raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), pde_rows, prob)
+    def spy(rtol, measure, u_next, residual, *rows_and_problem):
+        raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), rows_and_problem)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
     monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
     with pytest.raises(_Captured) as captured:
         _solve(path, problem, _solver(path, problem))
     monkeypatch.undo()
-    measure, u, f, rows, prob = captured.value.values
+    measure, u, f, rest = captured.value.values
+    rows = rest[0]
     on_p = np.ones_like(u, dtype=bool) if rows is None else np.asarray(rows, dtype=bool).reshape(u.shape)
 
     def parts(u_, f_):
-        floor = base_hjb.hjb_step_threshold(0.0, measure, u_, f_, rows, prob)
-        return base_hjb.hjb_step_threshold(1e-6, measure, u_, f_, rows, prob) - floor, floor
+        floor = base_hjb.hjb_step_threshold(0.0, measure, u_, f_, *rest)
+        return base_hjb.hjb_step_threshold(1e-6, measure, u_, f_, *rest) - floor, floor
 
     relative, floor = parts(u, f)
     c, s = 1e4, 0.01
@@ -332,6 +334,26 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     np.testing.assert_allclose(U, np.broadcast_to((c * (T - t))[:, None], U.shape), rtol=1e-12, atol=0)
     assert len(reads) == 2 * Nt, f"{len(reads)} reads over {Nt} steps; each step is one Newton step"
     assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
+    monkeypatch.undo()
+
+    # u_T = 0 and an exit at x = 1 that costs g: exp(-u / sigma^2) solves the heat equation, with a zero slope at x = 0
+    g, sigma, x = 0.1, 1.0, np.linspace(0.0, 1.0, 101)
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=g, boundary="x_max")
+    walls = mixed_bc([exit_], dimension=1, domain_bounds=np.array([[0.0, 1.0]]), default_bc=BCType.NO_FLUX)
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=sigma
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[x.size], boundary_conditions=walls),
+        conditions=Conditions(u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=T),
+        Nt=100,
+    )
+    result = problem.solve(verbose=False)
+    k = np.arange(50)[:, None] + 0.5
+    modes = 2 * (-1.0) ** (k - 0.5) / (np.pi * k) * np.cos(np.pi * k * x) * np.exp(-((np.pi * k * sigma) ** 2) * T / 2)
+    exact = -(sigma**2) * np.log(np.exp(-g / sigma**2) + (1 - np.exp(-g / sigma**2)) * modes.sum(axis=0))
+    assert result.converged, result.metadata["inner_hjb_failures"]
+    assert np.abs(result.U[0] - exact).max() < 0.01 * np.ptp(exact), np.abs(result.U[0] - exact).max() / np.ptp(exact)
 
 
 # -------------------------------------------------------------------------------------- the fixed point's walls

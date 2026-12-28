@@ -141,7 +141,7 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
     """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the problem's
     components that BC after the solver is built."""
 
-    def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob):
+    def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob, dirichlet_rows):
         raise _Captured(pde_rows, residual_at_u_next)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)

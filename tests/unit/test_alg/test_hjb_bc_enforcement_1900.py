@@ -121,7 +121,7 @@ def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
 
     measure = problem.spatial_measure()
     wall, _ = dirichlet_wall_rows(bc, (nx,), 0.5, problem.geometry)
-    bound = base_hjb.hjb_step_threshold(tol, measure, u_next, residual_at(u_next), ~wall, problem)
+    bound = base_hjb.hjb_step_threshold(tol, measure, u_next, residual_at(u_next), ~wall, problem, wall)
     return (
         (not warned),
         base_hjb.hjb_residual_norm(residual_at(returned), measure),

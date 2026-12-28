@@ -1082,7 +1082,7 @@ to $U^n$ stops at the first iterate $u$ with
 
 $$
 \lVert F_n(u)\rVert \;\le\; \tau_n
-\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} U^{n+1} + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n ,
+\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} V + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n ,
 $$
 
 where
@@ -1090,6 +1090,8 @@ where
 - rtol is `newton_tolerance`, a finite number greater than 0;
 - $F_n(u) = (u - U^{n+1})/\Delta t + H - S - \operatorname{tr}(A D^2 u)$ is the residual on the rows $P$ that hold the PDE. On a
   row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row;
+- $V$ is $U^{n+1}$ with the value that each Dirichlet wall holds at $t_n$ in that wall's place, since a wall's value can be
+  all that gives the step its size;
 - $\operatorname{osc} v = \lVert v - \bar v\rVert$ with $\bar v$ the mean, and $\operatorname{osc}_P$ the same over $P$;
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
