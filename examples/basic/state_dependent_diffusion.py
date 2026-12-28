@@ -1,309 +1,90 @@
 """
-State-Dependent Diffusion in Mean Field Games
+A volatility that varies with the place or with the crowd.
 
-Demonstrates Phase 2 features: callable diffusion coefficients D(t, x, m).
+``Model(volatility=...)`` takes a function ``(t, x, m)``. It returns σ, the volatility of dX = α dt + σ dW, and not the
+diffusion σ²/2. Three crowds, equal but for their noise:
 
-This example shows three physical scenarios:
-1. Porous medium: D(m) = σ² m (diffusion proportional to density)
-2. Crowd dynamics: D(m) = D₀ + D₁(1 - m/m_max) (lower diffusion in crowds)
-3. Temperature-dependent: D(x) = D₀ + D₁ x (spatially varying)
+    σ = 0.2                    the same everywhere
+    σ = 0.1 + 0.2 x            the noise grows from left to right
+    σ = 0.05 + 0.2 / (1 + m)   the noise falls where the crowd is dense
 
-Each scenario models realistic agent behavior where diffusion depends on:
-- Local density (congestion effects)
-- Spatial position (environmental factors)
-- Time evolution (changing conditions)
+Both equations use it: ½ σ² ∂²u/∂x² in the value function's, ½ ∂²(σ² m)/∂x² in the density's.
+
+The density's step solves for the density that σ reads, so a σ that grows with m, such as σ = c m, needs no small Δt. What
+it needs is a σ² m that does not fall as m grows, which holds for all three here. Where σ² m falls, the density's equation
+is a backward diffusion: its answer moves with the grid, and the solver warns.
+
+    python examples/basic/state_dependent_diffusion.py
 """
 
-from __future__ import annotations
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling import FixedPointIterator
-from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
+OUTPUT_DIR = Path(__file__).resolve().parents[1] / "outputs" / "basic"
+VOLATILITIES = {
+    "0.2": 0.2,
+    "0.1 + 0.2 x": lambda t, x, m: 0.1 + 0.2 * x[0],
+    "0.05 + 0.2/(1 + m)": lambda t, x, m: 0.05 + 0.2 / (1.0 + m),
+}
 
-def create_lq_model_and_conditions(coupling_strength: float = 1.0, sigma: float = 0.1) -> tuple[Model, Conditions]:
-    """Create standard LQ-MFG model and conditions."""
+
+def create_problem(volatility) -> MFGProblem:
+    """A crowd that dislikes density and wants to be at x = 0.5 at the end."""
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
     hamiltonian = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
-        coupling=lambda m: coupling_strength * m,
-        coupling_dm=lambda m: coupling_strength,
+        coupling=lambda m: 0.5 * m,
+        coupling_dm=lambda m: 0.5,
     )
-    model = Model(hamiltonian=hamiltonian, volatility=sigma)
+
+    def gaussian(x):
+        return np.exp(-50 * (x[0] - 0.5) ** 2)
+
+    mass = domain.integrate(gaussian(domain.meshgrid()))
     conditions = Conditions(
         u_terminal=lambda x: (x[0] - 0.5) ** 2,
-        m_initial=lambda x: np.exp(-50 * (x[0] - 0.5) ** 2),
+        m_initial=lambda x: gaussian(x) / mass,
         T=1.0,
     )
-    return model, conditions
-
-
-def scenario_porous_medium():
-    """
-    Porous Medium Equation: D(m) = σ² m
-
-    Physical interpretation:
-    - Diffusion increases with density (cooperative behavior)
-    - Models: population spread, congestion pricing
-    - Higher density → faster spreading
-    """
-    print("\n" + "=" * 70)
-    print("Scenario 1: Porous Medium (D ∝ m)")
-    print("=" * 70)
-
-    # Define state-dependent diffusion
-    def porous_medium_diffusion(t, x, m):
-        """Diffusion proportional to density."""
-        return 0.1 * m
-
-    # Create problem in the model/domain/conditions form
-    domain = TensorProductGrid(
-        bounds=[(0.0, 1.0)],
-        Nx_points=[101],
-        boundary_conditions=no_flux_bc(dimension=1),
+    return MFGProblem(
+        model=Model(hamiltonian=hamiltonian, volatility=volatility), domain=domain, conditions=conditions, Nt=50
     )
 
-    model, conditions = create_lq_model_and_conditions(coupling_strength=1.0, sigma=0.1)
-    problem = MFGProblem(
-        model=model,
-        domain=domain,
-        conditions=conditions,
-        Nt=100,
-    )
 
-    # Create solvers
-    hjb_solver = HJBFDMSolver(problem)
-    fp_solver = FPFDMSolver(problem)
+def main() -> None:
+    _, axes = plt.subplots(1, 2, figsize=(12, 4))
+    print(f"\n{'volatility':<20} {'sweeps':<7} {'mass at t = T':<14} {'m(T) at x = 0':<14} {'m(T) at x = 1'}")
+    for name, volatility in VOLATILITIES.items():
+        problem = create_problem(volatility)
+        result = problem.solve(verbose=False)
+        assert result.converged
+        grid, m_T = problem.geometry, result.M[-1]
+        print(f"{name:<20} {result.iterations:<7} {grid.integrate(m_T):<14.10f} {m_T[0]:<14.4f} {m_T[-1]:.4f}")
+        axes[0].plot(grid.coordinates[0], m_T, label=f"sigma = {name}")
+        axes[1].plot(grid.coordinates[0], result.U[0], label=f"sigma = {name}")
+        if name == "0.1 + 0.2 x":
+            assert m_T[-1] > m_T[0]
+    print("\nWhere the noise grows to the right, more of the crowd ends at the right wall than at the left one.")
 
-    # MFG coupling with callable diffusion
-    coupling = FixedPointIterator(
-        problem,
-        hjb_solver,
-        fp_solver,
-        damping=DampingPolicy.constant(0.5),
-        volatility=porous_medium_diffusion,  # State-dependent!
-    )
-
-    # Solve MFG system
-    print("Solving MFG with porous medium diffusion...")
-    result = coupling.solve(max_iterations=20, tolerance=1e-6, verbose=True)
-
-    print(f"\nConverged: {result.converged}")
-    print(f"Iterations: {result.iterations}")
-    if len(result.error_history_M) > 0:
-        print(f"Final M error: {result.error_history_M[-1]:.2e}")
-    if len(result.error_history_U) > 0:
-        print(f"Final U error: {result.error_history_U[-1]:.2e}")
-
-    return result, domain, "Porous Medium: D(m) = 0.1m"
-
-
-def scenario_crowd_dynamics():
-    """
-    Crowd Dynamics: D(m) = D₀ + D₁(1 - m/m_max)
-
-    Physical interpretation:
-    - Diffusion decreases in high-density regions (congestion)
-    - Models: pedestrian flow, traffic, evacuation
-    - Crowded areas → slower movement
-    """
-    print("\n" + "=" * 70)
-    print("Scenario 2: Crowd Dynamics (D decreases with density)")
-    print("=" * 70)
-
-    # Define crowd-aware diffusion
-    def crowd_diffusion(t, x, m):
-        """Lower diffusion in high-density regions."""
-        m_max = np.max(m) if np.max(m) > 0 else 1.0
-        D_min = 0.05  # Minimum diffusion in crowds
-        D_max = 0.15  # Maximum diffusion in free space
-        return D_min + (D_max - D_min) * (1 - m / m_max)
-
-    # Create problem
-    domain = TensorProductGrid(
-        bounds=[(0.0, 1.0)],
-        Nx_points=[101],
-        boundary_conditions=no_flux_bc(dimension=1),
-    )
-
-    model, conditions = create_lq_model_and_conditions(coupling_strength=1.0, sigma=0.1)
-    problem = MFGProblem(
-        model=model,
-        domain=domain,
-        conditions=conditions,
-        Nt=100,
-    )
-
-    hjb_solver = HJBFDMSolver(problem)
-    fp_solver = FPFDMSolver(problem)
-
-    coupling = FixedPointIterator(
-        problem, hjb_solver, fp_solver, damping=DampingPolicy.constant(0.5), volatility=crowd_diffusion
-    )
-
-    print("Solving MFG with crowd dynamics diffusion...")
-    result = coupling.solve(max_iterations=20, tolerance=1e-6, verbose=True)
-
-    print(f"\nConverged: {result.converged}")
-    print(f"Iterations: {result.iterations}")
-    if len(result.error_history_M) > 0:
-        print(f"Final M error: {result.error_history_M[-1]:.2e}")
-    if len(result.error_history_U) > 0:
-        print(f"Final U error: {result.error_history_U[-1]:.2e}")
-
-    return result, domain, "Crowd Dynamics: D = 0.05 + 0.1(1 - m/m_max)"
-
-
-def scenario_spatially_varying():
-    """
-    Spatially Varying: D(x) = D₀ + D₁ x
-
-    Physical interpretation:
-    - Diffusion depends on position (environmental heterogeneity)
-    - Models: temperature gradients, varying terrain roughness
-    - Left side → low diffusion, right side → high diffusion
-    """
-    print("\n" + "=" * 70)
-    print("Scenario 3: Spatially Varying (D depends on x)")
-    print("=" * 70)
-
-    # Define spatially-dependent diffusion
-    def spatial_diffusion(t, x, m):
-        """Diffusion increases from left to right."""
-        return 0.05 + 0.1 * x[0]
-
-    # Create problem
-    domain = TensorProductGrid(
-        bounds=[(0.0, 1.0)],
-        Nx_points=[101],
-        boundary_conditions=no_flux_bc(dimension=1),
-    )
-
-    model, conditions = create_lq_model_and_conditions(coupling_strength=1.0, sigma=0.1)
-    problem = MFGProblem(
-        model=model,
-        domain=domain,
-        conditions=conditions,
-        Nt=100,
-    )
-
-    hjb_solver = HJBFDMSolver(problem)
-    fp_solver = FPFDMSolver(problem)
-
-    coupling = FixedPointIterator(
-        problem, hjb_solver, fp_solver, damping=DampingPolicy.constant(0.5), volatility=spatial_diffusion
-    )
-
-    print("Solving MFG with spatially varying diffusion...")
-    result = coupling.solve(max_iterations=20, tolerance=1e-6, verbose=True)
-
-    print(f"\nConverged: {result.converged}")
-    print(f"Iterations: {result.iterations}")
-    if len(result.error_history_M) > 0:
-        print(f"Final M error: {result.error_history_M[-1]:.2e}")
-    if len(result.error_history_U) > 0:
-        print(f"Final U error: {result.error_history_U[-1]:.2e}")
-
-    return result, domain, "Spatial Variation: D(x) = 0.05 + 0.1x"
-
-
-def visualize_results(results_list):
-    """Visualize all three scenarios for comparison."""
-    fig, axes = plt.subplots(3, 3, figsize=(15, 12))
-    fig.suptitle("State-Dependent Diffusion in MFG", fontsize=16, fontweight="bold")
-
-    for row_idx, (result, domain, title) in enumerate(results_list):
-        x = domain.coordinates[0]
-
-        # Plot 1: Final density distribution
-        ax = axes[row_idx, 0]
-        m_final = result.M[-1, :]
-        ax.plot(x, m_final, "b-", linewidth=2)
+    for ax, label in ((axes[0], "m(T, x)"), (axes[1], "u(0, x)")):
         ax.set_xlabel("x")
-        ax.set_ylabel("m(T, x)")
-        ax.set_title(f"{title}\nFinal Density")
-        ax.grid(True, alpha=0.3)
-
-        # Plot 2: Value function at T/2
-        ax = axes[row_idx, 1]
-        t_mid = result.U.shape[0] // 2
-        u_mid = result.U[t_mid, :]
-        ax.plot(x, u_mid, "r-", linewidth=2)
-        ax.set_xlabel("x")
-        ax.set_ylabel("u(T/2, x)")
-        ax.set_title("Value Function (midpoint)")
-        ax.grid(True, alpha=0.3)
-
-        # Plot 3: Convergence history
-        ax = axes[row_idx, 2]
-        ax.semilogy(result.error_history_M, "g-", linewidth=2, label="Density error")
-        ax.semilogy(result.error_history_U, "orange", linewidth=2, label="Value error")
-        ax.set_xlabel("Picard Iteration")
-        ax.set_ylabel("L∞ Error")
-        ax.set_title("Convergence History")
+        ax.set_ylabel(label)
         ax.legend()
         ax.grid(True, alpha=0.3)
-
     plt.tight_layout()
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_path = OUTPUT_DIR / "state_dependent_diffusion.png"
+    plt.savefig(output_path, dpi=150)
+    print(f"Saved: {output_path}")
     plt.show()
-
-
-def main():
-    """Run all scenarios and compare results."""
-    print("\n" + "=" * 70)
-    print("State-Dependent Diffusion Examples")
-    print("Demonstrating Phase 2 callable coefficient features")
-    print("=" * 70)
-
-    # Run three scenarios
-    result1, domain1, title1 = scenario_porous_medium()
-    result2, domain2, title2 = scenario_crowd_dynamics()
-    result3, domain3, title3 = scenario_spatially_varying()
-
-    # Visualize comparison
-    print("\n" + "=" * 70)
-    print("Generating comparison plots...")
-    print("=" * 70)
-
-    visualize_results(
-        [
-            (result1, domain1, title1),
-            (result2, domain2, title2),
-            (result3, domain3, title3),
-        ]
-    )
-
-    # Summary statistics
-    print("\n" + "=" * 70)
-    print("Summary Statistics")
-    print("=" * 70)
-
-    scenarios = [
-        ("Porous Medium", result1),
-        ("Crowd Dynamics", result2),
-        ("Spatial Variation", result3),
-    ]
-
-    print(f"\n{'Scenario':<20} {'Iterations':<12} {'M Error':<15} {'Converged':<10}")
-    print("-" * 70)
-    for name, result in scenarios:
-        final_error = result.error_history_M[-1] if len(result.error_history_M) > 0 else 0.0
-        print(f"{name:<20} {result.iterations:<12} {final_error:<15.2e} {result.converged!s:<10}")
-
-    print("\n" + "=" * 70)
-    print("Key Takeaways:")
-    print("=" * 70)
-    print("1. Porous medium: Density-dependent diffusion enables cooperative spreading")
-    print("2. Crowd dynamics: Congestion effects reduce mobility in high-density regions")
-    print("3. Spatial variation: Environmental heterogeneity affects agent movement")
-    print("\nAll scenarios converged successfully with callable diffusion coefficients!")
 
 
 if __name__ == "__main__":

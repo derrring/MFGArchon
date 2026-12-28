@@ -135,10 +135,9 @@ plt.show()
 ## Next Steps
 
 - **[Tutorials](../../examples/tutorials/)** - Step-by-step learning (01-05)
-- **[Basic Examples](../../examples/basic/)** - Single-concept demonstrations
+- **[Examples](../../examples/README.md)** - One feature each, and whole models
 - **[Multi-Dimensional Problems](multidimensional_mfg_guide.md)** - Two and three dimensions
 - **[Boundary Conditions Guide](guides/boundary_conditions.md)** - BC types and usage
-- **[Advanced Examples](../../examples/advanced/)** - Research-grade problems
 - **[Solving on a Mesh](mesh_domains.md)** - A domain that is not a box
 - **[Choosing a Numerical Method](numerical_methods.md)** - The default, the other schemes and their limits
 

@@ -41,11 +41,10 @@ An artifact may carry ``library_said``: what the library warned about while that
 folded by category and message with numbers collapsed, and absent entirely from a cell that
 warned about nothing. It records capability the oracles cannot see -- `fdm_upwind` passes its
 mass oracle while saying 39 times that the value function it returned is not a root of the
-discrete HJB. Warnings that describe the machine rather than the solve are excluded: import
-and deprecation by category, the JAX-autodiff fallback by message. That exclusion is not
-tidiness. An entry that appears only where an optional package is installed makes this
-committed baseline machine-dependent, and a regeneration elsewhere both fakes a diff and
-drops the ``intended`` note of every cell whose artifact moved.
+discrete HJB. Import and deprecation warnings are excluded, because they describe the machine
+and not the solve: recorded, they would make this committed baseline machine-dependent, and a
+regeneration elsewhere would both fake a diff and drop the ``intended`` note of every cell
+whose artifact moved.
 
 Every cell but one drives the public API. ``regime_switching/non_negativity`` reaches
 through the deep module path because ``RegimeSwitchingIterator`` is exported from no
@@ -936,15 +935,6 @@ MASS_ORACLE_CELLS = {
 }
 
 
-# Substrings that identify a warning as a report about the machine rather than about whether
-# the configuration solves. Category alone does not separate these: the JAX-autodiff fallback
-# is a RuntimeWarning, and it fires only where JAX is importable.
-_ENVIRONMENT_MARKERS = (
-    "JAX autodiff failed",
-    "Falling back to finite-difference Jacobian",
-)
-
-
 def _warning_summary(caught) -> dict:
     """Fold a cell's warnings into something a baseline can carry and a diff can show.
 
@@ -958,18 +948,12 @@ def _warning_summary(caught) -> dict:
     seen: dict[str, int] = {}
     for w in caught:
         # Environment, not capability. These say what is installed on the machine that ran
-        # the harness, so recording them makes the committed baseline machine-dependent:
-        # a regeneration elsewhere produces a false diff, and -- worse -- `_note_still_applies`
-        # drops the `intended` note attached to every cell whose artifact moved. Measured on
-        # the JAX-autodiff fallback: forcing `_JAX_AVAILABLE = False` changes no number in
-        # three 2-D cells (the numeric half is byte-identical) yet destroys three notes,
-        # including the ~1500-character #1865 investigation record. A statement that holds
-        # with and without a package installed is not a statement about the package.
+        # the harness, so recording them would make the committed baseline machine-dependent:
+        # a regeneration elsewhere would produce a false diff, and `_note_still_applies` would
+        # drop the `intended` note of every cell whose artifact moved.
         if issubclass(w.category, (ImportWarning, DeprecationWarning, PendingDeprecationWarning)):
             continue
         text = " ".join(str(w.message).split())
-        if any(marker in text for marker in _ENVIRONMENT_MARKERS):
-            continue
         # Collapse numbers so near-identical warnings fold, but only tokens that START with a
         # digit or a signed digit: `[-+0-9][0-9.eE+-]*` also ate the hyphen in ordinary words
         # ("non-negativity" -> "nonNnegativity"), which is not what "digits collapsed" means.
@@ -1436,8 +1420,8 @@ def main() -> None:
                 "actual backlog."
                 " A cell's artifact may also carry `library_said`: the warnings the library"
                 " emitted while that cell ran, folded by category and message with numbers"
-                " collapsed. Warnings about the machine rather than about whether the"
-                " configuration solves (import, deprecation, and the JAX-autodiff fallback) are"
+                " collapsed. Import and deprecation warnings describe the machine and not"
+                " whether the configuration solves, so they are"
                 " excluded by design -- recording them makes this file machine-dependent and"
                 " silently drops the `intended` notes of every cell whose artifact moves. A cell"
                 " that emitted nothing carries no field at all."

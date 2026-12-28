@@ -65,8 +65,7 @@ configure_research_logging("el_farol_bar_demo", level="INFO")
 logger = get_logger(__name__)
 
 # Output directory
-EXAMPLE_DIR = Path(__file__).parent
-OUTPUT_DIR = EXAMPLE_DIR.parent / "outputs" / "basic"
+OUTPUT_DIR = Path(__file__).resolve().parents[2] / "outputs" / "applications"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # sigma, whose D = sigma^2/2 both network solvers read, and the width of the payoff's smoothed step
@@ -224,13 +223,13 @@ def plot_results(t_grid, m_bar, u_home, u_bar, threshold=0.6):
     ax.legend(loc="best")
     ax.grid(True, alpha=0.3)
 
-    # Panel 3: Value difference (decision signal)
+    # Panel 3: Value difference (decision signal). The values are costs, so the state with the lower one is preferred.
     ax = axes[1, 0]
     value_diff = u_bar - u_home
     ax.plot(t_grid, value_diff, "purple", linewidth=2)
     ax.axhline(0, color="k", linestyle="-", linewidth=0.8)
-    ax.fill_between(t_grid, 0, value_diff, where=(value_diff > 0), alpha=0.3, color="blue", label="Bar preferred")
-    ax.fill_between(t_grid, value_diff, 0, where=(value_diff < 0), alpha=0.3, color="green", label="Home preferred")
+    ax.fill_between(t_grid, 0, value_diff, where=(value_diff > 0), alpha=0.3, color="green", label="Home preferred")
+    ax.fill_between(t_grid, value_diff, 0, where=(value_diff < 0), alpha=0.3, color="blue", label="Bar preferred")
     ax.set_xlabel("Time t", fontsize=12)
     ax.set_ylabel("u₁ - u₀", fontsize=12)
     ax.set_title("Decision Signal: Bar vs Home", fontsize=14, fontweight="bold")

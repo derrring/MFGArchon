@@ -60,8 +60,10 @@ class SparseMatrixBuilder:
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
-        >>> grid = TensorProductGrid(2, [(0,1), (0,1)], [101, 101])
-        >>> builder = SparseMatrixBuilder(grid, format="csr")
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[101, 101], boundary_conditions=walls)
+        >>> builder = SparseMatrixBuilder(grid, matrix_format="csr")
         >>> # Build Laplacian matrix
         >>> laplacian = builder.build_laplacian(coefficients=1.0)
         >>> # laplacian is (10201, 10201) sparse matrix with ~50K nonzeros

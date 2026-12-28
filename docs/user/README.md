@@ -59,8 +59,8 @@ Step-by-step learning from basics to advanced:
 | [01 - Hello MFG](../../examples/tutorials/01_hello_mfg.ipynb) | First MFG solve |
 | [02 - Custom Hamiltonian](../../examples/tutorials/02_custom_hamiltonian.ipynb) | Non-quadratic control |
 | [03 - 2D Geometry](../../examples/tutorials/03_2d_geometry.ipynb) | Multi-dimensional problems |
-| [04 - Solver Configuration](../../examples/tutorials/04_particle_methods.ipynb) | Settings of a solve |
-| [05 - Problem Variations](../../examples/tutorials/05_config_system.ipynb) | Parameter studies |
+| [04 - Solver Configuration](../../examples/tutorials/04_solver_configuration.ipynb) | Settings of a solve |
+| [05 - Problem Variations](../../examples/tutorials/05_problem_variations.ipynb) | Parameter studies |
 
 ### Guides
 
@@ -77,10 +77,7 @@ Step-by-step learning from basics to advanced:
 
 ### Examples
 
-| Directory | Content |
-|:----------|:--------|
-| [Basic](../../examples/basic/) | Single-concept demonstrations |
-| [Advanced](../../examples/advanced/) | Research-grade problems |
+[The index of `examples/`](../../examples/README.md) lists every script: one feature each, and whole models.
 
 ---
 

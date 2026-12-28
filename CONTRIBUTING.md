@@ -8,11 +8,7 @@ Our codebase follows a strict organizational pattern:
 
 - **`mfgarchon/`** - Core package code only
 - **`tests/`** - Unit and integration tests (no demos)
-- **`examples/`** - Demonstration code organized by complexity:
-  - `basic/` - Simple single-concept examples
-  - `advanced/` - Complex multi-feature demonstrations
-  - `notebooks/` - Jupyter notebook examples
-  - `tutorials/` - Step-by-step learning materials
+- **`examples/`** - The tutorials and example scripts, listed in `examples/README.md`
 - **`benchmarks/`** - Scripts that time one part of the library each
 - **`docs/`** - Documentation organized by category
 
@@ -73,7 +69,7 @@ This configuration is **the only supported approach** - it matches our CI/CD pip
 
 ### Adding New Features
 1. **Core functionality**: Add to appropriate `mfgarchon/` subdirectory
-2. **Examples**: Create in `examples/basic/` or `examples/advanced/`
+2. **Examples**: Add the script to the list in `examples/README.md`; it asserts that its solves converged
 3. **Tests**: Add to `tests/unit/` or `tests/integration/`
 4. **Documentation**: Update relevant `docs/` category
 5. **Benchmarks**: Add performance analysis if applicable
