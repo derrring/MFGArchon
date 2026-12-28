@@ -8,8 +8,6 @@ slots.
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import functools
 import inspect
 import os
@@ -464,21 +462,6 @@ def _compare_every_read() -> bool:
     )
 
 
-_left_to_the_solve: contextvars.ContextVar[bool] = contextvars.ContextVar("_left_to_the_solve", default=False)
-
-
-@contextlib.contextmanager
-def reads_left_to_the_solve() -> Iterator[None]:
-    """Reads that `BoundCallable.check_on` neither compares nor records: those of a check at a state the library made up. A
-    body that misreads its field on a batch can agree with its point reads there, as at a uniform m, and a record of that
-    would stand for the solve's first read at the same points, whose state is another."""
-    token = _left_to_the_solve.set(True)
-    try:
-        yield
-    finally:
-        _left_to_the_solve.reset(token)
-
-
 @dataclass(frozen=True)
 class Margin:
     """How far apart two reads of one value may be: ``relative`` of it, plus ``of_the_largest`` of the largest finite value
@@ -787,8 +770,7 @@ class BoundCallable(_RefusesWritesOnceBuilt):
         """Compare this body's batch and point reads on what ``values`` holds, unless they agreed there before. A door
         with samples when it accepts the callable calls this there; any other is compared in `__call__`.
 
-        - A point, an empty batch, or a closure the library wrote has nothing to compare, and a read under
-          `reads_left_to_the_solve` is left to the solve.
+        - A point, an empty batch, or a closure the library wrote has nothing to compare.
         - Points that stay: at their first read, every row against its point read alone. At a later time, for a body that
           reads the time, the samples and the re-reads of `_compare_reads`. So at the first read too, in more parts, for a
           body that takes a field or a measure whole, where each row alone would cost a read of all of it.
@@ -802,7 +784,7 @@ class BoundCallable(_RefusesWritesOnceBuilt):
         remembered: a later read compares again.
         """
         x = values["x"]
-        if all(np.ndim(entry) == 0 for entry in x) or _defined_by_the_library(self.fn) or _left_to_the_solve.get():
+        if all(np.ndim(entry) == 0 for entry in x) or _defined_by_the_library(self.fn):
             return
         # The turn is the door's time; the record keeps the time the body reads, `t` or `t_idx`.
         clock = next((slot for slot in ("t", "t_idx") if values.get(slot) is not None), None)
