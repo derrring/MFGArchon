@@ -272,14 +272,22 @@ class WeakFormHJBSolver(BaseHJBSolver):
         (``_M_time``: lumped for P1 FEM) and M the consistent mass.
         Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
 
+        Start: the first correction linearizes H at p = 0, not at grad U_next. The Galerkin step is not monotone and
+        can have a second solution, whose layer at a wall is one or two cells wide on any mesh. U_next with a wall's
+        value put in jumps over one cell where the two differ, and Newton from that slope can end at the second
+        solution. For H convex in p the iteration is Howard's, started from the control of a flat u. Howard's theorem
+        needs a monotone step, so nothing proves that Newton ends at the right solution. That the start at p = 0 does
+        is an observation, made against exact solutions.
+
         Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
         correction. That bound estimates an iterate's error by ``dt`` times its nodal residual F_n. ``-delta`` is that
         error less the error the correction leaves, so ``delta / dt`` takes the residual's place, with no inverse of
         the mass matrix. What it leaves is of second order where J is exact. It is a share of the error where J is not
         (order 2 above 1-D, whose gradient term J approximates, and streamline diffusion, whose operator J holds fixed).
-        In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof takes its value
-        before that correction, which is 0 there, and is not among the rows of ``osc_P``: at the step where the wall
-        data jump, the jump enters the bound only through what it moves inside.
+        In the bound, the first correction over ``dt`` stands for F_n(U_next). It ends no step, since H has not been
+        read at its own gradient. A condensed Dirichlet dof takes its value before that correction, which is 0 there,
+        and is not among the rows of ``osc_P``: at the step where the wall data jump, the jump enters the bound only
+        through what it moves inside.
         """
         self._build_gradient_operators()
 
@@ -316,7 +324,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
         pde_rows = np.zeros(N, dtype=bool)
         pde_rows[interior] = True
         for k in range(max_iterations):
-            p_nodal = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
+            gradient = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
+            p_nodal = gradient if k > 0 else np.zeros_like(gradient)
 
             state = HEvalState(x=x_grid, m=m_n, p=p_nodal, t=t)
             H_vals = H_class.evaluate_H(state).ravel()
@@ -328,6 +337,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 m=m_n,
                 method="dp",
             )
+            if k == 0:
+                H_vals = H_vals + (dH_dp * gradient).sum(axis=1)
 
             # K takes a constant to 0, so one is taken out of U first: the rounding of K @ U, which grows as the mesh is
             # refined, then has the size of U's variation and not of U.
@@ -375,7 +386,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
             if k == 0:
                 threshold = hjb_step_threshold(tolerance, self._stop_measure, U_next, rate, pde_rows, self.problem)
             rate_norm = hjb_residual_norm(rate, self._stop_measure)
-            if rate_norm <= threshold:
+            if k > 0 and rate_norm <= threshold:
                 logger.debug(f"Newton converged in {k + 1} iterations (norm={rate_norm:.2e})")
                 break
         else:

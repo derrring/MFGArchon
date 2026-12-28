@@ -1103,7 +1103,8 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
 - **GFDM's measure** is the problem's where its points are the grid's nodes in the grid's order, and otherwise the average over
   its points.
 - **The weak-form Newton path** has its last correction $\delta$ over $\Delta t$ in the residual's place,
-  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. At order 2 above 1-D and with streamline diffusion
+  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. Its first correction, which linearizes $H$ at
+  $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline diffusion
   its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
   the dofs.
 

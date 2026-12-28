@@ -12,7 +12,9 @@
     below 0, by a sink, a negative load or a negative boundary value, stays and is reported.
   - **The value function's step.** `HJBFEMSolver` solves it by Newton's method by default, for both orders. It used to
     take the Hamiltonian at the previous sweep's gradient, and with a coupling that diverged at a small volatility.
-    Where both converge, a whole solve takes 1.5 to 2.4 times as long, on the problems measured.
+    Where both converge, the whole solve usually takes longer.
+  - **Newton's first correction takes the Hamiltonian at `p = 0`**, on the meshless pair with `use_newton=True` too. Begun
+    from the next level's gradient, it could converge at an exit to a second solution of the step, which is wrong.
   - **Read `converged`.** At a volatility of 0.1 or less, or with a strong coupling, a solve can still need more than
     the default 100 sweeps, or not converge.
   - **An exit that costs more than the terminal cost** has a steep layer, where the value function's step can fail. The

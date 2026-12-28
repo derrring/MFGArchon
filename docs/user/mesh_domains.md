@@ -187,5 +187,9 @@ assert small_result.M.min() >= 0
 ## An exit that costs more than the terminal cost
 
 The value function then has a steep layer at the exit. Newton's method, which solves each of its time steps, can fail
-there: the solve takes much longer and returns with `result.converged` false, or raises. A larger volatility or a smaller
-difference between the two costs makes the layer less steep.
+there: the solve takes much longer and returns with `result.converged` false, or raises. Expect it at an exit whose cost
+is above the value around it, so that agents keep away from it, and more often the larger the difference and the smaller
+the volatility. A finer mesh alone does not cure it.
+
+**Compare two meshes.** Where the mesh does not resolve the layer, the solve can converge and let out less mass than
+should leave.

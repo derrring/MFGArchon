@@ -46,6 +46,7 @@ import skfem
 from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 
 import numpy as np
+from scipy.special import erfc
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
@@ -454,6 +455,27 @@ def test_the_step_imposes_g_when_the_terminal_datum_misses_it(name: str, arm: st
     assert _dirichlet_miss(cell, U[-1:], X) > 0.29, "the terminal datum was meant to miss g by 0.3"
     miss = _dirichlet_miss(cell, U[:-1], X)
     assert miss < 1e-12, f"{name} [{arm}]: a Dirichlet node misses g by {miss:.3e} before t = T"
+
+
+def test_newton_ends_at_the_right_layer_of_a_dearer_exit():
+    """u = -2 D log w, with w the heat solution for w(T) = 1 and w = exp(-0.1 / 2 D) at x = 1. The step has a second
+    solution, off by 0.086 here and by more on a finer mesh, whose layer is two cells wide. Newton from the next level's
+    values with the exit's value put in ends there (#2888)."""
+    geometry = _geometry(1, 160)
+    geometry.boundary_conditions = BoundaryConditions(
+        dimension=1, segments=[_seg("x_max", BCType.DIRICHLET, 0.1)], default_bc=BCType.NO_FLUX
+    )
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=0.2),
+        domain=geometry,
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1.0),
+        Nt=5,
+    )
+    solver = HJBFEMSolver(problem)
+    x, D = solver.dof_points[:, 0], 0.2**2 / 2
+    images = erfc((1 - x) / np.sqrt(4 * D)) + erfc((1 + x) / np.sqrt(4 * D))
+    exact = -2 * D * np.log1p(np.expm1(-0.1 / (2 * D)) * images)
+    assert np.abs(solver.solve()[0] - exact).max() < 0.086 / 10
 
 
 _UNIFORM = {
