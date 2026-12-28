@@ -13,7 +13,7 @@
 {"path": "alg/numerical/coupling/fixed_point_iterator.py", "qualname": "FixedPointIterator.get_results", "type": "RuntimeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/coupling/fixed_point_utils.py", "qualname": "compute_fp_velocity_field", "type": "NotImplementedError", "members": 2, "raises": 2},
 {"path": "alg/numerical/coupling/fixed_point_utils.py", "qualname": "compute_fp_velocity_field", "type": "ValueError", "members": 1, "raises": 1},
-{"path": "alg/numerical/coupling/fixed_point_utils.py", "qualname": "refuse_a_shared_hjb_solver", "type": "ValueError", "members": 1, "raises": 1},
+{"path": "alg/numerical/coupling/fixed_point_utils.py", "qualname": "refuse_a_shared_solver", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/coupling/iteration_state.py", "qualname": "IterationState.write_back", "type": "RuntimeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/coupling/iteration_state.py", "qualname": "allocate_iterate", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/coupling/newton_mfg_solver.py", "qualname": "NewtonMFGSolver.get_results", "type": "RuntimeError", "members": 1, "raises": 1},
