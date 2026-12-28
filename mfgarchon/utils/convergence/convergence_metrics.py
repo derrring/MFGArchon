@@ -302,7 +302,7 @@ def space_time_l2(history: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], 
 def l2_change(new: np.ndarray, old: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> tuple[float, float]:
     """The absolute and relative discrete L2 change of a ``(time, *spatial)`` history.
 
-    ``l2`` is the L2 norm of the problem's spatial measure, ``problem.spatial_measure().l2``, its one owner, which
+    ``l2`` is the L2 norm of the problem's spatial measure, ``problem.spatial_measure().l2_norm``, its one owner, which
     reduces the trailing spatial axes to one value per time row; time rows are weighted by ``dt``. So ``absolute =
     sqrt(dt * sum_n l2((new - old)[n]) ** 2)`` and ``relative`` divides it by the same norm of ``new``, unless that
     norm is at most :data:`RELATIVE_CHANGE_FLOOR`. ``l2`` is keyword-only, so a caller that hands an integral in its
@@ -337,7 +337,7 @@ def sweep_change(
         ``l2distu_abs``, ``l2distu_rel``, ``l2distm_abs``, ``l2distm_rel``.
 
     Example:
-        >>> metrics = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2)
+        >>> metrics = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2_norm)
         >>> converged, reason = check_convergence_criteria(
         ...     metrics["l2distu_rel"], metrics["l2distm_rel"], metrics["l2distu_abs"], metrics["l2distm_abs"], 1e-6
         ... )

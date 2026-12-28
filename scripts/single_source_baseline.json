@@ -39,7 +39,7 @@
       "name": "hjb_residual_norm_handrolled",
       "quantity": "the inner HJB stop's residual norm, the problem's measure's L2 (#1885)",
       "owner": "hjb_residual_norm -- mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
-      "pattern": "(np\\.linalg\\.norm|\\.l2)\\(\\s*(residual|residual_bc|residual_with_bc|r_with_bc)\\s*\\)",
+      "pattern": "(np\\.linalg\\.norm|\\.l2_norm)\\(\\s*(residual|residual_bc|residual_with_bc|r_with_bc)\\s*\\)",
       "include": [
         "mfgarchon/**/*.py"
       ],
@@ -49,7 +49,7 @@
       ],
       "sentinel_file": "mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
       "count": 2,
-      "note": "Of the two sites, one is the owner, whose body takes the measure's l2; the other is base_variational scaling by sqrt(dx*dt) -- a space-time norm, distinct by design. The pattern matches both spellings, the unweighted np.linalg.norm and a measure's .l2, so that a solver taking either directly is a rival; at 6b8fef7f4 it counts 3, the third being hjb_gfdm's unweighted norm of residual_with_bc, which #1885 made a reader of the owner. The names it matches are the ones #2599 gave the residual. The closing paren is load-bearing: without it the two anderson_acceleration sites match on `residual_flat`, which is the Picard residual, a different quantity. The count is the ratchet; that classification is a map and will need re-reading when it moves.",
+      "note": "Of the two sites, one is the owner, whose body takes the measure's l2_norm; the other is base_variational scaling by sqrt(dx*dt) -- a space-time norm, distinct by design. The pattern matches both spellings, the unweighted np.linalg.norm and a measure's .l2_norm, so that a solver taking either directly is a rival; at 6b8fef7f4 it counts 3, the third being hjb_gfdm's unweighted norm of residual_with_bc, which #1885 made a reader of the owner. The names it matches are the ones #2599 gave the residual. The closing paren is load-bearing: without it the two anderson_acceleration sites match on `residual_flat`, which is the Picard residual, a different quantity. The count is the ratchet; that classification is a map and will need re-reading when it moves.",
       "sentinel_symbol": "hjb_residual_norm"
     },
     {

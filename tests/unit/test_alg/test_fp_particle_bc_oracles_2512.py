@@ -3,7 +3,7 @@
 The solver is the family's default configuration: ``kde_bandwidth="scott"``, ``kde_method=REFLECTION``,
 ``kde_normalization=NONE``, and in 1-D ``kde_boundary_smoothing=True``. Every solve takes the ``potential_field=U`` arm,
 as the pair hands it, so the drift is alpha = -grad U. The error is the density's at T, in L1 under the problem's
-measure, ``problem.spatial_measure().l1`` (#2566).
+measure, ``problem.spatial_measure().l1_norm`` (#2566).
 
 **The fixtures are source-free.** The solver refuses ``source_term`` (#2020), so FP-FDM's manufactured densities, which
 need one, are not reused. Each density below solves d_t m + div(alpha m) - D Lap m = 0, D = sigma^2 / 2, sigma = 0.6,
@@ -388,7 +388,7 @@ def solve(name: str, n: int, seed: int, route: str | None = None) -> dict:
     )
     measure = problem.spatial_measure()
     error = M[-1] - exact(name, T, axes)
-    out = {"M": M, "l1": float(measure.l1(error[None])[0])}
+    out = {"M": M, "l1": float(measure.l1_norm(error[None])[0])}
     e = np.abs(error)
     if kind == "no_flux":
         if d == 1:
@@ -399,7 +399,7 @@ def solve(name: str, n: int, seed: int, route: str | None = None) -> dict:
             out.update({f"{face} mean": float(f.mean()) for face, f in faces.items()})
             out["corners"] = float(max(e[0, 0], e[0, -1], e[-1, 0], e[-1, -1]))
     if kind in ("no_flux", "periodic"):
-        mass = measure.l1(M)
+        mass = measure.l1_norm(M)
         out["mass"] = float(np.abs(mass / mass[0] - 1).max())
     if kind == "periodic":
         seams = (

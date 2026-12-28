@@ -1,4 +1,4 @@
-"""The norm of a convergence quantity has one owner: `SpatialMeasure`'s `l1`, `l2` and `linf` (#2566).
+"""The norm of a convergence quantity has one owner: `SpatialMeasure`'s `l1_norm`, `l2_norm` and `linf_norm` (#2566).
 
 CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, approved in 7506272267, sets this check.
 
@@ -11,19 +11,19 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
   - Exclusions are by qualified name only, never by file or directory. An exclusion of a whole directory hid
     `extract_mass_history` from #2566's first census.
   - A place no entry names fails, and so does an entry that names no place.
-- **Only the owner defines `l1`, `l2` or `linf`.**
+- **Only the owner defines `l1_norm`, `l2_norm` or `linf_norm`.**
 - **Planted cases,** each of which fails:
   - a norm in a new solver function;
   - a new norm in a file whose other places are excluded;
   - a norm compared with a tolerance inside an excluded place, and a second norm inside an allowed one;
   - an allowance whose place is gone;
-  - a second `l2` that delegates, which no shape matches;
+  - a second `l2_norm` that delegates, which no shape matches;
   - `FPOutputRule._level_masses` as it read at 03b003eb6, ``integrate(np.abs(M))``, which the census found (N9's
     control);
   - one function holding each shape.
 - **The owner, called directly,** on a measure of each name `spatial_measure()` gives, with random weights:
-  - `l1`, `l2` and `linf` of a ``(time, *spatial)`` history give one value per time row, each equal to the weights'
-    sum of |f|, the root of their sum of f², and max |f| over the row's nodes;
+  - `l1_norm`, `l2_norm` and `linf_norm` of a ``(time, *spatial)`` history give one value per time row, each equal to
+    the weights' sum of |f|, the root of their sum of f², and max |f| over the row's nodes;
   - each refuses a field whose trailing axes are not the weights' shape, with the measure's own message, whether or
     not numpy could broadcast it, and so does `integrate_on_weights` itself.
 - **The pins.** The coupled routes take the norms as capabilities, which the finder cannot follow.
@@ -37,10 +37,10 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
     weights w, and every `FPOutputRule` figure equals max_n Σ_i w_i |M_{n,i}|, per component under ``EACH`` and of
     the sum over components under ``TOTAL``. The same rule's figure on that output with every other node's sign
     flipped must equal it too, which an integral of M in place of the L1 norm would not, nor its absolute value.
-  - Each expected value is computed from the weights, never through `l1` or `l2`, so a mutant of the owner moves one
-    side only. A ratio must be 1 within n·ε for a sum of n terms (`_assert_within_reordering`).
-  - Two mutants run in the suite: the owner's `l2` scaled by 1.1, and the route handing `measure.l2` to
-    `FPOutputRule` in place of `l1`.
+  - Each expected value is computed from the weights, never through `l1_norm` or `l2_norm`, so a mutant of the
+    owner moves one side only. A ratio must be 1 within n·ε for a sum of n terms (`_assert_within_reordering`).
+  - Two mutants run in the suite: the owner's `l2_norm` scaled by 1.1, and the route handing `measure.l2_norm` to
+    `FPOutputRule` in place of `l1_norm`.
 - **The network.** No coupled route accepts a network: the iterators refuse it by name (#2923), and `problem.solve()`
   has no FDM route there. So its pins hold the owner on the node-sum branch, called directly, and not a route.
 - **The blow-up stop.** On all five problems, the rule is handed m(0) at every t, then a spike on one node scaled so
@@ -90,13 +90,13 @@ from tests.structural_guard import REPO, norm_shape
 #: handed; `l2_change` and the outer Newton phase's norm read it (#1885).
 OWNER = {
     "mfgarchon/core/mfg_problem.py": {
-        "SpatialMeasure.l1": ("the L1 norm, integrate(|f|)", ("integral of abs or square",)),
-        "SpatialMeasure.l2": ("the L2 norm, sqrt(integrate(f**2))", ("integral of abs or square",)),
-        "SpatialMeasure.linf": ("the L-infinity norm on the measure's nodes", ("max-abs",)),
+        "SpatialMeasure.l1_norm": ("the L1 norm, integrate(|f|)", ("integral of abs or square",)),
+        "SpatialMeasure.l2_norm": ("the L2 norm, sqrt(integrate(f**2))", ("integral of abs or square",)),
+        "SpatialMeasure.linf_norm": ("the L-infinity norm on the measure's nodes", ("max-abs",)),
     },
     "mfgarchon/utils/convergence/convergence_metrics.py": {
         "space_time_l2": (
-            "the space-time L2: dt times the sum over t of the owner's l2 squared",
+            "the space-time L2: dt times the sum over t of the owner's l2_norm squared",
             ("sum of squares",),
         ),
     },
@@ -1048,7 +1048,7 @@ EXCLUDED = {
 # --- The scan -------------------------------------------------------------------------------------------------------
 
 #: The norm methods only the owner defines.
-NORMS = frozenset({"l1", "l2", "linf"})
+NORMS = frozenset({"l1_norm", "l2_norm", "linf_norm"})
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -1260,11 +1260,11 @@ def test_a_second_definition_of_l2_fails_though_it_computes_nothing():
         "class _RivalMeasure:\n"
         "    def __init__(self, measure):\n"
         "        self._measure = measure\n\n"
-        "    def l2(self, field):\n"
-        "        return self._measure.l2(field)\n"
+        "    def l2_norm(self, field):\n"
+        "        return self._measure.l2_norm(field)\n"
     )
     unnamed, stale, rivals, changed = _scan(_plant(rel, rival))
-    assert rivals == [(rel, "_RivalMeasure.l2")], rivals
+    assert rivals == [(rel, "_RivalMeasure.l2_norm")], rivals
     assert unnamed == {}
     assert stale == []
     assert changed == {}
@@ -1512,15 +1512,15 @@ def _assert_within_reordering(ratios, target: float, terms) -> None:
 
 
 def _owner_l2_times_1_1(monkeypatch) -> None:
-    l2 = SpatialMeasure.l2
-    monkeypatch.setattr(SpatialMeasure, "l2", lambda self, field: 1.1 * l2(self, field))
+    l2 = SpatialMeasure.l2_norm
+    monkeypatch.setattr(SpatialMeasure, "l2_norm", lambda self, field: 1.1 * l2(self, field))
 
 
 def _rule_handed_l2(monkeypatch) -> None:
     init = FPOutputRule.__init__
 
     def handed_l2(self, l1s, invariant):
-        init(self, [l1.__self__.l2 for l1 in l1s], invariant)
+        init(self, [l1.__self__.l2_norm for l1 in l1s], invariant)
 
     monkeypatch.setattr(FPOutputRule, "__init__", handed_l2)
 
@@ -1570,8 +1570,8 @@ def test_on_a_network_the_owners_node_sum_norms_are_the_weights(monkeypatch):
     U_map, U_old, M_map, M_old = _network_fields(problem)
 
     def ratios():
-        got = sweep_change(U_map, U_old, M_map, M_old, problem.dt, l2=problem.spatial_measure().l2)
-        figure = FPOutputRule([problem.spatial_measure().l1], MassInvariant.EACH)._figures([M_map])[0]
+        got = sweep_change(U_map, U_old, M_map, M_old, problem.dt, l2=problem.spatial_measure().l2_norm)
+        figure = FPOutputRule([problem.spatial_measure().l1_norm], MassInvariant.EACH)._figures([M_map])[0]
         return (
             got["l2distu_abs"] / _space_time_l2(w, U_map - U_old, problem.dt),
             got["l2distm_abs"] / _space_time_l2(w, M_map - M_old, problem.dt),
@@ -1762,20 +1762,20 @@ _MEASURES = [
 
 @pytest.mark.parametrize("measure", _MEASURES, ids=lambda m: f"{m.name}-{m.weights.ndim}d")
 def test_the_owners_norms_of_a_history_are_its_weights_per_time_row(measure):
-    """`l1`, `l2` and `linf` of a ``(time, *spatial)`` history give one value per time row: the weights' sum of |f| and
-    the root of their sum of f², and max |f| over the row's nodes, each computed here from the weights alone."""
+    """`l1_norm`, `l2_norm` and `linf_norm` of a ``(time, *spatial)`` history give one value per time row: the weights'
+    sum of |f| and the root of their sum of f², and max |f| over the row's nodes, each computed here from the weights alone."""
     w = measure.weights
     f = np.random.default_rng(2).normal(size=(6, *w.shape))
     rows = tuple(range(1, f.ndim))
     nodes = np.full(f.shape[0], w.size)
-    _assert_within_reordering(measure.l1(f) / np.sum(w * np.abs(f), axis=rows), 1.0, nodes)
-    _assert_within_reordering(measure.l2(f) / np.sqrt(np.sum(w * f**2, axis=rows)), 1.0, nodes)
-    np.testing.assert_array_equal(measure.linf(f), np.max(np.abs(f), axis=rows))
+    _assert_within_reordering(measure.l1_norm(f) / np.sum(w * np.abs(f), axis=rows), 1.0, nodes)
+    _assert_within_reordering(measure.l2_norm(f) / np.sqrt(np.sum(w * f**2, axis=rows)), 1.0, nodes)
+    np.testing.assert_array_equal(measure.linf_norm(f), np.max(np.abs(f), axis=rows))
 
 
 @pytest.mark.parametrize("measure", _MEASURES[::5], ids=lambda m: f"{m.weights.ndim}d")
 @pytest.mark.parametrize("how", ["broadcasts", "does not broadcast"])
-@pytest.mark.parametrize("norm", ["integrate", "l1", "l2", "linf"])
+@pytest.mark.parametrize("norm", ["integrate", "l1_norm", "l2_norm", "linf_norm"])
 def test_each_owner_norm_refuses_a_field_not_shaped_like_its_weights(measure, how, norm):
     """A field whose trailing axes are not the weights' shape is refused with the measure's own message, whether or
     not numpy could broadcast it against the weights. A ``(4, *shape[:-1], 1)`` field broadcasts; one with the trailing
@@ -1833,7 +1833,7 @@ def test_the_blow_up_stop_fires_where_the_weights_l1_passes_its_factor(name):
     expected = _first_past_the_factor([_largest_level_mass(w, M) for M in outputs])
     assert expected == 5
     assert _first_past_the_factor([_largest_level_l2(w, M) for M in outputs]) < expected
-    rule = FPOutputRule([problem.spatial_measure().l1], MassInvariant.EACH)
+    rule = FPOutputRule([problem.spatial_measure().l1_norm], MassInvariant.EACH)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)

@@ -288,11 +288,11 @@ def test_the_magnitude_reads_each_levels_mass_not_their_sum():
     healthy = np.tile(_level_of_mass_one(measure.integrate), (20001, 1))
     grown = healthy.copy()
     grown[7] *= 2e4
-    rule = FPOutputRule([measure.l1], MassInvariant.EACH)
+    rule = FPOutputRule([measure.l1_norm], MassInvariant.EACH)
     assert rule.stop([healthy], [healthy], site="test", iteration=0) is None
     assert rule.stop([healthy], [healthy], site="test", iteration=1) is None
     assert rule.stop([grown], [healthy], site="test", iteration=2) == "diverged_mass_blowup"
-    total = FPOutputRule([measure.l1, measure.l1], MassInvariant.TOTAL)
+    total = FPOutputRule([measure.l1_norm, measure.l1_norm], MassInvariant.TOTAL)
     assert total.stop([healthy, healthy], [healthy, healthy], site="test", iteration=0) is None
     assert total.stop([healthy, healthy], [healthy, healthy], site="test", iteration=1) is None
     assert total.stop([grown, healthy], [healthy, healthy], site="test", iteration=2) == "diverged_mass_blowup"
@@ -302,7 +302,7 @@ def test_the_magnitude_reads_each_levels_mass_not_their_sum():
     first[0][0], first[1][5] = one, one
     later = np.tile(1e-3 * one, (6, 1))
     later[2] = 7e3 * one
-    total = FPOutputRule([measure.l1, measure.l1], MassInvariant.TOTAL)
+    total = FPOutputRule([measure.l1_norm, measure.l1_norm], MassInvariant.TOTAL)
     assert total.stop(first, first, site="test", iteration=0) is None
     assert total.stop([later, later], first, site="test", iteration=1) == "diverged_mass_blowup"
 
@@ -318,16 +318,16 @@ def test_the_magnitude_reads_the_mass_the_route_conserves_and_a_zero_reference_r
     component 0's 1e5-fold growth."""
     measure = _problem().spatial_measure()
     level = np.tile(_level_of_mass_one(measure.integrate), (6, 1))
-    rule = FPOutputRule([measure.l1, measure.l1], MassInvariant.EACH)
+    rule = FPOutputRule([measure.l1_norm, measure.l1_norm], MassInvariant.EACH)
     assert rule.stop([level, 1e-3 * level], [level, level], site="test", iteration=0) is None
     assert rule.stop([level, 1e2 * level], [level, level], site="test", iteration=1) == "diverged_mass_blowup"
-    total = FPOutputRule([measure.l1, measure.l1], MassInvariant.TOTAL)
+    total = FPOutputRule([measure.l1_norm, measure.l1_norm], MassInvariant.TOTAL)
     assert total.stop([level, 1e-3 * level], [level, level], site="test", iteration=0) is None
     assert total.stop([level, 1e2 * level], [level, level], site="test", iteration=1) is None
     assert total.stop([level, 1e5 * level], [level, level], site="test", iteration=2) == "diverged_mass_blowup"
 
     logger = "mfgarchon.alg.numerical.coupling.fixed_point_utils"
-    zero = FPOutputRule([measure.l1], MassInvariant.EACH)
+    zero = FPOutputRule([measure.l1_norm], MassInvariant.EACH)
     with mfg_caplog.at_level(logging.WARNING, logger=logger):
         assert zero.stop([0.0 * level], [level], site="test", iteration=0) is None
     assert any("reads no magnitude for component(s) [0]" in m for m in mfg_caplog.messages), mfg_caplog.messages
@@ -337,7 +337,7 @@ def test_the_magnitude_reads_the_mass_the_route_conserves_and_a_zero_reference_r
         raise NotImplementedError("this measure integrates nothing")
 
     mfg_caplog.clear()
-    partial = FPOutputRule([measure.l1, not_integrable], MassInvariant.TOTAL)
+    partial = FPOutputRule([measure.l1_norm, not_integrable], MassInvariant.TOTAL)
     with mfg_caplog.at_level(logging.WARNING, logger=logger):
         assert partial.stop([level, level], [level, level], site="test", iteration=0) is None
     assert any(
@@ -353,7 +353,7 @@ def test_the_magnitude_stop_names_what_it_measured(mfg_caplog):
     before this PR, "total |M| ... x the initial; ... enable stabilization"; a component named under ``TOTAL``."""
     measure = _problem().spatial_measure()
     level = np.tile(_level_of_mass_one(measure.integrate), (6, 1))
-    rule = FPOutputRule([measure.l1], MassInvariant.EACH)
+    rule = FPOutputRule([measure.l1_norm], MassInvariant.EACH)
     logger = "mfgarchon.alg.numerical.coupling.fixed_point_utils"
     with mfg_caplog.at_level(logging.WARNING, logger=logger):
         assert rule.stop([level], [level], site="the site", iteration=0) is None
@@ -368,7 +368,7 @@ def test_the_magnitude_stop_names_what_it_measured(mfg_caplog):
     assert "stabili" not in stops[0], stops[0]
 
     mfg_caplog.clear()
-    total = FPOutputRule([measure.l1, measure.l1], MassInvariant.TOTAL)
+    total = FPOutputRule([measure.l1_norm, measure.l1_norm], MassInvariant.TOTAL)
     with mfg_caplog.at_level(logging.WARNING, logger=logger):
         assert total.stop([level, level], [level, level], site="the site", iteration=0) is None
         assert total.stop([1e5 * level, 1e5 * level], [level, level], site="the site", iteration=1) == (

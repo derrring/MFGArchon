@@ -293,7 +293,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             # The Newton phase. Its stop is the outer verdict, so Newton's own norm tolerance is not consulted and keeps
             # its default. Its norm, which the line search and the residual history read, is the packed residual's
             # space-time L2 under the measure the verdict reads.
-            dt, l2 = residual_map.time_step, residual_map.measure.l2
+            dt, l2 = residual_map.time_step, residual_map.measure.l2_norm
 
             def packed_l2(F: NDArray) -> float:
                 F_U, F_M = self.mfg_residual.unpack_state(F)

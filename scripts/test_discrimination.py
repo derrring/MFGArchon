@@ -290,7 +290,7 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="newton_residual_grid_scaling_dropped",
         path="mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
-        old="    return float(measure.l2(residual))",
+        old="    return float(measure.l2_norm(residual))",
         new="    return float(np.linalg.norm(residual))  # MUTATED: the measure's weights dropped",
         owner="The inner HJB stop's residual is the problem's measure's L2 norm, sqrt(sum_i w_i F_i^2), over every row (#1885). Owner: hjb_residual_norm in base_hjb.py, which every inner HJB stop compares with hjb_step_threshold. RETARGETED from ||F||_2 * sqrt(dx), the norm #1885 replaced: without the weights the residual grows with the node count and is compared with a bound in the measure.",
         verify='hjb_residual_norm(np.array([1.0, 0.0]), SpatialMeasure(np.array([0.25, 0.25]), "probe")) == 1.0',

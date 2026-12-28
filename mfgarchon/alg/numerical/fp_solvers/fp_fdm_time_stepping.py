@@ -1403,7 +1403,7 @@ def solve_fp_nd_full_system(
                     _at_its_own_density,
                     diffusion_at=diffusion_at,
                     start=M_current,
-                    l1=measure.l1,
+                    l1=measure.l1_norm,
                     horizon=float(problem.T),
                     level=k + 1,
                 )

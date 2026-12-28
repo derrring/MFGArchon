@@ -599,7 +599,7 @@ def test_sweep_change():
         m_curr,
         m_prev,
         Dt,
-        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2,
+        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2_norm,
     )
 
     assert "l2distu_abs" in metrics
@@ -618,7 +618,7 @@ def test_sweep_change_identical():
     Dx = 0.1
     Dt = 0.01
 
-    metrics = sweep_change(u, u, m, m, Dt, l2=SpatialMeasure(np.full(15, Dx), "uniform-cell").l2)
+    metrics = sweep_change(u, u, m, m, Dt, l2=SpatialMeasure(np.full(15, Dx), "uniform-cell").l2_norm)
 
     assert metrics["l2distu_abs"] < 1e-10
     assert metrics["l2distm_abs"] < 1e-10
@@ -640,7 +640,7 @@ def test_sweep_change_large_change():
         m_curr,
         m_prev,
         Dt,
-        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2,
+        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2_norm,
     )
 
     assert metrics["l2distu_abs"] > 0

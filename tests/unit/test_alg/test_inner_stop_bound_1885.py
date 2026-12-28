@@ -1,7 +1,7 @@
 """#1885: the inner HJB stop, ``||F_n(u)|| <= tau_n``, at the stop's own level.
 
 CONVENTIONS.md § *The measure*, *What a tolerance bounds*, states the stop; #1885 plan v1.3 (approved in 7575160952),
-section 6, names these pins. With ``||.||`` the problem's measure's ``l2``, ``osc v = ||v - mean v||`` and ``P`` the rows
+section 6, names these pins. With ``||.||`` the problem's measure's L2 norm, ``osc v = ||v - mean v||`` and ``P`` the rows
 that hold the PDE,
 
     tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n,
@@ -486,11 +486,11 @@ def test_rows_is_a_boolean_mask_of_the_weights_shape_and_an_empty_one_has_no_mea
     measure = SpatialMeasure(np.array([0.25, 0.5, 0.25]), "probe")
     f = np.array([1.0, 2.0, 4.0])
     with pytest.raises(ValueError, match="rows"):
-        measure.osc(f, rows=np.array([1, 0, 1]))
+        measure.l2_deviation(f, rows=np.array([1, 0, 1]))
     with pytest.raises(ValueError, match="rows"):
         measure.mean(f, rows=np.zeros(3, dtype=bool))
-    assert measure.osc(f, rows=np.zeros(3, dtype=bool)) == 0.0
-    np.testing.assert_array_equal(measure.osc(np.ones((4, 3)), rows=np.zeros(3, dtype=bool)), np.zeros(4))
+    assert measure.l2_deviation(f, rows=np.zeros(3, dtype=bool)) == 0.0
+    np.testing.assert_array_equal(measure.l2_deviation(np.ones((4, 3)), rows=np.zeros(3, dtype=bool)), np.zeros(4))
     rows = np.array([True, True, False])
     assert measure.mean(f, rows=rows) == pytest.approx((0.25 * 1 + 0.5 * 2) / 0.75, rel=1e-15, abs=0)
 

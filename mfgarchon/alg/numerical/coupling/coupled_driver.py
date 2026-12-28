@@ -253,7 +253,7 @@ class CoupledDriver:
         self.density = DensityRecord()
         # The FP-output rule, which holds this solve's references. One component: its own mass and the total are the
         # same mass
-        self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1], MassInvariant.EACH)
+        self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1_norm], MassInvariant.EACH)
         self.inner_failures: dict[str, object] = {"hjb": None, "fp": None}
         self.rates: list[float] | None = [] if track_rates else None
         # The change of each sweep, NaN until measured, as the routes' l2dist* attributes report it
@@ -372,7 +372,7 @@ class CoupledDriver:
             self.density.fp_outputs_published += 1
             return Evaluation(U_new, M_new, U_terminal, stop=stop, published=(U_new, M_new))
         U_measured, M_measured = the_map.measured(U_new, M_new, U_in, M_in)
-        metrics = sweep_change(U_measured, U_in, M_measured, M_in, the_map.time_step, l2=the_map.measure.l2)
+        metrics = sweep_change(U_measured, U_in, M_measured, M_in, the_map.time_step, l2=the_map.measure.l2_norm)
         return Evaluation(U_new, M_new, U_terminal, metrics=metrics)
 
     def run_fixed_point(

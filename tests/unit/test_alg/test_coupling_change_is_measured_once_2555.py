@@ -428,7 +428,7 @@ def test_the_change_is_the_l2_norm_in_the_geometrys_own_measure(geometry, area):
     )
     shape = (problem.Nt + 1, *problem.geometry.get_grid_shape())
     absolute, relative = l2_change(
-        np.full(shape, 3.0), np.full(shape, 1.0), problem.dt, l2=problem.spatial_measure().l2
+        np.full(shape, 3.0), np.full(shape, 1.0), problem.dt, l2=problem.spatial_measure().l2_norm
     )
     assert absolute == pytest.approx(2.0 * np.sqrt(area * problem.dt * (problem.Nt + 1)), rel=1e-12)
     assert relative == pytest.approx(2.0 / 3.0, rel=1e-12)
@@ -436,7 +436,7 @@ def test_the_change_is_the_l2_norm_in_the_geometrys_own_measure(geometry, area):
 
 def test_below_the_floor_the_relative_change_is_the_absolute_one():
     """A map whose output has no norm has no relative change; the absolute one stands in for it."""
-    l2 = SpatialMeasure(np.full(4, 0.1), "uniform-cell").l2
+    l2 = SpatialMeasure(np.full(4, 0.1), "uniform-cell").l2_norm
     new, old = np.zeros((3, 4)), np.full((3, 4), 1e-3)
     absolute, relative = l2_change(new, old, 0.5, l2=l2)
     assert RELATIVE_CHANGE_FLOOR == 1e-12

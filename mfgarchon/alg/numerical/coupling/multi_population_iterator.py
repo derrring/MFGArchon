@@ -267,7 +267,7 @@ class MultiPopulationIterator:
         # The reason a spent budget reports, on every route
         reason = BUDGET_SPENT
         # The FP-output rule every coupled route reads, on the mass this route conserves
-        fp_output_rule = FPOutputRule([measure.l1 for measure in measures], self.MASS_INVARIANT)
+        fp_output_rule = FPOutputRule([measure.l1_norm for measure in measures], self.MASS_INVARIANT)
         # The tolerances' one rule, read before the first sweep
         tolerance = validate_tolerance(tolerance, type(self).__name__)
         absolute_tolerance = validate_tolerance(
@@ -412,7 +412,7 @@ class MultiPopulationIterator:
                 break
 
             per_population = [
-                sweep_change(U_map[k], U_old[k], M_map[k], M_old[k], dts[k], l2=measures[k].l2) for k in range(K)
+                sweep_change(U_map[k], U_old[k], M_map[k], M_old[k], dts[k], l2=measures[k].l2_norm) for k in range(K)
             ]
             worst = worst_sweep_change(per_population, "population")
 

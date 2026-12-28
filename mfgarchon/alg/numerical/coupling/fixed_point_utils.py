@@ -422,7 +422,7 @@ class FPOutputRule:
     """Whether an FP output stops the solve: one rule on every coupled route and in every phase.
 
     One object serves one solve, since it holds that solve's references. ``l1s`` holds, per component, the L1 norm
-    in that component's own measure, ``problem.spatial_measure().l1``, the one that the verdict's changes are
+    in that component's own measure, ``problem.spatial_measure().l1_norm``, the one that the verdict's changes are
     measured in. `stop` runs before the change is measured, since a non-finite change is refused there. On a stop
     the route publishes that evaluation's HJB and FP outputs, bad values kept.
 
