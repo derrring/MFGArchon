@@ -690,8 +690,9 @@ def _declares_cross_density(member: object) -> bool:
 
 
 def _overridden_arguments(member: object, declared: object) -> list[str]:
-    """The arguments that ``member`` freezes by keyword and that ``declared``, the library's method of that name,
-    requires: every call passes a required argument, so the frozen value would never be read.
+    """Those of ``t``, ``x``, ``p``, ``alpha`` and ``m`` that ``member`` freezes by keyword and that ``declared``, the
+    library's method of that name, requires: every call passes a required argument, so the frozen value would never be
+    read.
 
     ``member`` is read as far as it is a ``functools.partial`` or ``partialmethod``, or a ``staticmethod`` or
     ``classmethod`` of one. A function is not looked into, since it decides what it passes.
@@ -851,9 +852,9 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
         subclass's own helpers. A checked method that declares ``cross_density`` is refused as well.
 
         Refused too: such a method, the subclass's or one it inherits from a class outside the library, that is a
-        ``functools.partial`` freezing by keyword an argument that the library's method requires. Not seen: a partial
-        that a function, an object or a descriptor of the class calls or returns, and a method put on the class once
-        it exists.
+        ``functools.partial`` freezing by keyword one of those arguments that the library's method requires. Not seen:
+        a partial that a function, an object or a descriptor of the class calls or returns, and a method put on the
+        class once it exists.
         """
         super().__init_subclass__(**kwargs)
         library = [

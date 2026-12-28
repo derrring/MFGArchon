@@ -848,8 +848,8 @@ class defines none.
 A method that is a `functools.partial` is refused there too where it freezes by keyword an argument that the library's method
 of that name requires: `t`, `x`, `m`, and `p` or `alpha`. Every call passes that argument, which would override the frozen
 value. A `partialmethod`, and one inherited from a class of your own, are included. Write a `def` that takes the argument
-and computes with the value you mean. Not seen: a partial that a function of your own calls, since that function decides
-what it passes, and one that a property or another descriptor returns.
+and computes with the value you mean. Not seen: a partial that a function or an object of your own calls, since it decides
+what it passes, one that a property or another descriptor returns, and a method put on the class once it exists.
 
 *Not yet met (#2429):* the per-point adapters `problem.H` and `problem.dH_dm` do not take the time first and default it to 0,
 and `LagrangianBase.proximal(tau, z, *, t=0.0, x=None, m=None)` puts its step arguments first.
