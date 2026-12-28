@@ -1039,6 +1039,7 @@ EXCLUDED = {
                 "sum of squares",
             ),
         ),
+        "_refuse_two_values_at_a_repeated_node": (INPUT, ("max-abs",)),
         "_report_control": (INPUT, ("max-abs",)),
         "validate_composed_wall": (INPUT, ("max-abs",)),
     },

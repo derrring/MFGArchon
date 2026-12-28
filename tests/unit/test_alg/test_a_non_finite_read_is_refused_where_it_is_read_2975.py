@@ -288,14 +288,16 @@ def _problem(hamiltonian=None, model_kw=None, dimension=1, bc=None, u_terminal=N
         **_grid_kw(bc if bc is not None else bnd.no_flux_bc(dimension=dimension), dimension),
     )
     # m_initial 1 + x/2 keeps m >= 1 at the start, which the coupling row needs; its mass 1.25 is intended, so the
-    # library's warning that it does not rescale it is silenced as the library says to.
+    # library's warning that it does not rescale it is silenced as the library says to. On a torus x/2 is sin(pi x)^2 / 2,
+    # which holds one value at the two ends.
+    rises = (lambda a: np.sin(np.pi * a) ** 2) if isinstance(bc, str) and bc == "torus" else (lambda a: a)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
         return MFGProblem(
             model=Model(hamiltonian=hamiltonian, **({"volatility": 0.2} | (model_kw or {}))),
             domain=grid,
             conditions=Conditions(
-                m_initial=m_initial or (lambda x: 1.0 + 0.5 * np.asarray(x[0], dtype=float)),
+                m_initial=m_initial or (lambda x: 1.0 + 0.5 * rises(np.asarray(x[0], dtype=float))),
                 u_terminal=u_terminal or (lambda x: np.sin(np.pi * np.asarray(x[0], dtype=float))),
                 T=0.5,
             ),
