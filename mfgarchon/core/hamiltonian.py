@@ -28,6 +28,7 @@ computed numerically.
 from __future__ import annotations
 
 import copy
+import functools
 import inspect
 import math
 import numbers
@@ -688,6 +689,27 @@ def _declares_cross_density(member: object) -> bool:
         return False
 
 
+def _overridden_arguments(member: object, declared: object) -> list[str]:
+    """Those of ``t``, ``x``, ``p``, ``alpha`` and ``m`` that ``member`` freezes by keyword and that ``declared``, the
+    library's method of that name, requires: every call passes a required argument, so the frozen value would never be
+    read.
+
+    ``member`` is read as far as it is a ``functools.partial`` or ``partialmethod``, or a ``staticmethod`` or
+    ``classmethod`` of one. A function is not looked into, since it decides what it passes.
+    """
+    frozen: set[str] = set()
+    while isinstance(member, (functools.partial, functools.partialmethod, staticmethod, classmethod)):
+        if isinstance(member, (staticmethod, classmethod)):
+            member = member.__func__
+        else:
+            frozen.update(member.keywords)
+            member = member.func
+    if not frozen or not inspect.isfunction(declared):
+        return []
+    required = {p.name for p in inspect.signature(declared).parameters.values() if p.default is p.empty}
+    return [name for name in _ARGUMENT_RANK if name in frozen and name in required]
+
+
 def _out_of_ruling8_order(names: Iterable[str]) -> bool:
     """Whether the ranked names among ``names`` are out of `_ARGUMENT_RANK`'s order, or two share a rank. The
     class-creation check and the library-wide test both read it.
@@ -828,15 +850,19 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
         Checked: a method the subclass defines, under a public name or as ``__call__``, that a class of the library
         among its bases defines too. So a method the library adds is covered without an edit here. Not checked: a
         subclass's own helpers. A checked method that declares ``cross_density`` is refused as well.
+
+        Refused too: such a method, the subclass's or one it inherits from a class outside the library, that is a
+        ``functools.partial`` freezing by keyword one of those arguments that the library's method requires. Not seen:
+        a partial that a function, an object or a descriptor of the class calls or returns, and a method put on the
+        class once it exists.
         """
         super().__init_subclass__(**kwargs)
-        api = {
-            name
+        library = [
+            base
             for base in cls.__mro__[1:]
             if isinstance(base, type) and issubclass(base, MFGOperatorBase) and base.__module__.startswith("mfgarchon.")
-            for name in vars(base)
-            if name == "__call__" or not name.startswith("_")
-        }
+        ]
+        api = {name for base in library for name in vars(base) if name == "__call__" or not name.startswith("_")}
         for name, member in cls.__dict__.items():
             if name not in api:
                 continue
@@ -854,6 +880,16 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
                     f"(#2375 ruling 8) the order is (t, x, p, m) for a Hamiltonian and (t, x, alpha, m) for a "
                     f"Lagrangian, with any further parameters after them: reorder the parameters, and call the "
                     f"method by keyword."
+                )
+        for name in sorted(api):
+            holder = next(base for base in cls.__mro__ if name in vars(base))
+            declared = next(vars(base)[name] for base in library if name in vars(base))
+            frozen = "" if holder in library else ", ".join(_overridden_arguments(vars(holder)[name], declared))
+            if frozen:
+                raise TypeError(
+                    f"{cls.__qualname__}.{name} is a functools.partial that freezes {frozen}. Every call of {name} passes "
+                    f"{frozen}, so the frozen value would be overridden without an error. Write a def that takes "
+                    f"{frozen} as a plain parameter and computes with the value it means."
                 )
 
     def __init__(

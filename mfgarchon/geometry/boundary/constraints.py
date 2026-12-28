@@ -93,11 +93,14 @@ class ObstacleConstraint:
            >>> m_max = 0.5 * np.ones(grid_shape)
            >>> constraint = ObstacleConstraint(m_max, constraint_type='upper')
 
-        2. **HJB with running cost floor**: u(t,x) ≥ ψ(x)
+        2. **Optimal stopping at the cost Ψ**: u(t,x) ≤ Ψ(x), the upper obstacle, since the solve minimises the cost
+           >>> constraint = ObstacleConstraint(stopping_cost, constraint_type='upper')
+
+        3. **HJB with running cost floor**: u(t,x) ≥ ψ(x)
            >>> psi = compute_running_cost_floor(grid)
            >>> constraint = ObstacleConstraint(psi, constraint_type='lower')
 
-        3. **Congestion pricing**: Penalty when m > threshold
+        4. **Congestion pricing**: Penalty when m > threshold
            >>> threshold = 0.3 * np.ones(grid_shape)
            >>> constraint = ObstacleConstraint(threshold, constraint_type='upper')
 

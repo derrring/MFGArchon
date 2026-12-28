@@ -236,7 +236,7 @@
 {"path": "geometry/graph/network_geometry.py", "qualname": "NetworkData._validate_network_data", "type": "ValueError", "members": 5, "raises": 5},
 {"path": "geometry/graph/network_geometry.py", "qualname": "NetworkGeometry.get_euclidean_distance", "type": "IndexError", "members": 1, "raises": 1},
 {"path": "geometry/graph/network_geometry.py", "qualname": "NetworkGeometry.get_euclidean_distance", "type": "ValueError", "members": 1, "raises": 1},
-{"path": "geometry/grids/tensor_grid.py", "qualname": "TensorProductGrid.__init__", "type": "ValueError", "members": 1, "raises": 13},
+{"path": "geometry/grids/tensor_grid.py", "qualname": "TensorProductGrid.__init__", "type": "ValueError", "members": 1, "raises": 14},
 {"path": "geometry/grids/tensor_grid.py", "qualname": "TensorProductGrid.get_multi_index", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "geometry/grids/tensor_grid.py", "qualname": "TensorProductGrid.get_region_mask", "type": "KeyError", "members": 1, "raises": 1},
 {"path": "geometry/grids/tensor_grid.py", "qualname": "TensorProductGrid.mark_region", "type": "RuntimeError", "members": 1, "raises": 1},

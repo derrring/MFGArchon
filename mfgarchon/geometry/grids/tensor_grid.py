@@ -152,7 +152,8 @@ class TensorProductGrid(
                 If provided, must match len(bounds) (validated for consistency).
                 Note: For d>3, grid requires O(N^d) memory/computation.
             spacing_type: "uniform" or "custom"
-            custom_coordinates: Optional list of 1-D coordinate arrays, each strictly ascending. The grid holds each
+            custom_coordinates: The nodes of each axis, read with ``spacing_type="custom"`` and refused with any other.
+                A list of 1-D coordinate arrays, each strictly ascending. The grid holds each
                 as its own read-only float64 copy, in a tuple, so a later change to the caller's array does not reach
                 it.
             boundary_conditions: The conditions on the faces of the axes that are not periodic, required while one
@@ -176,6 +177,7 @@ class TensorProductGrid(
             ValueError: If dimension is provided and doesn't match len(bounds)
             ValueError: If none or multiple of Nx/Nx_points/num_points specified
             ValueError: If periodic_dims names an axis the grid does not have, or names one twice
+            ValueError: If custom_coordinates is given with a spacing_type other than "custom"
             UserWarning: If dimension > 3 (performance warning)
         """
         # Infer dimension from bounds (SSOT: bounds defines the domain)
@@ -259,6 +261,12 @@ class TensorProductGrid(
         # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps
         self.bounds = bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         self.spacing_type = spacing_type
+
+        if custom_coordinates is not None and spacing_type != "custom":
+            raise ValueError(
+                f"custom_coordinates is read only with spacing_type='custom'; got spacing_type={spacing_type!r}. Pass "
+                "spacing_type='custom' to use them, or leave custom_coordinates out."
+            )
 
         # Create coordinate arrays.
         #
