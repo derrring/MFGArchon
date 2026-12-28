@@ -88,7 +88,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         >>>
         >>> # Field BC at collocation points
         >>> u = np.random.rand(100)  # Field at 100 collocation points
-        >>> points = domain.sample_interior(100)
+        >>> points = domain.sample_uniform(100)
         >>> u_with_bc = applicator.apply_field_bc(u, points, bc_type="dirichlet", bc_value=0.0)
     """
 

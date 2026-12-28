@@ -57,9 +57,9 @@ def interpolate_1d_gpu(x_query, x_grid, y_grid, backend: BaseBackend):
     Examples
     --------
     >>> from mfgarchon.backends.torch_backend import TorchBackend
-    >>> backend = TorchBackend(device='mps')
+    >>> backend = TorchBackend(device='mps', precision='float32')
     >>> x_grid = backend.from_numpy(np.linspace(0, 1, 100))
-    >>> y_grid = backend.from_numpy(np.sin(x_grid_np * np.pi))
+    >>> y_grid = backend.from_numpy(np.sin(np.linspace(0, 1, 100) * np.pi))
     >>> x_query = backend.from_numpy(np.array([0.25, 0.5, 0.75]))
     >>> y_interp = interpolate_1d_gpu(x_query, x_grid, y_grid, backend)
 

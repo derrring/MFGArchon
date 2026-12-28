@@ -169,6 +169,25 @@ jobs:
     - name: Self-test (the mass oracles must go red under injected drift)
       run: python scripts/capability_matrix.py --self-test
 
+  # Solves that take minutes, so neither the PR tier nor the regular local gate runs them (#3024).
+  examples:
+    name: nightly (examples)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        cache: 'pip'
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e . --group dev
+    - name: Every script and notebook under examples/ runs to its end
+      run: python scripts/check_doc_pages.py --examples
+
   # Notification runs ONCE, after all shards, rather than per-shard. Per-shard it races:
   # three concurrent failures each read an empty issue list and each create one, leaving two
   # orphans open forever -- "de-duplicated on title" would only have held from night two.
@@ -177,12 +196,13 @@ jobs:
   # path cannot be exercised by a manual workflow_dispatch, so a bug in it would surface only
   # on a real scheduled failure -- silently, which is the defect this whole workflow fixes.
   notify-on-failure:
-    needs: [full-test-suite, capability-matrix]
+    needs: [full-test-suite, capability-matrix, examples]
     # NOT `failure()`: a shard that blows the timeout is reported `cancelled`, not `failed`,
     # and `failure()` is false for a cancelled dependency -- which was 98 of 108 historical runs.
     if: >-
       ${{ always() && (needs.full-test-suite.result != 'success'
-          || needs.capability-matrix.result != 'success') }}
+          || needs.capability-matrix.result != 'success'
+          || needs.examples.result != 'success') }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/github-script@v9
@@ -242,14 +262,15 @@ jobs:
   # until a human swept it. #1703 sat open at `priority: high` through eight consecutive green
   # nightlies for exactly that reason (Issue #1806).
   resolve-on-success:
-    needs: [full-test-suite, capability-matrix]
-    # Requires both dependencies to be literally 'success'. NOT `success()` and not "the absence of
+    needs: [full-test-suite, capability-matrix, examples]
+    # Requires every dependency to be literally 'success'. NOT `success()` and not "the absence of
     # failure": notify-on-failure documents why -- a shard that blows the timeout reports
     # `cancelled`, and treating not-failed as green would close the issue on the runs that most
     # need it open.
     if: >-
       ${{ needs.full-test-suite.result == 'success'
-          && needs.capability-matrix.result == 'success' }}
+          && needs.capability-matrix.result == 'success'
+          && needs.examples.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/github-script@v9

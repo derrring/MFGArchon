@@ -406,10 +406,8 @@ step "Ruff format"
 "${RUFF[@]}" format --check .; check $? "ruff format --check ."
 
 step "Ruff lint (full ruleset, includes tests/ which CI does not)"
-# Same widening, same reason, and it was free: 124 files the lint step never saw -- 105 `.py` under
-# `scripts/`, `examples/` and `benchmarks/`, 11 notebooks under `examples/`, 7 under
-# `.github/scripts/`, and `pyproject.toml` -- have 0 violations between them under the configured
-# per-file-ignores, measured before the change.
+# Same widening, same reason: the notebooks under `examples/`, `scripts/`, `benchmarks/`, `.github/scripts/`
+# and `pyproject.toml` are linted under the configured per-file-ignores.
 "${RUFF[@]}" check .; check $? "ruff check ."
 
 # The one gate that lived ONLY on GitHub. ci.yml runs this exact command as a blocking step named
@@ -677,6 +675,13 @@ if [[ $FAST -eq 0 ]]; then
   "$PY" -P -c 'import gmsh' 2>/dev/null || cannot_run "the user pages need gmsh to import in $PY: docs/user/mesh_domains.md generates a mesh"
   "${PYS[@]}" scripts/check_doc_pages.py
   check $? "every python block of the user pages runs, in page order"
+
+  # Minutes, so not in the regular gate: the nightly run holds it between releases.
+  if [[ $RELEASE -eq 1 ]]; then
+    step "The examples run"
+    "${PYS[@]}" scripts/check_doc_pages.py --examples
+    check $? "every script and notebook under examples/ runs to its end"
+  fi
 
   # ~40 s. Not in --fast: every cell is a real coupled solve, so this check
   # measures the product rather than the source. Counts of tests, issues or

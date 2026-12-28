@@ -12,15 +12,6 @@
   configuration solves. **Recorded, not gated** — `--check-baseline` still compares status only, and
   no cell changes status; the field's purpose is that the next regeneration shows this in a diff
   instead of requiring a five-hour investigation to find.
-- **The exclusion is by message as well as by category, after adversarial review.** The first
-  version excluded import and deprecation warnings only, on the reasoning that what remained —
-  including the JAX-autodiff fallback, which fires only where JAX is importable — was "capability
-  information rather than noise". Measured, it is not: forcing `_JAX_AVAILABLE = False` leaves the
-  numeric half of all three affected 2-D cells byte-identical, so the entry says what is installed,
-  not whether the configuration solves. Recorded, it made this committed baseline machine-dependent,
-  and via `_note_still_applies` a regeneration on a JAX-free machine **silently dropped three
-  `intended` notes**, including the ~1500-character #1865 investigation record — which
-  `--check-baseline` cannot catch, because it compares status only.
 - **Numbers are collapsed, hyphens are not.** The normalising regex `[-+0-9][0-9.eE+-]*` also ate the
   hyphen inside ordinary words, folding `non-negativity` to `nonNnegativity` and
   `stable-baselines3` to `stableNbaselinesN` — merging warnings that differ in their text rather
@@ -40,11 +31,9 @@
   Five mutations, each asserted to apply before it ran and each killed by exactly the test written
   for it; both files restored and SHA-256-verified afterwards.
 - **The baseline is now a fixed point of its own generator, and a test says so.** The `_comment`
-  paragraph documenting `library_said` and the environment exclusion was appended to
-  `capability_baseline.json` by hand, but that field is emitted from a literal in
-  `capability_matrix.py` — so the next `--write-baseline` deleted it, taking with it the only place a
-  future regenerator learns why `_ENVIRONMENT_MARKERS` exists, which makes that list read as
-  arbitrary and the obvious thing to remove. Nothing caught it: `--check-baseline` compares status
+  paragraph documenting `library_said` was appended to `capability_baseline.json` by hand, but that field is
+  emitted from a literal in `capability_matrix.py` — so the next `--write-baseline` deleted it.
+  Nothing caught it: `--check-baseline` compares status
   only, and the gate is green either way. The paragraph now lives in the generator; the file was
   regenerated in place and verified **SHA-256 identical across a second regeneration**, which is the
   property that was missing. A hand-restored key order (`artifact, status, intended` against the
