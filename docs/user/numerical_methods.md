@@ -198,8 +198,8 @@ assert result.converged
 - A step whose Newton iteration fails is recorded, and a coupled solve does not report convergence over one.
 
 On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `HJBFEMSolver(problem, use_newton=False)` takes the
-Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a small
-volatility, where Newton's method converges.
+Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a
+volatility where Newton's method converges.
 
 The docstrings of `HJBFDMSolver` and `FPFDMSolver` state every option.
 

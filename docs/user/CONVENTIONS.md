@@ -491,6 +491,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 | every `solve_hjb_system` and `solve_fp_system`, before any work | `U_terminal`; `M_initial` |
 | HJB-FDM's Newton step, when it fails | the first non-finite read at the step's start, in this order: $u$, the volatility, the soft wall and the potentials, the densities, the Hamiltonian's value, the sources |
 | HJB-FDM's matrix | a non-finite `dp`, or an entry of the matrix that `jacobian=` returned |
+| the Newton step of HJB-FEM and of the meshless Galerkin solver | a non-finite `dp`. Its first correction reads it at $p = 0$ at every node |
 | HJB-FDM with `constraint=` | the obstacle, where a projection reads it. $\mp\infty$ on the side where it does not bind is allowed |
 | FP-FDM's and FP-FVM's time step | the drift, the potential field, the volatility or the source, whichever made the result non-finite |
 | FP-FVM's sub-step count; the CFL number of HJB semi-Lagrangian in $d \geq 2$ | the face velocity; `dp` |
@@ -1009,8 +1010,9 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     what a Robin wall with $\alpha/\beta < 0$ does at a large time step.
   - **Every other step of FP-FEM, and the meshless FP, keep negative values, and FP-FEM what enters at an exit.** They are
     reported in logged warnings and in `result.metadata["fp_negative_density"]`: per time level, `fraction`, the negative part
-    against the positive, `minimum`, and `entered`, what came in at the exits against the density's mass, with their summaries.
-    A list on several FP solvers. A solver called alone holds it as `last_negative_density`.
+    against the positive, `minimum`, and `entered`, with their summaries. `entered` is what came in at the nodes of the exits
+    against the density's mass. It is 0 for a step that was corrected and on the meshless FP, where it is not measured. A list
+    on several FP solvers. A solver called alone holds it as `last_negative_density`.
   - **A coupling that is undefined at the density it is handed**, such as `np.log(m)` at or below 0, makes $U$
     non-finite. The coupled solve then ends with `converged=False` and logs where. A read that stays finite there, such as
     `1/m` below 0, is not caught, and only the warning covers it.

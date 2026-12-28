@@ -1,7 +1,7 @@
 """P1 FP-FEM replaces a density step that breaks a sign of the exact one by the flux-corrected one (#2888).
 
-The tests run on triangles with obtuse angles, where even a pure-diffusion step is no M-matrix step, and count the
-corrected steps, so a fixture that stops reaching the correction fails.
+The tests run on triangles with obtuse angles, where even a pure-diffusion step is no M-matrix step. Those of a density
+count the corrected steps, so a fixture that stops reaching the correction fails.
 """
 
 import pytest
@@ -95,8 +95,8 @@ def test_the_corrected_step_keeps_the_order(corrected, signed):
 
     From a density: m = exp(-u/D)/Z is stationary for the control -grad u, whatever u, and the correction acts on both
     meshes. The low-order step alone, first order, gains 2.3 here. From data of both signs: cos(pi x) cos(pi y) falls by
-    1 + 2 pi^2 D dt a step without a drift. Corrected as one density, where a node gives what it holds and no more, the
-    error stays where it is.
+    1 + 2 pi^2 D dt a step without a drift. Neither sign's part needs a correction here, so none is made. Corrected as one
+    density, where a node gives what it holds and no more, the error stays where it is.
     """
     sigma = 0.3 if signed else 0.15
     height, diffusion = 0.0 if signed else 0.3, sigma**2 / 2

@@ -1346,7 +1346,9 @@ class HJBFDMSolver(BaseHJBSolver):
             method="evaluate_dp",
         )  # (Nx, 1)
         boundary = np.isin(np.arange(Nx), (0, Nx - 1))
-        base_hjb.refuse_a_non_finite_dp(dH_dp, p_grid, M_flat, boundary, time, matrix="linearised operator")
+        base_hjb.refuse_a_non_finite_dp(
+            dH_dp, p_grid, M_flat, boundary, time, reader="HJBFDMSolver's linearised operator"
+        )
         dH_dp = dH_dp.ravel()
 
         # p_i depends on (U_i - U_{i-1})/dx with weight dp/da and on (U_{i+1} - U_i)/dx with weight dp/db
@@ -1409,7 +1411,9 @@ class HJBFDMSolver(BaseHJBSolver):
         )
         boundary = np.ones(self.shape, dtype=bool)
         boundary[(slice(1, -1),) * self.dimension] = False
-        base_hjb.refuse_a_non_finite_dp(dH_dp_all, p_grid, M_flat, boundary, time, matrix="linearised operator")
+        base_hjb.refuse_a_non_finite_dp(
+            dH_dp_all, p_grid, M_flat, boundary, time, reader="HJBFDMSolver's linearised operator"
+        )
 
         row_indices = []
         col_indices = []

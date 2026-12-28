@@ -9,9 +9,9 @@ that holds 0, can let mass in, $\sum_j a_{ij} m_j > 0$.
 ``upwinded`` gives the low-order step and ``limited`` adds back the part of the difference that leaves no value below 0.
 The source is Barrenechea, John and Knobloch, *Finite element methods respecting the discrete maximum principle for
 convection-diffusion equations* (arXiv:2204.07480), § 8.4, with the matrix (6.26) and the predictor-corrector update
-(8.40). Two things differ. The fluxes are the difference of the two solved steps, where the source evaluates (8.24) at the
-low-order step alone, so that all of them accepted give the Galerkin step. And only the lower bound 0 is kept, since a
-density has no upper one.
+(8.40). Four things differ. The fluxes are the difference of the two solved steps, where the source evaluates (8.24) at the
+low-order step alone, so that all of them accepted give the Galerkin step. Only the lower bound 0 is kept, since a density
+has no upper one. The other two are ``limited``'s rule for a condensed node and its repeated passes.
 """
 
 from __future__ import annotations

@@ -296,7 +296,7 @@ class WeakFormFPSolver(BaseFPSolver):
             dirichlet = None if weak_bc or pure_neumann else self._dirichlet_dofs_and_values(t)
             m_own, m_flux = self._linear_step(A_system, rhs, flux_load, dirichlet)
             galerkin = m_own if m_flux is None else m_own + m_flux
-            entering = self._entering_at_exits(A_system, rhs, galerkin, dirichlet)
+            entering = self._entering_at_exits(A_system, self._brought(rhs, flux_load), galerkin, dirichlet)
             corrected = None
             # A Robin wall with alpha/beta < 0 can make a column sum negative at a large dt, and then no part of a flux
             # keeps the node's value above 0.
@@ -316,23 +316,31 @@ class WeakFormFPSolver(BaseFPSolver):
                 "The Galerkin step is not monotone, so the flux's part of it can be negative away from the wall, an "
                 "inflow's included.",
             )
-            if entering.sum() > 0:
+            load = rhs if flux_load is None else rhs + flux_load
+            entered = np.maximum(self._entering_at_exits(A_system, load, M[n + 1], dirichlet), 0.0).sum()
+            if entered > 0:
                 present = self._mass_weights @ np.maximum(M[n + 1], 0.0)
-                self._entered[n + 1] = entering.sum() / (present / dt) if present > 0 else np.inf
+                self._entered[n + 1] = entered / (present / dt) if present > 0 else np.inf
 
         self._report_negative_density(M)
         return M
 
     @staticmethod
+    def _brought(rhs: NDArray, flux_load: NDArray | None) -> NDArray:
+        """What the data bring to each node, less nothing that they take."""
+        own = np.maximum(rhs, 0.0)
+        return own if flux_load is None else own + np.maximum(flux_load, 0.0)
+
+    @staticmethod
     def _entering_at_exits(
-        A: sparse.csr_matrix, rhs: NDArray, m: NDArray, dirichlet: tuple[NDArray, NDArray] | None
+        A: sparse.csr_matrix, load: NDArray, m: NDArray, dirichlet: tuple[NDArray, NDArray] | None
     ) -> NDArray:
-        """The mass per unit time that ``m``, the solution of ``A m = rhs``, takes in at each exit, a dof that
+        """The mass per unit time that ``m``, a step of ``A`` under ``load``, takes in at each exit, a dof that
         ``dirichlet`` holds at 0; negative where it leaves. It is the residual of the row that the value replaces."""
         if dirichlet is None:
             return np.zeros(0)
         dofs, values = dirichlet
-        return (A @ m - np.maximum(rhs, 0.0))[dofs[values == 0]]
+        return (A @ m - load)[dofs[values == 0]]
 
     @staticmethod
     def _breaks_a_sign(m: NDArray, entering: NDArray, rhs: NDArray) -> bool:
@@ -369,7 +377,7 @@ class WeakFormFPSolver(BaseFPSolver):
             if len(signs) > 1:
                 own, of_flux = self._linear_step(A, load, flux, held)
                 part = own if of_flux is None else own + of_flux
-            if self._breaks_a_sign(part, self._entering_at_exits(A, load, part, held), load):
+            if self._breaks_a_sign(part, self._entering_at_exits(A, self._brought(load, flux), part, held), load):
                 needed = True
                 low = self._with_the_flux(
                     *self._linear_step(low_order, load, flux, held),
@@ -431,8 +439,8 @@ class WeakFormFPSolver(BaseFPSolver):
         return m, m_flux
 
     def negative_density_of(self, M: NDArray) -> dict[str, Any]:
-        """The negative part of ``M``, one row per time level, on this solver's mass; and ``entered``, what the last
-        solve let in at its exits, which ``M`` alone does not show."""
+        """The negative part of ``M``, one row per time level, on this solver's mass; and ``entered``, what the
+        steps of the last solve that were not corrected let in at its exits, which ``M`` alone does not show."""
         report = negative_density_report(
             np.asarray(M, dtype=float).reshape(-1, self._n_dof), weights=self._mass_weights
         )
@@ -443,8 +451,8 @@ class WeakFormFPSolver(BaseFPSolver):
         if report["entered_largest"] > MAX_CLIP_MASS_FABRICATION:
             logger.warning(
                 "%s: mass enters through an exit, a Dirichlet wall of value 0, in %d of %d time steps, at most %.3e of "
-                "the density's mass in one step (sum over steps %.3e). It stays in the density, so the solve's mass is "
-                "wrong by as much or more. solve_fp_system on a P1 simplex mesh lets none in from data at or above 0.",
+                "the density's mass in one step (sum over steps %.3e). The equation lets none in from data at or above "
+                "0, and neither does solve_fp_system on a P1 simplex mesh.",
                 type(self).__name__,
                 np.count_nonzero(report["entered"]),
                 len(report["entered"]) - 1,

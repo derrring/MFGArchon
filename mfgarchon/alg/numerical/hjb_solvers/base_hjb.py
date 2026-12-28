@@ -1218,17 +1218,23 @@ def _with_the_walls_rows(matrix: Any, wall: np.ndarray) -> sparse.csr_matrix:
 
 
 def refuse_a_non_finite_dp(
-    H_p: np.ndarray, p: np.ndarray, m: np.ndarray, dropped: np.ndarray, time: float, matrix: str = "Newton step"
+    H_p: np.ndarray,
+    p: np.ndarray,
+    m: np.ndarray,
+    dropped: np.ndarray,
+    time: float,
+    reader: str = "HJBFDMSolver's Newton step",
 ) -> None:
-    """Refuse by name a ``dp`` that is NaN or infinite at a finite ``p``, where one of HJB-FDM's matrices reads it.
+    """Refuse by name a ``dp`` that is NaN or infinite at a finite ``p``, where the matrix of ``reader`` reads it.
 
     ``H_p`` and ``p`` are (N, d). ``dropped`` marks the nodes whose rows the matrix does not take from ``dp``: the
-    Dirichlet walls in the Newton step's, every boundary node in the linearised operator's. A step asks only where
-    its residual is finite: where it is not, the step's own failure stands, and names what the residual read."""
+    Dirichlet walls in HJB-FDM's Newton step, every boundary node in its linearised operator, none in the weak form,
+    whose mass matrix hands each node's ``dp`` to its neighbours. HJB-FDM's step asks only where its residual is finite:
+    where it is not, the step's own failure stands, and names what the residual read."""
     bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(dropped))
     if bad.size:
         refuse_a_non_finite_read(
-            f"HJBFDMSolver's {matrix}",
+            reader,
             f"t={time:g}, p={p[bad[0]].tolist()}, m={m[bad[0]]:g}, the first of {bad.size} node(s). Return its value at "
             f"that p, or, where dp is a HamiltonianBase subclass's own, leave it out and the library differences H",
             {"the Hamiltonian's dp": H_p[bad[0]]},

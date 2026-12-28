@@ -31,6 +31,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     density_the_hjb_step_reads,
     hjb_residual_norm,
     hjb_step_threshold,
+    refuse_a_non_finite_dp,
 )
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.core.hamiltonian import HEvalState, checked_control
@@ -337,6 +338,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 m=m_n,
                 method="dp",
             )
+            refuse_a_non_finite_dp(
+                dH_dp, p_nodal, m_n, np.zeros(N, dtype=bool), t, reader=f"{type(self).__name__}'s Newton step"
+            )
             if k == 0:
                 H_vals = H_vals + (dH_dp * gradient).sum(axis=1)
 
@@ -419,12 +423,12 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 "iterate you mean, or solve_hjb_system(..., use_newton=True) -- or build the solver with "
                 "use_newton=True -- since the Newton inner solver does not read it."
             )
-        nodes = int(np.prod(self.problem.geometry.get_grid_shape()))
-        if nodes != self._n_dof:
+        points = np.asarray(self.problem.geometry.get_spatial_grid())
+        if not np.array_equal(points, self.dof_points):
             raise ValueError(
-                f"{type(self).__name__}.solve() takes the problem's data at the problem's {nodes} points, and this "
-                f"solver holds {self._n_dof} values. Call solve_hjb_system(M_density, U_terminal) with both given at "
-                "its dof_points."
+                f"{type(self).__name__}.solve() takes the problem's data at the problem's {len(points)} points, and this "
+                f"solver holds its {self._n_dof} values at dof_points, which are other points or in another order. Call "
+                "solve_hjb_system(M_density, U_terminal) with both given at its dof_points."
             )
         return super().solve()
 
