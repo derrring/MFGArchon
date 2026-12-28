@@ -713,11 +713,15 @@ OWN_DENSITY_RTOL = 1e-10
 
 class _DiffusionOfTheDensity:
     """D(m) at every node, for a volatility that reads the density m: ``read_at(m)`` is the volatility, of ``kind`` "field"
-    or "tensor". A periodic axis's repeated endpoint has the D of the node it repeats, as in the step."""
+    or "tensor". A periodic axis's repeated endpoint has the D of the node it repeats, as in the step.
+
+    ``read`` marks the nodes whose D the step reads: every one, unless `_at_its_own_density` finds fewer. No row of the
+    implicit step reads a corner between two Dirichlet walls, for one, so what D is there is not judged."""
 
     def __init__(self, read_at: Callable[[np.ndarray], Any], grid: Any, kind: str) -> None:
         self._read_at, self._kind = read_at, kind
         self._shape, self._spans = tuple(grid.get_grid_shape()), periodic_axis_spans(grid)
+        self.read = np.ones(self._shape, dtype=bool)
         self._colour = self._shared(np.indices(self._shape).sum(axis=0)) % 2 == 0
 
     def _shared(self, values: np.ndarray) -> np.ndarray:
@@ -755,7 +759,7 @@ class _DiffusionOfTheDensity:
     def rounding(self, m: np.ndarray, d: np.ndarray, slope: np.ndarray) -> np.ndarray:
         """How far D is from its line of ``slope``, `slope_of_the_flux`, one part in 1e7 above ``m``: the rounding of a
         volatility computed in less than double precision. More than 1e-6 of ``d`` is no rounding and counts as 0: D
-        jumps there. A kink of D within that part counts as rounding, whatever the precision."""
+        jumps there. A kink of D within the 1e-5 that ``slope`` is taken over counts as rounding, whatever the precision."""
         step = 1e-7
         with np.errstate(all="ignore"):
             off = np.abs(self.where_a_node_moves(m, step) - d - step * (slope - d))
@@ -806,9 +810,10 @@ def _at_its_own_density(
 ) -> np.ndarray:
     """The density m of an implicit step whose diffusion Laplacian(D(m) m), D = sigma(m)^2 / 2, reads m itself.
 
-    ``linear_step(e, c)`` solves the step with Laplacian(e m + c) for the diffusion, on the ``laplacian`` handed,
-    ``volatility`` is the volatility at ``start``, and ``l1`` is the L1 norm of the problem's measure. Each pass puts a
-    line through the last iterate for f(m) = D(m) m. Its slope is that of f, which is Newton's step, or 0 where f falls.
+    ``linear_step(e, c)`` solves the step with Laplacian(e m + c) for the diffusion. ``laplacian`` holds the rows that
+    this solve reads, so its columns are the nodes whose volatility the step reads. ``volatility`` is the volatility at
+    ``start``, and ``l1`` is the L1 norm of the problem's measure. Each pass puts a line through the last iterate for
+    f(m) = D(m) m. Its slope is that of f, which is Newton's step, or 0 where f falls.
 
     Newton's slope alone can alternate for ever between the two sides of a kink of sigma, since neither side's slope
     holds on the other. So where the residual did not fall by a tenth, the slope is at least the chord of f between the
@@ -832,7 +837,8 @@ def _at_its_own_density(
 
     m, d, last, kept = start, diffusion_at.of(volatility), math.inf, np.zeros(shape)
     # The volatility reads the field whole if D at a node moves with other nodes' densities.
-    whole = not np.array_equal(diffusion_at.where_a_node_moves(m, 1e-3, moved=False), diffusion_at(m))
+    diffusion_at.read = np.isin(np.arange(start.size), laplacian.indices).reshape(shape)
+    whole = np.any((diffusion_at.where_a_node_moves(m, 1e-3, moved=False) != diffusion_at(m))[diffusion_at.read])
     ends: list[np.ndarray] = []
     gaps: list[np.ndarray] = []
     e = np.maximum(diffusion_at.slope_of_the_flux(m, d), 0.0)
@@ -1525,7 +1531,7 @@ def solve_fp_nd_full_system(
         if solves_for_its_density and not warned:
             read_at = np.maximum(M_next, 0.0)
             d = diffusion_at(read_at)
-            slope = diffusion_at.slope_of_the_flux(read_at, d)
+            slope = np.where(diffusion_at.read, diffusion_at.slope_of_the_flux(read_at, d), d)
             _warn_where_the_flux_falls(slope, d, read_at, (k + 1) * dt, grid, warned)
 
         for failure in missed:
@@ -2035,7 +2041,7 @@ def solve_timestep_full_nd(
                 *unit, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, zero_u, grid
             )
 
-    def unit_laplacian(unit: tuple[list, list, list]) -> sparse.csr_matrix:
+    def unit_laplacian(unit: tuple[Any, Any, Any]) -> sparse.csr_matrix:
         # the unit rows hold -L/2 (D = 1/2, 1/dt = 0); Dirichlet and repeated-endpoint rows carry no diffusion
         return (-2.0 * sparse.coo_matrix((unit[2], (unit[0], unit[1])), shape=(N_total, N_total))).tocsr()
 
@@ -2192,7 +2198,13 @@ def solve_timestep_full_nd(
             step = solved(e, c)
             return step[0] if step[1] is None else step[0] + step[1]
 
-        own_density(linear_step, unit_kept if unit_walls is None else unit_kept + unit_walls)
+        # A capped exit's wall row decides its switch. Another Dirichlet node's serves the outflow record alone.
+        rows_read = unit_kept
+        if capped_exits:
+            row, column, value = map(np.asarray, wall_unit)
+            cap = np.isin(row, list(capped_exits))
+            rows_read = unit_kept + unit_laplacian((row[cap], column[cap], value[cap]))
+        own_density(linear_step, rows_read)
     m_next_flat, m_flux, capped, walls, balance = step
 
     if has_flux and not judge:

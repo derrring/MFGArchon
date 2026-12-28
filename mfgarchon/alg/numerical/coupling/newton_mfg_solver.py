@@ -78,7 +78,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
         fp_solver: The FP solver
         picard_warmup: Picard sweeps before Newton. Give a stiff coupling more, until the change of a sweep is past
             its transient peak. Every warm-up sweep's change is judged, and the first that meets the criteria ends the
-            solve, converged unless its HJB steps failed.
+            solve, converged unless a step of its HJB or FP solve failed.
         damping: The warm-up's damping, a `DampingPolicy`; None is ``DampingPolicy.constant(0.5)``. The Newton phase
             is not damped; its line search sets the step.
         newton_max_iterations: The largest number of Newton iterations
