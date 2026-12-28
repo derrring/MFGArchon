@@ -3566,18 +3566,6 @@
     "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_solver_alone_warns_and_holds_its_report": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[2]": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "picard_criterion_reads_as_or",
-      "terminal_condition_pinned_at_initial_index"
-    ],
-    "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[3]": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "picard_criterion_reads_as_or",
-      "terminal_condition_pinned_at_initial_index"
-    ],
     "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_tracked_sweep_the_guard_ends_records_no_snapshot": [
       "optimal_control_sign"
     ],
@@ -3618,15 +3606,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[P1 on a simplex mesh, from Q1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[P1 on init_tensor, from Delaunay]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[a finer mesh on a line]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[a finer mesh on init_tensor]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_newton_warm_up_states_a_negative_the_solve_read": [
@@ -14595,7 +14574,7 @@
       "verify": "float(diffusion_from_volatility(np.array([2.0]), kind='field')[0]) == 4.0"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 337,
+      "kill_count": 335,
       "killed": [
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[1]",
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[2]",
@@ -14687,8 +14666,6 @@
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_non_finite_value_function_ends_the_solve_and_names_what_it_was_handed[RegimeSwitchingIterator]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_polynomial_coupling_reads_the_negative_and_converges",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_raise_keeps_its_exception_restores_the_policy_and_reports_no_earlier_solve",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[2]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[3]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_an_adjoint_step_keeps_its_negative_as_the_forward_step_does[FP-FEM]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_coupler_records_the_density_it_returns_and_warns_per_solver[BlockIterator]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_coupler_records_the_density_it_returns_and_warns_per_solver[FixedPointIterator]",
@@ -16453,7 +16430,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3563,
+      "kill_count": 3558,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17325,8 +17302,6 @@
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_polynomial_coupling_reads_the_negative_and_converges",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_raise_keeps_its_exception_restores_the_policy_and_reports_no_earlier_solve",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_solver_alone_warns_and_holds_its_report",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[2]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[3]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_tracked_sweep_the_guard_ends_records_no_snapshot",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_an_adjoint_step_keeps_its_negative_as_the_forward_step_does[FP-FEM]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_an_adjoint_step_keeps_its_negative_as_the_forward_step_does[meshless]",
@@ -17339,9 +17314,6 @@
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_coupler_records_the_density_it_returns_and_warns_per_solver[RegimeSwitchingIterator]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[P1 on a simplex mesh, from P2]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[P1 on a simplex mesh, from Q1]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[P1 on init_tensor, from Delaunay]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[a finer mesh on a line]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_each_thing_the_report_says_has_cleared_one_clears_one[a finer mesh on init_tensor]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_newton_warm_up_states_a_negative_the_solve_read",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_streamline_diffusion_cleared_the_line_and_not_the_plane",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_the_meshless_report_says_these_are_coefficients",
@@ -20301,7 +20273,7 @@
       "verify": "pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), periodic_bc(dimension=1), ghost_depth=1, spacing=1.0)[0] == 2.0"
     },
     "picard_criterion_reads_as_or": {
-      "kill_count": 220,
+      "kill_count": 218,
       "killed": [
         "tests/integration/test_block_iterators.py::TestBlockIteratorBasic::test_jacobi_executes",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_fp]",
@@ -20387,8 +20359,6 @@
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_non_finite_value_function_ends_the_solve_and_names_what_it_was_handed[MultiPopulationIterator]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_non_finite_value_function_ends_the_solve_and_names_what_it_was_handed[NewtonMFGSolver]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_non_finite_value_function_ends_the_solve_and_names_what_it_was_handed[RegimeSwitchingIterator]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[2]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[3]",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_newton_warm_up_states_a_negative_the_solve_read",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_the_sweep_guard_names_the_array_and_the_density_the_sweep_read",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_tracking_a_solve_refuses_the_negative_and_the_advice_runs",
@@ -20863,7 +20833,7 @@
       "verify": "float(gradient_upwind(np.array([0.0, 1.0, 3.0]), axis=0, h=1.0)[1]) == 0.0"
     },
     "terminal_condition_pinned_at_initial_index": {
-      "kill_count": 50,
+      "kill_count": 48,
       "killed": [
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_fp]",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -20885,8 +20855,6 @@
         "tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py::test_level_0_is_the_callers_density_at_a_dirichlet_wall_on_both_routes_and_the_coupled_solve_converges",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_coupled_solve_reports_the_negative_it_returns_and_one_warning",
         "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_polynomial_coupling_reads_the_negative_and_converges",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[2]",
-        "tests/unit/test_alg/test_fp_keeps_the_negative_2845.py::test_a_subclass_may_clip_what_it_returns[3]",
         "tests/unit/test_alg/test_fp_refuses_a_shared_robin_2512.py::test_the_robin_refusals_advice_runs",
         "tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_a_coupled_exit_cost_holds_u_at_g_and_absorbs_m",
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_hybrid_mode_records_the_u_map_residual",
