@@ -38,7 +38,6 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import cone_policy
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
-    INNER_FAILURE_POLICIES,
     InnerSolveFailure,
     checked_inner_budget,
     density_the_hjb_step_reads,
@@ -52,6 +51,7 @@ from mfgarchon.types.callable_protocols import (
     bind_user_callable,
     coordinate_tuple,
 )
+from mfgarchon.utils.exceptions import INNER_FAILURE_POLICIES
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override

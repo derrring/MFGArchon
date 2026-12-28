@@ -14,6 +14,7 @@
     "scipy-blas": "blas"
   },
   "identities": [
+    "mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py\tRuntimeWarning\tFPFDMSolver: sigma(m)^N m falls as m gro",
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py\tUserWarning\tHybrid neighborhood: N/N points (N.N%) h",
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py\tUserWarning\tUpwind stencil: N/N points (N.N%) had in",
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py\tRuntimeWarning\tHJBGFDMSolver did not converge at t_idx=",

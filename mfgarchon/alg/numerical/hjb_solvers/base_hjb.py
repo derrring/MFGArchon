@@ -3,16 +3,16 @@ from __future__ import annotations
 import math
 import numbers
 from abc import abstractmethod
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import scipy.sparse as sparse
 
-from mfgarchon.alg.base_solver import BaseNumericalSolver, SchemeFamily
+from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
+from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
@@ -56,33 +56,6 @@ DEFAULT_NEWTON_MAX_ITERATIONS: int = 30
 DEFAULT_NEWTON_TOLERANCE: float = 1e-6
 #: kappa in the inner stop's arithmetic floor (`hjb_step_threshold`).
 ARITHMETIC_FLOOR_FACTOR: float = 100.0
-
-
-@dataclass(frozen=True)
-class InnerSolveFailure:
-    """A backward time step whose nonlinear solve returned something that is not a root.
-
-    ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
-    ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
-    size of the last step, a policy change, a fixed-point step's residual at the iterate it started from), so a
-    reader compares ``residual`` with its own ``tolerance`` and never with another solver's. ``steps`` is how many
-    solver steps the returned iterate is from the start, and ``reason`` says why the solve stopped.
-    """
-
-    t_idx: int
-    residual: float
-    tolerance: float
-    steps: int
-    reason: str
-    measure: str
-
-
-#: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
-#: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its HJB solvers
-#: for its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed nD Newton
-#: step with value iteration and records if that fails too; on HJB-FDM's other inner solves, 1-D Newton and the nD fixed
-#: point, it records as "record" does.
-INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")
 
 
 def checked_inner_budget(budget: object, name: str, solver: str, minimum: int = 1) -> int:
@@ -136,8 +109,6 @@ def report_inner_solve_failure(
     HJB-FDM raises by itself where Newton raised, and warns by itself when it falls back. The minimisations at each node
     of HJBSemiLagrangianSolver do not come here.
     """
-    from mfgarchon.utils.exceptions import report_inner_failure
-
     if policy not in ("raise", "record", "fallback"):
         raise ValueError(
             f"{solver}: on_inner_failure is {policy!r}, not one of 'raise', 'record' or 'fallback' (#2644)."
@@ -296,7 +267,7 @@ def _get_bc_info_1d(
     return seg.bc_type, value, alpha, beta
 
 
-class BaseHJBSolver(BaseNumericalSolver):
+class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
     """Base class for Hamilton-Jacobi-Bellman equation solvers."""
 
     _scheme_family = SchemeFamily.GENERIC
@@ -328,28 +299,6 @@ class BaseHJBSolver(BaseNumericalSolver):
                 f"inside; refusing is a behaviour, an absent signature is not."
             )
 
-    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM's nD Newton adds "fallback".
-    _inner_failure_policies: tuple[str, ...] = INNER_FAILURE_POLICIES
-
-    @property
-    def on_inner_failure(self) -> str:
-        """What this solver does when an inner nonlinear solve stops without converging: "raise" (the default) or
-        "record", see ``INNER_FAILURE_POLICIES``. A coupled solve sets "record" for its sweeps."""
-        return getattr(self, "_on_inner_failure", "raise")
-
-    @on_inner_failure.setter
-    def on_inner_failure(self, policy: str) -> None:
-        if policy not in self._inner_failure_policies:
-            raise ValueError(
-                f"{type(self).__name__}: on_inner_failure is {policy!r}; it takes {list(self._inner_failure_policies)} "
-                "(#2644)."
-            )
-        self._on_inner_failure = policy
-
-    def _begin_inner_solve_record(self) -> None:
-        """Start the record of this solve's inner failures; a solver whose inner solve iterates calls it on entry."""
-        self._inner_solve_failures: list[InnerSolveFailure] | None = []
-
     def _inner_solve_failed(self, failure: InnerSolveFailure) -> None:
         """Report an inner solve that stopped without a root, under this solver's policy."""
         report_inner_solve_failure(
@@ -358,17 +307,6 @@ class BaseHJBSolver(BaseNumericalSolver):
             record=getattr(self, "_inner_solve_failures", None),
             solver=type(self).__name__,
         )
-
-    def inner_solve_failures(self) -> tuple[InnerSolveFailure, ...] | None:
-        """The time steps of the latest ``solve_hjb_system`` whose nonlinear solve did not converge.
-
-        ``None`` means nothing is recorded: this solver does not track its inner solves, or it has not solved yet. A
-        coupling loop can certify nothing from it either way. An empty tuple means every step it solved converged.
-        A solver whose inner solve iterates starts the record on entry (``_begin_inner_solve_record``), so that a
-        coupled result built on steps that are not roots of the discrete HJB is not reported as converged.
-        """
-        record = getattr(self, "_inner_solve_failures", None)
-        return None if record is None else tuple(record)
 
     def coupling_binding(self) -> CouplingBinding | None:
         """``Model.coupling_cost`` bound on this solver's own points and weights, or None.

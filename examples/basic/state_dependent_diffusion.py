@@ -10,9 +10,9 @@ diffusion σ²/2. Three crowds, equal but for their noise:
 
 Both equations use it: ½ σ² ∂²u/∂x² in the value function's, ½ ∂²(σ² m)/∂x² in the density's.
 
-A limit: the density's step reads σ at the density it starts from. With a σ that falls as m grows, as here, that is
-stable. With a σ that grows with m, such as σ = c m, it is stable only for Δt up to about Δx²/σ², and beyond that the
-density oscillates in time while the solve still reports ``converged=True`` (#3224). Check such a solve with a larger Nt.
+The density's step solves for the density that σ reads, so a σ that grows with m, such as σ = c m, needs no small Δt. What
+it needs is a σ² m that does not fall as m grows, which holds for all three here. Where σ² m falls, the density's equation
+is a backward diffusion: its answer moves with the grid, and the solver warns.
 
     python examples/basic/state_dependent_diffusion.py
 """

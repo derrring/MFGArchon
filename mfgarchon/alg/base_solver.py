@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
+from mfgarchon.utils.exceptions import INNER_FAILURE_POLICIES, InnerSolveFailure
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -270,6 +271,43 @@ class BaseMFGSolver(ABC):
                 f"default boundary condition and solve the wrong problem (Issue #1456). Use a solver "
                 f"that supports it, or change the problem's boundary conditions."
             )
+
+
+class InnerSolveRecord:
+    """What a solver whose time step iterates says of a step that stops without a root."""
+
+    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM's nD Newton adds "fallback".
+    _inner_failure_policies: tuple[str, ...] = INNER_FAILURE_POLICIES
+
+    @property
+    def on_inner_failure(self) -> str:
+        """What this solver does when an inner nonlinear solve stops without converging: "raise" (the default) or
+        "record", see ``INNER_FAILURE_POLICIES``. A coupled solve sets "record" for its sweeps."""
+        return getattr(self, "_on_inner_failure", "raise")
+
+    @on_inner_failure.setter
+    def on_inner_failure(self, policy: str) -> None:
+        if policy not in self._inner_failure_policies:
+            raise ValueError(
+                f"{type(self).__name__}: on_inner_failure is {policy!r}; it takes {list(self._inner_failure_policies)} "
+                "(#2644)."
+            )
+        self._on_inner_failure = policy
+
+    def _begin_inner_solve_record(self) -> None:
+        """Start the record of this solve's inner failures; a solver whose inner solve iterates calls it on entry."""
+        self._inner_solve_failures: list[InnerSolveFailure] | None = []
+
+    def inner_solve_failures(self) -> tuple[InnerSolveFailure, ...] | None:
+        """The time steps of this solver's latest solve whose nonlinear solve did not converge.
+
+        ``None`` means nothing is recorded: this solver does not track its inner solves, or it has not solved yet. A
+        coupling loop can certify nothing from it either way. An empty tuple means every step it solved converged.
+        A solver whose inner solve iterates starts the record on entry (``_begin_inner_solve_record``), so that a
+        coupled result built on steps that are not roots of their equation is not reported as converged.
+        """
+        record = getattr(self, "_inner_solve_failures", None)
+        return None if record is None else tuple(record)
 
 
 class BaseNumericalSolver(BaseMFGSolver):

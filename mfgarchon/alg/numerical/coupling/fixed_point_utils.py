@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 
+from mfgarchon.alg.base_solver import InnerSolveRecord
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
@@ -119,54 +120,59 @@ def check_convergence_criteria(
     return False, ""
 
 
-def read_inner_solve_failures(hjb_solver: object) -> object:
-    """What an HJB solver says about the inner solves of its latest solve, or ``None`` if it cannot say. An object
-    with a ``solve_hjb_system`` and no ``inner_solve_failures`` is a supported HJB solver that does not track them.
+def read_inner_solve_failures(solver: object) -> object:
+    """What a solver says about the inner solves of its latest solve, or ``None`` if it cannot say. An object with a
+    ``solve_hjb_system`` or a ``solve_fp_system`` and no ``inner_solve_failures`` is a supported solver that does not
+    track them.
     """
-    method = getattr(hjb_solver, "inner_solve_failures", None)
+    method = getattr(solver, "inner_solve_failures", None)
     return method() if callable(method) else None
 
 
-def refuse_a_shared_hjb_solver(hjb_solvers: Iterable[object], coupler: str) -> None:
-    """Refuse one HJB solver object in several slots of a coupled solve.
+def refuse_a_shared_solver(solvers: Iterable[object], coupler: str, equation: str = "HJB") -> None:
+    """Refuse one solver object whose time step iterates in several slots of a coupled solve: every HJB solver, and an FP
+    solver whose volatility reads the density (``iterates_in_a_step``).
 
     A solver's record is of its latest solve, so an object that fills two nodes or regimes would report the last
     one's only, and the failed steps of the others would not be seen. The check is by identity, of the objects
     handed over: a solver hidden behind distinct wrappers is not seen.
     """
-    slots = list(hjb_solvers)
+    slots = list(solvers)
     filled = Counter(id(solver) for solver in slots)
     for solver in slots:
         if filled[id(solver)] > 1:
             raise ValueError(
-                f"{coupler}: one HJB solver object, a {type(solver).__name__}, fills {filled[id(solver)]} of its slots. "
-                "Pass one HJB solver per slot (#2644): a solver's record is its latest solve, so the earlier slots of a "
+                f"{coupler}: one {equation} solver object, a {type(solver).__name__}, fills {filled[id(solver)]} of its "
+                f"slots. Pass one {equation} solver per slot (#2644): a solver's record is its latest solve, so the earlier slots of a "
                 "shared one could not be read."
             )
 
 
-def read_inner_solve_failures_of(hjb_solvers: Iterable[object]) -> tuple | None:
-    """What a coupled solve's HJB solvers say about their latest solves, together: ``None`` when none of them tracks
-    its inner solves, else every recorded step of every one that does.
+def read_inner_solve_failures_of(solvers: Iterable[object]) -> tuple | None:
+    """What a coupled solve's HJB solvers, or its FP solvers, say about their latest solves, together: ``None`` when none
+    of them tracks its inner solves, else every recorded step of every one that does.
 
-    Each slot has its own solver (`refuse_a_shared_hjb_solver`), so each record is its slot's in the last sweep
-    that reached it. A sweep that a diverged HJB ends early leaves the later slots with their previous solve's
-    record, which can predate this coupled solve; that result is not converged."""
-    records = [read_inner_solve_failures(solver) for solver in hjb_solvers]
+    Each slot has its own solver (`refuse_a_shared_solver`), so each record is its slot's in the last sweep
+    that reached it. A sweep that a diverged HJB ends early leaves the later slots with the previous sweep's
+    record; that result is not converged."""
+    records = [read_inner_solve_failures(solver) for solver in solvers]
     tracked = [record for record in records if isinstance(record, tuple)]
     return None if not tracked else tuple(failure for record in tracked for failure in record)
 
 
 @contextmanager
-def inner_failures_recorded(hjb_solvers: Iterable[Any]) -> Iterator[None]:
-    """While a coupled solve runs, an HJB solver whose ``on_inner_failure`` is "raise" records instead, so that the
+def inner_failures_recorded(solvers: Iterable[Any]) -> Iterator[None]:
+    """While a coupled solve runs, a solver whose ``on_inner_failure`` is "raise" records instead, so that the
     coupled solve reads a failure at its verdict and does not stop at an exception partway. The policy is restored
-    after. A solver without the attribute is left alone.
+    after. A solver without the attribute is left alone. The library's own records start empty, so that a route which
+    runs no solve of one of them does not read an earlier solve's.
     """
     switched: list = []
     # Every write is inside the try, and only what was written is restored.
     try:
-        for solver in hjb_solvers:
+        for solver in solvers:
+            if isinstance(solver, InnerSolveRecord):
+                solver._inner_solve_failures = None
             if getattr(solver, "on_inner_failure", None) == "raise":
                 solver.on_inner_failure = "record"
                 switched.append(solver)
@@ -223,22 +229,22 @@ def verdict_reads_inner_failures(
     *,
     fp_solvers_of: Callable[[Any], list[Any]],
     check: bool = True,
-    failures_of: Callable[[Any], object] | None = None,
+    failures_of: Callable[[Any], dict[str, object]] | None = None,
 ) -> Callable[
     [Callable[Concatenate[_Solver, _Params], _Result]],
     Callable[Concatenate[_Solver, _Params], _Result],
 ]:
-    """Decorate a coupled solver's ``solve`` so that a result reported converged over a failed inner HJB step of the
-    last sweep is not converged.
+    """Decorate a coupled solver's ``solve`` so that a result reported converged over a failed inner HJB or FP step of
+    the last sweep is not converged.
 
-    While the solve runs, its HJB solvers record their inner failures (`inner_failures_recorded`); one solver
-    object in several slots is refused before it (`refuse_a_shared_hjb_solver`). `NewtonMFGSolver` takes
-    ``check=False``: its last HJB solve can be a probe of the Jacobian, so it reads the record in its own verdict,
-    where the latest solve is the accepted iterate's, and hands it over through ``failures_of``. ``fp_solvers_of``
-    gives one FP solver per density that the result returns, for the report of a negative density it kept.
+    While the solve runs, its solvers record their inner failures (`inner_failures_recorded`); one solver object in
+    several slots is refused before it (`refuse_a_shared_solver`). `NewtonMFGSolver` takes ``check=False``: its last
+    solves can be a probe of the Jacobian, so it reads the records in its own verdict, where the latest solves are the
+    accepted iterate's, and hands them over through ``failures_of``. ``fp_solvers_of`` gives one FP solver per density
+    that the result returns, which the report of a negative density it kept reads as well.
 
-    It also writes the result's ``inner_hjb_failures``, the record that the verdict read, and ``execution_time``,
-    that of the wrapped solve, on every coupled route.
+    It also writes the result's ``inner_hjb_failures`` and ``inner_fp_failures``, the records that the verdict read, and
+    ``execution_time``, that of the wrapped solve, on every coupled route.
     """
 
     def decorate(
@@ -247,10 +253,12 @@ def verdict_reads_inner_failures(
         @functools.wraps(solve)
         def wrapper(self: _Solver, /, *args: _Params.args, **kwargs: _Params.kwargs) -> _Result:
             solvers = hjb_solvers_of(self)
-            refuse_a_shared_hjb_solver(solvers, type(self).__name__)
+            refuse_a_shared_solver(solvers, type(self).__name__)
             fp_solvers = fp_solvers_of(self)
+            iterating = [solver for solver in fp_solvers if getattr(solver, "iterates_in_a_step", False)]
+            refuse_a_shared_solver(iterating, type(self).__name__, "FP")
             started = time.perf_counter()
-            with inner_failures_recorded(solvers), negative_density_recorded(fp_solvers):
+            with inner_failures_recorded([*solvers, *fp_solvers]), negative_density_recorded(fp_solvers):
                 returned = False
                 try:
                     result = solve(self, *args, **kwargs)
@@ -265,11 +273,18 @@ def verdict_reads_inner_failures(
                                     solver.warn_negative_density(report)
             result.execution_time = time.perf_counter() - started
             _report_negative_density(result, fp_solvers)
-            failures = read_inner_solve_failures_of(solvers) if failures_of is None else failures_of(self)
-            # The result says what the record held, converged or not.
-            result.metadata["inner_hjb_failures"] = list(failures) if isinstance(failures, tuple) else None
-            if check and isinstance(failures, tuple) and failures:
-                _refuse_a_converged_result(result, failures)
+            failures: dict[str, object]
+            if failures_of is None:
+                failures = {name: read_inner_solve_failures_of(s) for name, s in (("hjb", solvers), ("fp", fp_solvers))}
+            else:
+                failures = failures_of(self)
+            # The result says what the records held, converged or not.
+            for name, failed in failures.items():
+                result.metadata[f"inner_{name}_failures"] = list(failed) if isinstance(failed, tuple) else None
+            if check and result.converged:
+                result.converged, result.metadata["convergence_reason"] = refuse_convergence_over_failed_inner_solves(
+                    True, result.metadata["convergence_reason"], failures
+                )
             return result
 
         return wrapper
@@ -277,44 +292,40 @@ def verdict_reads_inner_failures(
     return decorate
 
 
-def _refuse_a_converged_result(result: SolverResult, failures: tuple) -> None:
-    """A result reported converged over ``failures``, failed inner steps of its last sweep, is not converged."""
-    if not result.converged:
-        return
-    _, reason = refuse_convergence_over_failed_inner_solves(True, result.metadata["convergence_reason"], failures)
-    result.converged = False
-    result.metadata["convergence_reason"] = reason
-
-
 def refuse_convergence_over_failed_inner_solves(
     converged: bool,
     reason: str,
-    inner_failures: object,
+    inner_failures: dict[str, object],
 ) -> tuple[bool, str]:
-    """A fixed point is not a converged solution if the HJB solves of its last sweep did not converge.
+    """A fixed point is not a converged solution if the HJB or FP solves of its last sweep did not converge.
 
-    The tolerance tests whether the map stopped moving. When an HJB step returned a value that does not solve its
+    The tolerance tests whether the map stopped moving. When a step returned a value that does not solve its
     equation, the map iterated is not the discrete system's, and neither is its fixed point. ``converged`` is then
     False, and the reason names the steps.
 
-    ``inner_failures`` is what ``BaseHJBSolver.inner_solve_failures()`` returned for that sweep. Only a non-empty
-    tuple refuses; ``None``, and anything else that is not a tuple, is a solver that does not track its inner
-    solves.
+    ``inner_failures`` is what the solvers' ``inner_solve_failures()`` returned for that sweep, under "hjb" and "fp".
+    Only a non-empty tuple refuses; ``None``, and anything else that is not a tuple, is a solver that does not track its
+    inner solves.
     """
-    if not converged or not isinstance(inner_failures, tuple) or not inner_failures:
-        return converged, reason
-    # The steps can measure different quantities (InnerSolveFailure.measure), so the worst one is furthest past its own
-    # tolerance, not the largest number.
-    worst = max(
-        inner_failures, key=lambda failure: failure.residual / failure.tolerance if failure.tolerance > 0 else np.inf
-    )
-    steps = ", ".join(str(failure.t_idx) for failure in inner_failures)
-    return False, (
-        f"inner_hjb_not_converged: the Picard criteria were met ({reason}), but {len(inner_failures)} "
-        f"HJB time step(s) of that sweep did not converge (t_idx {steps}; worst residual {worst.residual:.3e} "
-        f"against {worst.tolerance:.3e}, {worst.measure}: {worst.reason}). The fixed point is not a solution of the "
-        f"discrete MFG system (#1878)."
-    )
+    for name, failed in inner_failures.items():
+        if not converged or not isinstance(failed, tuple) or not failed:
+            continue
+        # The steps can measure different quantities (InnerSolveFailure.measure), so the worst one is furthest past its
+        # own tolerance, not the largest number.
+        worst = max(
+            failed, key=lambda failure: failure.residual / failure.tolerance if failure.tolerance > 0 else np.inf
+        )
+        steps = ", ".join(str(failure.t_idx) for failure in failed)
+        converged, reason = (
+            False,
+            (
+                f"inner_{name}_not_converged: the Picard criteria were met ({reason}), but {len(failed)} "
+                f"{name.upper()} time step(s) of that sweep did not converge (t_idx {steps}; worst residual "
+                f"{worst.residual:.3e} against {worst.tolerance:.3e}, {worst.measure}: {worst.reason}). The fixed point is "
+                "not a solution of the discrete MFG system (#1878)."
+            ),
+        )
+    return converged, reason
 
 
 def preserve_initial_condition(
