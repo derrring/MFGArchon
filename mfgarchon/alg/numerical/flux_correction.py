@@ -67,7 +67,11 @@ def limited(low: NDArray, high: NDArray, A: sparse.csr_matrix, low_order: sparse
         holds = column_sums * np.maximum(density, 0.0)
         share = np.divide(holds, leaving, out=np.ones_like(density), where=free & (leaving > holds))
         accepted = np.where(flux < 0, share[i], share[j]) * flux
-        density = np.where(free, density + np.bincount(i, accepted, density.size) / column_sums, density)
+        # What a node keeps and what enters it are at or above 0, and so is their sum. Adding the sum of `accepted` would
+        # leave a round-off of either sign at a node that gives all it holds, and sqrt(m) reads -1e-20 as NaN.
+        kept = column_sums * density - np.minimum(leaving, holds)
+        entering = np.bincount(i, np.maximum(accepted, 0.0), density.size)
+        density = np.where(free, (kept + entering) / column_sums, density)
         flux = flux - accepted
         if not flux.any():
             break

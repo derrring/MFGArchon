@@ -71,7 +71,7 @@ def test_a_corrected_step_is_non_negative_and_closes_the_mass_balance(corrected)
     wall = wall[np.argsort(x[wall, 1])]
     let_out = sigma**2 / 2 * rate * np.trapezoid(m[1:, wall], x[wall, 1], axis=1)
     mass = m @ solver.problem.spatial_measure().weights
-    assert m.min() >= -1e-15 * m.max()
+    assert m.min() >= 0
     assert let_out.max() > 0.1 * mass[0]
     np.testing.assert_allclose(np.diff(mass), -horizon / NT * let_out, rtol=0, atol=1e-13 * mass[0])
 

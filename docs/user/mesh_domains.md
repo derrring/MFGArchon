@@ -167,13 +167,13 @@ assert leaving > 0  # the mass that has left through the exit by time T
 
 The order-1 pair discretises the drift without upwinding. Where the drift dominates the diffusion on the scale of the
 mesh, its density step can come out negative. Such a step is replaced by a flux-corrected one, which keeps the mass
-balance and leaves no value below zero, to rounding:
+balance and leaves no value below zero:
 
 ```python
 small = MFGProblem(model=Model(hamiltonian=H, volatility=0.2), domain=mesh, conditions=conditions, Nt=20)
 small_result = small.solve()
 assert small_result.converged
-assert small_result.M.min() > -1e-12
+assert small_result.M.min() >= 0
 ```
 
 - **Read `result.converged`.** A smaller volatility or a stronger coupling takes more sweeps. At a volatility of 0.1 or less
