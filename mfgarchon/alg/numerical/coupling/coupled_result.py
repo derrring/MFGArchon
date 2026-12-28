@@ -239,7 +239,7 @@ def coupled_result(
     K. A single-pair route passes U and M as arrays, and its ``components`` is None.
 
     ``reason`` is the stop the route's verdict gave: `check_convergence_criteria`'s reason, a divergence, or the
-    route's own stop. A refusal over failed inner HJB steps replaces it afterwards, in `verdict_reads_inner_failures`.
+    route's own stop. A refusal over failed inner steps replaces it afterwards, in `verdict_reads_inner_failures`.
     """
     components = None if component_names is None else len(component_names)
     if components is None:

@@ -706,47 +706,60 @@ def reads_the_density(volatility: Any) -> bool:
 
 
 #: The bounds of `_at_its_own_density`: the linear solves a step may take, and the L1 error its stop leaves in the density
-#: over the horizon, relative to the mass.
+#: over the horizon, relative to the mass, where the stop is not `_DiffusionOfTheDensity.rounding`'s.
 OWN_DENSITY_PASSES = 100
 OWN_DENSITY_RTOL = 1e-10
 
 
-def _diffusion_where_a_node_moves(
-    diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, step: float, *, moved: bool = True
-) -> np.ndarray:
-    """D at every node with that node's density times ``1 + step`` and its neighbours' as they are: the two colours of a
-    checkerboard, one after the other. Moving every node at once would leave a body that reads the field whole, such as
-    one of ``m / np.max(m)``, unmoved. ``moved=False`` gives D at every node with the other colour's densities moved."""
-    colour = np.indices(m.shape).sum(axis=0) % 2 == 0
-    one, other = (diffusion_at(np.where(nodes, m * (1.0 + step), m)) for nodes in (colour, ~colour))
-    return np.where(colour.reshape(colour.shape + (1,) * (one.ndim - m.ndim)) == moved, one, other)
+class _DiffusionOfTheDensity:
+    """D(m) at every node, for a volatility that reads the density m: ``read_at(m)`` is the volatility, of ``kind`` "field"
+    or "tensor". A periodic axis's repeated endpoint has the D of the node it repeats, as in the step."""
 
+    def __init__(self, read_at: Callable[[np.ndarray], Any], grid: Any, kind: str) -> None:
+        self._read_at, self._kind = read_at, kind
+        self._shape, self._spans = tuple(grid.get_grid_shape()), periodic_axis_spans(grid)
+        self._colour = self._shared(np.indices(self._shape).sum(axis=0)) % 2 == 0
 
-def _slope_of_the_flux(diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, d: np.ndarray) -> np.ndarray:
-    """d(D m)/dm = D + m dD/dm at every node, in that node's own density, where the diffusion ``diffusion_at(m)`` is
-    ``d``.
+    def _shared(self, values: np.ndarray) -> np.ndarray:
+        return shared_at_repeated_endpoints(values, self._spans, self._shape)
 
-    m dD/dm is a difference quotient over 1e-5 of the node's density: forward, backward where D is not finite on that
-    side, and 0, which holds D at ``m``, where it is finite on neither."""
-    step = 1e-5
-    with np.errstate(all="ignore"):
-        rise = (_diffusion_where_a_node_moves(diffusion_at, m, step) - d) / step
-        if not np.all(np.isfinite(rise)):
-            backward = (d - _diffusion_where_a_node_moves(diffusion_at, m, -step)) / step
-            rise = np.where(np.isfinite(rise), rise, np.where(np.isfinite(backward), backward, 0.0))
-        return d + rise
+    def of(self, volatility: Any) -> np.ndarray:
+        """D for a volatility that has been read."""
+        d = np.asarray(diffusion_from_volatility(np.asarray(volatility), kind=self._kind))
+        return self._shared(np.broadcast_to(d, self._shape) if self._kind == "field" else d)
 
+    def __call__(self, m: np.ndarray) -> np.ndarray:
+        with np.errstate(all="ignore"):
+            return self.of(self._read_at(m))
 
-def _rounding_of_the_diffusion(
-    diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, d: np.ndarray, slope: np.ndarray
-) -> np.ndarray:
-    """How far ``diffusion_at`` is from its line of ``slope``, `_slope_of_the_flux`, one part in 1e7 above ``m``: the
-    rounding of a volatility computed in less than double precision. More than 1e-6 of ``d`` is no rounding and counts as
-    0: D jumps there."""
-    step = 1e-7
-    with np.errstate(all="ignore"):
-        off = np.abs(_diffusion_where_a_node_moves(diffusion_at, m, step) - d - step * (slope - d))
-    return np.where(off <= 1e-6 * d, off, 0.0)
+    def where_a_node_moves(self, m: np.ndarray, step: float, *, moved: bool = True) -> np.ndarray:
+        """D at every node with that node's density times ``1 + step`` and its neighbours' as they are: the two colours of
+        a checkerboard, one after the other. Moving every node at once would leave a body that reads the field whole,
+        such as one of ``m / np.max(m)``, unmoved. ``moved=False`` gives D with the other colour's densities moved."""
+        one, other = (self(np.where(nodes, m * (1.0 + step), m)) for nodes in (self._colour, ~self._colour))
+        return np.where(self._colour.reshape(m.shape + (1,) * (one.ndim - m.ndim)) == moved, one, other)
+
+    def slope_of_the_flux(self, m: np.ndarray, d: np.ndarray) -> np.ndarray:
+        """d(D m)/dm = D + m dD/dm at every node, in that node's own density, where D(m) is ``d``.
+
+        m dD/dm is a difference quotient over 1e-5 of the node's density: forward, backward where D is not finite on that
+        side, and 0, which holds D at ``m``, where it is finite on neither."""
+        step = 1e-5
+        with np.errstate(all="ignore"):
+            rise = (self.where_a_node_moves(m, step) - d) / step
+            if not np.all(np.isfinite(rise)):
+                backward = (d - self.where_a_node_moves(m, -step)) / step
+                rise = np.where(np.isfinite(rise), rise, np.where(np.isfinite(backward), backward, 0.0))
+            return d + rise
+
+    def rounding(self, m: np.ndarray, d: np.ndarray, slope: np.ndarray) -> np.ndarray:
+        """How far D is from its line of ``slope``, `slope_of_the_flux`, one part in 1e7 above ``m``: the rounding of a
+        volatility computed in less than double precision. More than 1e-6 of ``d`` is no rounding and counts as 0: D
+        jumps there. A kink of D within that part counts as rounding, whatever the precision."""
+        step = 1e-7
+        with np.errstate(all="ignore"):
+            off = np.abs(self.where_a_node_moves(m, step) - d - step * (slope - d))
+        return np.where(off <= 1e-6 * d, off, 0.0)
 
 
 def _secant(ends: list[np.ndarray], gaps: list[np.ndarray]) -> np.ndarray:
@@ -759,7 +772,7 @@ def _secant(ends: list[np.ndarray], gaps: list[np.ndarray]) -> np.ndarray:
 def _warn_where_the_flux_falls(
     slope: np.ndarray, d: np.ndarray, m: np.ndarray, t: float, grid: Any, warned: list[float]
 ) -> None:
-    """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `_slope_of_the_flux` at
+    """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `slope_of_the_flux` at
     ``m``, and more than a hundredth of the diffusion ``d`` below 0. A tensor is judged by its diagonal."""
     if d.ndim > m.ndim:
         slope, d = (np.diagonal(tensor, axis1=-2, axis2=-1) for tensor in (slope, d))
@@ -783,7 +796,7 @@ def _at_its_own_density(
     linear_step: Callable[[np.ndarray, np.ndarray], np.ndarray],
     laplacian: sparse.csr_matrix,
     *,
-    volatility_at: Callable[[np.ndarray], float | np.ndarray],
+    diffusion_at: _DiffusionOfTheDensity,
     volatility: float | np.ndarray,
     start: np.ndarray,
     l1: Callable[[np.ndarray], Any],
@@ -808,7 +821,7 @@ def _at_its_own_density(
     The residual is ``laplacian`` applied to the line's error, in L1. Where f does not fall and the advection is upwind, a
     step does not expand the L1 distance of two densities, so the errors of the steps add up, and the stop shares
     `OWN_DENSITY_RTOL` between them. A residual that no longer falls also stops within the volatility's own rounding,
-    `_rounding_of_the_diffusion`.
+    `_DiffusionOfTheDensity.rounding`, and what is left of it there is not bounded by `OWN_DENSITY_RTOL`.
 
     An iterate can be negative: the volatility is read at 0 there. A step that does not end takes D at its last iterate,
     which keeps the mass and the sign, and says so in ``missed``. None there, on a failure-path re-run, makes one pass."""
@@ -817,19 +830,12 @@ def _at_its_own_density(
     def size(field: np.ndarray) -> float:
         return float(l1(field.reshape(shape)))
 
-    def diffusion_of(sigma: float | np.ndarray) -> np.ndarray:
-        return np.broadcast_to(np.asarray(diffusion_from_volatility(np.asarray(sigma), kind="field")), shape)
-
-    def diffusion_at(density: np.ndarray) -> np.ndarray:
-        with np.errstate(all="ignore"):
-            return diffusion_of(volatility_at(density))
-
-    m, d, last, kept = start, diffusion_of(volatility), math.inf, np.zeros(shape)
+    m, d, last, kept = start, diffusion_at.of(volatility), math.inf, np.zeros(shape)
     # The volatility reads the field whole if D at a node moves with other nodes' densities.
-    whole = not np.array_equal(_diffusion_where_a_node_moves(diffusion_at, m, 1e-3, moved=False), diffusion_at(m))
+    whole = not np.array_equal(diffusion_at.where_a_node_moves(m, 1e-3, moved=False), diffusion_at(m))
     ends: list[np.ndarray] = []
     gaps: list[np.ndarray] = []
-    e = np.maximum(_slope_of_the_flux(diffusion_at, m, d), 0.0)
+    e = np.maximum(diffusion_at.slope_of_the_flux(m, d), 0.0)
     passes = 0
     while passes < OWN_DENSITY_PASSES:
         passes += 1
@@ -850,16 +856,16 @@ def _at_its_own_density(
         if residual <= bound:
             return m_next
         gap, stalled, last = m_next - m, residual > 0.9 * last, residual
-        slope = _slope_of_the_flux(diffusion_at, read_at, d_next)
+        slope = diffusion_at.slope_of_the_flux(read_at, d_next)
         if stalled:
-            off = _rounding_of_the_diffusion(diffusion_at, read_at, d_next, slope)
+            off = diffusion_at.rounding(read_at, d_next, slope)
             if residual <= 10.0 * size(abs(laplacian) @ (off * read_at).ravel()):
                 return m_next
         if whole:  # the secant
             ends, gaps = [*ends[-5:], m_next.ravel()], [*gaps[-5:], gap.ravel()]
             m = np.maximum(_secant(ends, gaps), 0.0).reshape(shape) if len(ends) > 1 else m_next
             d = diffusion_at(np.maximum(m, 0.0))
-            slope = _slope_of_the_flux(diffusion_at, np.maximum(m, 0.0), d)
+            slope = diffusion_at.slope_of_the_flux(np.maximum(m, 0.0), d)
         else:  # a volatility of the node's own density: the chord
             if stalled:
                 moved = np.abs(gap) > 1e-9 * np.max(read_at)
@@ -1370,13 +1376,10 @@ def solve_fp_nd_full_system(
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
             if reads_the_density(tensor_base):
-
-                def tensor_diffusion_at(m: np.ndarray, k: int = k) -> np.ndarray:
-                    tensor = _tensor_at_step(tensor_base, k, dt, m, grid, shape, ndim, judge=False)
-                    return np.asarray(diffusion_from_volatility(tensor, kind="tensor"))
-
-                d = np.asarray(diffusion_from_volatility(reads["the volatility tensor"], kind="tensor"))
-                slope = _slope_of_the_flux(tensor_diffusion_at, M_current, d)
+                tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim, judge=False)
+                diffusion_at = _DiffusionOfTheDensity(tensor_at, grid, "tensor")
+                d = diffusion_at.of(reads["the volatility tensor"])
+                slope = diffusion_at.slope_of_the_flux(M_current, d)
                 _warn_where_the_flux_falls(slope, d, M_current, k * dt, grid, warned)
                 limited = np.maximum(d, slope)
         elif is_per_axis:
@@ -1388,9 +1391,10 @@ def solve_fp_nd_full_system(
             volatility_at = partial(diffusion.evaluate_at, k, _grid_axes(grid), dt=dt)
             reads["volatility"] = volatility_at(M_current)
             if measure is not None:
+                diffusion_at = _DiffusionOfTheDensity(volatility_at, grid, "field")
                 own_density = partial(
                     _at_its_own_density,
-                    volatility_at=volatility_at,
+                    diffusion_at=diffusion_at,
                     start=M_current,
                     l1=measure.l1,
                     horizon=float(problem.T),
@@ -1520,14 +1524,8 @@ def solve_fp_nd_full_system(
 
         if solves_for_its_density and not warned:
             read_at = np.maximum(M_next, 0.0)
-
-            def diffusion_at(m: np.ndarray, k: int = k, diffusion: CoefficientField = diffusion) -> np.ndarray:
-                sigma = diffusion.evaluate_at(k, _grid_axes(grid), m, dt=dt)
-                return np.broadcast_to(np.asarray(diffusion_from_volatility(np.asarray(sigma), kind="field")), shape)
-
-            with np.errstate(all="ignore"):
-                d = diffusion_at(read_at)
-            slope = _slope_of_the_flux(diffusion_at, read_at, d)
+            d = diffusion_at(read_at)
+            slope = diffusion_at.slope_of_the_flux(read_at, d)
             _warn_where_the_flux_falls(slope, d, read_at, (k + 1) * dt, grid, warned)
 
         for failure in missed:

@@ -247,7 +247,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             newton_bound = validate_budget(self.newton_max_iterations, type(self).__name__, "newton_max_iterations")
 
             # The warm-up. A met criterion ends the solve at the pair that sweep judged, whether or not its verdict is
-            # refused over failed inner HJB steps.
+            # refused over failed inner steps.
             warmup = min(self.picard_warmup, driver.budget)
             if warmup > 0:
                 step = FixedPointStep(

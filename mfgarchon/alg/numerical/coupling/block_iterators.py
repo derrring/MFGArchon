@@ -431,9 +431,9 @@ class BlockIterator(BaseCouplingIterator):
             track_rate_history: True keeps each update's damping factor of M in ``metadata["learning_rate_history"]``
 
         Returns:
-            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and its HJB solve recorded
-            no time step that failed to converge. A solver that keeps no such record, as HJB-SL, does not show whether
-            one did (`BaseHJBSolver.inner_solve_failures`)
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and neither its HJB solve
+            nor its FP solve recorded a time step that failed to converge. A solver that keeps no such record, as HJB-SL,
+            does not show whether one did (`InnerSolveRecord.inner_solve_failures`)
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "BlockIterator.solve")
 

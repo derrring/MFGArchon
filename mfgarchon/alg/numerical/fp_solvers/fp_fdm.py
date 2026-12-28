@@ -348,8 +348,9 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
               diagonal one is stepped implicitly as a float is, unless the drift is a callable. Any other is stepped by
               forward Euler, which refuses a time step past its stability limit.
             - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m). A σ that names m is read at
-              the density the step solves for, which takes an iteration in each step (`on_inner_failure` says what a step
-              that does not end does). A Σ is read at the density its explicit step starts from, and its step limit counts
+              the density the step solves for, or with a callable drift_field at the density after the step's diffusion
+              half. That takes an iteration in each step (`on_inner_failure` says what a step that does not end does),
+              which also reads σ a little above and below the densities it passes. A Σ is read at the density its explicit step starts from, and its step limit counts
               that it reads m. Where σ² m falls as m grows, the equation is a backward diffusion, and the solver warns once.
             An array without a kind is refused; a per-axis (σ₀, σ₁) is np.diag of it, as a tensor.
             Default: None
