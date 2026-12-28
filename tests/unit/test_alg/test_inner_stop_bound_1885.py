@@ -76,8 +76,10 @@ def _bc(kind: str, dim: int, g: float = 0.5):
 
 
 def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=None, length: float = 1.0) -> MFGProblem:
+    k = 2 * np.pi if bc is None else np.pi  # a whole wave on an axis that wraps, so the two ends agree
+
     def cosines(t, x):
-        return sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
+        return sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim))
 
     return MFGProblem(
         model=Model(
@@ -96,7 +98,7 @@ def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=Non
             periodic_dims=tuple(range(dim)) if bc is None else None,
         ),
         conditions=Conditions(
-            u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
+            u_terminal=lambda x: 0.1 * sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim)),
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
             T=T,
         ),
@@ -124,8 +126,10 @@ def _solve(path: str, problem: MFGProblem, solver, points=None) -> np.ndarray:
     """The HJB alone, with a density that is not uniform, at the grid's nodes or at GFDM's ``points``."""
     shape = tuple(problem.geometry.get_grid_shape())
     nodes = _nodes(problem) if points is None else np.asarray(points, dtype=float)
-    terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1) + 0.05 * nodes[:, 0]
-    density = np.broadcast_to(1.0 + 0.5 * nodes[:, 0], (problem.Nt + 1, nodes.shape[0])).copy()
+    # A whole wave on axes that wrap, so the two ends agree
+    k, tilt = (2 * np.pi, np.sin(2 * np.pi * nodes[:, 0])) if problem.geometry.get_periods() else (np.pi, nodes[:, 0])
+    terminal = 0.1 * np.cos(k * nodes).sum(axis=1) + 0.05 * tilt
+    density = np.broadcast_to(1.0 + 0.5 * tilt, (problem.Nt + 1, nodes.shape[0])).copy()
     if path.startswith("gfdm"):
         return solver.solve_hjb_system(M_density=density, U_terminal=terminal, U_coupling_prev=np.zeros_like(density))
     return solver.solve_hjb_system(

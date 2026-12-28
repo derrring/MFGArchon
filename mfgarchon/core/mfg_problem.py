@@ -1078,9 +1078,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # The owner's reads that need F and G bound: the costs, and what takes v, at the terminal value the first
         # iteration hands.
         if self.geometry is not None:
-            from mfgarchon.utils.validation.functions import _refuse_a_non_finite_source
+            from mfgarchon.utils.validation.functions import (
+                _refuse_a_non_finite_source,
+                _refuse_two_values_at_a_repeated_node,
+            )
 
             _refuse_a_non_finite_source(self, after_binding=True)
+            _refuse_two_values_at_a_repeated_node(self)
 
         if self.is_custom:
             self._validate_hamiltonian_components()

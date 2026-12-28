@@ -1,7 +1,7 @@
 """#3052: a refusal the library makes of a callable it was handed reaches the caller as that refusal. Its owner is
 `CallableRefusedError` (plan v2, #3052 comment 7465964744, approved in 7466797380; plan v3, 7479394045, approved in
 7479504178): a refusal is one by deriving from it. One clause this stage writes takes a subtype: the construction
-check's ``read``, for a `NoEntryPerPointError` on its probe's own batch, a batch the solve does not hand, where a door
+checks' ``_at_a_probe``, for a `NoEntryPerPointError` on a probe's own batch, a batch the solve does not hand, where a door
 with a field may return an array for the solve's batch. The solve's read of its own batch decides there.
 
 This is stage 1 of #3052's four. What it leaves is listed below as allowances, and an allowance that covers nothing
@@ -139,7 +139,7 @@ _TREES = {str(p.relative_to(PACKAGE)): ast.parse(p.read_text()) for p in sorted(
 _MEMBERS = _members(_TREES)
 
 #: The one clause the rule allows.
-_ALLOWED = {("utils/validation/functions.py", "_refuse_a_non_finite_source.read", ("NoEntryPerPointError",))}
+_ALLOWED = {("utils/validation/functions.py", "_at_a_probe", ("NoEntryPerPointError",))}
 
 #: Stage 1's by plan v3's rule, left by this PR: the clauses that take `SourceShapeError`, which `_read_source` raises
 #: (stage 1's members), and retype it. The Hamiltonian check raises a ``ValueError`` holding it, or at its largest wall

@@ -33,9 +33,9 @@ Time stepping: IMEX by Strang operator splitting -- explicit (sub-cycled) MUSCL/
 implicit (backward-Euler) central diffusion in the middle. Each advection sub-step is a fraction of the forward-Euler
 positivity bound ``dt * rate_i <= 1``, where ``rate_i`` is cell ``i``'s total outflow speed over its own control
 volume, summed over axes (`advective_outflow_rate`). On a periodic axis that repeats its endpoint the bound also
-needs the repeated node to equal node 0, which is not enforced (#2336). After each time step the shared positivity
-gate clips negative density below 1e-8 of the mass present and stops the solve above it; a clip adds the clipped
-mass.
+needs the repeated node to equal node 0. `MFGProblem` refuses an input that breaks this, and this solver does not check
+what it is handed (#2336). After each time step the shared positivity gate clips negative density below 1e-8 of the
+mass present and stops the solve above it; a clip adds the clipped mass.
 
 Both sub-operators are individually mass-conserving (advection telescopes; the implicit diffusion uses the
 conservative finite-volume Laplacian, whose weighted column sums vanish, ``w^T L = 0``), so the composite step

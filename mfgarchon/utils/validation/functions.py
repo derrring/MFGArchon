@@ -117,6 +117,14 @@ _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+#: The gap between an input's two values at one point of a periodic grid that `_refuse_two_values_at_a_repeated_node`
+#: takes for rounding: relative to the input's largest value, which lets data computed in single precision pass, and
+#: absolute, for an input that is zero up to the rounding of its terms. That one is in the input's own unit, as made from
+#: the domain's length L, the horizon T and the uniform density: L^2/T for a value of u, and 1/volume for a density.
+_REPEATED_NODE_RTOL = 1e-5
+_REPEATED_NODE_ATOL = 1e-12
+
+
 class SourceShapeError(_CallableRefusedError):
     """A source returned what the owner of its return's shape refuses (``checked_control``, ``checked_value``). It
     breaks its contract wherever it does so, so a check refuses it at any probe (#2901). It is a
@@ -165,6 +173,18 @@ def _floats_entry_by_entry(value: Any) -> np.ndarray:
     if array.dtype == object:
         return np.array([float(v) for v in array.reshape(-1).tolist()]).reshape(array.shape)
     return np.asarray(array, dtype=float)
+
+
+def _at_a_probe(call: Callable[[], Any]) -> np.ndarray | None:
+    """What ``call``, the solve's own read of a source on a construction probe's batch, returns, as floats; None where it
+    raises one of ``_EVALUATION_ERRORS`` or has no entry per point of that batch, which the solve does not hand. The
+    solve's own read decides then."""
+    from mfgarchon.types.callable_protocols import NoEntryPerPointError
+
+    try:
+        return _floats_entry_by_entry(call())
+    except (*_EVALUATION_ERRORS, NoEntryPerPointError):
+        return None
 
 
 def _read_source(
@@ -555,7 +575,6 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         POTENTIAL_SLOTS,
         REGION_SLOTS,
         SOURCE_TERM_SLOTS,
-        NoEntryPerPointError,
         _remembered,
         coordinate_tuple,
         point_tuple,
@@ -592,11 +611,9 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         # ``call`` is the solve's own read of the source, so what it returns is what the solver reads. A return that
         # holds no number reaches here only from a read that converts nothing, whose reader at use raises on it, and is
         # left to that reader, as one that cannot be evaluated is.
-        try:
-            value = _floats_entry_by_entry(call())
-        except (*_EVALUATION_ERRORS, NoEntryPerPointError):  # the probe's own batch, which the solve does not hand
-            return
-        refuse(name, value, where)
+        value = _at_a_probe(call)
+        if value is not None:
+            refuse(name, value, where)
 
     def held(bound: Any, slots: Any, **state: Any) -> Any:
         # A node's held source is handed its own slots only, as the network solvers hand them.
@@ -837,6 +854,161 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
             lambda: np.asarray(problem.nonlocal_operator @ v_all).reshape(-1)[rows],
             "applied to the terminal value, at the interior probe nodes",
         )
+    stop_if_refused()
+
+
+def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
+    """Refuse an input with two values at one point of a periodic grid, by name, where ``MFGProblem`` is built.
+
+    An axis that holds its first node again one period on (`periodic_axis_spans`) has one point there, and a solve would
+    use one of the two values or both. Read at the two end faces of each such axis, and at every t_n = n dt:
+
+    - ``u_terminal`` and ``m_initial``, first;
+    - the volatility, the Hamiltonian, whose potential includes ``state_penalty``, ``source_term_hjb``,
+      ``source_term_fp``, ``coupling_cost`` and, at T, ``terminal_coupling``.
+
+    The state they are read at is the same at every node: m is the uniform density of the initial mass, p is 0 and then
+    (1, ..., d) L/T, and v is the larger of L^2/T and twice the largest |``u_terminal``|, and then minus that. A solver
+    cannot make this check, since the state it holds may have two values where the input has one. Nor is v
+    ``u_terminal``, where a penalty on v - ``u_terminal`` is zero and leaves only its rounding to compare.
+
+    A gap counts as rounding up to `_REPEATED_NODE_RTOL` of the input's largest value, or up to `_REPEATED_NODE_ATOL` in
+    the input's own unit where that is larger. The largest value is over all the reads and, at the time of the largest gap,
+    over the whole grid, so an input that is zero at the ends or at one time is not judged by its rounding.
+
+    **What it does not see.** An input with two values only at another p, m or v than those read, or only at another time
+    than the t_n, which ``solve(Nt=...)`` can read; and one whose values are all below `_REPEATED_NODE_ATOL` of its unit.
+    Not read: a boundary segment's value, ``nonlocal_operator``, and what is handed to a solver rather than to the
+    problem, such as the obstacle of ``HJBFDMSolver(constraint=)`` or a volatility override. A read that raises, or whose
+    shape is neither one number nor one entry per node, is left to the solver that makes it, and a value that is not
+    finite to `_refuse_a_non_finite_source`.
+    """
+    from mfgarchon.core.hamiltonian import HEvalState
+    from mfgarchon.core.mfg_problem import _call_problem_source, _coupling_part
+    from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+    from mfgarchon.geometry.protocol import GeometryType
+    from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, point_tuple
+    from mfgarchon.utils.validation import ValidationError
+
+    geometry = problem.geometry
+    if geometry.geometry_type != GeometryType.CARTESIAN_GRID:
+        return
+    shape, spans = tuple(geometry.get_grid_shape()), periodic_axis_spans(geometry)
+    repeated = [axis for axis, span in enumerate(spans) if span is not None and span < shape[axis]]
+    if not repeated:
+        return
+    d = len(shape)
+    nodes = np.asarray(geometry.get_spatial_grid(), dtype=float).reshape(-1, d)
+    grid = np.arange(len(nodes)).reshape(shape)  # the row in `nodes` of each node, in the grid's shape
+    ends = np.concatenate([np.take(grid, end, axis=axis).ravel() for end in (0, -1) for axis in repeated])
+    pairs = ends.size // 2
+    dt, every_level = float(problem.dt), range(int(problem.Nt) + 1)
+    result = ValidationResult()
+
+    def size(there: np.ndarray) -> float:
+        return float(np.max(np.abs(there), initial=0.0, where=np.isfinite(there)))
+
+    def judge(name: str, read: Any, unit: float, levels: Any = (0,), state: str = "") -> None:
+        """``read(n, rows)`` is the input at t_n and at the nodes ``rows``, whose shape its return leads with."""
+
+        def values(n: int, at: np.ndarray) -> np.ndarray:
+            # An input may return an array of its own for the whole grid, which only the whole grid's read takes
+            for rows in (at, grid):
+                with np.errstate(all="ignore"):  # a state no solve need reach, as v < 0 for a source with sqrt(v)
+                    there = _at_a_probe(lambda rows=rows: read(n, rows))
+                if there is not None and there.shape[: rows.ndim] == rows.shape:
+                    there = there.reshape(rows.size, -1)
+                    return there if rows is at else there[at.ravel()]
+            return np.zeros((at.size, 1))  # one number for every node, or left to the solver
+
+        at_ends, gaps = {n: values(n, ends) for n in levels}, {}
+        for n, there in at_ends.items():
+            with np.errstate(invalid="ignore"):
+                gap = np.abs(there[:pairs] - there[pairs:])
+            gaps[n] = np.where(np.isfinite(gap), gap, 0.0)
+        n = max(gaps, key=lambda level: gaps[level].max())
+        largest = max(size(values(n, grid)), *map(size, at_ends.values()))
+        if gaps[n].max() <= max(_REPEATED_NODE_RTOL * largest, _REPEATED_NODE_ATOL * unit):
+            return
+        i, entry = np.unravel_index(int(gaps[n].argmax()), gaps[n].shape)
+        (x_first, first), (x_last, last) = (
+            (tuple(nodes[ends[row]].tolist()), at_ends[n][row, entry]) for row in (i, pairs + i)
+        )
+        result.add_error(
+            f"{name} holds two values at one point: {first:.6g} at x = {x_first} and {last:.6g} at x = {x_last}, at "
+            f"t = {n * dt:.6g}{state}. They are the two ends of a periodic axis. Write it as a function of x modulo the "
+            "period.",
+            location=name,
+        )
+
+    def stop_if_refused() -> None:
+        if not result.is_valid:
+            raise ValidationError(result)
+
+    def held(array: Any) -> Any:
+        return lambda n, rows: np.reshape(array, (len(nodes), *np.shape(array)[d:]))[rows]
+
+    u_terminal, m_initial = np.reshape(problem.get_u_terminal(), shape), np.reshape(problem.get_m_initial(), shape)
+    uniform = float(problem.spatial_measure().mean(m_initial))
+    length, horizon = float(np.max(np.ptp(nodes, axis=0))), float(problem.T)
+    value, cost, noise = length**2 / horizon, (length / horizon) ** 2, length / horizon**0.5
+    judge("u_terminal", held(u_terminal), value, (every_level[-1],))
+    judge("m_initial", held(m_initial), uniform)
+    stop_if_refused()
+
+    m, v = np.full(len(nodes), uniform), max(2 * size(u_terminal), value)
+
+    volatility, tensor = problem.volatility, problem.volatility_kind == "tensor"
+    if callable(volatility) and tensor:
+        at_a_point = _remembered(volatility, VOLATILITY_SLOTS, "volatility")
+        judge(
+            "volatility",
+            lambda n, rows: np.reshape(
+                [at_a_point(t=n * dt, x=point_tuple(nodes[row]), m=m[row]) for row in rows.ravel()], (*rows.shape, -1)
+            ),
+            noise,
+            every_level,
+        )
+    elif callable(volatility):
+        field = problem.get_diffusion_coefficient_field(field_name="volatility", dimension=d)
+        judge("volatility", lambda n, rows: field.read_callable(n, nodes[rows], m[rows], dt), noise, every_level)
+    elif np.ndim(volatility) > d and not tensor:  # one row per t_n
+        judge("volatility", lambda n, rows: held(volatility[n])(n, rows), noise, every_level)
+    elif np.shape(volatility)[:d] == shape and np.ndim(volatility) == (d + 2 if tensor else d):
+        judge("volatility", held(volatility), noise)
+    hamiltonian = problem.hamiltonian_class  # with ``state_penalty`` in its potential
+    if hamiltonian is not None:
+        for p in (np.zeros(d), np.arange(1.0, d + 1.0) * length / horizon):
+
+            def hamiltonian_at(n: int, rows: np.ndarray, p: np.ndarray = p) -> np.ndarray:
+                x, there = nodes[rows].reshape(-1, d), m[rows].ravel()
+                state = HEvalState(t=n * dt, x=x, p=np.tile(p, (len(x), 1)), m=there)
+                return np.reshape(hamiltonian.evaluate_H(state), rows.shape)
+
+            walled = "" if problem.state_penalty is None else ", state_penalty included"
+            judge("hamiltonian", hamiltonian_at, cost, every_level, f", p = {tuple(p.tolist())}{walled}")
+    for name, unit in (("source_term_hjb", cost), ("source_term_fp", uniform / horizon)):
+        if callable(getattr(problem, name, None)):
+            for at_v in (v, -v):
+
+                def source_at(n: int, rows: np.ndarray, name: str = name, at_v: float = at_v) -> Any:
+                    there = np.full(rows.shape, at_v)
+                    return _call_problem_source(problem, name, t=n * dt, x=nodes[rows], m=m[rows], v=there)
+
+                judge(name, source_at, unit, every_level, f", v = {at_v:.6g}")
+    for name, energy, unit, levels in (
+        ("coupling_cost", problem._coupling_energy, cost, every_level),
+        ("terminal_coupling", problem._terminal_energy, value, (every_level[-1],)),
+    ):
+        if energy is not None:
+            judge(
+                name,
+                lambda n, rows, energy=energy: np.reshape(
+                    _coupling_part(energy, nodes, m, nodes[rows].reshape(-1, d), n * dt), rows.shape
+                ),
+                unit,
+                levels,
+            )
     stop_if_refused()
 
 
