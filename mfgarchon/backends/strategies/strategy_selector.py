@@ -46,14 +46,14 @@ class StrategySelector:
     --------
     >>> from mfgarchon.backends.torch_backend import TorchBackend
     >>> selector = StrategySelector()
-    >>> backend = TorchBackend(device="mps")
+    >>> backend = TorchBackend(device="mps", precision="float32")
     >>> strategy = selector.select_strategy(
     ...     backend,
     ...     problem_size=(50000, 50, 50),
     ...     strategy_hint="auto"
     ... )
     >>> print(strategy.name)
-    'gpu-mps'
+    gpu-mps
     """
 
     def __init__(

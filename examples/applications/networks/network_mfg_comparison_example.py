@@ -1,545 +1,121 @@
 #!/usr/bin/env python3
 """
-Advanced Network MFG Comparison Example.
+A mean field game on three networks, each solved with three pairs of solvers.
 
-This example demonstrates advanced features of Network MFG including:
-- Comparison of different network topologies (grid, random, scale-free)
-- Different solver pairs: each network HJB solver beside the FP's explicit or implicit scheme
-- Performance analysis and benchmarking
-- Advanced visualization and flow analysis
+Agents start spread evenly over 25 nodes and walk along the edges until T = 1. The terminal cost is lower at a node with
+more neighbours, so they are drawn to the hubs, and a running cost that grows with the density at a node keeps them
+apart. On a network the control is the rate at which an agent leaves a node along each edge, and it is paid for by
+half its square.
 
-Mathematical Setup:
-- Multiple network types with same number of nodes
-- Identical MFG problem formulation across networks
-- Comparative analysis of solution properties
-- Flow pattern analysis for different topologies
+The networks have the same number of nodes and different graphs:
 
-Each pair reaches the equilibrium by a damped fixed point written here: the coupling iterators do not take a network
-yet (#2568).
+- a 5 x 5 grid, whose nodes have 2 to 4 neighbours;
+- a random network (Erdos-Renyi), each edge drawn with the same probability;
+- a scale-free network (Barabasi-Albert), whose few hubs have many neighbours.
+
+The coupling iterators take no network yet (#2568), so the fixed point is written here: the value function given the
+density, the density given the value function, and a damped update of the two. Each pair of solvers discretises time in
+its own way, so their answers differ by an amount that falls with the time step, and the example checks that they do
+not differ by more.
 """
 
-import sys
-import time
-from typing import Any
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-# MFGarchon imports
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
 from mfgarchon.extensions.topology import NetworkHamiltonian
-from mfgarchon.geometry.graph.network_geometry import (
-    GridNetwork,
-    RandomNetwork,
-    ScaleFreeNetwork,
-    compute_network_statistics,
-)
+from mfgarchon.geometry.graph.network_geometry import GridNetwork, RandomNetwork, ScaleFreeNetwork
 
-# Optional: use Plotly for interactive plots if available
-try:
-    import plotly.express as px  # noqa: F401
-    import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
+OUTPUT_DIR = Path(__file__).resolve().parents[2] / "outputs" / "applications"
+NODES = 25
+STEPS = 40
+MAX_SWEEPS = 40
+TOLERANCE = 1e-5
 
-    PLOTLY_AVAILABLE = True
-except ImportError:
-    PLOTLY_AVAILABLE = False
-
-# sigma, whose D = sigma^2/2 the HJB and FP solvers both read
-VOLATILITY = float(np.sqrt(0.2))
-
-# Each solver pair: its HJB solver, the FP scheme, the damping on U and M, and the FP's keywords
-SOLVER_PAIRS = {
-    "rk45_explicit": (NetworkHJBSolver, "explicit", 0.5, {"cfl_factor": 0.3}),
-    "rk45_implicit": (NetworkHJBSolver, "implicit", 0.7, {}),
-    "policy_implicit": (NetworkPolicyIterationHJBSolver, "implicit", 0.6, {}),
+# The HJB solver, the FP solver's scheme and its keywords
+PAIRS = {
+    "Runge-Kutta, explicit FP": (NetworkHJBSolver, "explicit", {"cfl_factor": 0.3}),
+    "Runge-Kutta, implicit FP": (NetworkHJBSolver, "implicit", {}),
+    "policy iteration, implicit FP": (NetworkPolicyIterationHJBSolver, "implicit", {}),
 }
 
 
-def congestion(t: float, node: int, m: np.ndarray) -> float:
-    """Quadratic congestion."""
-    return 1.5 * m[node] ** 2
+def networks():
+    """The three graphs by name, the two random ones from a fixed seed."""
+    grid = GridNetwork(5, 5)
+    grid.create_network()
+    random = RandomNetwork(NODES, connection_prob=0.15)
+    random.create_network(seed=42)
+    scale_free = ScaleFreeNetwork(NODES, num_edges_per_node=3)
+    scale_free.create_network(seed=42)
+    return {"grid": grid, "random": random, "scale-free": scale_free}
 
 
-def solve_equilibrium(problem: MFGProblem, hjb, fp, damping: float, max_iterations: int, tolerance: float):
+def problem_on(network, degree):
+    """Hubs are cheap to end at, and a crowded node costs 1.5 m^2 per unit of time to stay at."""
+    return MFGProblem(
+        model=Model(
+            hamiltonian=NetworkHamiltonian(node_interaction_func=lambda t, node, m: 1.5 * m[node] ** 2),
+            volatility=np.sqrt(0.2),
+        ),
+        domain=network,
+        conditions=Conditions(m_initial=lambda x: 1.0 / NODES, u_terminal=lambda x: -2.0 * degree[x], T=1.0),
+        Nt=STEPS,
+    )
+
+
+def solve(problem, hjb, fp, damping=0.6):
     """
-    A damped fixed point: U from the HJB solve given M, then M from the FP solve given U.
-
-    Returns:
-        (U, M, convergence_info), each error the larger relative sup-norm change of U and M over a sweep.
+    The damped fixed point. A sweep maps the pair (U, M) to (U_new, M_new); the pair returned is the last sweep's
+    output, and it is returned only when it differs from the sweep's input by less than TOLERANCE.
     """
-    m_0 = np.ravel(problem.get_m_initial())
-    u_T = np.ravel(problem.get_u_terminal())
-    M = np.tile(m_0, (problem.Nt + 1, 1))
-    U = np.tile(u_T, (problem.Nt + 1, 1))
-    error = float("inf")
-    for iteration in range(1, max_iterations + 1):
+    m_0, u_T = np.ravel(problem.get_m_initial()), np.ravel(problem.get_u_terminal())
+    U, M = np.tile(u_T, (STEPS + 1, 1)), np.tile(m_0, (STEPS + 1, 1))
+    for sweep in range(1, MAX_SWEEPS + 1):
         U_new = hjb.solve_hjb_system(M_density=M, U_terminal=u_T)
         M_new = fp.solve_fp_system(m_0, potential_field=U_new, show_progress=False)
-        error = max(
-            np.max(np.abs(U_new - U)) / max(np.max(np.abs(U_new)), 1e-12),
-            np.max(np.abs(M_new - M)) / max(np.max(np.abs(M_new)), 1e-12),
-        )
-        U = damping * U_new + (1.0 - damping) * U
-        M = damping * M_new + (1.0 - damping) * M
-        if error < tolerance:
-            break
-    return U, M, {"converged": error < tolerance, "final_error": error, "iterations": iteration}
-
-
-class NetworkMFGBenchmark:
-    """
-    Comprehensive benchmarking suite for Network MFG problems.
-
-    Compares different network topologies and solver configurations
-    on standardized MFG problems.
-    """
-
-    def __init__(self, num_nodes: int = 25, T: float = 1.0, Nt: int = 50):
-        """
-        Initialize benchmark suite.
-
-        Args:
-            num_nodes: Number of nodes in each network
-            T: Terminal time
-            Nt: Number of time steps
-        """
-        self.num_nodes = num_nodes
-        self.T = T
-        self.Nt = Nt
-
-        # Benchmark results storage
-        self.results = {}
-        self.network_data = {}
-        self.solver_performance = {}
-
-    def create_benchmark_networks(self) -> dict[str, Any]:
-        """
-        Create different network topologies for comparison.
-
-        Returns:
-            Dictionary of network geometries
-        """
-        print("Creating benchmark networks...")
-
-        networks = {}
-
-        # 1. Grid network (5x5)
-        grid_size = int(np.sqrt(self.num_nodes))
-        networks["grid"] = GridNetwork(grid_size, grid_size, periodic=False)
-        networks["grid"].create_network()
-
-        # 2. Random network (Erdős–Rényi)
-        networks["random"] = RandomNetwork(self.num_nodes, connection_prob=0.15)
-        networks["random"].create_network(seed=42)
-
-        # 3. Scale-free network (Barabási–Albert)
-        networks["scale_free"] = ScaleFreeNetwork(self.num_nodes, num_edges_per_node=3)
-        networks["scale_free"].create_network(seed=42)
-
-        # Store network statistics
-        for name, network in networks.items():
-            stats = compute_network_statistics(network.network_data)
-            self.network_data[name] = {"geometry": network, "statistics": stats}
-            print(f"  {name.capitalize()}: {stats['num_edges']} edges, avg degree {stats['average_degree']:.2f}")
-
-        print()
-        return networks
-
-    def create_standard_mfg_problem(self, network_geometry) -> MFGProblem:
-        """
-        Create standardized MFG problem for fair comparison.
-
-        Args:
-            network_geometry: Network geometry object
-
-        Returns:
-            Network MFG problem instance
-        """
-
-        # Define standardized problem components
-        def terminal_value_func(x: int) -> float:
-            """Target certain nodes with high rewards."""
-            # Target nodes with high degree (hubs)
-            degree = network_geometry.network_data.get_node_degree(x)
-            return -2.0 * degree  # Negative for minimization
-
-        def initial_density_func(x: int) -> float:
-            """Start with uniform distribution."""
-            return 1.0 / self.num_nodes
-
-        def node_potential_func(t: float, node: int) -> float:
-            """Small staying cost."""
-            return 0.05
-
-        hamiltonian = NetworkHamiltonian(node_potential_func=node_potential_func, node_interaction_func=congestion)
-        return MFGProblem(
-            model=Model(hamiltonian=hamiltonian, volatility=VOLATILITY),
-            domain=network_geometry,
-            conditions=Conditions(m_initial=initial_density_func, u_terminal=terminal_value_func, T=self.T),
-            Nt=self.Nt,
-        )
-
-    def run_solver_comparison(self, problem: MFGProblem, network_name: str) -> dict[str, Any]:
-        """
-        Compare different solver types on the same problem.
-
-        Args:
-            problem: Network MFG problem
-            network_name: Name of network topology
-
-        Returns:
-            Dictionary with solver comparison results
-        """
-        comparison_results = {}
-
-        for solver_name, (hjb_class, fp_scheme, damping, fp_kwargs) in SOLVER_PAIRS.items():
-            print(f"    Testing {solver_name} solver...")
-
-            # Solve with timing
-            start_time = time.time()
-            hjb = hjb_class(problem)
-            fp = FPNetworkSolver(problem, scheme=fp_scheme, **fp_kwargs)
-            U, M, convergence_info = solve_equilibrium(problem, hjb, fp, damping, max_iterations=25, tolerance=1e-4)
-            solve_time = time.time() - start_time
-
-            # Analyze solution quality
-            solution_quality = self._analyze_solution_quality(U, M, problem)
-
-            # Store results
-            comparison_results[solver_name] = {
-                "convergence_info": convergence_info,
-                "solve_time": solve_time,
-                "solution_quality": solution_quality,
-                "U": U,
-                "M": M,
-                "converged": convergence_info["converged"],
-                "final_error": convergence_info["final_error"],
-                "iterations": convergence_info["iterations"],
-            }
-
-            print(
-                f"      Converged: {convergence_info['converged']}, "
-                f"Time: {solve_time:.2f}s, "
-                f"Error: {convergence_info['final_error']:.2e}"
-            )
-
-        return comparison_results
-
-    def _analyze_solution_quality(self, U: np.ndarray, M: np.ndarray, problem: MFGProblem) -> dict[str, float]:
-        """Analyze quality metrics of the solution."""
-        # Mass conservation
-        mass_over_time = np.sum(M, axis=1)
-        mass_conservation = np.std(mass_over_time)
-
-        # Solution smoothness (variation across network)
-        final_density_var = np.var(M[-1, :])
-        final_value_var = np.var(U[-1, :])
-
-        # Convergence to equilibrium (temporal stability)
-        late_density_var = np.var(M[-5:, :], axis=0).mean()
-
-        return {
-            "mass_conservation": mass_conservation,
-            "final_density_variance": final_density_var,
-            "final_value_variance": final_value_var,
-            "temporal_stability": late_density_var,
-            "total_final_cost": self._compute_total_cost(U[-1, :], M[-1, :], problem),
-        }
-
-    def _compute_total_cost(self, u: np.ndarray, m: np.ndarray, problem: MFGProblem) -> float:
-        """Compute total cost of final configuration."""
-        total_cost = 0.0
-
-        for i in range(len(m)):
-            # Terminal cost
-            total_cost += m[i] * u[i]
-
-            # Congestion cost
-            total_cost += m[i] * congestion(t=problem.T, node=i, m=m)
-
-        return total_cost
-
-    def run_full_benchmark(self) -> dict[str, Any]:
-        """
-        Run complete benchmark across all networks and solvers.
-
-        Returns:
-            Comprehensive benchmark results
-        """
-        print("=" * 80)
-        print("NETWORK MFG BENCHMARK SUITE")
-        print("=" * 80)
-        print(f"Configuration: {self.num_nodes} nodes, T={self.T}, Nt={self.Nt}")
-        print()
-
-        # Create networks
-        networks = self.create_benchmark_networks()
-
-        # Run benchmarks
-        all_results = {}
-
-        for network_name, network_geometry in networks.items():
-            print(f"Benchmarking {network_name} network...")
-
-            # Create problem
-            problem = self.create_standard_mfg_problem(network_geometry)
-
-            # Run solver comparison
-            solver_results = self.run_solver_comparison(problem, network_name)
-
-            all_results[network_name] = {
-                "problem": problem,
-                "solver_results": solver_results,
-                "network_stats": self.network_data[network_name]["statistics"],
-            }
-
-            print()
-
-        self.results = all_results
-        return all_results
-
-    def create_benchmark_report(self, save_path: str | None = None) -> Any:
-        """
-        Create comprehensive benchmark report with visualizations.
-
-        Args:
-            save_path: Path to save report (optional)
-
-        Returns:
-            Report visualization object
-        """
-        if not self.results:
-            raise ValueError("No benchmark results available. Run benchmark first.")
-
-        if PLOTLY_AVAILABLE:
-            return self._create_plotly_report(save_path)
-        else:
-            return self._create_matplotlib_report(save_path)
-
-    def _create_plotly_report(self, save_path: str | None = None) -> go.Figure:
-        """Create interactive benchmark report using Plotly."""
-        # Prepare data for visualization
-        network_names = list(self.results.keys())
-        solver_names = list(SOLVER_PAIRS)
-
-        # Extract performance metrics
-        solve_times = {}
-        convergence_rates = {}
-        solution_qualities = {}
-
-        for network in network_names:
-            solve_times[network] = []
-            convergence_rates[network] = []
-            solution_qualities[network] = []
-
-            for solver in solver_names:
-                result = self.results[network]["solver_results"].get(solver, {})
-
-                solve_times[network].append(result.get("solve_time", float("inf")))
-                convergence_rates[network].append(1 if result.get("converged", False) else 0)
-
-                quality = result.get("solution_quality", {})
-                solution_qualities[network].append(quality.get("mass_conservation", 1.0))
-
-        # Create subplots
-        fig = make_subplots(
-            rows=2,
-            cols=2,
-            subplot_titles=["Network Properties", "Solver Performance", "Convergence Rates", "Solution Quality"],
-            specs=[[{"type": "bar"}, {"type": "bar"}], [{"type": "bar"}, {"type": "scatter"}]],
-        )
-
-        # Network properties comparison
-        densities = [self.results[name]["network_stats"]["density"] for name in network_names]
-        [self.results[name]["network_stats"]["average_degree"] for name in network_names]
-
-        fig.add_trace(
-            go.Bar(x=network_names, y=densities, name="Network Density", marker_color="lightblue"), row=1, col=1
-        )
-
-        # Solver performance (solve times)
-        for i, solver in enumerate(solver_names):
-            times = [solve_times[network][i] for network in network_names]
-            fig.add_trace(
-                go.Bar(x=network_names, y=times, name=f"{solver.capitalize()} Solver", offsetgroup=i), row=1, col=2
-            )
-
-        # Convergence rates
-        for i, solver in enumerate(solver_names):
-            rates = [convergence_rates[network][i] for network in network_names]
-            fig.add_trace(
-                go.Bar(x=network_names, y=rates, name=f"{solver.capitalize()} Convergence", offsetgroup=i), row=2, col=1
-            )
-
-        # Solution quality scatter
-        for network in network_names:
-            qualities = solution_qualities[network]
-            times = solve_times[network]
-            fig.add_trace(
-                go.Scatter(x=times, y=qualities, mode="markers", name=f"{network.capitalize()}", marker={"size": 10}),
-                row=2,
-                col=2,
-            )
-
-        fig.update_layout(title="Network MFG Benchmark Report", height=800, showlegend=True)
-
-        # Update axes labels
-        fig.update_xaxes(title_text="Network Type", row=1, col=1)
-        fig.update_yaxes(title_text="Density", row=1, col=1)
-        fig.update_xaxes(title_text="Network Type", row=1, col=2)
-        fig.update_yaxes(title_text="Solve Time (s)", row=1, col=2)
-        fig.update_xaxes(title_text="Network Type", row=2, col=1)
-        fig.update_yaxes(title_text="Convergence Rate", row=2, col=1)
-        fig.update_xaxes(title_text="Solve Time (s)", row=2, col=2)
-        fig.update_yaxes(title_text="Mass Conservation", row=2, col=2)
-
-        if save_path:
-            fig.write_html(save_path)
-
-        return fig
-
-    def _create_matplotlib_report(self, save_path: str | None = None) -> plt.Figure:
-        """Create benchmark report using matplotlib."""
-        fig, axes = plt.subplots(2, 2, figsize=(15, 10))
-        fig.suptitle("Network MFG Benchmark Report", fontsize=16)
-
-        network_names = list(self.results.keys())
-        solver_names = list(SOLVER_PAIRS)
-        colors = ["blue", "orange", "green"]
-
-        # Network properties
-        ax = axes[0, 0]
-        densities = [self.results[name]["network_stats"]["density"] for name in network_names]
-        ax.bar(network_names, densities, color="lightblue", alpha=0.7)
-        ax.set_ylabel("Network Density")
-        ax.set_title("Network Properties")
-        ax.tick_params(axis="x", rotation=45)
-
-        # Solver performance
-        ax = axes[0, 1]
-        x_pos = np.arange(len(network_names))
-        width = 0.25
-
-        for i, solver in enumerate(solver_names):
-            times = []
-            for network in network_names:
-                result = self.results[network]["solver_results"].get(solver, {})
-                times.append(result.get("solve_time", float("inf")))
-
-            ax.bar(x_pos + i * width, times, width, label=solver.capitalize(), color=colors[i], alpha=0.7)
-
-        ax.set_xlabel("Network Type")
-        ax.set_ylabel("Solve Time (s)")
-        ax.set_title("Solver Performance")
-        ax.set_xticks(x_pos + width)
-        ax.set_xticklabels(network_names)
-        ax.legend()
-        ax.set_yscale("log")
-
-        # Convergence rates
-        ax = axes[1, 0]
-        for i, solver in enumerate(solver_names):
-            rates = []
-            for network in network_names:
-                result = self.results[network]["solver_results"].get(solver, {})
-                rates.append(1 if result.get("converged", False) else 0)
-
-            ax.bar(x_pos + i * width, rates, width, label=solver.capitalize(), color=colors[i], alpha=0.7)
-
-        ax.set_xlabel("Network Type")
-        ax.set_ylabel("Convergence Rate")
-        ax.set_title("Convergence Success")
-        ax.set_xticks(x_pos + width)
-        ax.set_xticklabels(network_names)
-        ax.legend()
-
-        # Solution quality
-        ax = axes[1, 1]
-        for network in network_names:
-            times, qualities = [], []
-            for solver in solver_names:
-                result = self.results[network]["solver_results"].get(solver, {})
-                if result.get("converged", False):
-                    times.append(result.get("solve_time", float("inf")))
-                    quality = result.get("solution_quality", {})
-                    qualities.append(quality.get("mass_conservation", 1.0))
-
-            if times and qualities:
-                ax.scatter(times, qualities, label=network.capitalize(), s=50, alpha=0.7)
-
-        ax.set_xlabel("Solve Time (s)")
-        ax.set_ylabel("Mass Conservation Error")
-        ax.set_title("Quality vs Performance")
-        ax.legend()
-        ax.set_xscale("log")
-        ax.set_yscale("log")
-
-        plt.tight_layout()
-
-        if save_path:
-            plt.savefig(save_path, dpi=300, bbox_inches="tight")
-
-        return fig
+        change = max(np.abs(new - old).max() / np.abs(new).max() for new, old in ((U_new, U), (M_new, M)))
+        if change < TOLERANCE:
+            return U_new, M_new, sweep
+        U, M = damping * U_new + (1 - damping) * U, damping * M_new + (1 - damping) * M
+    raise RuntimeError(f"the fixed point did not converge in {MAX_SWEEPS} sweeps: the last change is {change:.1e}")
 
 
 def main():
-    """Main function for advanced network MFG comparison."""
-    print("=" * 80)
-    print("ADVANCED NETWORK MFG COMPARISON")
-    print("=" * 80)
-    print("This example compares different network topologies and solver types")
-    print("for Mean Field Games on networks.")
-    print()
+    results = {}
+    for name, network in networks().items():
+        degree = np.array([network.network_data.get_node_degree(node) for node in range(NODES)])
+        problem = problem_on(network, degree)
+        print(f"\n{name}: {degree.sum() // 2} edges, {degree.min()} to {degree.max()} neighbours")
+        densities = {}
+        for pair, (hjb_solver, scheme, keywords) in PAIRS.items():
+            _, M, sweeps = solve(problem, hjb_solver(problem), FPNetworkSolver(problem, scheme=scheme, **keywords))
+            assert np.allclose(M.sum(axis=1), 1.0), "a network without exits keeps its mass"
+            densities[pair] = M
+            hub = degree.argmax()
+            print(f"  {pair:30} {sweeps} sweeps, density at the largest hub {M[0, hub]:.3f} -> {M[-1, hub]:.3f}")
+        first, *others = densities.values()
+        spread = max(np.abs(M - first).max() for M in others) / first.max()
+        print(f"  the three pairs differ by {spread:.1%} of the largest density")
+        assert spread < 0.1, "the three pairs solve the same problem"
+        results[name] = degree, first
 
-    # Create benchmark suite
-    benchmark = NetworkMFGBenchmark(num_nodes=25, T=1.0, Nt=40)
-
-    # Run full benchmark
-    results = benchmark.run_full_benchmark()
-
-    # Create and display report
-    print("Creating benchmark report...")
-    report_fig = benchmark.create_benchmark_report()
-
-    if PLOTLY_AVAILABLE:
-        report_fig.show()  # Plotly
-    else:
-        plt.show()  # Matplotlib
-
-    # Print summary
-    print("=" * 80)
-    print("BENCHMARK SUMMARY")
-    print("=" * 80)
-
-    for network_name, result in results.items():
-        print(f"\n{network_name.upper()} NETWORK:")
-        stats = result["network_stats"]
-        print(f"  Edges: {stats['num_edges']}, Density: {stats['density']:.3f}")
-        print(f"  Average degree: {stats['average_degree']:.2f}")
-
-        print("  Solver Performance:")
-        for solver_name, solver_result in result["solver_results"].items():
-            converged = solver_result["converged"]
-            time_taken = solver_result["solve_time"]
-            error = solver_result["final_error"]
-            print(f"    {solver_name:16}: {'✓' if converged else '✗'} ({time_taken:.2f}s, error: {error:.2e})")
-
-    print("\n" + "=" * 80)
-    print("Key Insights:")
-    print("- Scale-free networks often show hub concentration effects")
-    print("=" * 80)
-
-    unconverged = [
-        f"{network_name}/{solver_name}"
-        for network_name, result in results.items()
-        for solver_name, solver_result in result["solver_results"].items()
-        if not solver_result["converged"]
-    ]
-    if unconverged:
-        sys.exit(f"Not converged in 25 sweeps at 1e-4: {', '.join(unconverged)}")
+    figure, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True)
+    for axis, (name, (degree, M)) in zip(axes, results.items(), strict=True):
+        axis.scatter(degree, M[-1], label="t = T")
+        axis.axhline(1.0 / NODES, color="grey", linestyle="--", label="t = 0")
+        axis.set(title=name, xlabel="neighbours of the node")
+    axes[0].set_ylabel("density at the node")
+    axes[0].legend()
+    figure.suptitle("Where the agents end")
+    figure.tight_layout()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    figure.savefig(OUTPUT_DIR / "network_mfg_comparison.png", dpi=150)
+    plt.show()
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ Automatic strategy selection:
 
 >>> from mfgarchon.backends import create_backend
 >>> from mfgarchon.backends.strategies import StrategySelector
->>> backend = create_backend("torch", device="mps")
+>>> backend = create_backend("torch", device="mps", precision="float32")
 >>> selector = StrategySelector()
 >>> strategy = selector.select_strategy(
 ...     backend,
@@ -35,7 +35,7 @@ Automatic strategy selection:
 ...     strategy_hint="auto"
 ... )
 >>> print(strategy.name)
-'gpu-mps'
+gpu-mps
 
 Manual override:
 
@@ -45,7 +45,7 @@ Manual override:
 ...     strategy_hint="cpu"  # Force CPU even with GPU available
 ... )
 >>> print(strategy.name)
-'cpu'
+cpu
 """
 
 from .particle_strategies import (

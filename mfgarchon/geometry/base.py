@@ -82,18 +82,14 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
     3. Type system enforces solver-geometry compatibility
 
     Examples:
-        >>> # Type-safe solver initialization
-        >>> from mfgarchon.geometry import TensorProductGrid, CartesianGrid
-        >>> from mfgarchon.solvers import HJBFDMSolver
-        >>>
-        >>> grid = TensorProductGrid(bounds=[(0,1), (0,1)], Nx_points=[50,50])
-        >>> problem = MFGProblem(geometry=grid, T=1.0, Nt=100)
-        >>>
-        >>> # Solver checks geometry type
-        >>> if isinstance(problem.geometry, CartesianGrid):
-        ...     solver = HJBFDMSolver(problem)  # OK
-        ... else:
-        ...     raise TypeError("FDM requires Cartesian grid")
+        >>> from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
+        >>> from mfgarchon.geometry.base import CartesianGrid
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[50], boundary_conditions=no_flux_bc(dimension=1))
+        >>> isinstance(grid, CartesianGrid)  # a solver that needs a grid asks for the class
+        True
+        >>> isinstance(Hyperrectangle([[0, 1]]), CartesianGrid)
+        False
     """
 
     # ============================================================================

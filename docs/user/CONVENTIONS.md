@@ -594,7 +594,8 @@ In one dimension the shapes are `(1,)` and `(1, 1)`, not scalars. `derivs.laplac
 $p$.
 
 **A solver evaluates $H$ on a batch of nodes.** Write it row-wise, `0.5*np.sum(p**2, axis=-1)`. `0.5*p[0]**2` reads node 0's
-momentum at every node, and is refused when a problem takes the Hamiltonian (§ *What construction compares*).
+momentum at every node, and `0.5*p**2 + c*m` pairs every node's momentum, of shape `(N, d)`, with every node's density, of
+shape `(N,)`. Both are refused when a problem takes the Hamiltonian (§ *What construction compares*).
 
 ---
 

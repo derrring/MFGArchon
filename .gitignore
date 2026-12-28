@@ -861,7 +861,6 @@ examples/outputs/advanced/
 !examples/**/*.ipynb
 
 # Track exported HTML reports from notebooks
-!examples/notebooks/**/*.html
 !benchmarks/notebooks/**/*.html
 !benchmarks/reports/**/*.html
 

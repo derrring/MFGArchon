@@ -183,37 +183,27 @@ class CommonNoiseMFGSolver:
     ``nonlocal_operator`` where the problem holds them when the conditional problem is built.
 
     Example:
-        >>> from mfgarchon.core.stochastic import (
-        ...     StochasticMFGProblem,
-        ...     OrnsteinUhlenbeckProcess
-        ... )
+        >>> from mfgarchon import MFGComponents
         >>> from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+        >>> from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+        >>> from mfgarchon.core.stochastic import OrnsteinUhlenbeckProcess, StochasticMFGProblem
         >>>
-        >>> # Define market volatility as common noise
-        >>> vix = OrnsteinUhlenbeckProcess(kappa=2.0, mu=20.0, sigma=8.0)
+        >>> def H(x, p, m, theta):  # a control cost scaled by the noise, and a cost of crowding
+        ...     return 0.5 * theta * np.sum(p**2, axis=-1) - 0.1 * m
         >>>
-        >>> # Define conditional Hamiltonian
-        >>> def market_hamiltonian(x, p, m, theta):
-        ...     risk_premium = 0.5 * (theta / 20.0) * p**2
-        ...     congestion = 0.1 * m
-        ...     return risk_premium + congestion
-        >>>
-        >>> # Create stochastic problem
+        >>> components = MFGComponents(
+        ...     hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)),
+        ...     m_initial=lambda x: 1.0 + 0 * x[0],
+        ...     u_terminal=lambda x: x[0] ** 2,
+        ... )
         >>> problem = StochasticMFGProblem(
-        ...     Nx=100, Nt=100,
-        ...     noise_process=vix,
-        ...     conditional_hamiltonian=market_hamiltonian
+        ...     xmin=0.0, xmax=1.0, Nx=20, T=0.5, Nt=10, volatility=0.3, components=components,
+        ...     noise_process=OrnsteinUhlenbeckProcess(kappa=2.0, mu=1.0, sigma=0.1), conditional_hamiltonian=H,
         ... )
-        >>>
-        >>> # Solve with common noise
-        >>> solver = CommonNoiseMFGSolver(
-        ...     problem,
-        ...     num_noise_samples=100,
-        ...     variance_reduction=True,
-        ...     parallel=True
-        ... )
+        >>> solver = CommonNoiseMFGSolver(problem, num_noise_samples=4, seed=0, parallel=False)
         >>> result = solver.solve()
-        >>> print(f"MC error: {result.mc_error_u:.6f}")
+        >>> result.num_noise_samples
+        4
     """
 
     def __init__(

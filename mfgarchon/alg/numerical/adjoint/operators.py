@@ -535,7 +535,9 @@ def build_diffusion_matrix_from_geometry(
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
-        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx=[50, 50])
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[50, 50], boundary_conditions=walls)
         >>> A_diff = build_diffusion_matrix_from_geometry(grid, volatility=0.2, dt=0.01)
         >>> # A_diff is 2500x2500 sparse matrix for 2D problem
     """

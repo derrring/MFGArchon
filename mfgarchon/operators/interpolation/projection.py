@@ -12,31 +12,22 @@ Key Components:
     GridToGridProjector: For different grid resolutions
 
 Example:
-    >>> # Particle FP + Grid HJB hybrid solver
+    >>> # An HJB grid finer than the FP grid
     >>> from mfgarchon.geometry import TensorProductGrid
     >>> from mfgarchon.geometry.boundary import no_flux_bc
-    >>> from mfgarchon.geometry.projection import GeometryProjector
+    >>> from mfgarchon.operators.interpolation.projection import GeometryProjector
     >>>
-    >>> hjb_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51],
-    ...                              boundary_conditions=no_flux_bc(dimension=2))
-    >>> # Assume particle_geometry exists with particles
+    >>> walls = no_flux_bc(dimension=2)
+    >>> hjb_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=walls)
+    >>> fp_grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[26, 26], boundary_conditions=walls)
+    >>> projector = GeometryProjector(hjb_geometry=hjb_grid, fp_geometry=fp_grid)
     >>>
-    >>> projector = GeometryProjector.create(
-    ...     hjb_geometry=hjb_grid,
-    ...     fp_geometry=particle_geometry
-    ... )
-    >>>
-    >>> # HJB solver produces U on grid
-    >>> U_on_grid = hjb_solver.solve(...)
-    >>>
-    >>> # Project to particle locations for FP solver
-    >>> U_at_particles = projector.project_hjb_to_fp(U_on_grid)
-    >>>
-    >>> # FP solver produces density at particles
-    >>> M_at_particles = fp_solver.solve(U_at_particles, ...)
-    >>>
-    >>> # Project back to grid for next HJB iteration
-    >>> M_on_grid = projector.project_fp_to_hjb(M_at_particles)
+    >>> U = hjb_grid.meshgrid()[0]  # a value function on the HJB grid
+    >>> projector.project_hjb_to_fp(U).shape
+    (26, 26)
+    >>> M = np.ones((26, 26))  # a density on the FP grid
+    >>> projector.project_fp_to_hjb(M).shape
+    (51, 51)
 
 References:
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: numerical methods
@@ -1012,10 +1003,13 @@ def _mesh_to_grid_delaunay(mesh_geo: Any, grid_geo: Any, mesh_values: NDArray, *
     Examples:
         >>> from mfgarchon.geometry import Mesh2D, TensorProductGrid
         >>> mesh = Mesh2D(domain_type="rectangle", bounds=(0,1,0,1), mesh_size=0.05)
-        >>> mesh.generate_mesh()
-        >>> grid = TensorProductGrid(bounds=(0,1,0,1), resolution=(50,50))
-        >>> U_mesh = ...  # Values at mesh vertices
-        >>> U_grid = _mesh_to_grid_delaunay(mesh, grid, U_mesh)
+        >>> _ = mesh.generate_mesh()
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[50, 50], boundary_conditions=walls)
+        >>> U_mesh = mesh.get_spatial_grid()[:, 0]  # Values at mesh vertices
+        >>> _mesh_to_grid_delaunay(mesh, grid, U_mesh).shape
+        (50, 50)
     """
     try:
         from scipy.interpolate import LinearNDInterpolator
@@ -1081,10 +1075,12 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid, Mesh2D
-        >>> grid = TensorProductGrid(bounds=(0,1,0,1), resolution=(50,50))
+        >>> from mfgarchon.geometry.boundary import no_flux_bc
+        >>> walls = no_flux_bc(dimension=2)
+        >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[50, 50], boundary_conditions=walls)
         >>> mesh = Mesh2D(domain_type="rectangle", bounds=(0,1,0,1), mesh_size=0.05)
-        >>> mesh.generate_mesh()
-        >>> U_grid = ...  # Values on grid
+        >>> _ = mesh.generate_mesh()
+        >>> U_grid = grid.meshgrid()[0]  # Values on grid
         >>> U_mesh = _grid_to_mesh_interpolation(grid, mesh, U_grid)
     """
     return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)
