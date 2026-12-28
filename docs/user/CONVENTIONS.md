@@ -950,9 +950,9 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. If
   `u_terminal`, `m_initial` or a volatility array has two values there, beyond rounding, the problem refuses it when it is
-  built and does not average them: write it as a function of $x$ modulo the period. A function that a solve calls, such as a
-  potential, a source or a callable volatility, is not checked, nor is what you hand a solver directly. One value at that
-  point is yours to give there.
+  built and does not average them: write it as a function of $x$ modulo the period, and a volatility whose sign differs
+  there as $|\sigma|$. A function that a solve calls, such as a potential, a source or a callable volatility, is not checked,
+  nor is what you hand a solver directly. One value at that point is yours to give there.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

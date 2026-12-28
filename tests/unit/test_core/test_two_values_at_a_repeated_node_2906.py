@@ -36,7 +36,7 @@ def _build(d=1, length=1.0, m_initial=None, u_terminal=None, volatility=0.3, kin
 #: Each array that the check reads, as (the name it is refused under, the problem that holds f there).
 INPUTS = [
     ("u_terminal", lambda f: _build(u_terminal=lambda x: f(x[0]))),
-    ("m_initial", lambda f: _build(d=2, m_initial=lambda x: 1.0 + 0.5 * f(x[1]))),
+    ("m_initial", lambda f: _build(d=2, m_initial=lambda x: 1.0 + 0.5 * f(x[0]))),
     ("volatility", lambda f: _build(volatility=0.3 + 0.1 * f(X), kind="field")),
     ("volatility", lambda f: _build(volatility=np.array([0.3 + 0.1 * n * f(X) for n in range(NT + 1)]), kind="field")),
     (
