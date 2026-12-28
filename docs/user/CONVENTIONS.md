@@ -845,10 +845,11 @@ A class is not read by name when its own methods call it. So a `HamiltonianBase`
 are out of order is refused when the class is created. A `dm` on a `LagrangianBase` subclass is not checked, since the library's
 class defines none.
 
-A method that is a `functools.partial` freezing `t`, `x`, `p`, `alpha` or `m` by keyword is refused there too, a
-`partialmethod` and one inherited from a class of your own included: a solve passes each of them, which would override the
-frozen value. Write a `def` that takes the argument and computes with the value you mean. A partial called inside a function
-of your own is not seen, and needs no check: that function decides what it passes.
+A method that is a `functools.partial` is refused there too where it freezes by keyword an argument that the library's method
+of that name requires: `t`, `x`, `m`, and `p` or `alpha`. Every call passes that argument, which would override the frozen
+value. A `partialmethod`, and one inherited from a class of your own, are included. Write a `def` that takes the argument
+and computes with the value you mean. Not seen: a partial that a function of your own calls, since that function decides
+what it passes, and one that a property or another descriptor returns.
 
 *Not yet met (#2429):* the per-point adapters `problem.H` and `problem.dH_dm` do not take the time first and default it to 0,
 and `LagrangianBase.proximal(tau, z, *, t=0.0, x=None, m=None)` puts its step arguments first.

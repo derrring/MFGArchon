@@ -51,7 +51,6 @@ from mfgarchon.types.callable_protocols import (
     _refuse_unless_equal,
     bound_attribute,
     coordinate_tuple,
-    frozen_by_keyword,
     point_at,
     point_tuple,
     refuse_overridden,
@@ -690,19 +689,24 @@ def _declares_cross_density(member: object) -> bool:
         return False
 
 
-def _frozen_arguments(member: object) -> list[str]:
-    """The ranked arguments that ``member``, a family method, froze by keyword in a ``functools.partial`` or a
-    ``partialmethod``. The library passes each of them by keyword, so the frozen value would never be read.
+def _overridden_arguments(member: object, declared: object) -> list[str]:
+    """The arguments that ``member`` freezes by keyword and that ``declared``, the library's method of that name,
+    requires: every call passes a required argument, so the frozen value would never be read.
 
-    A partial is found under a ``functools.wraps`` wrapper too.
+    ``member`` is read as far as it is a ``functools.partial`` or ``partialmethod``, or a ``staticmethod`` or
+    ``classmethod`` of one. A function is not looked into, since it decides what it passes.
     """
-    fn: Any = member.__func__ if isinstance(member, (staticmethod, classmethod)) else member
-    if isinstance(fn, functools.partialmethod):
-        fn = functools.partial(fn.func, *fn.args, **fn.keywords)
-    if not callable(fn):
+    frozen: set[str] = set()
+    while isinstance(member, (functools.partial, functools.partialmethod, staticmethod, classmethod)):
+        if isinstance(member, (staticmethod, classmethod)):
+            member = member.__func__
+        else:
+            frozen.update(member.keywords)
+            member = member.func
+    if not frozen or not inspect.isfunction(declared):
         return []
-    fn = inspect.unwrap(fn, stop=lambda level: isinstance(level, functools.partial))
-    return sorted(frozen_by_keyword(fn, _ARGUMENT_RANK), key=_ARGUMENT_RANK.__getitem__)
+    required = {p.name for p in inspect.signature(declared).parameters.values() if p.default is p.empty}
+    return [name for name in _ARGUMENT_RANK if name in frozen and name in required]
 
 
 def _out_of_ruling8_order(names: Iterable[str]) -> bool:
@@ -847,8 +851,9 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
         subclass's own helpers. A checked method that declares ``cross_density`` is refused as well.
 
         Refused too: such a method, the subclass's or one it inherits from a class outside the library, that is a
-        ``functools.partial`` freezing one of those arguments by keyword. Not seen: a partial that a function or an
-        object in the class calls, and a method put on the class once it exists.
+        ``functools.partial`` freezing by keyword an argument that the library's method requires. Not seen: a partial
+        that a function, an object or a descriptor of the class calls or returns, and a method put on the class once
+        it exists.
         """
         super().__init_subclass__(**kwargs)
         library = [
@@ -877,11 +882,12 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
                 )
         for name in sorted(api):
             holder = next(base for base in cls.__mro__ if name in vars(base))
-            frozen = "" if holder in library else ", ".join(_frozen_arguments(vars(holder)[name]))
+            declared = next(vars(base)[name] for base in library if name in vars(base))
+            frozen = "" if holder in library else ", ".join(_overridden_arguments(vars(holder)[name], declared))
             if frozen:
                 raise TypeError(
-                    f"{cls.__qualname__}.{name} is a functools.partial that freezes {frozen}. A solve passes {frozen} "
-                    f"by keyword, so the frozen value would be overridden without an error. Write a def that takes "
+                    f"{cls.__qualname__}.{name} is a functools.partial that freezes {frozen}. Every call of {name} passes "
+                    f"{frozen}, so the frozen value would be overridden without an error. Write a def that takes "
                     f"{frozen} as a plain parameter and computes with the value it means."
                 )
 
