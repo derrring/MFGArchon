@@ -1008,13 +1008,13 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     keeps the mass balance. A step has a wrong sign where it goes negative, or lets mass in through an exit, a Dirichlet wall of
     value 0. What the data take stays, below 0 or in at an exit: a sink, a prescribed outflow, a negative load or boundary
     value, a negative initial density. So does what a Robin wall with $\alpha/\beta < 0$ does at a large time step.
-  - **No other step of FP-FEM is corrected, and none of the meshless FP.** Negative values, with those the data make, and mass
-    that enters through an exit are reported in logged warnings and in `result.metadata["fp_negative_density"]`: per time
-    level, `fraction`, the negative part against the positive, `minimum`, and `entered`, with their summaries. `entered` is the net mass that an exit let in,
-    against the density's mass, added over the exits that let in more than they let out. Exits that an element joins are one.
-    Mass that enters at one part of an exit while more leaves at another is not seen. `entered` is 0 for a step that was
-    corrected and on the meshless FP, where it is not measured. A list on several FP solvers. A solver called alone holds it
-    as `last_negative_density`.
+  - **No other step of FP-FEM is corrected, and none of the meshless FP.** Negative values, with those the data make, and
+    mass that enters through an exit are reported in logged warnings and in `result.metadata["fp_negative_density"]`: per
+    time level, `fraction`, the negative part against the positive, `minimum`, and `entered`, with their summaries.
+    `entered` is the net mass that an exit let in, against the density's mass, added over the exits that let in more than
+    they let out. Exits that an element joins are one. Mass that enters at one part of an exit while more leaves at another
+    is not seen. `entered` is 0 for a step that was corrected and on the meshless FP, where it is not measured. A list on
+    several FP solvers. A solver called alone holds it as `last_negative_density`.
   - **A coupling that is undefined at the density it is handed**, such as `np.log(m)` at or below 0, makes $U$
     non-finite. The coupled solve then ends with `converged=False` and logs where. A read that stays finite there, such as
     `1/m` below 0, is not caught, and only the warning covers it.
