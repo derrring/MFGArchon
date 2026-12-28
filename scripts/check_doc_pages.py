@@ -6,8 +6,8 @@
 
 A page's blocks run in order, in one namespace, in a process and an empty directory of its own, as a reader who follows
 the page from the top would run them. A fence that is not `python` is not run: a fragment that cannot run is `text`.
-What a page defines and never calls, and an error a block catches or raises in a thread or a process of its own, are not
-seen. The repository's root is on the import path, which it is not for a reader who installed the package.
+What a page defines and never calls, an error a block catches or raises in a thread or a process of its own, and the exit
+status of a process it starts are not seen. The repository's root is on the import path, which it is not for a reader who installed the package.
 
 A notebook is run as its code cells in order, and a script as `__main__`. An example says that its solves converged by an
 assertion of its own: this script sees only that it ran to its end.
@@ -39,7 +39,7 @@ PAGES = (
 EXAMPLES = ("examples/**/*.py", "examples/**/*.ipynb")
 FENCE = re.compile(r"^(?P<indent>[ >\t]*)```(?:python|py)[ \t]*\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.M | re.S)
 OPENED = re.compile(r"^[^\n`~]*(?:`{3,}|~{3,})[^\n`]*\bi?py(?:thon)?[\d.]*\b", re.M | re.I)  # any spelling, any depth
-PAGE_SECONDS = 300
+PAGE_SECONDS = 900  # a bound on a hang: the longest example takes about a minute on a free machine
 ALL_RAN = 42  # not 0: a page that ends its own process with 0 has not run to its end
 
 
@@ -98,7 +98,7 @@ def run_page(page: Path) -> tuple[Path, float, str]:
     """Run one page in a child process. Returns the page, the seconds it took and the error's text, empty if none."""
     start = time.monotonic()
     env = {
-        **os.environ,
+        **{name: value for name, value in os.environ.items() if name != "PYTHONOPTIMIZE"},  # it would drop each assert
         "PYTHONPATH": str(REPO),
         "MPLBACKEND": "Agg",
         "PLOTLY_RENDERER": "json",
