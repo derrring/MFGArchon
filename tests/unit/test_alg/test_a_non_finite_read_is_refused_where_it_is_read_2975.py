@@ -972,9 +972,9 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
     """HJB-SL's n-D door, V = 0.1 (x + 1) y, `bad` at `node` (by default NaN at the wall node (0, 0.6)) at t = `t_hit`.
-    On a torus x and y in V are sin(pi x)^2 and sin(pi y)^2. V is not 0 at x = 0, so main's replacement value, U at
-    t_{n+1}, does not coincide with the update there, and the twin's bytes cannot come from it (#2993). U at T is
-    A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes whole steps."""
+    V is not 0 at x = 0, so main's replacement value, U at t_{n+1}, does not coincide with the update there, and the
+    twin's bytes cannot come from it (#2993). U at T is A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes
+    whole steps."""
 
     def solve(nan):
         from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
@@ -982,8 +982,6 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
         def potential(t, x):
             a, b = np.asarray(x[0], dtype=float), np.asarray(x[1], dtype=float)
             hit = nan & np.isclose(a, node[0]) & np.isclose(b, node[1]) & bool(np.isclose(np.ravel(t)[0], t_hit))
-            if bc == "periodic":  # one value at the two ends of each axis
-                a, b = np.sin(np.pi * a) ** 2, np.sin(np.pi * b) ** 2
             return np.where(hit, bad, 0.1 * (a + 1.0) * b)
 
         problem = _problem(

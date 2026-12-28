@@ -117,14 +117,9 @@ _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-#: The gap between an input's two values at one point of a periodic grid that `_refuse_two_values_at_a_repeated_node`
-#: takes for rounding. Relative to the input's largest value: some eighty roundings of single precision, which a wave
-#: computed in it exceeds where its phase reaches some hundreds: tens of periods, or a box that far from the origin.
-#: Absolute, for an input that is zero up to the rounding of its terms: nothing shows their size, so it is taken as 1, or
-#: as the input's unit where that is larger, as made from the domain's length L, the horizon T and the density: L^2/T for
-#: a value of u.
+#: The gap between two values at one point of a periodic grid that `_refuse_two_values_at_a_repeated_node` takes for
+#: rounding, relative to the array's largest value: some eighty roundings of single precision.
 _REPEATED_NODE_RTOL = 1e-5
-_REPEATED_NODE_ATOL = 1e-12
 
 
 class SourceShapeError(_CallableRefusedError):
@@ -851,45 +846,22 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
 
 
 def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
-    """Refuse an array, or a function of t and x, with two values at one point of a periodic grid, by name, where
+    """Refuse a condition or a volatility array with two values at one point of a periodic grid, by name, where
     ``MFGProblem`` is built.
 
     An axis that holds its first node again one period on (`periodic_axis_spans`) has one point there, and a solve would
-    use one of the two values or both. Compared at the two end faces of each such axis:
+    use one of the two values or both. ``u_terminal``, ``m_initial`` and a volatility array, or the one that a diffusion
+    array gives, are held node by node, so the two end faces of each such axis are compared. A gap up to
+    `_REPEATED_NODE_RTOL` of the array's largest value counts as rounding. So does one in ``u_terminal`` up to 1e-12 times the
+    larger of 1 and L^2/T, the size that a value of u has on a domain of length L: a terminal value can be zero up to the
+    rounding of its terms, and nothing shows their size.
 
-    - ``u_terminal``, ``m_initial``, a volatility array, ``state_penalty``, and the V of a `PotentialCost` in
-      ``coupling_cost`` or ``terminal_coupling``;
-    - a callable volatility and a potential that the Hamiltonian holds, at t_0 ... t_{Nt-1}, and ``source_term_hjb`` and
-      ``source_term_fp``, at t_1 ... t_{Nt-1}: the nodes of the time grid that every scheme reads each at.
-
-    A callable is read as a solve reads it, and only if it takes no m, p or v: construction holds none that a solve hands
-    it, and at a made-up one a valid body can differ between the ends. So a coefficient or a source that names one of them
-    is not read here, nor is a Hamiltonian's own ``__call__``.
-
-    A gap counts as rounding up to `_REPEATED_NODE_RTOL` of the input's largest value, on the grid and over the times read,
-    or up to `_REPEATED_NODE_ATOL` times the larger of 1 and the input's unit. ``m_initial`` has only the first: it has a
-    mass, so its values are not all rounding.
-
-    **What it does not see.** Two values only at another time, such as one a semi-Lagrangian sub-step reads, and so a
-    source's at Nt = 1; a gap below those tolerances, such as that of an input of ordinary size on a box that is large for
-    its horizon; a boundary segment's value; ``nonlocal_operator``; and what is handed to a solver rather than to the
-    problem, such as the obstacle of ``HJBFDMSolver(constraint=)`` or a volatility override. Left to the solve: a read that
-    raises one of ``_EVALUATION_ERRORS``, and a return that is not one number or tensor per node.
+    A function that a solve calls, such as a potential, a source or a callable volatility, is not checked: a call from here
+    is not one that a solve makes, so it can refuse a valid function, and it uses up the comparison that the first call of
+    a solve makes between its batch and its point reads (#2336).
     """
-    from mfgarchon.core.hamiltonian import _read_of_the_potential, held_sources
-    from mfgarchon.core.mfg_problem import _call_problem_source, wall_values
     from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
     from mfgarchon.geometry.protocol import GeometryType
-    from mfgarchon.operators.interaction.energy_functionals import CombinedEnergy, PotentialEnergy
-    from mfgarchon.types.callable_protocols import (
-        POTENTIAL_SLOTS,
-        REGION_SLOTS,
-        SOURCE_TERM_SLOTS,
-        VOLATILITY_SLOTS,
-        _remembered,
-        point_tuple,
-    )
-    from mfgarchon.utils.pde_coefficients import points_of
     from mfgarchon.utils.validation import ValidationError
 
     geometry = problem.geometry
@@ -900,103 +872,35 @@ def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
     if not repeated:
         return
     d = len(shape)
-    nodes = np.asarray(geometry.get_spatial_grid(), dtype=float).reshape(-1, d)
-    count, x = len(nodes), points_of(geometry.coordinates, d)
-    dt, steps = float(problem.dt), int(problem.Nt)
-    m = np.reshape(problem.get_m_initial(), shape)
+    held = {"u_terminal": problem.get_u_terminal(), "m_initial": problem.get_m_initial()}
+    if not callable(problem.volatility):
+        sigma, tensor = np.asarray(problem.volatility, dtype=float), problem.volatility_kind == "tensor"
+        if not tensor and sigma.ndim == d + 1:  # one row per t_n
+            sigma = np.moveaxis(sigma, 0, -1)
+        if sigma.ndim >= (d + 2 if tensor else d) and sigma.shape[:d] == shape:
+            held["volatility"] = sigma
+
+    nodes = np.asarray(geometry.get_spatial_grid(), dtype=float).reshape(*shape, d)
     result = ValidationResult()
-
-    def size(there: np.ndarray) -> float:
-        return float(np.max(np.abs(there), initial=0.0, where=np.isfinite(there)))
-
-    def judge(name: str, unit: float, read: Any, levels: Any = (0,)) -> None:
-        """``read(n)`` is the input at t_n, one entry per node in the grid's order."""
-        gap, largest, seen = 0.0, 0.0, None
-        for n in levels:
-            try:
-                there = _floats_entry_by_entry(read(n))
-            except _EVALUATION_ERRORS:
-                continue
-            if there.size == 0 or there.size % count:
-                continue
-            there = there.reshape(*shape, -1)
-            largest = max(largest, size(there))
-            for axis in repeated:
-                first, last = np.take(there, 0, axis=axis), np.take(there, -1, axis=axis)
-                with np.errstate(invalid="ignore"):
-                    gaps = np.abs(first - last)
-                gaps[~np.isfinite(gaps)] = 0.0
-                if gaps.max() > gap:
-                    at = np.unravel_index(int(gaps.argmax()), gaps.shape)
-                    gap, seen = float(gaps[at]), (n, axis, at[:-1], float(first[at]), float(last[at]))
-        if seen is None or gap <= max(_REPEATED_NODE_RTOL * largest, _REPEATED_NODE_ATOL * unit):
-            return
-        n, axis, row, first_value, last_value = seen
-        x_first, x_last = (tuple(np.take(nodes.reshape(*shape, d), end, axis=axis)[row].tolist()) for end in (0, -1))
-        result.add_error(
-            f"{name} holds two values at one point: {first_value:.6g} at x = {x_first} and {last_value:.6g} at "
-            f"x = {x_last}, at t = {n * dt:.6g}. They are the two ends of a periodic axis. Write it as a function of x "
-            "modulo the period.",
-            location=name,
-        )
-
-    length, horizon = float(np.max(np.ptp(nodes, axis=0))), float(problem.T)
-    units = (length**2 / horizon, (length / horizon) ** 2, length / horizon**0.5, float(m.max()) / horizon)
-    value, cost, noise, rate = (max(1.0, unit) for unit in units)
-    judge("u_terminal", value, lambda n: problem.get_u_terminal(), (steps,))
-    judge("m_initial", 0.0, lambda n: m)
-
-    volatility, tensor = problem.volatility, problem.volatility_kind == "tensor"
-    if callable(volatility):
-        bound = _remembered(volatility, VOLATILITY_SLOTS, "volatility")
-        if "m" not in bound.passes and tensor:  # one call per point, as FP-FDM makes: at the ends alone
-            grid = np.arange(count).reshape(shape)
-            ends = np.concatenate([np.take(grid, end, axis=axis).ravel() for end in (0, -1) for axis in repeated])
-
-            def at_the_ends(n: int) -> np.ndarray:
-                read = np.reshape([bound(t=n * dt, x=point_tuple(q), m=None) for q in nodes[ends]], (len(ends), -1))
-                there = np.zeros((count, read.shape[1]))
-                there[ends] = read
-                return there
-
-            judge("volatility", noise, at_the_ends, range(steps))
-        elif "m" not in bound.passes:
-            field = problem.get_diffusion_coefficient_field(field_name="volatility", dimension=d)
-            judge("volatility", noise, lambda n: field.read_callable(n, geometry.coordinates, m, dt), range(steps))
-    elif np.ndim(volatility) > d and not tensor:  # one row per t_n
-        judge("volatility", noise, lambda n: volatility[n], range(len(volatility)))
-    elif np.shape(volatility)[:d] == shape and np.ndim(volatility) == (d + 2 if tensor else d):
-        judge("volatility", noise, lambda n: volatility)
-
-    given = getattr(problem.components, "hamiltonian", None)  # without the wall, which is read on its own
-    hamiltonian = problem.hamiltonian_class if given is None else given
-    for parameter, (attr, slots) in held_sources(hamiltonian).items():
-        if slots == POTENTIAL_SLOTS and getattr(hamiltonian, attr, None) is not None:
-            judge(
-                parameter,
-                cost,
-                lambda n, name=attr: _read_of_the_potential(hamiltonian, name, x, n * dt),
-                range(steps),
-            )
-    if callable(problem.state_penalty):
-        wall = _remembered(problem.state_penalty, REGION_SLOTS, "state_penalty")
-        judge("state_penalty", cost, lambda n: wall_values(wall, x))
-    for name, unit in (("source_term_hjb", cost), ("source_term_fp", rate)):
-        source = getattr(problem, name, None)
-        if callable(source) and not {"m", "v"} & set(_remembered(source, SOURCE_TERM_SLOTS, name).passes):
-            judge(
-                name,
-                unit,
-                lambda n, name=name: _call_problem_source(problem, name, t=n * dt, x=nodes, m=m, v=None),
-                range(1, steps),
-            )
-    for name, unit, energy, n in (
-        ("coupling_cost", cost, problem._coupling_energy, 0),
-        ("terminal_coupling", value, problem._terminal_energy, steps),
-    ):
-        for part in energy.components if isinstance(energy, CombinedEnergy) else (energy,):
-            if isinstance(part, PotentialEnergy):
-                judge(name, unit, lambda _, part=part: part.flat_derivative(m.ravel()), (n,))
+    for name, values in held.items():
+        there = np.reshape(values, (*shape, -1))
+        rounding = _REPEATED_NODE_RTOL * np.max(np.abs(there))
+        if name == "u_terminal":
+            length = np.max(np.ptp(nodes.reshape(-1, d), axis=0))
+            rounding = max(rounding, 1e-12 * max(1.0, length**2 / problem.T))
+        for axis in repeated:
+            first, last = np.take(there, 0, axis=axis), np.take(there, -1, axis=axis)
+            gaps = np.abs(first - last)
+            at = np.unravel_index(int(gaps.argmax()), gaps.shape)
+            if gaps[at] > rounding:
+                x_first, x_last = (tuple(np.take(nodes, end, axis=axis)[at[:-1]].tolist()) for end in (0, -1))
+                result.add_error(
+                    f"{name} holds two values at one point: {first[at]:.6g} at x = {x_first} and {last[at]:.6g} at "
+                    f"x = {x_last}. They are the two ends of a periodic axis. Write it as a function of x modulo the "
+                    "period.",
+                    location=name,
+                )
+                break
     if not result.is_valid:
         raise ValidationError(result)
 

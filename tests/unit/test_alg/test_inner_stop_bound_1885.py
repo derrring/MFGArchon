@@ -79,7 +79,7 @@ def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=Non
     k = 2 * np.pi if bc is None else np.pi  # a whole wave on an axis that wraps, so the two ends agree
 
     def cosines(t, x):
-        return sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim))
+        return sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
 
     return MFGProblem(
         model=Model(

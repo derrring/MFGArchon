@@ -1084,7 +1084,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
 
             _refuse_a_non_finite_source(self, after_binding=True)
-            _refuse_two_values_at_a_repeated_node(self)
+            _refuse_two_values_at_a_repeated_node(self)  # arrays alone: it calls nothing of the user's
 
         if self.is_custom:
             self._validate_hamiltonian_components()

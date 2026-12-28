@@ -948,18 +948,11 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
-- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. An array, or
-  a function of $t$ and $x$, that has two values there is refused when the problem is built, and not averaged: `u_terminal`,
-  `m_initial`, the volatility, the Hamiltonian's potential, `state_penalty`, both source terms and a `PotentialCost`. Write
-  it as a function of $x$ modulo the period.
-  - A volatility or a source that names $m$ or $v$, and a Hamiltonian of your own, are not checked: one value there is yours
-    to give. Nor are a boundary segment's value, `nonlocal_operator`, and what you hand a solver directly, such as an
-    obstacle.
-  - A function of $t$ is read at the $t_n$ that every scheme reads it at: all but $T$, and for a source all but $0$ and
-    $T$. Two values only at another time are not seen, and with `Nt = 1` a source is not checked.
-  - A gap that could be rounding is let through: one below 1e-5 of the input's largest value, or, but for `m_initial`,
-    below 1e-12 times the larger of 1 and the input's unit, which is $L^2/T$ for a value of $u$. On a box that is very
-    small, or very large for its horizon, that can be the whole input.
+- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. If
+  `u_terminal`, `m_initial` or a volatility array has two values there, beyond rounding, the problem refuses it when it is
+  built and does not average them: write it as a function of $x$ modulo the period. A function that a solve calls, such as a
+  potential, a source or a callable volatility, is not checked, nor is what you hand a solver directly. One value at that
+  point is yours to give there.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 
