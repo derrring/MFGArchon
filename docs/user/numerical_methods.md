@@ -197,8 +197,9 @@ assert result.converged
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
 - A step whose Newton iteration fails is recorded, and a coupled solve does not report convergence over one.
 
-On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `use_newton=False` replaces it, for a problem with an
-exit that costs more than the terminal cost ([Solving on a Mesh](mesh_domains.md#an-exit-that-costs-more-than-the-terminal-cost)).
+On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `HJBFEMSolver(problem, use_newton=False)` takes the
+Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a small
+volatility, where Newton's method converges.
 
 The docstrings of `HJBFDMSolver` and `FPFDMSolver` state every option.
 

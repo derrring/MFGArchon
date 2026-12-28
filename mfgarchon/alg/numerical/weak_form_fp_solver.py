@@ -13,10 +13,13 @@ Time discretization: implicit Euler (forward), its time derivative on the discre
 lumped for P1 FEM, the consistent ``M`` otherwise. Mass conservation follows from the Galerkin weak form (the test
 space contains constants); the lumped mass keeps ``M``'s row sums, so it holds either way.
 
-The Galerkin step can go negative at a high cell Peclet number. Where the mass is lumped, a step that does is replaced by
-the flux-corrected one of ``flux_correction``, which keeps the mass balance. The source of that step corrects every step.
-Here a non-negative step is kept as it is: the passes of the correction give it back only in the limit, so a finite number
-of them can add an error to a step that needs none. On the consistent mass a negative value stays and is reported.
+At a high cell Peclet number the Galerkin step can go negative, and can let mass in through an exit, a Dirichlet wall of
+value 0. Where the mass is lumped, a step that does either is replaced by the flux-corrected one of ``flux_correction``,
+which keeps the mass balance. The source of that step corrects every step. Here a step with the right signs is kept as it
+is: the passes of the correction give it back only in the limit, so a finite number of them can add an error to a step
+that needs none. The data of a step can go below 0 too, by a sink or a negative load, and the exact step then can. So the
+two signs of the data are corrected apart (``_corrected_step``), and what the data take below 0 stays. That, and a negative
+value on the consistent mass, is reported.
 """
 
 from __future__ import annotations
@@ -62,8 +65,7 @@ class WeakFormFPSolver(BaseFPSolver):
     _drift_convention = DriftConvention.VALUE_FUNCTION
     reports_negative_density = True
 
-    #: What the warning says about a negative on this solver: what has cleared one, and on what. Each subclass states
-    #: its own runs.
+    #: What the warning says about a negative on this solver: where one comes from, and what keeps or has cleared one.
     _negative_density_note = ""
 
     def __init__(
@@ -99,10 +101,12 @@ class WeakFormFPSolver(BaseFPSolver):
                 f"{type(self).__name__} builds no prescribed-flux load, so a FLUX boundary would be solved as a no-flux "
                 "wall (#2581). FPFEMSolver honours FLUX."
             )
-        # A step can keep a negative value, and this says how large it is: "warn" reports each solve, and a coupler sets
-        # "record" while it runs, then reports the density it returns.
+        # A step can keep a negative value, or mass that entered at an exit, and this says how large each is: "warn"
+        # reports each solve, and a coupler sets "record" while it runs, then reports the density it returns.
         self.on_negative_density = "warn"
         self.last_negative_density: dict[str, Any] | None = None
+        #: What entered at the exits in the last solve, per time level, against the level's positive mass.
+        self._entered = np.zeros(1)
 
     @property
     def n_dof(self) -> int:
@@ -124,12 +128,6 @@ class WeakFormFPSolver(BaseFPSolver):
 
     def _dirichlet_dofs_and_values(self, t: float | None = None) -> tuple[NDArray, NDArray]:
         """The Dirichlet dofs and their values, read at ``t``, the time of the level solved for."""
-        raise NotImplementedError
-
-    def _apply_bc_to_system(
-        self, matrix: sparse.csr_matrix, rhs: NDArray, t: float | None = None
-    ) -> tuple[sparse.csr_matrix, NDArray]:
-        """Condense the linear system onto interior dofs for Dirichlet BC, its values read at ``t``."""
         raise NotImplementedError
 
     def _weak_bc_terms(self, D: float):
@@ -255,6 +253,7 @@ class WeakFormFPSolver(BaseFPSolver):
             A_base = A_base + A_robin
         pure_neumann = self._is_pure_neumann()
 
+        self._entered = np.zeros(Nt + 1)
         for n in range(Nt):
             rhs = (self._M_time / dt) @ M[n]
             if source_term is not None:
@@ -295,86 +294,163 @@ class WeakFormFPSolver(BaseFPSolver):
                 rhs = rhs + rhs_extra
             t = (n + 1) * dt
             dirichlet = None if weak_bc or pure_neumann else self._dirichlet_dofs_and_values(t)
-            m_own, m_flux = self._linear_step(A_system, rhs, flux_load, t, dirichlet)
+            m_own, m_flux = self._linear_step(A_system, rhs, flux_load, dirichlet)
             galerkin = m_own if m_flux is None else m_own + m_flux
+            entering = self._entering_at_exits(A_system, rhs, galerkin, dirichlet)
+            corrected = None
             # A Robin wall with alpha/beta < 0 can make a column sum negative at a large dt, and then no part of a flux
             # keeps the node's value above 0.
-            corrects = self._disc.lumps_mass and galerkin.min() < 0 and A_system.sum(axis=0).min() > 0
-            if corrects:
-                low_order = upwinded(A_system)
-                m_own, m_flux = self._linear_step(low_order, rhs, flux_load, t, dirichlet)
-                if rhs.min() >= 0 and (dirichlet is None or not np.any(dirichlet[1] < 0)):
-                    # The inverse of `low_order` has no negative entry, so a value below 0 is the linear solve's round-off.
-                    m_own = clip_nonnegative_or_raise(
-                        m_own,
-                        context=f"{type(self).__name__}: the low-order step to t={t:g}",
-                        remedy="No data can cause this: it is a defect of the solver, to be reported.",
-                        weights=self._mass_weights,
-                    )
-            if m_flux is None:
-                M[n + 1] = m_own
-            else:
-                # `refuse_what_a_flux_takes_negative` refuses a step that the flux alone drives negative; otherwise a
-                # step whose own negatives are past the threshold is kept, with the flux's share, as any step, and
-                # reported.
-                M[n + 1] = refuse_what_a_flux_takes_negative(
-                    m_own,
-                    m_flux,
-                    context=type(self).__name__,
-                    time=t,
-                    unit="DOF",
-                    locate=lambda i: f"DOF {i}",
-                    weights=self._mass_weights,
-                    remedy=(
-                        "The outflow takes more than the density near the wall holds."
-                        if corrects
-                        else "The Galerkin step is not monotone, so the flux's part of it can be negative away from the "
-                        "wall, an inflow's included."
-                    ),
-                    remedy_past_gate=(
-                        "A q on this step with which the flux takes no DOF negative past the threshold leaves the step "
-                        "as FP-FEM's own, whose negative values are kept and reported as any step's."
-                    ),
-                )
-            if corrects:
-                free = np.ones(N, dtype=bool)
-                if dirichlet is not None:
-                    free[dirichlet[0]] = False
-                M[n + 1] = limited(M[n + 1], galerkin, A_system.tocsr(), low_order, free)
+            if (
+                self._disc.lumps_mass
+                and self._breaks_a_sign(galerkin, entering, rhs)
+                and A_system.sum(axis=0).min() > 0
+            ):
+                corrected = self._corrected_step(A_system, rhs, flux_load, t, dirichlet, galerkin)
+            if corrected is not None:
+                M[n + 1] = corrected
+                continue
+            M[n + 1] = self._with_the_flux(
+                m_own,
+                m_flux,
+                t,
+                "The Galerkin step is not monotone, so the flux's part of it can be negative away from the wall, an "
+                "inflow's included.",
+            )
+            if entering.sum() > 0:
+                present = self._mass_weights @ np.maximum(M[n + 1], 0.0)
+                self._entered[n + 1] = entering.sum() / (present / dt) if present > 0 else np.inf
 
         self._report_negative_density(M)
         return M
 
-    def _linear_step(
+    @staticmethod
+    def _entering_at_exits(
+        A: sparse.csr_matrix, rhs: NDArray, m: NDArray, dirichlet: tuple[NDArray, NDArray] | None
+    ) -> NDArray:
+        """The mass per unit time that ``m``, the solution of ``A m = rhs``, takes in at each exit, a dof that
+        ``dirichlet`` holds at 0; negative where it leaves. It is the residual of the row that the value replaces."""
+        if dirichlet is None:
+            return np.zeros(0)
+        dofs, values = dirichlet
+        return (A @ m - np.maximum(rhs, 0.0))[dofs[values == 0]]
+
+    @staticmethod
+    def _breaks_a_sign(m: NDArray, entering: NDArray, rhs: NDArray) -> bool:
+        """Whether a step goes below 0, or takes mass in at an exit past the round-off of its right-hand side."""
+        return bool(m.min() < 0 or np.any(entering > np.finfo(float).eps * rhs.max()))
+
+    def _corrected_step(
         self,
         A: sparse.csr_matrix,
         rhs: NDArray,
         flux_load: NDArray | None,
         t: float,
         dirichlet: tuple[NDArray, NDArray] | None,
+        galerkin: NDArray,
+    ) -> NDArray | None:
+        """``galerkin``, the step of ``A``, with each sign of its data corrected on its own; None where neither needs it.
+
+        The step is linear: it is the step of the positive part of the data, less that of the negative part. Each has
+        data at or above 0, from which the exact step goes nowhere below 0 and lets nothing in at an exit. So what the
+        data take below 0 stays, and what the scheme adds to it goes. A prescribed flux belongs to the positive part in
+        whole, since an outflow may take what that part holds and no more."""
+        dofs, values = (np.zeros(0, dtype=int), np.zeros(0)) if dirichlet is None else dirichlet
+        free = np.ones(self._n_dof, dtype=bool)
+        free[dofs] = False
+        # The quadrature of a boundary load leaves round-off of either sign at the nodes beside its wall.
+        round_off = np.finfo(float).eps * rhs.size * max(rhs.max(), 0.0)
+        signs = (1.0, -1.0) if rhs[free].min(initial=0.0) < -round_off or values.min(initial=0.0) < 0 else (1.0,)
+        low_order = upwinded(A)
+        step, needed = np.zeros(self._n_dof), False
+        for sign in signs:
+            load, held = np.maximum(sign * rhs, 0.0), (dofs, np.maximum(sign * values, 0.0))
+            flux = flux_load if sign > 0 else None
+            part = galerkin
+            if len(signs) > 1:
+                own, of_flux = self._linear_step(A, load, flux, held)
+                part = own if of_flux is None else own + of_flux
+            if self._breaks_a_sign(part, self._entering_at_exits(A, load, part, held), load):
+                needed = True
+                low = self._with_the_flux(
+                    *self._linear_step(low_order, load, flux, held),
+                    t,
+                    "The outflow takes more than the density near the wall holds.",
+                )
+                # The inverse of `low_order` has no negative entry, and the flux is refused where it takes more.
+                low = clip_nonnegative_or_raise(
+                    low,
+                    context=f"{type(self).__name__}: the low-order step to t={t:g}",
+                    remedy="No data can cause this: it is a defect of the solver, to be reported.",
+                    weights=self._mass_weights,
+                )
+                part = limited(low, part, A.tocsr(), low_order, free)
+            step += sign * part
+        return step if needed else None
+
+    def _with_the_flux(self, m_own: NDArray, m_flux: NDArray | None, t: float, remedy: str) -> NDArray:
+        """``m_own + m_flux``, refused where the flux alone drives it negative. Otherwise a step whose own negatives are
+        past the threshold is kept, with the flux's share, as any step, and reported."""
+        if m_flux is None:
+            return m_own
+        return refuse_what_a_flux_takes_negative(
+            m_own,
+            m_flux,
+            context=type(self).__name__,
+            time=t,
+            unit="DOF",
+            locate=lambda i: f"DOF {i}",
+            weights=self._mass_weights,
+            remedy=remedy,
+            remedy_past_gate=(
+                "A q on this step with which the flux takes no DOF negative past the threshold leaves the step as "
+                "FP-FEM's own, whose negative values are kept and reported as any step's."
+            ),
+        )
+
+    def _linear_step(
+        self,
+        A: sparse.csr_matrix,
+        rhs: NDArray,
+        flux_load: NDArray | None,
+        dirichlet: tuple[NDArray, NDArray] | None,
     ) -> tuple[NDArray, NDArray | None]:
-        """The solution of ``A m = rhs`` at the level ``t``, and that of ``A m = flux_load``, None without a flux. The
-        dofs of ``dirichlet`` hold its values in the first and 0 in the second; None condenses nothing."""
-        if dirichlet is None:
+        """The solution of ``A m = rhs``, and that of ``A m = flux_load``, None without a flux. The dofs of ``dirichlet``
+        are condensed: they hold its values in the first and 0 in the second."""
+        if dirichlet is None or not dirichlet[0].size:
             return spsolve(A, rhs), None if flux_load is None else spsolve(A, flux_load)
-        A_bc, rhs_bc = self._apply_bc_to_system(A, rhs, t=t)
-        d_dofs, d_vals = dirichlet
-        interior = np.setdiff1d(np.arange(self._n_dof), d_dofs)
+        dofs, values = dirichlet
+        interior = np.setdiff1d(np.arange(self._n_dof), dofs)
+        condensed, lift = A[np.ix_(interior, interior)], A[np.ix_(interior, dofs)] @ values
         m = np.zeros(self._n_dof)
-        m[interior] = spsolve(A_bc, rhs_bc)
-        m[d_dofs] = d_vals
+        m[interior] = spsolve(condensed, rhs[interior] - lift)
+        m[dofs] = values
         if flux_load is None:
             return m, None
         m_flux = np.zeros(self._n_dof)
-        m_flux[interior] = spsolve(A_bc, flux_load[interior])
+        m_flux[interior] = spsolve(condensed, flux_load[interior])
         return m, m_flux
 
     def negative_density_of(self, M: NDArray) -> dict[str, Any]:
-        """The negative part of ``M``, one row per time level, on this solver's mass."""
-        return negative_density_report(np.asarray(M, dtype=float).reshape(-1, self._n_dof), weights=self._mass_weights)
+        """The negative part of ``M``, one row per time level, on this solver's mass; and ``entered``, what the last
+        solve let in at its exits, which ``M`` alone does not show."""
+        report = negative_density_report(
+            np.asarray(M, dtype=float).reshape(-1, self._n_dof), weights=self._mass_weights
+        )
+        return report | {"entered": self._entered.tolist(), "entered_largest": float(self._entered.max())}
 
     def warn_negative_density(self, report: dict[str, Any]) -> None:
-        """One logged warning for ``report``, past the gate's threshold of a level's positive mass."""
+        """One logged warning for each fault in ``report`` that is past the gate's threshold of a level's positive mass."""
+        if report["entered_largest"] > MAX_CLIP_MASS_FABRICATION:
+            logger.warning(
+                "%s: mass enters through an exit, a Dirichlet wall of value 0, in %d of %d time steps, at most %.3e of "
+                "the density's mass in one step (sum over steps %.3e). It stays in the density, so the solve's mass is "
+                "wrong by as much or more. solve_fp_system on a P1 simplex mesh lets none in from data at or above 0.",
+                type(self).__name__,
+                np.count_nonzero(report["entered"]),
+                len(report["entered"]) - 1,
+                report["entered_largest"],
+                sum(report["entered"]),
+            )
         if report["largest"] > MAX_CLIP_MASS_FABRICATION:
             logger.warning(
                 "%s: %d of %d time levels hold a negative value, down to %.3e at level %d, at most %.3e of a level's "
@@ -442,5 +518,6 @@ class WeakFormFPSolver(BaseFPSolver):
         if rhs_robin is not None:
             rhs = rhs + rhs_robin
         M_next = spsolve(A_system, rhs)
+        self._entered = np.zeros(1)
         self._report_negative_density(M_next)
         return M_next.reshape(M_current.shape)

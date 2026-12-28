@@ -162,14 +162,6 @@ class MeshlessGalerkinFPSolver(WeakFormFPSolver):
             "unsupported BC type (e.g. Robin, or inhomogeneous m=g!=0)."
         )
 
-    def _apply_bc_to_system(
-        self, matrix: sparse.csr_matrix, rhs: NDArray, t: float | None = None
-    ) -> tuple[sparse.csr_matrix, NDArray]:
-        raise NotImplementedError(
-            "MeshlessGalerkinFPSolver imposes absorbing (m=0) BC weakly via Nitsche (_weak_bc_terms), "
-            "not nodal condensation. Reaching this hook means an unsupported BC type."
-        )
-
     def _build_advection(self, U_n: NDArray, D: float, *, t: float, m_n: NDArray) -> sparse.csr_matrix:
         # The drift has one owner, the Hamiltonian's optimal control alpha* = H.optimal_control(t, x, p, m).
         H = getattr(self.problem, "hamiltonian_class", None)

@@ -166,8 +166,8 @@ assert leaving > 0  # the mass that has left through the exit by time T
 ## A small volatility
 
 The order-1 pair discretises the drift without upwinding. Where the drift dominates the diffusion on the scale of the
-mesh, its density step can come out negative. Such a step is replaced by a flux-corrected one, which keeps the mass
-balance and leaves no value below zero:
+mesh, its density step can come out negative, or let mass in through an exit. Such a step is replaced by a
+flux-corrected one, which does neither and keeps the mass balance:
 
 ```python
 small = MFGProblem(model=Model(hamiltonian=H, volatility=0.2), domain=mesh, conditions=conditions, Nt=20)
@@ -179,22 +179,13 @@ assert small_result.M.min() >= 0
 - **Read `result.converged`.** A smaller volatility or a stronger coupling takes more sweeps. At a volatility of 0.1 or less
   on a mesh like this one, a solve can need more than the default 100, or not converge at all.
 - **A corrected step can leave nodes at zero**, where a coupling such as `np.log(m)` is not defined.
-- **The correction is for order 1 on triangles and tetrahedra.** A pair built by hand on quadrilaterals or with `order=2`
-  keeps the negative values, and reports them in the log and in `result.metadata["fp_negative_density"]`.
+- **The correction is for order 1 on triangles and tetrahedra.** On a mesh of quadrilaterals or hexahedra, which you bring
+  yourself, `problem.solve()` takes the same pair without it, and so does a pair built with `order=2`. **There the density can
+  be wrong while `result.converged` is true:** read the warnings in the log, or `result.metadata["fp_negative_density"]`,
+  which holds the negative values and the mass that entered at an exit.
 
 ## An exit that costs more than the terminal cost
 
 The value function then has a steep layer at the exit. Newton's method, which solves each of its time steps, can fail
-there: the solve takes much longer and returns with `result.converged` false, or raises. With `use_newton=False` a time
-step takes the Hamiltonian at the previous sweep's gradient instead. That solves some of these problems, and fails on
-others that Newton's method solves, so it is not the default:
-
-```python
-from mfgarchon.alg.numerical.fem import FPFEMSolver, HJBFEMSolver
-
-by_hand = with_exit.solve(
-    hjb_solver=HJBFEMSolver(with_exit, use_newton=False),
-    fp_solver=FPFEMSolver(with_exit),
-)
-assert by_hand.converged
-```
+there: the solve takes much longer and returns with `result.converged` false, or raises. A larger volatility or a smaller
+difference between the two costs makes the layer less steep.

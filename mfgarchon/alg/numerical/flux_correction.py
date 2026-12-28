@@ -1,14 +1,17 @@
 r"""
-Flux correction of a linear density step that goes negative.
+Flux correction of a linear density step that breaks a sign of the exact one.
 
 The step solves $A m = b$, with $A$ the implicit Galerkin matrix on a lumped time mass. Its column sums
 $c_j = \sum_i a_{ij}$ are the lumped mass over dt, plus a Robin wall's lumped boundary mass. Where an off-diagonal entry
-is positive, the inverse of $A$ can have a negative entry, and the step a negative value.
+is positive, the inverse of $A$ can have a negative entry, and the step a negative value; and the row of an exit, a node
+that holds 0, can let mass in, $\sum_j a_{ij} m_j > 0$.
 
 ``upwinded`` gives the low-order step and ``limited`` adds back the part of the difference that leaves no value below 0.
 The source is Barrenechea, John and Knobloch, *Finite element methods respecting the discrete maximum principle for
-convection-diffusion equations* (arXiv:2204.07480), § 8.4, with the matrix (6.26) and the predictor-corrector form
-(8.40). Only the lower bound 0 is kept here, since a density has no upper one.
+convection-diffusion equations* (arXiv:2204.07480), § 8.4, with the matrix (6.26) and the predictor-corrector update
+(8.40). Two things differ. The fluxes are the difference of the two solved steps, where the source evaluates (8.24) at the
+low-order step alone, so that all of them accepted give the Galerkin step. And only the lower bound 0 is kept, since a
+density has no upper one.
 """
 
 from __future__ import annotations
@@ -42,9 +45,10 @@ def limited(low: NDArray, high: NDArray, A: sparse.csr_matrix, low_order: sparse
 
     ``high`` is the step of ``A`` from the same right-hand side. Since the two matrices share their column sums $c$, the
     difference is a sum of fluxes along the edges, $c_i (high_i - low_i) = \sum_j f_{ij}$ with $f_{ij} = -f_{ji}$. A flux
-    leaves one node and enters the other, so any part of it keeps the balance of the step: the column sums times the
-    density, less the right-hand side, sum to what they sum to for ``high``. Each node gives at most what it holds. A
-    condensed node, False in ``free``, keeps its value, and may give and take any amount.
+    leaves one node and enters the other, so any part of it keeps the balance of the step. Each node gives at most what it
+    holds. A condensed node, False in ``free``, keeps its value, and what it gives and takes crosses the wall there. The
+    source lets it give any amount. Here it is held to the rule of every node, because an exit holds 0, and what it gave
+    would be mass that enters through it.
 
     The rejected part is offered again, which the source does not do. A flux can be rejected at a node that others fill
     in the same pass, so one pass can miss a non-negative ``high``, and the step would jump where the caller goes from one
@@ -61,18 +65,16 @@ def limited(low: NDArray, high: NDArray, A: sparse.csr_matrix, low_order: sparse
     flux = into_i_from_j(low_order, low) - into_i_from_j(A, high)
     flux = np.where(free[i] | free[j], flux, 0.0)
     column_sums = np.asarray(A.sum(axis=0)).ravel()
-    density = low.copy()
+    held = column_sums * low
     for _ in range(PASSES):
-        leaving = -np.bincount(i, np.minimum(flux, 0.0), density.size)
-        holds = column_sums * np.maximum(density, 0.0)
-        share = np.divide(holds, leaving, out=np.ones_like(density), where=free & (leaving > holds))
+        leaving = -np.bincount(i, np.minimum(flux, 0.0), low.size)
+        given = np.minimum(leaving, np.maximum(held, 0.0))
+        share = np.divide(given, leaving, out=np.ones_like(low), where=leaving > given)
         accepted = np.where(flux < 0, share[i], share[j]) * flux
         # What a node keeps and what enters it are at or above 0, and so is their sum. Adding the sum of `accepted` would
         # leave a round-off of either sign at a node that gives all it holds, and sqrt(m) reads -1e-20 as NaN.
-        kept = column_sums * density - np.minimum(leaving, holds)
-        entering = np.bincount(i, np.maximum(accepted, 0.0), density.size)
-        density = np.where(free, (kept + entering) / column_sums, density)
+        held = held - given + np.bincount(i, np.maximum(accepted, 0.0), low.size)
         flux = flux - accepted
         if not flux.any():
             break
-    return density
+    return np.where(free, held / column_sums, low)

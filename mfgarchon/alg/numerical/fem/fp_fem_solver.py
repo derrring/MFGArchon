@@ -42,7 +42,7 @@ class FPFEMSolver(WeakFormFPSolver):
     diffusion stiffness already does (``sum_i K[i,j] = integral(grad(sum_i phi_i) . grad phi_j)
     = 0`` since ``sum_i phi_i = 1``), and the advection block is assembled as ``-C^T`` (see
     :meth:`_build_advection`) so its column sums vanish too. Forward time stepping is inherited
-    from ``WeakFormFPSolver``, with its correction of a P1 step that goes negative.
+    from ``WeakFormFPSolver``, with its correction of a P1 step that goes negative or lets mass in at an exit.
 
     Example:
         >>> from mfgarchon.alg.numerical.fem import FPFEMSolver
@@ -127,13 +127,6 @@ class FPFEMSolver(WeakFormFPSolver):
         if dofs.size == 0:
             return None
         return dofs, values
-
-    def _apply_bc_to_system(
-        self, matrix: sparse.csr_matrix, rhs: NDArray, t: float | None = None
-    ) -> tuple[sparse.csr_matrix, NDArray]:
-        from .bc_adapter import apply_bc_to_fem_system
-
-        return apply_bc_to_fem_system(matrix, rhs, self._basis, self._bc, t=t)
 
     def _flux_load(self, t: float | None) -> NDArray | None:
         """The prescribed flux's load at ``t`` (`assemble_flux_load`), or None when no facet is FLUX."""
