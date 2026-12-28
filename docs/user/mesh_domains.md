@@ -185,9 +185,9 @@ assert small_result.M.min() >= 0
 ## An exit that costs more than the terminal cost
 
 The value function then has a steep layer at the exit. Newton's method, which solves each of its time steps, can fail
-there: the solve returns with `result.converged` false, or raises. With `use_newton=False` a time step takes the
-Hamiltonian at the previous sweep's gradient instead. That solves some of these problems, and fails on others that Newton's
-method solves, so it is not the default:
+there: the solve takes much longer and returns with `result.converged` false, or raises. With `use_newton=False` a time
+step takes the Hamiltonian at the previous sweep's gradient instead. That solves some of these problems, and fails on
+others that Newton's method solves, so it is not the default:
 
 ```python
 from mfgarchon.alg.numerical.fem import FPFEMSolver, HJBFEMSolver
