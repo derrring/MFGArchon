@@ -455,6 +455,7 @@ class BlockIterator(BaseCouplingIterator):
             method_name,
             state,
             self.hjb_solver,
+            self.fp_solver,
             reader=type(self).__name__,
             budget=100 if max_iterations is None else max_iterations,
             tolerance=tolerance,

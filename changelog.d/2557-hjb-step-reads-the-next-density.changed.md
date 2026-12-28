@@ -2,4 +2,4 @@
   - **Every coupled answer whose HJB reads $m$ moves at first order in $\Delta t$.** A solve whose HJB reads no density does not move, nor does a semi-Lagrangian HJB with a separable Hamiltonian and no composed source.
   - **An answer computed earlier at a volatility small against the grid may be a fixed point of the old scheme that was marked converged, and is to be recomputed** (#3205).
   - A source the library composes for an HJB solver takes the step as a keyword, `source(t, x, hjb_step=n)`, and reads its density from it; a `source_term` you hand straight to an HJB solver is still called with `(t, x)`. The coupled driver's `fp_solve` hook is called with a third argument, the density that evaluation's HJB half was handed.
-  - Not yet met: an FP solver that evaluates a coefficient with a density reads its own $m^n$ (#3224).
+  - Not yet met: an FP solver that evaluates a coefficient with a density reads its own $m^n$ (#3224), but for FP-FDM's volatility (#3252).

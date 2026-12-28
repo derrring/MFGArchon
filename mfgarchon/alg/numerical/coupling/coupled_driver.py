@@ -49,7 +49,7 @@ from .fixed_point_utils import (
     FPOutputRule,
     check_convergence_criteria,
     diverged_value_function,
-    read_inner_solve_failures,
+    read_inner_solve_failures_of,
     refuse_convergence_over_failed_inner_solves,
     resolve_fp_drift_kwargs,
     updated_iterate_stop,
@@ -209,7 +209,7 @@ class CoupledDriver:
         route: The route's name, in the progress display.
         reader: The route's class, which a refusal names.
         state: The iterate's owner, whose `read_owner` runs before every step.
-        hjb_solver: The HJB solver whose inner failures the verdict reads.
+        hjb_solver, fp_solver: The solvers whose inner failures the verdict reads.
         budget: Sweeps the solve may run, every phase's; 0 runs none.
         tolerance, absolute_tolerance: The verdict's criteria (`check_convergence_criteria`).
         iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and
@@ -224,6 +224,7 @@ class CoupledDriver:
         route: str,
         state: IterationState,
         hjb_solver: Any,
+        fp_solver: Any,
         *,
         reader: str,
         budget: int,
@@ -238,6 +239,7 @@ class CoupledDriver:
         self.route = route
         self.state = state
         self.hjb_solver = hjb_solver
+        self.fp_solver = fp_solver
         # The tolerances' one rule, for every route this driver runs
         self.tolerance = validate_tolerance(tolerance, reader)
         self.absolute_tolerance = validate_tolerance(absolute_tolerance, reader, "absolute_tolerance", optional=True)
@@ -252,7 +254,7 @@ class CoupledDriver:
         # The FP-output rule, which holds this solve's references. One component: its own mass and the total are the
         # same mass
         self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1], MassInvariant.EACH)
-        self.inner_failures: object = None
+        self.inner_failures: dict[str, object] = {"hjb": None, "fp": None}
         self.rates: list[float] | None = [] if track_rates else None
         # The change of each sweep, NaN until measured, as the routes' l2dist* attributes report it
         self.histories = {
@@ -318,7 +320,7 @@ class CoupledDriver:
         )
 
     def _verdict(self, metrics: dict[str, float], prefix: str = "") -> tuple[bool, bool, str]:
-        """``(met, converged, reason)``: the criteria on this change, and the verdict refused over failed inner HJB
+        """``(met, converged, reason)``: the criteria on this change, and the verdict refused over failed inner
         steps of this sweep. ``prefix`` names the phase in a met criterion's reason, inside a refusal's text."""
         met, reason = check_convergence_criteria(
             metrics["l2distu_rel"],
@@ -346,13 +348,13 @@ class CoupledDriver:
 
     def evaluate(self, k: int, the_map: Any, U_in: NDArray, M_in: NDArray) -> Evaluation:
         """One evaluation of ``the_map`` at ``(U_in, M_in)``, through every per-step rule: the owner read, the HJB half
-        and the inner-failure record; then the HJB guard and the FP half on a Gauss-Seidel map, or the FP half and
-        then the guard on a Jacobi map; the FP-output rule, and the measure. ``k`` is the evaluation's 0-based index,
+        and its inner-failure record; then the HJB guard and the FP half on a Gauss-Seidel map, or the FP half and
+        then the guard on a Jacobi map; the FP's inner-failure record, the FP-output rule, and the measure. ``k`` is the evaluation's 0-based index,
         which the guards' warnings report."""
         self.state.read_owner()
         U_terminal = the_map.terminal(M_in)
         U_new = the_map.hjb(U_in, M_in, U_terminal)
-        self.inner_failures = read_inner_solve_failures(self.hjb_solver)
+        self.inner_failures = {"hjb": read_inner_solve_failures_of([self.hjb_solver]), "fp": None}
         # Under Jacobi the FP is fed the input U, so a non-finite U_new reaches nothing before the guard below stops.
         M_new = the_map.fp(U_in, M_in) if the_map.order == "jacobi" else None
         diverged = diverged_value_function(U_new, U_terminal, site=the_map.site, density=M_in, iteration=k)
@@ -362,6 +364,7 @@ class CoupledDriver:
             return Evaluation(U_new, None, U_terminal, stop="diverged_nan", published=(diverged, M_in))
         if M_new is None:
             M_new = the_map.fp(U_new, M_in)
+        self.inner_failures["fp"] = read_inner_solve_failures_of([self.fp_solver])
         stop = self.fp_output_rule.stop([M_new], [M_in], site=the_map.site, iteration=k)
         if stop is not None:
             self.reason = stop

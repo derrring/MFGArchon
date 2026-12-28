@@ -173,10 +173,16 @@ written outside the library calls it to be paired with the library's FP solvers.
   step or sub-step for the semi-Lagrangian solver, the stage time for WENO. The $u$ of the other regimes or nodes in a
   composed source is read at the level that time rounds to, so it differs between solvers by up to one level.
 - **A `source_term` handed straight to an HJB solver** is called with `(t, x)`.
+- **FP-FDM reads a volatility $\sigma(t, x, m)$ at $m^{n+1}$ too:** its step solves for the density that $\sigma$ reads. The
+  step has one solution where $\sigma^2 m$ does not fall as $m$ grows. Where it falls, the density's equation is a backward
+  diffusion: the answer moves with the grid and the time step, and the solver warns once. A step for which no solution is
+  found raises, and in a coupled solve the result is not converged.
+- **A tensor $\Sigma(t, x, m)$** in FP-FDM is stepped by forward Euler, whose every term reads $m^n$. Its step limit counts that
+  $\Sigma$ reads $m$.
 
 *Not yet met (#3224): the FP half's own reads.* An FP solver that evaluates a coefficient with a density reads the one it
-holds when its step starts, $m^n$: a volatility or a `drift_field(t, x, m)` that reads $m$, in FP-FDM and the particle
-solver; the `optimal_control` that FVM, the particle solver, the weak-form family and the network solver evaluate
+holds when its step starts, $m^n$: a volatility that reads $m$, in the particle solver; a `drift_field(t, x, m)` that reads
+it, in FP-FDM and the particle solver; the `optimal_control` that FVM, the particle solver, the weak-form family and the network solver evaluate
 themselves. A density-dependent `source_term_fp` reads the previous sweep's density at the level its `t` rounds to.
 
 ---

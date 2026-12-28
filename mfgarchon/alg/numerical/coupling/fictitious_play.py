@@ -222,6 +222,7 @@ class FictitiousPlayIterator(BaseCouplingIterator):
             "Fictitious Play",
             state,
             self.hjb_solver,
+            self.fp_solver,
             reader=type(self).__name__,
             budget=final_max_iterations,
             tolerance=final_tolerance,

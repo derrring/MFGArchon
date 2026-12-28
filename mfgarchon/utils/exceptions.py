@@ -8,6 +8,7 @@ actionable error messages with suggested solutions.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -89,6 +90,33 @@ class ConvergenceError(MFGSolverError, RuntimeError):
             message
             or f"{solver_type} solver failed to converge after {iterations} iterations (residual: {residual:.2e})",
         )
+
+
+@dataclass(frozen=True)
+class InnerSolveFailure:
+    """A time step whose nonlinear solve returned something that is not a root.
+
+    ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
+    ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
+    size of the last step, a policy change, a fixed-point step's residual at the iterate it started from), so a
+    reader compares ``residual`` with its own ``tolerance`` and never with another solver's. ``steps`` is how many
+    solver steps the returned iterate is from the start, and ``reason`` says why the solve stopped.
+    """
+
+    t_idx: int
+    residual: float
+    tolerance: float
+    steps: int
+    reason: str
+    measure: str
+
+
+#: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
+#: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its solvers for
+#: its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed nD Newton
+#: step with value iteration and records if that fails too; on HJB-FDM's other inner solves, 1-D Newton and the nD fixed
+#: point, it records as "record" does.
+INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")
 
 
 def report_inner_failure(

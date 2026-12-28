@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import math
 import numbers
+import warnings
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -54,6 +56,7 @@ from mfgarchon.utils.pde_coefficients import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
 
@@ -697,6 +700,181 @@ def _build_diffusion_matrix_with_bc(
     return A, b_bc
 
 
+def reads_the_density(volatility: Any) -> bool:
+    """Whether a volatility is a callable of the density m, by the arguments it names."""
+    return callable(volatility) and "m" in _remembered(volatility, VOLATILITY_SLOTS, "volatility").passes
+
+
+#: The bounds of `_at_its_own_density`: the linear solves a step may take, and the L1 error its stop leaves in the density
+#: over the horizon, relative to the mass.
+OWN_DENSITY_PASSES = 100
+OWN_DENSITY_RTOL = 1e-10
+
+
+def _diffusion_where_a_node_moves(
+    diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, step: float, *, moved: bool = True
+) -> np.ndarray:
+    """D at every node with that node's density times ``1 + step`` and its neighbours' as they are: the two colours of a
+    checkerboard, one after the other. Moving every node at once would leave a body that reads the field whole, such as
+    one of ``m / np.max(m)``, unmoved. ``moved=False`` gives D at every node with the other colour's densities moved."""
+    colour = np.indices(m.shape).sum(axis=0) % 2 == 0
+    one, other = (diffusion_at(np.where(nodes, m * (1.0 + step), m)) for nodes in (colour, ~colour))
+    return np.where(colour.reshape(colour.shape + (1,) * (one.ndim - m.ndim)) == moved, one, other)
+
+
+def _slope_of_the_flux(diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, d: np.ndarray) -> np.ndarray:
+    """d(D m)/dm = D + m dD/dm at every node, in that node's own density, where the diffusion ``diffusion_at(m)`` is
+    ``d``.
+
+    m dD/dm is a difference quotient over 1e-5 of the node's density: forward, backward where D is not finite on that
+    side, and 0, which holds D at ``m``, where it is finite on neither."""
+    step = 1e-5
+    with np.errstate(all="ignore"):
+        rise = (_diffusion_where_a_node_moves(diffusion_at, m, step) - d) / step
+        if not np.all(np.isfinite(rise)):
+            backward = (d - _diffusion_where_a_node_moves(diffusion_at, m, -step)) / step
+            rise = np.where(np.isfinite(rise), rise, np.where(np.isfinite(backward), backward, 0.0))
+        return d + rise
+
+
+def _rounding_of_the_diffusion(
+    diffusion_at: Callable[[np.ndarray], np.ndarray], m: np.ndarray, d: np.ndarray, slope: np.ndarray
+) -> np.ndarray:
+    """How far ``diffusion_at`` is from its line of ``slope``, `_slope_of_the_flux`, one part in 1e7 above ``m``: the
+    rounding of a volatility computed in less than double precision. More than 1e-6 of ``d`` is no rounding and counts as
+    0: D jumps there."""
+    step = 1e-7
+    with np.errstate(all="ignore"):
+        off = np.abs(_diffusion_where_a_node_moves(diffusion_at, m, step) - d - step * (slope - d))
+    return np.where(off <= 1e-6 * d, off, 0.0)
+
+
+def _secant(ends: list[np.ndarray], gaps: list[np.ndarray]) -> np.ndarray:
+    """Anderson's step for a map whose values are ``ends`` and whose values less their arguments are ``gaps``, oldest
+    first: the combination of ``ends`` whose gap is least in the mean square."""
+    end_steps, gap_steps = np.diff(ends, axis=0).T, np.diff(gaps, axis=0).T
+    return ends[-1] - end_steps @ np.linalg.lstsq(gap_steps, gaps[-1], rcond=1e-10)[0]
+
+
+def _warn_where_the_flux_falls(
+    slope: np.ndarray, d: np.ndarray, m: np.ndarray, t: float, grid: Any, warned: list[float]
+) -> None:
+    """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `_slope_of_the_flux` at
+    ``m``, and more than a hundredth of the diffusion ``d`` below 0. A tensor is judged by its diagonal."""
+    if d.ndim > m.ndim:
+        slope, d = (np.diagonal(tensor, axis1=-2, axis2=-1) for tensor in (slope, d))
+    falls = slope < -0.01 * d
+    if warned or not np.any(falls):
+        return
+    warned.append(t)
+    at = np.unravel_index(int(np.argmax(falls)), falls.shape)[: m.ndim]
+    where = tuple(float(axis[i]) for axis, i in zip(_grid_axes(grid), at, strict=True))
+    warnings.warn(
+        f"FPFDMSolver: sigma(m)^2 m falls as m grows, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "
+        "density's equation is a backward diffusion there, so its answer moves with the grid and the time step, and a "
+        "finer one does not settle it. Said once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
+        "reads).",
+        RuntimeWarning,
+        stacklevel=2,
+    )
+
+
+def _at_its_own_density(
+    linear_step: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    laplacian: sparse.csr_matrix,
+    *,
+    volatility_at: Callable[[np.ndarray], float | np.ndarray],
+    volatility: float | np.ndarray,
+    start: np.ndarray,
+    l1: Callable[[np.ndarray], Any],
+    horizon: float,
+    missed: list[InnerSolveFailure] | None,
+    level: int,
+) -> np.ndarray:
+    """The density m of an implicit step whose diffusion Laplacian(D(m) m), D = sigma(m)^2 / 2, reads m itself.
+
+    ``linear_step(e, c)`` solves the step with Laplacian(e m + c) for the diffusion, on the ``laplacian`` handed,
+    ``volatility`` is the volatility at ``start``, and ``l1`` is the L1 norm of the problem's measure. Each pass puts a
+    line through the last iterate for f(m) = D(m) m. Its slope is that of f, which is Newton's step, or 0 where f falls.
+
+    Newton's slope alone can alternate for ever between the two sides of a kink of sigma, since neither side's slope
+    holds on the other. So where the residual did not fall by a tenth, the slope is at least the chord of f between the
+    two iterates, which spans the kink. Half of that chord is kept at each later pass, so that Newton's step returns.
+
+    A volatility may read the field whole, as ``m / np.max(m)`` does. Neither the slope nor the chord, which are of f at a
+    node in that node's density, holds what the other nodes do to it. There the next iterate is `_secant` over the last
+    six passes, which finds the few directions that this leaves out.
+
+    The residual is ``laplacian`` applied to the line's error, in L1. Where f does not fall and the advection is upwind, a
+    step does not expand the L1 distance of two densities, so the errors of the steps add up, and the stop shares
+    `OWN_DENSITY_RTOL` between them. A residual that no longer falls also stops within the volatility's own rounding,
+    `_rounding_of_the_diffusion`.
+
+    An iterate can be negative: the volatility is read at 0 there. A step that does not end takes D at its last iterate,
+    which keeps the mass and the sign, and says so in ``missed``. None there, on a failure-path re-run, makes one pass."""
+    shape = start.shape
+
+    def size(field: np.ndarray) -> float:
+        return float(l1(field.reshape(shape)))
+
+    def diffusion_of(sigma: float | np.ndarray) -> np.ndarray:
+        return np.broadcast_to(np.asarray(diffusion_from_volatility(np.asarray(sigma), kind="field")), shape)
+
+    def diffusion_at(density: np.ndarray) -> np.ndarray:
+        with np.errstate(all="ignore"):
+            return diffusion_of(volatility_at(density))
+
+    m, d, last, kept = start, diffusion_of(volatility), math.inf, np.zeros(shape)
+    # The volatility reads the field whole if D at a node moves with other nodes' densities.
+    whole = not np.array_equal(_diffusion_where_a_node_moves(diffusion_at, m, 1e-3, moved=False), diffusion_at(m))
+    ends: list[np.ndarray] = []
+    gaps: list[np.ndarray] = []
+    e = np.maximum(_slope_of_the_flux(diffusion_at, m, d), 0.0)
+    passes = 0
+    while passes < OWN_DENSITY_PASSES:
+        passes += 1
+        flux = d * m
+        m_next = linear_step(e, flux - e * m).reshape(shape)
+        if missed is None or not np.all(np.isfinite(m_next)):  # a non-finite read: the caller names it
+            return m_next
+        read_at = np.maximum(m_next, 0.0)
+        d_next = diffusion_at(read_at)
+        flux_next = d_next * m_next
+        residual = size(laplacian @ (flux + e * (m_next - m) - flux_next).ravel())
+        if not math.isfinite(residual):
+            reason = "the volatility is not finite at a density the iteration reached"
+            residual, bound = math.inf, 0.0
+            break
+        rounding = 100.0 * np.finfo(float).eps * size(abs(laplacian) @ np.abs(flux_next).ravel())
+        bound = OWN_DENSITY_RTOL * size(m_next) / horizon + rounding
+        if residual <= bound:
+            return m_next
+        gap, stalled, last = m_next - m, residual > 0.9 * last, residual
+        slope = _slope_of_the_flux(diffusion_at, read_at, d_next)
+        if stalled:
+            off = _rounding_of_the_diffusion(diffusion_at, read_at, d_next, slope)
+            if residual <= 10.0 * size(abs(laplacian) @ (off * read_at).ravel()):
+                return m_next
+        if whole:  # the secant
+            ends, gaps = [*ends[-5:], m_next.ravel()], [*gaps[-5:], gap.ravel()]
+            m = np.maximum(_secant(ends, gaps), 0.0).reshape(shape) if len(ends) > 1 else m_next
+            d = diffusion_at(np.maximum(m, 0.0))
+            slope = _slope_of_the_flux(diffusion_at, np.maximum(m, 0.0), d)
+        else:  # a volatility of the node's own density: the chord
+            if stalled:
+                moved = np.abs(gap) > 1e-9 * np.max(read_at)
+                chord = np.divide(flux_next - flux, gap, out=np.zeros(shape), where=moved)
+                kept = np.maximum(kept, chord)
+            else:
+                kept = 0.5 * kept
+            m, d = m_next, d_next
+        e = np.maximum(slope, kept)
+    else:
+        reason = "the linear solves are spent"
+    missed.append(InnerSolveFailure(level, residual, bound, passes, reason, "the L1 norm of the step's residual"))
+    return linear_step(d, np.zeros(shape)).reshape(shape)
+
+
 def solve_timestep_explicit_with_drift(
     M_current: np.ndarray,
     drift: np.ndarray,
@@ -706,12 +884,13 @@ def solve_timestep_explicit_with_drift(
     boundary_conditions: BoundaryConditions,
     source_term: np.ndarray | None = None,
     cached_laplacian: Any | None = None,  # pre-computed Laplacian sparse matrix
+    own_density: Callable[..., np.ndarray] | None = None,  # `_at_its_own_density`, for a volatility that reads it
 ) -> np.ndarray:
     """
     Solve one timestep using semi-implicit scheme with direct drift.
 
     Uses operator splitting (Lie splitting):
-    1. Implicit diffusion: (I - dt*Δ(D ·)) m* = m^k, D = σ²/2 per point (Itô)
+    1. Implicit diffusion: (I - dt*Δ(D ·)) m* = m^k, D = σ²/2 per point (Itô), at m* where σ reads the density
     2. Explicit advection: m^{k+1} = m* - dt * div(α * m*)
 
     The diffusion step is unconditionally stable; the advection step has a CFL limit.
@@ -755,16 +934,29 @@ def solve_timestep_explicit_with_drift(
     else:
         varying_sigma = volatility_varies(sigma_arr, np.arange(sigma_arr.size))
 
+    # RHS: m^k / dt
+    # Note: No b_bc term needed - BCs are incorporated into L_matrix
+    b_rhs = M_current.ravel() / dt
+
+    def with_ito(unit: sparse.csr_matrix, d_field: np.ndarray) -> sparse.csr_matrix:
+        """Per-point sigma, as Ito diffusion Delta(D m): the unit mass-conservative Laplacian acting on D m, so w^T L = 0
+        carries over to any D."""
+        d_field = shared_at_repeated_endpoints(d_field, spans, shape)
+        return sparse.eye(N_total) / dt - ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
+
     # Step 1: implicit diffusion (I/dt - L_D) m* = m^k/dt, mass-conservative no-flux stencil.
-    if varying_sigma:
-        # Per-point sigma, as Ito diffusion Delta(D m): the unit mass-conservative Laplacian acting on D m, so w^T L = 0
-        # carries over to any D.
-        d_field = shared_at_repeated_endpoints(
-            np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
-        )
+    if own_density is not None:
         unit = _diffusion_laplacian(geometry, boundary_conditions)
-        L_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
-        A_diffusion = sparse.eye(N_total) / dt - L_matrix
+
+        def linear_step(e: np.ndarray, c: np.ndarray) -> np.ndarray:
+            c = shared_at_repeated_endpoints(c, spans, shape)
+            return sparse.linalg.spsolve(with_ito(unit, e), b_rhs + unit @ c.ravel())
+
+        M_star = own_density(linear_step, unit)
+    elif varying_sigma:
+        unit = _diffusion_laplacian(geometry, boundary_conditions)
+        A_diffusion = with_ito(unit, np.asarray(diffusion_from_volatility(sigma_arr, kind="field")))
+        M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
     else:
         # Scalar (or uniform-array) sigma: unit mass-conservative Laplacian scaled by the scalar D.
         scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(volatility)
@@ -775,13 +967,7 @@ def solve_timestep_explicit_with_drift(
         else:
             L_matrix = _diffusion_laplacian(geometry, boundary_conditions)
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
-
-    # RHS: m^k / dt
-    # Note: No b_bc term needed - BCs are incorporated into L_matrix
-    b_rhs = M_current.ravel() / dt
-
-    # Solve implicit diffusion
-    M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
+        M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
 
     # Step 2: explicit advection by the drift handed. The boundary conditions are passed, since AdvectionOperator reads
     # none as periodic, and the divergence is the conservative one, so that mass driven against a no-flux wall does not
@@ -839,6 +1025,9 @@ def solve_fp_nd_full_system(
     volatility_kind: str | None = None,
     outflow: dict[str, np.ndarray] | None = None,
     drift_free: bool = False,
+    on_inner_failure: str = "raise",
+    inner_failures: list[InnerSolveFailure] | None = None,
+    warned_of_a_falling_flux: list[float] | None = None,
 ) -> np.ndarray:
     """
     Solve multi-dimensional FP equation using full-dimensional sparse linear system.
@@ -893,6 +1082,12 @@ def solve_fp_nd_full_system(
         The caller handed no drift, so ``U_solution_for_drift`` is zero and forms none: no drift coefficient is
         resolved for a Hamiltonian that is not separable, or for none. A non-zero ``U_solution_for_drift`` with it is
         refused.
+    on_inner_failure, inner_failures : str, list
+        What a step does that does not reach the density its volatility reads (`_at_its_own_density`): "raise", or
+        "record" into ``inner_failures``, by `mfgarchon.utils.exceptions.report_inner_failure`.
+    warned_of_a_falling_flux : list, optional
+        The time at which `_warn_where_the_flux_falls` has warned. A caller that hands its own list is warned once for
+        that list; None warns once for this call.
 
     Returns
     -------
@@ -1145,6 +1340,11 @@ def solve_fp_nd_full_system(
         except (ValueError, AttributeError):
             _cached_laplacian = None  # Fallback: rebuild each step
 
+    # A volatility per node that reads the density is read at the density its step ends at; a tensor's step is explicit.
+    solves_for_its_density = not use_tensor_diffusion and reads_the_density(sigma_base)
+    measure = problem.spatial_measure() if solves_for_its_density else None
+    warned = [] if warned_of_a_falling_flux is None else warned_of_a_falling_flux
+
     # Time evolution loop (forward in time)
     for k in timestep_range:
         M_current = M_solution[k]
@@ -1156,7 +1356,7 @@ def solve_fp_nd_full_system(
         # U and the velocity are named by the argument FPFDMSolver.solve_fp_system took them under, potential_field and
         # drift_field. With a velocity handed, U is the zero-U dispatcher's, which is not a read.
         reads: dict[str, Any] = {}
-        U_current = None
+        U_current = own_density = limited = None
         if drift.is_callable():
             # Drift callable signature: (t, x_coords, m) -> drift_array; (N,) in 1-D, (ndim, N1, N2, ...) in n-D.
             reads["the drift callable"] = drift.evaluate_velocity_at(k, _grid_axes(grid), M_current, dt)
@@ -1169,13 +1369,33 @@ def solve_fp_nd_full_system(
             reads["drift_field"] = _velocity_array[min(k, _velocity_array.shape[0] - 1)]
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
+            if reads_the_density(tensor_base):
+
+                def tensor_diffusion_at(m: np.ndarray, k: int = k) -> np.ndarray:
+                    tensor = _tensor_at_step(tensor_base, k, dt, m, grid, shape, ndim, judge=False)
+                    return np.asarray(diffusion_from_volatility(tensor, kind="tensor"))
+
+                d = np.asarray(diffusion_from_volatility(reads["the volatility tensor"], kind="tensor"))
+                slope = _slope_of_the_flux(tensor_diffusion_at, M_current, d)
+                _warn_where_the_flux_falls(slope, d, M_current, k * dt, grid, warned)
+                limited = np.maximum(d, slope)
         elif is_per_axis:
             reads["volatility"] = sigma_base
         else:
             diffusion = problem.get_diffusion_coefficient_field(
                 override=sigma_base, field_name="volatility", dimension=ndim
             )
-            reads["volatility"] = diffusion.evaluate_at(timestep_idx=k, grid=_grid_axes(grid), density=M_current, dt=dt)
+            volatility_at = partial(diffusion.evaluate_at, k, _grid_axes(grid), dt=dt)
+            reads["volatility"] = volatility_at(M_current)
+            if measure is not None:
+                own_density = partial(
+                    _at_its_own_density,
+                    volatility_at=volatility_at,
+                    start=M_current,
+                    l1=measure.l1,
+                    horizon=float(problem.T),
+                    level=k + 1,
+                )
         if source_term is not None:
             reads["source_term"] = np.ravel(
                 evaluate_solver_source(source_term, t=(k + 1) * dt, x=x_grid, dimension=grid.dimension)
@@ -1188,10 +1408,13 @@ def solve_fp_nd_full_system(
             U_current: np.ndarray | None = U_current,
             k: int = k,
             judge: bool = True,
+            missed: list[InnerSolveFailure] | None = None,
+            own_density: Callable[..., np.ndarray] | None = own_density,
+            limited: np.ndarray | None = limited,
         ) -> np.ndarray:
             """Step k on ``read``: the tensor's explicit step, the explicit step of a callable drift with scalar
             diffusion, or the implicit step of the MFG-coupled mode (a velocity or U; any other volatility). ``judge``
-            is False on a failure-path re-run, which skips the step's admissibility checks."""
+            is False on a failure-path re-run, which skips the step's admissibility checks and hands no ``missed``."""
             vel_at_k = None
             vel_slice = read.get("drift_field")
             if vel_slice is not None:
@@ -1223,7 +1446,10 @@ def solve_fp_nd_full_system(
                     drift=read.get("the drift callable"),
                     source_term=read.get("source_term"),
                     judge=judge,
+                    limited=limited,
                 )
+            if own_density is not None:
+                own_density = partial(own_density, volatility=read["volatility"], missed=missed)
             if drift.is_callable():
                 # Callable drift with scalar diffusion - explicit Forward Euler, which avoids the
                 # mathematically incorrect synthetic U approach
@@ -1236,6 +1462,7 @@ def solve_fp_nd_full_system(
                     boundary_conditions,
                     source_term=read.get("source_term"),
                     cached_laplacian=_cached_laplacian,
+                    own_density=own_density,
                 )
             # MFG-coupled mode: a drift from U or a velocity, and one D per node or per axis - implicit solver
             return solve_timestep_full_nd(
@@ -1258,9 +1485,11 @@ def solve_fp_nd_full_system(
                 outflow=out,
                 judge=judge,
                 volatility_kind="tensor" if is_per_axis else None,
+                own_density=own_density,
             )
 
-        M_next = step(reads, step_out)
+        missed: list[InnerSolveFailure] = []
+        M_next = step(reads, step_out, missed=missed)
         M_solution[k + 1] = M_next
         if steps_out is not None:
             steps_out.append(step_out or {})
@@ -1287,6 +1516,34 @@ def solve_fp_nd_full_system(
                 f"FP solver produced NaN/Inf at timestep {k + 1}/{Nt - 1} "
                 f"({nan_count} non-finite values). "
                 "Check CFL condition: dt * sigma^2 / dx^2 should be < 0.5 for explicit schemes."
+            )
+
+        if solves_for_its_density and not warned:
+            read_at = np.maximum(M_next, 0.0)
+
+            def diffusion_at(m: np.ndarray, k: int = k, diffusion: CoefficientField = diffusion) -> np.ndarray:
+                sigma = diffusion.evaluate_at(k, _grid_axes(grid), m, dt=dt)
+                return np.broadcast_to(np.asarray(diffusion_from_volatility(np.asarray(sigma), kind="field")), shape)
+
+            with np.errstate(all="ignore"):
+                d = diffusion_at(read_at)
+            slope = _slope_of_the_flux(diffusion_at, read_at, d)
+            _warn_where_the_flux_falls(slope, d, read_at, (k + 1) * dt, grid, warned)
+
+        for failure in missed:
+            report_inner_failure(
+                failure,
+                f"FPFDMSolver: the step to t_idx={failure.t_idx} did not reach the density its volatility reads: "
+                f"{failure.reason} after {failure.steps} solves, residual {failure.residual:.3e} against "
+                f"{failure.tolerance:.3e} ({failure.measure}). The step needs a volatility that is finite and continuous "
+                "in m, with sigma^2 m not falling as m grows (docs/user/CONVENTIONS.md § The density the HJB step reads).",
+                solver="FPFDMSolver",
+                steps=failure.steps,
+                residual=failure.residual,
+                policy=on_inner_failure,
+                record=inner_failures,
+                on_raise=" To keep the step, with the volatility at its last iterate, set on_inner_failure='record'.",
+                on_record=" A coupled solve does not report convergence over it.",
             )
 
         # Round-off negatives are clipped. A step whose clip would add mass beyond round-off is refused: a failed
@@ -1334,12 +1591,20 @@ def solve_fp_nd_full_system(
 
 
 def _tensor_at_step(
-    tensor_field: Any, timestep_idx: int, dt: float, M_current: np.ndarray, grid: Any, shape: tuple, ndim: int
+    tensor_field: Any,
+    timestep_idx: int,
+    dt: float,
+    M_current: np.ndarray,
+    grid: Any,
+    shape: tuple,
+    ndim: int,
+    judge: bool = True,
 ) -> Any:
     """The volatility tensor step ``timestep_idx`` reads: a callable Sigma(t, x, m) -> (d, d) evaluated at every node,
     as ``(*shape, d, d)``, PSD-checked; an array is the step's as handed, and checked by the step. The PSD check
     judges the finite matrices only, so a non-finite one reaches the step as read, whose failure path names an entry
-    that enters the result, and one the step discards (a periodic repeated endpoint) is not judged."""
+    that enters the result, and one the step discards (a periodic repeated endpoint) is not judged. ``judge`` is False
+    for a read at a density that the solve does not hold."""
     if not callable(tensor_field):
         return tensor_field
     t = timestep_idx * dt
@@ -1349,7 +1614,8 @@ def _tensor_at_step(
     for idx in np.ndindex(shape):
         x_coords = point_tuple([axes[d][idx[d]] for d in range(ndim)])
         Sigma[idx] = bound(t=t, x=x_coords, m=M_current[idx])
-    CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
+    if judge:
+        CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
     return Sigma
 
 
@@ -1374,7 +1640,8 @@ def _refuse_a_step_past_the_explicit_limit(
 
     For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
     operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
-    non-negative and its mass-weighted L1 norm does not grow.
+    non-negative and its mass-weighted L1 norm does not grow. For an ``A`` that reads the density, the caller hands the
+    larger of ``A`` and ``A + m dA/dm``, the rate at which a perturbation of the density spreads.
 
     Where ``A`` has off-diagonal entries it is proved for constant coefficients: no Fourier mode grows inside it. A mode
     at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis, whose maximum is ``d^2 / (d - 1)`` for
@@ -1402,7 +1669,8 @@ def _refuse_a_step_past_the_explicit_limit(
     raise ValueError(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
         f"{1.0 / worst:.15g} at node {node}: 1 / ({c:g} sum_i A_ii / h_i^2 + the drift's upwind outflow "
-        f"over the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T. Past it the "
+        f"over the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T, or A + m dA/dm "
+        f"where that is larger and Sigma reads the density m. Past it the "
         f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
         f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
         f"implicitly and has no such limit."
@@ -1425,6 +1693,7 @@ def solve_timestep_tensor_explicit(
     drift: np.ndarray | None = None,
     source_term: np.ndarray | None = None,
     judge: bool = True,
+    limited: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep with tensor diffusion using explicit Forward Euler.
@@ -1464,6 +1733,10 @@ def solve_timestep_tensor_explicit(
     judge : bool
         False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
         checks of whether its solution is admissible do not run.
+
+    limited : np.ndarray, optional
+        The diffusion whose step limit is asked, for a tensor that reads the density: the larger of A = 1/2 Sigma Sigma^T
+        and A + m dA/dm, by which a perturbation of m spreads. None asks for A's.
 
     Returns
     -------
@@ -1506,7 +1779,9 @@ def solve_timestep_tensor_explicit(
     if drift is None:
         drift = drift_from_value_function(U_current, coupling_coefficient, grid)
     if judge:
-        _refuse_a_step_past_the_explicit_limit(D_tensor, drift, dt, grid, shape, problem.Nt)
+        _refuse_a_step_past_the_explicit_limit(
+            D_tensor if limited is None else limited, drift, dt, grid, shape, problem.Nt
+        )
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)
@@ -1560,6 +1835,7 @@ def solve_timestep_full_nd(
     outflow: dict[str, float] | None = None,
     judge: bool = True,
     volatility_kind: str | None = None,
+    own_density: Callable[..., np.ndarray] | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep of the full nD FP equation, for the level at ``time``: the time at which a Dirichlet value is
@@ -1605,6 +1881,9 @@ def solve_timestep_full_nd(
     judge : bool
         False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
         checks of whether its solution is admissible do not run.
+    own_density : callable, optional
+        `_at_its_own_density` with its keywords, for a volatility that reads the density: the step then solves for the
+        density that the volatility is read at. None takes ``volatility`` as it is.
 
     Returns
     -------
@@ -1687,7 +1966,7 @@ def solve_timestep_full_nd(
     # every node: it does not vary over the nodes the step reads either.
     unit_rows: tuple[list[int], list[int], list[float]] = ([], [], [])
     unit_diffusion = (0.5,) * ndim
-    if (
+    if own_density is not None or (
         volatility_kind != "tensor"
         and isinstance(volatility, np.ndarray)
         and volatility_varies(volatility, np.arange(volatility.size))
@@ -1714,7 +1993,9 @@ def solve_timestep_full_nd(
                     grid,
                     boundary_conditions,
                 )
-        varying_sigma = volatility_varies(volatility, np.unique(np.asarray(unit_rows[1], dtype=int)))
+        varying_sigma = own_density is not None or volatility_varies(
+            volatility, np.unique(np.asarray(unit_rows[1], dtype=int))
+        )
     else:
         varying_sigma = False
     zero_u = np.zeros_like(u_flat) if varying_sigma else u_flat
@@ -1756,13 +2037,14 @@ def solve_timestep_full_nd(
                 *unit, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, zero_u, grid
             )
 
-    def with_ito(matrix: sparse.csr_matrix, unit: tuple[list, list, list]) -> sparse.csr_matrix:
-        if not varying_sigma:
-            return matrix
+    def unit_laplacian(unit: tuple[list, list, list]) -> sparse.csr_matrix:
         # the unit rows hold -L/2 (D = 1/2, 1/dt = 0); Dirichlet and repeated-endpoint rows carry no diffusion
-        unit_laplacian = -2.0 * sparse.coo_matrix((unit[2], (unit[0], unit[1])), shape=matrix.shape)
-        d_field = diffusion_from_volatility(np.asarray(volatility), kind="field")
-        return (matrix - ito_diffusion({"laplacian": unit_laplacian.tocsr()}, {"laplacian": d_field})).tocsr()
+        return (-2.0 * sparse.coo_matrix((unit[2], (unit[0], unit[1])), shape=(N_total, N_total))).tocsr()
+
+    def with_ito(matrix: sparse.csr_matrix, unit: sparse.csr_matrix | None, d_field: Any) -> sparse.csr_matrix:
+        if unit is None:
+            return matrix
+        return (matrix - ito_diffusion({"laplacian": unit}, {"laplacian": d_field})).tocsr()
 
     # Build matrix by iterating over all grid points, each row by its kind (`row_kind`)
     for flat_idx, (kind, mirror_flat) in enumerate(kinds):
@@ -1806,9 +2088,8 @@ def solve_timestep_full_nd(
             )
 
     # Assemble sparse matrix
-    A_matrix = with_ito(
-        sparse.coo_matrix((data_values, (row_indices, col_indices)), shape=(N_total, N_total)).tocsr(), unit_rows
-    )
+    A_0 = sparse.coo_matrix((data_values, (row_indices, col_indices)), shape=(N_total, N_total)).tocsr()
+    unit_kept = unit_laplacian(unit_rows) if varying_sigma else None
 
     # Right-hand side
     b_rhs = m_flat / dt
@@ -1848,53 +2129,77 @@ def solve_timestep_full_nd(
     # all read the row the scheme already owns. The rows are built at the Dirichlet nodes alone.
     capped_exits = _capped_exit_nodes(boundary_conditions, dirichlet_nodes, shape, grid, spacing)
     _refuse_a_cap_off_upwind([segment.name for segment, _ in capped_exits.values()], advection_scheme)
-    A_step, b_step = A_matrix, b_rhs
-    walls = None
-    capped: list[int] = []
-    m_next_flat = m_flux = None
+    walls_0 = unit_walls = None
     if dirichlet_nodes and (capped_exits or outflow is not None):
         weights = np.asarray(grid.measure_weights(), dtype=float).ravel()
         wall_rows: tuple[list, list, list] = ([], [], [])
         wall_unit: tuple[list, list, list] = ([], [], [])
         for idx in dirichlet_nodes:
             add_wall_rows(wall_rows, wall_unit, idx, tuple(int(i) for i in grid.get_multi_index(idx)))
-        walls = with_ito(
-            sparse.coo_matrix((wall_rows[2], (wall_rows[0], wall_rows[1])), shape=A_matrix.shape).tocsr(), wall_unit
-        )
+        walls_0 = sparse.coo_matrix((wall_rows[2], (wall_rows[0], wall_rows[1])), shape=A_0.shape).tocsr()
+        unit_walls = unit_laplacian(wall_unit) if varying_sigma else None
         balance = m_flat / dt + (source_term if source_term is not None else 0.0)
-    # Each pass solves the step without the flux and, with a FLUX wall, the flux's part apart, as the flux's gate below
-    # reads them: one solve a pass, two with a FLUX wall, and the last pass's are the step's.
-    while capped_exits:
-        A_step, b_step = _with_capped_rows(A_matrix, b_rhs, walls, balance, capped, capped_exits)
-        m_next_flat = sparse.linalg.spsolve(A_step, b_step)
-        m_flux = sparse.linalg.spsolve(A_step, flux_sources) if has_flux else None
-        m_full = m_next_flat + m_flux if has_flux else m_next_flat
-        through = (balance - walls @ m_full) * weights  # mass per unit time through each Dirichlet node's walls
-        # The switch is part of the step. Its outflow at a capped node reads that node's wall row (sigma, U or the face
-        # velocities), m and the balance with the source, and `> cap` would read a NaN there as under the cap, keeping
-        # the Dirichlet row with the step finite. Such a node's entry of the result takes the NaN, so the step's failure
-        # path names the read it came from, as it names any read that enters the result.
-        unread_caps = [i for i in capped_exits if not np.isfinite(through[i])]
-        if unread_caps:
-            m_next_flat = np.array(m_next_flat, dtype=float, copy=True)
-            m_next_flat[unread_caps] = np.nan
-            break
-        over = [
-            i
-            for i, (segment, half) in capped_exits.items()
-            if i not in capped and through[i] > segment.flux_capacity * weights[i] / half
-        ]
-        if not over:
-            break
-        capped.extend(over)
 
-    if m_next_flat is None:
-        m_next_flat = sparse.linalg.spsolve(A_step, b_step)
-    if has_flux and not judge:
-        m_next_flat = m_next_flat + (sparse.linalg.spsolve(A_step, flux_sources) if m_flux is None else m_flux)
-    elif has_flux:
-        if m_flux is None:
+    def solved(d_field: Any, c: np.ndarray | None = None) -> tuple[Any, ...]:
+        """The step with the diffusion Laplacian(D m + c), D = ``d_field`` in the Ito rows: the density without the flux,
+        the flux's part or None, the capped nodes, and the wall rows with their balance."""
+        A_matrix = with_ito(A_0, unit_kept, d_field)
+        walls = None if walls_0 is None else with_ito(walls_0, unit_walls, d_field)
+        b_kept, held = b_rhs, None if walls_0 is None else balance
+        if c is not None:
+            b_kept = b_rhs + unit_kept @ c.ravel()
+            held = None if walls_0 is None else balance + unit_walls @ c.ravel()
+        A_step, b_step = A_matrix, b_kept
+        capped: list[int] = []
+        m_next_flat = m_flux = None
+        # Each pass solves the step without the flux and, with a FLUX wall, the flux's part apart, as the flux's gate below
+        # reads them: one solve a pass, two with a FLUX wall, and the last pass's are the step's.
+        while capped_exits:
+            A_step, b_step = _with_capped_rows(A_matrix, b_kept, walls, held, capped, capped_exits)
+            m_next_flat = sparse.linalg.spsolve(A_step, b_step)
+            m_flux = sparse.linalg.spsolve(A_step, flux_sources) if has_flux else None
+            m_full = m_next_flat + m_flux if has_flux else m_next_flat
+            through = (held - walls @ m_full) * weights  # mass per unit time through each Dirichlet node's walls
+            # The switch is part of the step. Its outflow at a capped node reads that node's wall row (sigma, U or the face
+            # velocities), m and the balance with the source, and `> cap` would read a NaN there as under the cap, keeping
+            # the Dirichlet row with the step finite. Such a node's entry of the result takes the NaN, so the step's failure
+            # path names the read it came from, as it names any read that enters the result.
+            unread_caps = [i for i in capped_exits if not np.isfinite(through[i])]
+            if unread_caps:
+                m_next_flat = np.array(m_next_flat, dtype=float, copy=True)
+                m_next_flat[unread_caps] = np.nan
+                break
+            over = [
+                i
+                for i, (segment, half) in capped_exits.items()
+                if i not in capped and through[i] > segment.flux_capacity * weights[i] / half
+            ]
+            if not over:
+                break
+            capped.extend(over)
+
+        if m_next_flat is None:
+            m_next_flat = sparse.linalg.spsolve(A_step, b_step)
+        if has_flux and m_flux is None:
             m_flux = sparse.linalg.spsolve(A_step, flux_sources)
+        return m_next_flat, m_flux, capped, walls, held
+
+    if own_density is None:
+        step = solved(diffusion_from_volatility(np.asarray(volatility), kind="field") if varying_sigma else None)
+    else:
+        step = ()
+
+        def linear_step(e: np.ndarray, c: np.ndarray) -> np.ndarray:
+            nonlocal step
+            step = solved(e, c)
+            return step[0] if step[1] is None else step[0] + step[1]
+
+        own_density(linear_step, unit_kept if unit_walls is None else unit_kept + unit_walls)
+    m_next_flat, m_flux, capped, walls, balance = step
+
+    if has_flux and not judge:
+        m_next_flat = m_next_flat + m_flux
+    elif has_flux:
         m_next_flat = refuse_what_a_flux_takes_negative(
             m_next_flat,
             m_flux,

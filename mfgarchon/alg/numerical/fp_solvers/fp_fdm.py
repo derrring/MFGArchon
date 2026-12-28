@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 import scipy.sparse as sparse
 
+from mfgarchon.alg.base_solver import InnerSolveRecord
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.operators.differential.constructors import require_uniform_grid
@@ -22,6 +23,7 @@ from .fp_fdm_time_stepping import (
     _refuse_partial_periodic,
     initial_density_as_held,
     prescribed_nodes_and_values,
+    reads_the_density,
 )
 from .fp_fdm_time_stepping import (
     solve_fp_nd_full_system as _solve_fp_nd_full_system,
@@ -51,7 +53,7 @@ AdvectionScheme = Literal[
 ]
 
 
-class FPFDMSolver(BaseFPSolver):
+class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
     """
     Finite Difference Method (FDM) solver for Fokker-Planck equations.
 
@@ -74,6 +76,7 @@ class FPFDMSolver(BaseFPSolver):
     Numerical Scheme:
         - Implicit time step. Two cases are explicit, and take no Dirichlet wall: the advection of a callable drift, and
           the whole step of a volatility tensor that is not constant and diagonal or is beside a callable drift
+        - A volatility σ(t, x, m) is read at the density the implicit step solves for, by an iteration
         - Central differences for diffusion terms
         - Supports periodic, Dirichlet, and no-flux boundary conditions
 
@@ -156,6 +159,13 @@ class FPFDMSolver(BaseFPSolver):
         # This solver wraps every axis or none, so a grid periodic on some axes only is refused here, and by every
         # assembly entry.
         _refuse_partial_periodic(self.problem.geometry, self.dimension)
+        self._warned_of_a_falling_flux: list[float] = []  # the time, once this solver has said that sigma^2 m falls
+
+    @property
+    def iterates_in_a_step(self) -> bool:
+        """Whether a step solves for the density that the problem's volatility reads, by an iteration."""
+        volatility, kind = resolve_volatility_override(None, None, problem=self.problem, consumer="FPFDMSolver")
+        return kind != "tensor" and reads_the_density(volatility)
 
     def _validate_bc_support(self, bc: Any) -> None:
         """The base checks, with a capacity-limited exit honoured on this solver's own BC.
@@ -337,7 +347,10 @@ class FPFDMSolver(BaseFPSolver):
             - array, volatility_kind="tensor": a (d, k) Σ → D = ΣΣᵀ/2, constant or (*grid, d, k). A constant
               diagonal one is stepped implicitly as a float is, unless the drift is a callable. Any other is stepped by
               forward Euler, which refuses a time step past its stability limit.
-            - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m)
+            - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m). A σ that names m is read at
+              the density the step solves for, which takes an iteration in each step (`on_inner_failure` says what a step
+              that does not end does). A Σ is read at the density its explicit step starts from, and its step limit counts
+              that it reads m. Where σ² m falls as m grows, the equation is a backward diffusion, and the solver warns once.
             An array without a kind is refused; a per-axis (σ₀, σ₁) is np.diag of it, as a tensor.
             Default: None
         volatility_kind : str, optional
@@ -382,7 +395,7 @@ class FPFDMSolver(BaseFPSolver):
 
         Density-dependent volatility with drift:
         >>> def crowd_diffusion(t, x, m):
-        ...     return 0.05 + 0.15 * (1 - m / np.max(m))  # Lower volatility in crowds
+        ...     return 0.05 + 0.15 * m / (1 + m)  # Higher volatility in crowds
         >>> M = solver.solve_fp_system(m0, drift_field=drift, volatility=crowd_diffusion)
 
         Pure advection (zero volatility):
@@ -400,10 +413,10 @@ class FPFDMSolver(BaseFPSolver):
 
         State-dependent tensor diffusion:
         >>> def anisotropic_crowd(t, x, m):
-        ...     # Reduce perpendicular diffusion in crowds
-        ...     sigma_parallel = 0.2
-        ...     sigma_perp = 0.05 * (1 - m / np.max(m))
-        ...     return np.diag([sigma_parallel, sigma_perp])
+        ...     Sigma = np.zeros((*np.shape(m), 2, 2))
+        ...     Sigma[..., 0, 0] = 0.2
+        ...     Sigma[..., 1, 1] = 0.05 * (1 + m / (1 + m))  # More perpendicular diffusion in crowds
+        ...     return Sigma
         >>> M = solver.solve_fp_system(m0, volatility=anisotropic_crowd, volatility_kind="tensor")
 
         Non-quadratic Hamiltonians:
@@ -426,6 +439,7 @@ class FPFDMSolver(BaseFPSolver):
         >>> alpha_quartic = -np.sign(grad_U) * np.abs(grad_U) ** (1/3)  # α* = -(∇U)^(1/3)
         >>> M = solver.solve_fp_system(m0, drift_field=alpha_quartic)
         """
+        self._begin_inner_solve_record()
         # The solution's row handed at the door, its initial density, is read before any work as the step will hold it,
         # and refused here if it is not finite: level 0 is that density at every node, a Dirichlet wall's included, and
         # an uncapped exit lets that content out in the first step. Every other array is judged by the step that reads
@@ -476,6 +490,9 @@ class FPFDMSolver(BaseFPSolver):
                     progress_callback=progress_callback,
                     source_term=source_term,
                     outflow=self._fresh_outflow_record(),
+                    on_inner_failure=self.on_inner_failure,
+                    inner_failures=self._inner_solve_failures,
+                    warned_of_a_falling_flux=self._warned_of_a_falling_flux,
                 )
             else:
                 raise TypeError(f"drift_field must be np.ndarray or Callable, got {type(drift_field)}")
@@ -528,6 +545,9 @@ class FPFDMSolver(BaseFPSolver):
                 velocity_field=_internal_velocity,
                 drift_free=drift_free,
                 outflow=self._fresh_outflow_record(),
+                on_inner_failure=self.on_inner_failure,
+                inner_failures=self._inner_solve_failures,
+                warned_of_a_falling_flux=self._warned_of_a_falling_flux,
             )
 
         return _solve_fp_nd_full_system(
@@ -545,6 +565,9 @@ class FPFDMSolver(BaseFPSolver):
             velocity_field=_internal_velocity,
             drift_free=drift_free,
             outflow=self._fresh_outflow_record(),
+            on_inner_failure=self.on_inner_failure,
+            inner_failures=self._inner_solve_failures,
+            warned_of_a_falling_flux=self._warned_of_a_falling_flux,
         )
 
     def _fresh_outflow_record(self) -> dict[str, np.ndarray]:

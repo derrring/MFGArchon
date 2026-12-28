@@ -36,7 +36,7 @@ from .coupled_result import SweepRecord, coupled_result
 from .damping_run import DampingRun
 from .fixed_point_utils import (
     BUDGET_SPENT,
-    read_inner_solve_failures,
+    read_inner_solve_failures_of,
     verdict_reads_inner_failures,
 )
 from .mfg_residual import MFGResidual
@@ -54,10 +54,6 @@ if TYPE_CHECKING:
     from .iteration_state import IterationState
 
 logger = get_logger(__name__)
-
-
-#: The verdict's read of the inner HJB record, before any verdict has run.
-_NOT_READ = object()
 
 
 class NewtonMFGSolver(BaseCouplingIterator):
@@ -213,11 +209,11 @@ class NewtonMFGSolver(BaseCouplingIterator):
         budget = 30 if max_iterations is None else max_iterations
         self._warmup_sweeps = 0
         self.newton_residuals = []
-        self._verdict_inner_failures: object = _NOT_READ
+        self._verdict_inner_failures: dict[str, object] | None = None
         last_reason = [""]
 
         def on_verdict(converged: bool, reason: str) -> None:
-            # The last verdict's reason and the inner HJB steps it read, for the final reason and the result
+            # The last verdict's reason and the inner steps it read, for the final reason and the result
             last_reason[0] = reason
             self._verdict_inner_failures = driver.inner_failures
 
@@ -234,6 +230,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             "Newton",
             state,
             self.mfg_residual.hjb_solver,
+            self.mfg_residual.fp_solver,
             reader="NewtonMFGSolver",
             budget=budget,
             tolerance=tolerance,
@@ -333,7 +330,9 @@ class NewtonMFGSolver(BaseCouplingIterator):
         # (line_search_failed, diverged) returns the iterate that verdict judged; when the budget runs out, Newton
         # evaluates F at its last iterate without a verdict, so the verdict read the iterate before it.
         newton_info = outcome.newton_info
-        refused = last_reason[0] if last_reason[0].startswith("inner_hjb_not_converged") else ""
+        refused = (
+            last_reason[0] if last_reason[0].startswith(("inner_hjb_not_converged", "inner_fp_not_converged")) else ""
+        )
         stop = newton_info.extra.get("reason")
         if newton_info.converged:
             reason = "Newton converged"
@@ -362,11 +361,13 @@ class NewtonMFGSolver(BaseCouplingIterator):
         self._solution_computed = True
         return self._create_result(False, driver.reason, newton_iterations=sweep - self._warmup_sweeps)
 
-    def _verdict_failures(self) -> object:
-        """The inner HJB steps the last verdict read, or the latest solve's where no verdict ran; None when the solver
-        does not track them: what the result's ``inner_hjb_failures`` holds."""
-        failures = getattr(self, "_verdict_inner_failures", _NOT_READ)
-        return read_inner_solve_failures(self.mfg_residual.hjb_solver) if failures is _NOT_READ else failures
+    def _verdict_failures(self) -> dict[str, object]:
+        """The inner HJB and FP steps the last verdict read, or the latest solves' where no verdict ran; None for a solver
+        that does not track them: what the result's ``inner_hjb_failures`` and ``inner_fp_failures`` hold."""
+        if self._verdict_inner_failures is not None:
+            return self._verdict_inner_failures
+        both = {"hjb": self.mfg_residual.hjb_solver, "fp": self.mfg_residual.fp_solver}
+        return {name: read_inner_solve_failures_of([solver]) for name, solver in both.items()}
 
     def _create_result(
         self,
