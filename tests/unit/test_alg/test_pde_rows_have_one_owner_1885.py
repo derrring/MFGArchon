@@ -91,6 +91,8 @@ def _bc(kind: str, dim: int, g: float):
 def _problem(dim: int, n: int, bc, c: float, *, late: bool = False) -> MFGProblem:
     """``late``: the BC is the components', on a grid that declares none, so a BC given after the build is read."""
 
+    k = 2 * np.pi if bc is PERIODIC else np.pi  # a whole wave on an axis that wraps, so the two ends agree
+
     def potential(t, x):
         return c + sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
 
@@ -110,7 +112,7 @@ def _problem(dim: int, n: int, bc, c: float, *, late: bool = False) -> MFGProble
         ),
         domain=grid,
         conditions=Conditions(
-            u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
+            u_terminal=lambda x: 0.1 * sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim)),
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
             T=1.0,
         ),
@@ -148,8 +150,7 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
     if swap_to is not None:
         problem.components.boundary_conditions = swap_to
     shape = tuple(problem.geometry.get_grid_shape())
-    nodes = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, len(shape))
-    terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1)
+    terminal = problem.get_u_terminal().ravel()
     nt = problem.Nt
     try:
         if solver is None:

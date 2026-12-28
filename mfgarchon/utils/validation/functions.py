@@ -117,6 +117,11 @@ _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+#: The gap between two values at one point of a periodic grid that `_refuse_two_values_at_a_repeated_node` takes for
+#: rounding, relative to the array's largest value: some eighty roundings of single precision.
+_REPEATED_NODE_RTOL = 1e-5
+
+
 class SourceShapeError(_CallableRefusedError):
     """A source returned what the owner of its return's shape refuses (``checked_control``, ``checked_value``). It
     breaks its contract wherever it does so, so a check refuses it at any probe (#2901). It is a
@@ -838,6 +843,66 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
             "applied to the terminal value, at the interior probe nodes",
         )
     stop_if_refused()
+
+
+def _refuse_two_values_at_a_repeated_node(problem: Any) -> None:
+    """Refuse a condition or a volatility array with two values at one point of a periodic grid, by name, where
+    ``MFGProblem`` is built.
+
+    An axis that holds its first node again one period on (`periodic_axis_spans`) has one point there, and a solve would
+    use one of the two values or both. ``u_terminal``, ``m_initial`` and a volatility array, or the one that a diffusion
+    array gives, are held node by node, so the two end faces of each such axis are compared. A gap up to
+    `_REPEATED_NODE_RTOL` of the array's largest value counts as rounding. So does one in ``u_terminal`` up to 1e-12 times the
+    larger of 1 and L^2/T, the size that a value of u has on a domain of length L: a terminal value can be zero up to the
+    rounding of its terms, and nothing shows their size.
+
+    A function that a solve calls, such as a potential, a source or a callable volatility, is not checked: a call from here
+    is not one that a solve makes, so it can refuse a valid function, and it uses up the comparison that the first call of
+    a solve makes between its batch and its point reads (#2336).
+    """
+    from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+    from mfgarchon.geometry.protocol import GeometryType
+    from mfgarchon.utils.validation import ValidationError
+
+    geometry = problem.geometry
+    if geometry.geometry_type != GeometryType.CARTESIAN_GRID:
+        return
+    shape, spans = tuple(geometry.get_grid_shape()), periodic_axis_spans(geometry)
+    repeated = [axis for axis, span in enumerate(spans) if span is not None and span < shape[axis]]
+    if not repeated:
+        return
+    d = len(shape)
+    held = {"u_terminal": problem.get_u_terminal(), "m_initial": problem.get_m_initial()}
+    if not callable(problem.volatility):
+        sigma, tensor = np.asarray(problem.volatility, dtype=float), problem.volatility_kind == "tensor"
+        if not tensor and sigma.ndim == d + 1:  # one row per t_n
+            sigma = np.moveaxis(sigma, 0, -1)
+        if sigma.ndim >= (d + 2 if tensor else d) and sigma.shape[:d] == shape:
+            held["volatility"] = sigma
+
+    nodes = np.asarray(geometry.get_spatial_grid(), dtype=float).reshape(*shape, d)
+    result = ValidationResult()
+    for name, values in held.items():
+        there = np.reshape(values, (*shape, -1))
+        rounding = _REPEATED_NODE_RTOL * np.max(np.abs(there))
+        if name == "u_terminal":
+            length = np.max(np.ptp(nodes.reshape(-1, d), axis=0))
+            rounding = max(rounding, 1e-12 * max(1.0, length**2 / problem.T))
+        for axis in repeated:
+            first, last = np.take(there, 0, axis=axis), np.take(there, -1, axis=axis)
+            gaps = np.abs(first - last)
+            at = np.unravel_index(int(gaps.argmax()), gaps.shape)
+            if gaps[at] > rounding:
+                x_first, x_last = (tuple(np.take(nodes, end, axis=axis)[at[:-1]].tolist()) for end in (0, -1))
+                result.add_error(
+                    f"{name} holds two values at one point: {first[at]:.6g} at x = {x_first} and {last[at]:.6g} at "
+                    f"x = {x_last}. They are the two ends of a periodic axis. Write it as a function of x modulo the "
+                    "period.",
+                    location=name,
+                )
+                break
+    if not result.is_valid:
+        raise ValidationError(result)
 
 
 def validate_hamiltonian(

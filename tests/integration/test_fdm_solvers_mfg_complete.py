@@ -115,8 +115,13 @@ class TestFDMSolversMFGIntegration:
         boundary treatments apart before any assertion about them means anything.
         """
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], periodic_dims=(0,))  # Nx=40 -> 41 points
+
+        def bump(x):
+            away = x[0] - 0.3
+            return np.exp(-10 * (away - np.round(away)) ** 2)  # the distance the shorter way round
+
         components = MFGComponents(
-            m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
+            m_initial=bump,
             u_terminal=lambda x: 0.0,
             hamiltonian=_default_hamiltonian(),
         )
@@ -137,29 +142,12 @@ class TestFDMSolversMFGIntegration:
         assert np.all(np.isfinite(U))
         assert np.all(np.isfinite(M))
 
-        # A closed domain has no boundary to leak through, so total mass is invariant in time.
-        #
-        # ~~Measured on this exact configuration: 3.603e-04 ... so 1e-3 has 2.8x margin ... the
-        # periodic FP assembly is NOT conservative to machine precision.~~ That paragraph described
-        # the OLD functional and was left standing when #2145 changed which one this line measures.
-        # Independent review caught it: on the torus rule below the residual is 1.110e-15, so a 1e-3
-        # bound sat about 1e12 above it and constrained nothing. The 3.603e-04 was real -- it is
-        # what `M.sum(axis=1)*dx` over all 41 nodes still measures on this same solve -- but it was
-        # the rectangle counting the shared seam node twice, not the periodic assembly leaking.
-        # So the gap that paragraph documented does not exist: the periodic FP assembly IS
-        # conservative to machine precision, on the measure the torus actually has.
-        #
-        # PERIODIC KEEPS ITS OWN MEASURE, and it is not the trapezoid `geometry.integrate` returns.
-        # On this endpoint-inclusive grid x[0] and x[-1] are ONE physical point, so the torus has
-        # N-1 distinct cells of full width and the rule is `sum(m[:-1]) * dx` (#1822 removes the
-        # repeat in the solver for the same reason). The two agree exactly on a field that satisfies
-        # the periodicity and differ by (m[-1] - m[0])/2 on one that does not -- so routing this row
-        # through `integrate` measured 9.754e-03 of inconsistency, not of leak. `integrate` is
-        # BC-blind by design; the no-flux rows above are the ones it is right for.
+        # A closed domain has no boundary to leak through, so total mass is invariant in time. On this endpoint-inclusive
+        # grid x[0] and x[-1] are one point, so the torus has N-1 cells of full width and its mass is sum(m[:-1]) * dx.
         dx = problem.geometry.get_grid_spacing()[0]
         mass = M[:, :-1].sum(axis=1) * dx
         drift = np.max(np.abs(mass / mass[0] - 1))
-        assert drift < 1e-12, f"periodic mass leak: {drift:.3e}"  # measured 1.110e-15, ~900x margin
+        assert drift < 1e-12, f"periodic mass leak: {drift:.3e}"
 
     @pytest.mark.slow
     @pytest.mark.xfail(reason="Unified BC API not fully integrated with 1D FDM solver")
