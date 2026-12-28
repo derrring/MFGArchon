@@ -34,6 +34,7 @@ from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.mass_fabrication_gate import (
     MAX_CLIP_MASS_FABRICATION,
+    clip_nonnegative_or_raise,
     negative_density_report,
     refuse_what_a_flux_takes_negative,
 )
@@ -302,6 +303,14 @@ class WeakFormFPSolver(BaseFPSolver):
             if corrects:
                 low_order = upwinded(A_system)
                 m_own, m_flux = self._linear_step(low_order, rhs, flux_load, t, dirichlet)
+                if rhs.min() >= 0 and (dirichlet is None or not np.any(dirichlet[1] < 0)):
+                    # The inverse of `low_order` has no negative entry, so a value below 0 is the linear solve's round-off.
+                    m_own = clip_nonnegative_or_raise(
+                        m_own,
+                        context=f"{type(self).__name__}: the low-order step to t={t:g}",
+                        remedy="No data can cause this: it is a defect of the solver, to be reported.",
+                        weights=self._mass_weights,
+                    )
             if m_flux is None:
                 M[n + 1] = m_own
             else:
