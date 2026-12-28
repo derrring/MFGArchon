@@ -18,8 +18,8 @@ value 0. Where the mass is lumped, a step that does either is replaced by the fl
 which keeps the mass balance. The source of that step corrects every step. Here a step with the right signs is kept as it
 is: the passes of the correction give it back only in the limit, so a finite number of them can add an error to a step
 that needs none. The data of a step can go below 0 too, by a sink or a negative load, and the exact step then can. So the
-two signs of the data are corrected apart (``_corrected_step``), and what the data take below 0 stays. That, and a negative
-value on the consistent mass, is reported.
+two signs of the data are corrected apart (``_corrected_step``), and what the data take stays, below 0 or in at an exit.
+That, and what a step on the consistent mass does, is reported.
 """
 
 from __future__ import annotations
@@ -128,6 +128,10 @@ class WeakFormFPSolver(BaseFPSolver):
 
     def _dirichlet_dofs_and_values(self, t: float | None = None) -> tuple[NDArray, NDArray]:
         """The Dirichlet dofs and their values, read at ``t``, the time of the level solved for."""
+        raise NotImplementedError
+
+    def _exit_of(self, dofs: NDArray) -> NDArray:
+        """Which exit each of ``dofs``, condensed at 0, is on, counted from 0. Two that share an element are on one."""
         raise NotImplementedError
 
     def _weak_bc_terms(self, D: float):
@@ -317,8 +321,12 @@ class WeakFormFPSolver(BaseFPSolver):
                 "inflow's included.",
             )
             load = rhs if flux_load is None else rhs + flux_load
-            entered = np.maximum(self._entering_at_exits(A_system, load, M[n + 1], dirichlet), 0.0).sum()
-            if entered > 0:
+            entering = self._entering_at_exits(A_system, load, M[n + 1], dirichlet)
+            if entering.max(initial=0.0) > 0:
+                # One dof's row is no mass: the order-2 function of a tetrahedron's vertex integrates to 0 over a face.
+                # The functions of a whole exit sum to 1 on it.
+                exit_of = self._exit_of(dirichlet[0][dirichlet[1] == 0])
+                entered = np.maximum(np.bincount(exit_of, weights=entering), 0.0).sum()
                 present = self._mass_weights @ np.maximum(M[n + 1], 0.0)
                 self._entered[n + 1] = entered / (present / dt) if present > 0 else np.inf
 
@@ -335,8 +343,9 @@ class WeakFormFPSolver(BaseFPSolver):
     def _entering_at_exits(
         A: sparse.csr_matrix, load: NDArray, m: NDArray, dirichlet: tuple[NDArray, NDArray] | None
     ) -> NDArray:
-        """The mass per unit time that ``m``, a step of ``A`` under ``load``, takes in at each exit, a dof that
-        ``dirichlet`` holds at 0; negative where it leaves. It is the residual of the row that the value replaces."""
+        """``A @ m - load`` at the dofs of the exits, those that ``dirichlet`` holds at 0: the residual of the rows that
+        the value replaces. For a step ``m`` of ``A`` under its whole load, the sum over an exit is the mass per unit
+        time that enters through it, negative where it leaves."""
         if dirichlet is None:
             return np.zeros(0)
         dofs, values = dirichlet
@@ -439,8 +448,9 @@ class WeakFormFPSolver(BaseFPSolver):
         return m, m_flux
 
     def negative_density_of(self, M: NDArray) -> dict[str, Any]:
-        """The negative part of ``M``, one row per time level, on this solver's mass; and ``entered``, what the
-        steps of the last solve that were not corrected let in at its exits, which ``M`` alone does not show."""
+        """The negative part of ``M``, one row per time level, on this solver's mass; and ``entered``, the net mass that
+        its exits let in, each on its own, in the steps of the last solve that were not corrected. ``M`` alone does not
+        show that."""
         report = negative_density_report(
             np.asarray(M, dtype=float).reshape(-1, self._n_dof), weights=self._mass_weights
         )
@@ -450,9 +460,9 @@ class WeakFormFPSolver(BaseFPSolver):
         """One logged warning for each fault in ``report`` that is past the gate's threshold of a level's positive mass."""
         if report["entered_largest"] > MAX_CLIP_MASS_FABRICATION:
             logger.warning(
-                "%s: mass enters through an exit, a Dirichlet wall of value 0, in %d of %d time steps, at most %.3e of "
-                "the density's mass in one step (sum over steps %.3e). The equation lets none in from data at or above "
-                "0, and neither does solve_fp_system on a P1 simplex mesh.",
+                "%s: more mass enters than leaves through an exit, a Dirichlet wall of value 0, in %d of %d time steps, "
+                "at most %.3e of the density's mass in one step (sum over steps %.3e). The equation lets none in while "
+                "the density is at or above 0.",
                 type(self).__name__,
                 np.count_nonzero(report["entered"]),
                 len(report["entered"]) - 1,

@@ -1230,7 +1230,8 @@ def refuse_a_non_finite_dp(
     ``H_p`` and ``p`` are (N, d). ``dropped`` marks the nodes whose rows the matrix does not take from ``dp``: the
     Dirichlet walls in HJB-FDM's Newton step, every boundary node in its linearised operator, none in the weak form,
     whose mass matrix hands each node's ``dp`` to its neighbours. HJB-FDM's step asks only where its residual is finite:
-    where it is not, the step's own failure stands, and names what the residual read."""
+    where it is not, the step's own failure stands, and names what the residual read. The weak form's asks at its first
+    correction, where ``p`` is 0."""
     bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(dropped))
     if bad.size:
         refuse_a_non_finite_read(

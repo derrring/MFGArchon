@@ -167,7 +167,7 @@ assert leaving > 0  # the mass that has left through the exit by time T
 
 The order-1 pair discretises the drift without upwinding. Where the drift dominates the diffusion on the scale of the
 mesh, its density step can come out negative, or let mass in through an exit. Such a step is replaced by a
-flux-corrected one, which does neither and keeps the mass balance:
+flux-corrected one, which keeps the mass balance and does neither, unless a sink or a prescribed outflow does:
 
 ```python
 small = MFGProblem(model=Model(hamiltonian=H, volatility=0.2), domain=mesh, conditions=conditions, Nt=20)
@@ -182,7 +182,8 @@ assert small_result.M.min() >= 0
 - **The correction is for order 1 on triangles and tetrahedra.** On a mesh of quadrilaterals or hexahedra, which you bring
   yourself, `problem.solve()` takes the same pair without it, and so does a pair built with `order=2`. **There the density can
   be wrong while `result.converged` is true:** read the warnings in the log, or `result.metadata["fp_negative_density"]`,
-  which holds the negative values and the mass that entered at an exit.
+  which holds the negative values and the net mass that entered through an exit. What a sink or a prescribed outflow does
+  on triangles and tetrahedra is in both too.
 
 ## An exit that costs more than the terminal cost
 

@@ -14,6 +14,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
@@ -116,6 +118,13 @@ class FPFEMSolver(WeakFormFPSolver):
         from .bc_adapter import get_dirichlet_dofs_and_values
 
         return get_dirichlet_dofs_and_values(self._basis, self._bc, t=t)
+
+    def _exit_of(self, dofs: NDArray) -> NDArray:
+        # The element table and not the mass matrix, whose entry between an end and the middle of a P2 triangle's edge is 0.
+        members = self._basis.element_dofs
+        elements = np.broadcast_to(np.arange(members.shape[1]), members.shape)
+        on = csr_matrix((np.ones(members.size), (members.ravel(), elements.ravel())))[dofs]
+        return connected_components(on @ on.T, directed=False)[1]
 
     def prescribed_density(self, level: int) -> tuple[NDArray, NDArray] | None:
         """The dofs the step condenses at level ``level`` and their values at t_level: `_dirichlet_dofs_and_values`, the

@@ -491,7 +491,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 | every `solve_hjb_system` and `solve_fp_system`, before any work | `U_terminal`; `M_initial` |
 | HJB-FDM's Newton step, when it fails | the first non-finite read at the step's start, in this order: $u$, the volatility, the soft wall and the potentials, the densities, the Hamiltonian's value, the sources |
 | HJB-FDM's matrix | a non-finite `dp`, or an entry of the matrix that `jacobian=` returned |
-| the Newton step of HJB-FEM and of the meshless Galerkin solver | a non-finite `dp`. Its first correction reads it at $p = 0$ at every node |
+| the Newton step of HJB-FEM and of the meshless Galerkin solver | a non-finite `dp` at $p = 0$, where its first correction reads it at every node |
 | HJB-FDM with `constraint=` | the obstacle, where a projection reads it. $\mp\infty$ on the side where it does not bind is allowed |
 | FP-FDM's and FP-FVM's time step | the drift, the potential field, the volatility or the source, whichever made the result non-finite |
 | FP-FVM's sub-step count; the CFL number of HJB semi-Lagrangian in $d \geq 2$ | the face velocity; `dp` |
@@ -1006,13 +1006,15 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     negative values.
   - **FP-FEM of order 1 on triangles, tetrahedra or a line replaces a step with a wrong sign** by a flux-corrected one, which
     keeps the mass balance. A step has a wrong sign where it goes negative, or lets mass in through an exit, a Dirichlet wall of
-    value 0. What the data take below 0 stays: a sink, a negative load or boundary value, a negative initial density. So does
-    what a Robin wall with $\alpha/\beta < 0$ does at a large time step.
-  - **Every other step of FP-FEM, and the meshless FP, keep negative values, and FP-FEM what enters at an exit.** They are
-    reported in logged warnings and in `result.metadata["fp_negative_density"]`: per time level, `fraction`, the negative part
-    against the positive, `minimum`, and `entered`, with their summaries. `entered` is what came in at the nodes of the exits
-    against the density's mass. It is 0 for a step that was corrected and on the meshless FP, where it is not measured. A list
-    on several FP solvers. A solver called alone holds it as `last_negative_density`.
+    value 0. What the data take stays, below 0 or in at an exit: a sink, a prescribed outflow, a negative load or boundary
+    value, a negative initial density. So does what a Robin wall with $\alpha/\beta < 0$ does at a large time step.
+  - **No other step of FP-FEM is corrected, and none of the meshless FP.** Negative values, with those the data make, and mass
+    that enters through an exit are reported in logged warnings and in `result.metadata["fp_negative_density"]`: per time
+    level, `fraction`, the negative part against the positive, `minimum`, and `entered`, with their summaries. `entered` is the net mass that an exit let in,
+    against the density's mass, added over the exits that let in more than they let out. Exits that an element joins are one.
+    Mass that enters at one part of an exit while more leaves at another is not seen. `entered` is 0 for a step that was
+    corrected and on the meshless FP, where it is not measured. A list on several FP solvers. A solver called alone holds it
+    as `last_negative_density`.
   - **A coupling that is undefined at the density it is handed**, such as `np.log(m)` at or below 0, makes $U$
     non-finite. The coupled solve then ends with `converged=False` and logs where. A read that stays finite there, such as
     `1/m` below 0, is not caught, and only the warning covers it.

@@ -338,10 +338,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 m=m_n,
                 method="dp",
             )
-            refuse_a_non_finite_dp(
-                dH_dp, p_nodal, m_n, np.zeros(N, dtype=bool), t, reader=f"{type(self).__name__}'s Newton step"
-            )
             if k == 0:
+                # Later on, a step that diverges can reach a p where dp overflows: it fails as a step.
+                refuse_a_non_finite_dp(
+                    dH_dp, p_nodal, m_n, np.zeros(N, dtype=bool), t, reader=f"{type(self).__name__}'s Newton step"
+                )
                 H_vals = H_vals + (dH_dp * gradient).sum(axis=1)
 
             # K takes a constant to 0, so one is taken out of U first: the rounding of K @ U, which grows as the mesh is
@@ -413,7 +414,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         `BaseHJBSolver.solve` passes the terminal condition, tiled over time, as the coupling iterate. The Picard
         branch evaluates H at that iterate's gradient, so its answer would be the HJB frozen at the terminal
         condition's gradient, a choice the caller never made. It is refused there; the Newton branch does not read
-        the iterate.
+        the iterate. It is refused too where ``dof_points`` is not, to the bit, the problem's points in their order.
         """
         if not self._use_newton_default:
             raise ValueError(
@@ -427,8 +428,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
         if not np.array_equal(points, self.dof_points):
             raise ValueError(
                 f"{type(self).__name__}.solve() takes the problem's data at the problem's {len(points)} points, and this "
-                f"solver holds its {self._n_dof} values at dof_points, which are other points or in another order. Call "
-                "solve_hjb_system(M_density, U_terminal) with both given at its dof_points."
+                f"solver holds its {self._n_dof} values at dof_points, which are not those points in that order, to the "
+                "bit. Call solve_hjb_system(M_density, U_terminal) with both given at its dof_points."
             )
         return super().solve()
 

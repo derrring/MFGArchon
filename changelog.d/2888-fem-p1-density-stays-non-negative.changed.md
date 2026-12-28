@@ -1,5 +1,5 @@
-- **The default pair on a mesh keeps the density at or above zero and lets no mass in through an exit, and solves problems
-  at a small volatility that it used to lose** (#2888). **Breaking:** `problem.solve()` on a `Mesh1D`, `Mesh2D` or
+- **The default pair on a mesh no longer takes the density below zero or lets mass in through an exit, unless the data do,
+  and solves problems at a small volatility that it used to lose** (#2888). **Breaking:** `problem.solve()` on a `Mesh1D`, `Mesh2D` or
   `Mesh3D` returns other values where the density used to go negative or an exit used to let mass in, and takes fewer
   sweeps, each of which costs more. **Recompute a stored result whose `M.min()` is below 0, and one with an exit whose
   mass rises**: such a solve could report `converged=True` with a mass many times that of `m_initial`.
@@ -8,8 +8,9 @@
     diffusion, plus the part of the removed flux for which each node gives at most what it holds. It keeps the mass
     balance. On smooth densities its error falls at second order, as before; the source proves no rate. The method is in
     Barrenechea, John and Knobloch, *Finite element methods respecting the discrete maximum principle for
-    convection-diffusion equations* (arXiv:2204.07480), § 8.4. Every other step is the one it was. What the data take
-    below 0, by a sink, a negative load or a negative boundary value, stays and is reported.
+    convection-diffusion equations* (arXiv:2204.07480), § 8.4. Every other step is the one it was. What the data take,
+    below 0 or in at an exit, by a sink, a prescribed outflow, a negative load or a negative boundary value, stays and is
+    reported.
   - **The value function's step.** `HJBFEMSolver` solves it by Newton's method by default, for both orders. It used to
     take the Hamiltonian at the previous sweep's gradient, and with a coupling that diverged at a small volatility.
     Where both converge, the whole solve usually takes longer.
@@ -26,5 +27,5 @@
     on this solver and on `MeshlessGalerkinHJBSolver` it is refused where the solver's points are not the problem's, in
     the same order. The meshless solver used to read the terminal cost at the wrong points there, with no error.
   - Order 2, quadrilaterals, hexahedra and the meshless Galerkin pair keep their density step, and report a negative
-    value as before. FP-FEM also reports what it lets in at an exit, in a warning and as `entered` in
+    value as before. FP-FEM also reports the net mass that an exit lets in, in a warning and as `entered` in
     `result.metadata["fp_negative_density"]`.
