@@ -68,6 +68,17 @@ def _the_session_ends_on_an_error() -> Iterator[None]:
             gmsh.finalize()
 
 
+def _plain(value: Any) -> Any:
+    """``value`` with each dict in it copied, and each list, tuple and array as a list, so that two can be compared."""
+    if isinstance(value, np.ndarray):
+        value = value.tolist()
+    if isinstance(value, dict):
+        return {key: _plain(entry) for key, entry in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(entry) for entry in value]
+    return value
+
+
 class _MeshGeneratorBase(UnstructuredMesh):
     """Base class of the gmsh meshes. ``create_gmsh_geometry`` runs the steps: draw the shape, cut the holes, set the
     options.
@@ -93,6 +104,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
     _HOLE_DEFAULTS: ClassVar[dict[str, Any]] = {}
     _drawn_by: frozenset[str] = frozenset()  # the attributes that draw the mesh: those `__init__` sets
     _generated: MeshData | None = None  # the mesh `generate_mesh` built; another in ``mesh_data`` was put there
+    _drawing_then: dict[str, Any]  # `_drawing` when ``mesh_data`` was written
 
     def __init__(
         self,
@@ -118,7 +130,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         super().__init__(dimension=dimension)
         inherited = frozenset(vars(self))
         self.domain_type = domain_type
-        self.holes = () if holes is None else tuple(holes)
+        self.holes = [] if holes is None else list(holes)
         self.mesh_size = mesh_size
 
         if bounds is not None:
@@ -174,14 +186,23 @@ class _MeshGeneratorBase(UnstructuredMesh):
         value before. A mesh that was put into ``mesh_data`` came from none of them, and the write is refused."""
         redraws = name in self._drawn_by and self.mesh_data is not None
         if redraws and self.mesh_data is not self._generated:
-            cls = type(self).__name__
-            raise ValueError(
-                f"{name} did not make the mesh that was put into this {cls}'s mesh_data and does not change it: build a "
-                f"new {cls} with the {name} you want."
-            )
+            raise self._did_not_make_the_mesh(name)
         super().__setattr__(name, value)
         if redraws:
             self.mesh_data = self._generated = None
+        elif name == "mesh_data":
+            self._drawing_then = self._drawing()
+
+    def _drawing(self) -> dict[str, Any]:
+        """The attributes that draw the mesh, copied: a later change inside one, as of a hole's bounds, shows beside it."""
+        return {name: _plain(value) for name, value in vars(self).items() if name in self._drawn_by}
+
+    def _did_not_make_the_mesh(self, name: str) -> ValueError:
+        cls = type(self).__name__
+        return ValueError(
+            f"{name} did not make the mesh that was put into this {cls}'s mesh_data and does not change it: build a new "
+            f"{cls} with the {name} you want."
+        )
 
     def set_mesh_parameters(self, mesh_size: float | None = None) -> None:
         """Set ``mesh_size``. As with any attribute that draws the mesh, the next `generate_mesh` builds a new one."""
@@ -189,14 +210,20 @@ class _MeshGeneratorBase(UnstructuredMesh):
             self.mesh_size = mesh_size
 
     def generate_mesh(self) -> MeshData:
-        """The mesh, of triangles in 2-D and tetrahedra in 3-D. It is built once, and again after an assignment to
-        ``mesh_size`` or to an attribute of the shape. A mesh that is in ``mesh_data`` is returned as it is.
+        """The mesh, of triangles in 2-D and tetrahedra in 3-D. It is built once, and again after a change of ``mesh_size``
+        or of an attribute of the shape, inside its value too. What a ``geometry_func`` reads elsewhere, an attribute that
+        you added to the mesh included, and the contents of a CAD file are not watched. A mesh that was put into
+        ``mesh_data`` is returned as it is.
 
         So a mesh made elsewhere can be put there, without gmsh, for example one of quadrilaterals or hexahedra, which
         these classes do not build: ``skfem.MeshQuad.init_tensor`` or ``skfem.MeshHex.init_tensor``, and
         ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``."""
         if self.mesh_data is not None:
-            return self.mesh_data
+            changed = [name for name, now in self._drawing().items() if now != self._drawing_then.get(name)]
+            if not changed:
+                return self.mesh_data
+            if self.mesh_data is not self._generated:
+                raise self._did_not_make_the_mesh(changed[0])
         try:
             import gmsh
             import meshio  # noqa: F401
@@ -212,13 +239,29 @@ class _MeshGeneratorBase(UnstructuredMesh):
 
     def _create_custom_gmsh(self) -> None:
         """Let the user's function draw the domain, and refuse bodies that touch without sharing a side."""
+        self._call_geometry_func()
+        self._synchronize_the_last_changes()
+        self._refuse_unjoined_bodies()
+
+    def _synchronize_the_last_changes(self) -> None:
+        """Take into the model what the user's function did with ``gmsh.model.occ`` after its last synchronize(), which was
+        left out of the mesh. That of ``gmsh.model.geo`` is not called: it would drop the transfinite curves.
+
+        A body that comes into the model here was drawn after that call, or was taken out of the model and not out of
+        ``occ``. The two look the same and ask for two meshes, so it is refused, and so is a loose curve or point."""
         import gmsh
 
-        self._call_geometry_func()
-        # What the function did with gmsh.model.occ after its last synchronize() is not in the model until this one,
-        # which keeps what the function set on the mesh. That of gmsh.model.geo would drop its transfinite curves.
-        gmsh.model.occ.synchronize()
-        self._refuse_unjoined_bodies()
+        model = gmsh.model
+        before = set(model.getEntities())
+        model.occ.synchronize()
+        came = sorted(set(model.getEntities()) - before, reverse=True)
+        loose = [(dim, tag) for dim, tag in came if not len(model.getAdjacencies(dim, tag)[0])]  # no side of a body
+        if loose:
+            raise ValueError(
+                f"geometry_func leaves (dim, tag) = {loose[0]} in gmsh.model.occ and not in the model, so whether to mesh it "
+                "is not known. To mesh it, call gmsh.model.occ.synchronize() after the last drawing call. To leave it out, "
+                "take it out with gmsh.model.occ.remove and then synchronize, in place of gmsh.model.removeEntities."
+            )
 
     def _refuse_unjoined_bodies(self) -> None:
         """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh.
@@ -396,8 +439,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
         if creator is None:
             raise ValueError(f"Unknown domain type: {self.domain_type}")
 
-        gmsh.initialize()
         with _the_session_ends_on_an_error():
+            gmsh.initialize()
             gmsh.clear()
             gmsh.model.add(self._get_model_name())
             creator()

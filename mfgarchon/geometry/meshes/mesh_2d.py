@@ -49,8 +49,8 @@ class Mesh2D(_MeshGeneratorBase):
                 changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius,
                 "polygon" vertices, in order around the boundary and each once, "custom" geometry_func, "cad_import"
-                cad_file. geometry_func is called with the gmsh module and draws the domain in the current model; one
-                that draws with gmsh.model.geo synchronizes it last
+                cad_file. geometry_func is called with the gmsh module, draws the domain in the current model and
+                synchronizes it
         """
         super().__init__(
             dimension=2,
@@ -74,15 +74,6 @@ class Mesh2D(_MeshGeneratorBase):
             self.vertices = options.pop("vertices", [])
             if len(self.vertices) < 3:
                 raise ValueError("Polygon must have at least 3 vertices")
-            points = np.asarray(self.vertices, dtype=float)
-            twice = cKDTree(points).query_pairs(1e-12 * np.abs(points).max())  # equal, or apart by rounding
-            if twice:
-                first, second = min(twice)
-                raise ValueError(
-                    f"Mesh2D(domain_type='polygon'): vertices[{first}] and vertices[{second}] are one point, where the "
-                    f"mesh would have two nodes and an element of no area. The last vertex is joined to the first, so a "
-                    f"closed ring is given without its last point."
-                )
 
         elif self.domain_type == "custom":
             self.geometry_func = options.pop("geometry_func", None)
@@ -167,8 +158,19 @@ class Mesh2D(_MeshGeneratorBase):
         gmsh.model.addPhysicalGroup(2, [surface], 1)
 
     def _create_polygon_gmsh(self):
-        """Draw the polygon, its vertices joined in order and the last to the first."""
+        """Draw the polygon, its vertices joined in order and the last to the first. A point listed twice is refused."""
         import gmsh
+
+        given = np.asarray(self.vertices, dtype=float)
+        rounding = 32 * np.finfo(float).eps * np.abs(given).max()
+        twice = cKDTree(given).query_pairs(rounding)
+        if twice:
+            first, second = min(twice)
+            raise ValueError(
+                f"Mesh2D(domain_type='polygon'): vertices[{first}] and vertices[{second}] are one point, where the mesh "
+                "would have two nodes and an element of no area. The last vertex is joined to the first, so a closed ring "
+                "is given without its last point."
+            )
 
         points = []
         for x, y in self.vertices:

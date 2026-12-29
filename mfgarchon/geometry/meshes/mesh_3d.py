@@ -55,9 +55,8 @@ class Mesh3D(_MeshGeneratorBase):
                 changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius,
                 "cylinder" center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func,
-                "cad_import" cad_file. geometry_func is called with this mesh object and builds the geometry in the
-                current gmsh model; one that builds with gmsh.model.geo synchronizes it last. Bodies in it that touch
-                or overlap must be joined there, with
+                "cad_import" cad_file. geometry_func is called with this mesh object, builds the geometry in the
+                current gmsh model and synchronizes it; bodies in it that touch or overlap must be joined there, with
                 gmsh.model.occ.fragment. With holes, geometry_func builds with gmsh.model.occ, and a size that
                 gmsh.model.mesh sets on a point, a curve or a face does not survive the cut. For a "polyhedron" gmsh
                 refuses even a tetrahedron (#3146)
