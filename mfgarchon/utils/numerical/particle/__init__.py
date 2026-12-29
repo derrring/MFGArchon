@@ -69,11 +69,7 @@ from mfgarchon.utils.numerical.particle.kde_boundary import (
     # Any dimension
     create_ghost_particles,
     # One dimension, or d
-    create_ghost_particles_1d,
-    create_ghost_particles_nd,
     reflection_kde,
-    reflection_kde_1d,
-    reflection_kde_nd,
     renormalization_kde,
 )
 
@@ -86,7 +82,6 @@ from mfgarchon.utils.numerical.particle.mcmc import (
     MCMCSampler,
     MetropolisHastings,
     NoUTurnSampler,
-    bayesian_neural_network_sampling,
     compute_rhat,
     effective_sample_size,
     sample_mfg_posterior,
@@ -130,11 +125,6 @@ __all__ = [
     "reflection_kde",
     "renormalization_kde",
     "beta_kde",
-    # One dimension, or d
-    "create_ghost_particles_1d",
-    "create_ghost_particles_nd",
-    "reflection_kde_1d",
-    "reflection_kde_nd",
     # CIC density estimation
     "GridCIC",
     "cic_deposit_2d",
@@ -166,5 +156,4 @@ __all__ = [
     "compute_rhat",
     "effective_sample_size",
     "sample_mfg_posterior",
-    "bayesian_neural_network_sampling",
 ]

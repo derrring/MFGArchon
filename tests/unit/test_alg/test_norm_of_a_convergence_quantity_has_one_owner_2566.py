@@ -678,9 +678,6 @@ EXCLUDED = {
     "mfgarchon/extensions/topology.py": {
         "NetworkHamiltonian._default_hamiltonian": (OBJECTIVE, ("weighted accumulation",)),
     },
-    "mfgarchon/factory/backend_factory.py": {
-        "BackendFactory.benchmark_backends": (PRIMITIVE, ("quadrature",)),
-    },
     "mfgarchon/geometry/base.py": {
         "Geometry.get_boundary_normal": (
             GEOMETRY,
@@ -876,9 +873,6 @@ EXCLUDED = {
     "mfgarchon/operators/interpolation/projection.py": {
         "GeometryProjector._project_particles_to_grid_kde": (DENSITY, ("sum times a spacing",)),
     },
-    "mfgarchon/utils/acceleration/jax_utils.py": {
-        "mass_conservation_constraint": (OBJECTIVE, ("sum times a spacing",)),
-    },
     "mfgarchon/utils/data/polars_integration.py": {
         "MFGTimeSeriesAnalyzer.analyze_convergence_rate": (
             REPORT,
@@ -917,13 +911,6 @@ EXCLUDED = {
     },
     "mfgarchon/utils/numerical/particle/mcmc.py": {
         "LangevinDynamics.sample": (STEP, ("norm",)),
-        "bayesian_neural_network_sampling.log_posterior": (
-            OBJECTIVE,
-            (
-                "sum of squares",
-                "sum of squares",
-            ),
-        ),
     },
     "mfgarchon/utils/numerical/particle/sampling.py": {
         "PoissonDiskSampler._generate_annulus_point": (GEOMETRY, ("norm",)),
@@ -966,10 +953,6 @@ EXCLUDED = {
                 "max-abs",
             ),
         ),
-    },
-    "mfgarchon/utils/performance/optimization.py": {
-        "AdvancedSparseOperations.fast_matrix_powers": (OPERATOR, ("inner product",)),
-        "AdvancedSparseOperations.matrix_exponential_sparse": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/utils/sparse_operations.py": {
         "estimate_sparsity": (OPERATOR, ("max-abs",)),

@@ -36,21 +36,11 @@ except ImportError:
 from .jax_utils import (  # noqa: E402
     HAS_JAX,
     adaptive_time_step,
-    apply_boundary_conditions,
     compute_hamiltonian,
     compute_jacobian,
-    compute_jacobian_jit,
     compute_optimal_control,
-    create_optimization_schedule,
     ensure_jax_available,
-    finite_difference_1d,
-    finite_difference_2d,
     from_device,
-    mass_conservation_constraint,
-    memory_usage_tracker,
-    profile_jax_function,
-    to_device,
-    vectorized_solve,
 )
 from .jax_utils import (  # noqa: E402
     tridiagonal_solve as jax_tridiagonal_solve,
@@ -134,8 +124,6 @@ def get_acceleration_info():
     }
 
     if JAX_UTILS_AVAILABLE:
-        from .jax_utils import HAS_GPU, HAS_JAX
-
         info.update(
             {
                 "jax_available": HAS_JAX,
@@ -168,22 +156,12 @@ __all__ = [
     # JAX utilities (available when JAX installed)
     "HAS_JAX",
     "adaptive_time_step",
-    "apply_boundary_conditions",
     "compute_hamiltonian",
     "compute_jacobian",
-    "compute_jacobian_jit",
     "compute_optimal_control",
-    "create_optimization_schedule",
     "ensure_jax_available",
-    "finite_difference_1d",
-    "finite_difference_2d",
     "from_device",
-    "mass_conservation_constraint",
-    "memory_usage_tracker",
-    "profile_jax_function",
-    "to_device",
     "jax_tridiagonal_solve",
-    "vectorized_solve",
     # PyTorch utilities (available when torch installed)
     "HAS_CUDA",
     "HAS_MPS",
