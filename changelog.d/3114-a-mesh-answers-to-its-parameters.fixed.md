@@ -1,0 +1,4 @@
+- **A `Mesh2D` or `Mesh3D` whose size or shape is changed is meshed again** (#3114, #3142). `set_mesh_parameters(mesh_size=...)`, `refine_mesh` and an assignment to `mesh_size`, `holes` or an attribute of the shape were ignored once the mesh existed, and a problem was built on the old mesh. `generate_mesh()` now builds a new one, and a problem built without that call is refused. With a mesh of your own in `mesh_data` the change is refused.
+- **A `geometry_func` that draws with `gmsh.model.occ` after its last `synchronize()` is meshed as drawn** (#3279). A hole cut there was left out. One that draws with `gmsh.model.geo` still synchronizes last.
+- **A polygon that lists a point twice is refused** (#3279), such as a closed ring: give it without its last point.
+- **An error while a mesh is drawn or built no longer breaks the later meshes of the process** (#3279).

@@ -55,8 +55,9 @@ class Mesh3D(_MeshGeneratorBase):
                 changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius,
                 "cylinder" center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func,
-                "cad_import" cad_file. geometry_func is called with this mesh object, builds the geometry in the
-                current gmsh model and synchronizes it; bodies in it that touch or overlap must be joined there, with
+                "cad_import" cad_file. geometry_func is called with this mesh object and builds the geometry in the
+                current gmsh model; one that builds with gmsh.model.geo synchronizes it last. Bodies in it that touch
+                or overlap must be joined there, with
                 gmsh.model.occ.fragment. With holes, geometry_func builds with gmsh.model.occ, and a size that
                 gmsh.model.mesh sets on a point, a curve or a face does not survive the cut. For a "polyhedron" gmsh
                 refuses even a tetrahedron (#3146)
@@ -285,10 +286,8 @@ class Mesh3D(_MeshGeneratorBase):
             gmsh.model.addPhysicalGroup(2, [surf_tag], i + 1)
             gmsh.model.setPhysicalName(2, i + 1, f"face_{i + 1}")
 
-    def _create_custom_gmsh(self):
-        """Let the user's function draw the domain, and refuse bodies that touch without sharing a face."""
+    def _call_geometry_func(self) -> None:
         self.geometry_func(self)
-        self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
         """Read the volumes of the CAD file, their outer faces each in a physical group of its own."""
@@ -328,21 +327,8 @@ class Mesh3D(_MeshGeneratorBase):
         axis = hole["height"] * np.eye(3)[along]
         return 3, occ.addCylinder(*start, *axis, hole["radius"])
 
-    def generate_mesh(self) -> MeshData:
-        """The tetrahedral mesh. It is built once: a mesh that is already in ``mesh_data`` is returned as it is.
-
-        So a mesh made elsewhere can be put there, without gmsh, for example a hexahedral mesh, which this class
-        does not build: ``skfem.MeshHex.init_tensor`` and
-        ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``."""
-        if self.mesh_data is not None:
-            return self.mesh_data
-        try:
-            import gmsh
-            import meshio  # noqa: F401
-        except ImportError:
-            raise ImportError("gmsh and meshio are required for mesh generation") from None
-
-        self.create_gmsh_geometry()
+    def _mesh_the_model(self) -> MeshData:
+        import gmsh
 
         gmsh.model.mesh.generate(3)
         gmsh.model.mesh.optimize("Netgen")
@@ -391,14 +377,13 @@ class Mesh3D(_MeshGeneratorBase):
             phys_tag = volume_element_map.get(int(elem_tag), 1)
             element_physical_tags[i] = phys_tag
 
-        gmsh.finalize()
         dropped += self._groups_cut
         if dropped:
             warnings.warn(
                 f"The mesh does not keep these surface groups, so a boundary condition cannot name them: "
                 f"{'; '.join(dropped)}. A group is kept only if all its faces are on the domain's boundary and in no "
                 f"group with a higher tag, and cutting the holes leaves its surfaces as they were.",
-                stacklevel=2,
+                stacklevel=3,  # the caller of generate_mesh
             )
 
         mesh_data = MeshData(
@@ -412,8 +397,6 @@ class Mesh3D(_MeshGeneratorBase):
         )
 
         mesh_data.quality_metrics = self.compute_mesh_quality_3d(mesh_data)
-
-        self.mesh_data = mesh_data
         return mesh_data
 
     @staticmethod
@@ -558,7 +541,7 @@ class Mesh3D(_MeshGeneratorBase):
 
         else:
             if self.mesh_data is None:
-                self.mesh_data = self.generate_mesh()
+                self.generate_mesh()
             return self.mesh_data.bounds
 
     def export_mesh(self, file_format: str = "", filename: str = "") -> None:
@@ -601,7 +584,7 @@ class Mesh3D(_MeshGeneratorBase):
             raise ImportError("pyvista required for interactive visualization") from None
 
         if self.mesh_data is None:
-            self.mesh_data = self.generate_mesh()
+            self.generate_mesh()
 
         cells = np.hstack(
             [

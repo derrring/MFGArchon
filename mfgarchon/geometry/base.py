@@ -830,15 +830,8 @@ class UnstructuredMesh(Geometry):
         ...
 
     @abstractmethod
-    def set_mesh_parameters(self, **kwargs) -> None:
-        """
-        Set mesh generation parameters.
-
-        Args:
-            **kwargs: Mesh parameters (mesh_size, refinement criteria, etc.)
-
-        Must be implemented by subclasses.
-        """
+    def set_mesh_parameters(self, *args: Any, **kwargs: Any) -> None:
+        """Set the parameters the mesh is generated from. Each mesh class names its own, and takes no other."""
         ...
 
     # ============================================================================

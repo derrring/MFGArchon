@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, faces_of_one_element, nodes_of_elements
 from mfgarchon.geometry.meshes.mesh_data import MeshData
@@ -47,9 +48,9 @@ class Mesh2D(_MeshGeneratorBase):
                 tenth of the diagonal of the domain's bounding box, so a ``mesh_size`` between that and the diagonal
                 changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius,
-                "polygon" vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
-                geometry_func is called with the gmsh module, draws the domain in the current model and synchronizes
-                it
+                "polygon" vertices, in order around the boundary and each once, "custom" geometry_func, "cad_import"
+                cad_file. geometry_func is called with the gmsh module and draws the domain in the current model; one
+                that draws with gmsh.model.geo synchronizes it last
         """
         super().__init__(
             dimension=2,
@@ -73,6 +74,15 @@ class Mesh2D(_MeshGeneratorBase):
             self.vertices = options.pop("vertices", [])
             if len(self.vertices) < 3:
                 raise ValueError("Polygon must have at least 3 vertices")
+            points = np.asarray(self.vertices, dtype=float)
+            twice = cKDTree(points).query_pairs(1e-12 * np.abs(points).max())  # equal, or apart by rounding
+            if twice:
+                first, second = min(twice)
+                raise ValueError(
+                    f"Mesh2D(domain_type='polygon'): vertices[{first}] and vertices[{second}] are one point, where the "
+                    f"mesh would have two nodes and an element of no area. The last vertex is joined to the first, so a "
+                    f"closed ring is given without its last point."
+                )
 
         elif self.domain_type == "custom":
             self.geometry_func = options.pop("geometry_func", None)
@@ -176,18 +186,10 @@ class Mesh2D(_MeshGeneratorBase):
         gmsh.model.addPhysicalGroup(1, lines, 1)
         gmsh.model.addPhysicalGroup(2, [surface], 1)
 
-    def _create_custom_gmsh(self):
-        """Let the user's function draw the domain, and refuse bodies that touch without sharing a side."""
-        try:
-            import gmsh
-        except ImportError:
-            raise ImportError("gmsh is required for custom geometry creation") from None
-
-        if self.geometry_func is None:
-            raise RuntimeError("geometry_func is None")
+    def _call_geometry_func(self) -> None:
+        import gmsh
 
         self.geometry_func(gmsh)
-        self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
         """Read the surfaces of the CAD file."""
@@ -220,21 +222,8 @@ class Mesh2D(_MeshGeneratorBase):
         xmin, xmax, ymin, ymax = hole["bounds"]
         return 2, occ.addRectangle(xmin, ymin, 0.0, xmax - xmin, ymax - ymin)
 
-    def generate_mesh(self) -> MeshData:
-        """The triangular mesh. It is built once: a mesh that is already in ``mesh_data`` is returned as it is.
-
-        So a mesh made elsewhere can be put there, without gmsh, for example a quadrilateral mesh, which this class
-        does not build: ``skfem.MeshQuad.init_tensor`` and
-        ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``."""
-        if self.mesh_data is not None:
-            return self.mesh_data
-        try:
-            import gmsh
-            import meshio  # noqa: F401
-        except ImportError:
-            raise ImportError("gmsh and meshio are required for mesh generation") from None
-
-        self.create_gmsh_geometry()
+    def _mesh_the_model(self) -> MeshData:
+        import gmsh
 
         gmsh.model.mesh.generate(2)
 
@@ -259,9 +248,7 @@ class Mesh2D(_MeshGeneratorBase):
 
         boundary_faces = faces_of_one_element(triangles)
 
-        gmsh.finalize()
-
-        self.mesh_data = MeshData(
+        return MeshData(
             vertices=vertices,
             elements=triangles,
             element_type="triangle",
@@ -274,8 +261,6 @@ class Mesh2D(_MeshGeneratorBase):
                 "mesh_size": self.mesh_size,
             },
         )
-
-        return self.mesh_data
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
@@ -324,8 +309,7 @@ class Mesh2D(_MeshGeneratorBase):
         adaptive: bool = False,
         indicator_function: Callable | None = None,
     ) -> MeshData:
-        """Multiply ``mesh_size`` by ``refinement_factor`` and return the mesh. A mesh that is already built is
-        returned unchanged (#3142).
+        """Multiply ``mesh_size`` by ``refinement_factor`` and return the mesh of that size.
 
         ``adaptive=True`` is not implemented, and raises.
         """
