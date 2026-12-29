@@ -43,16 +43,6 @@ class NumericalScheme(Enum):
         """The member's value."""
         return self.value
 
-    def is_discrete_dual(self) -> bool:
-        """True for every member but GFDM. It reads no operator: the halves of FDM_CENTERED (#1866) and of the FEM
-        members (#3083), among others, are not each other's transpose.
-        """
-        return self is not NumericalScheme.GFDM
-
-    def requires_renormalization(self) -> bool:
-        """The negation of `is_discrete_dual`. The library renormalizes no density."""
-        return not self.is_discrete_dual()
-
     @property
     def is_experimental(self) -> bool:
         """

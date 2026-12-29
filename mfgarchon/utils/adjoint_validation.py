@@ -123,10 +123,6 @@ class DualityValidationResult:
         """Check if this is a valid dual pairing (Type A or Type B)."""
         return self.status in (DualityStatus.DISCRETE_DUAL, DualityStatus.CONTINUOUS_DUAL)
 
-    def requires_renormalization(self) -> bool:
-        """Check if this pairing requires renormalization for convergence."""
-        return self.status == DualityStatus.CONTINUOUS_DUAL
-
 
 def check_solver_duality(
     hjb_solver: type | Any,
