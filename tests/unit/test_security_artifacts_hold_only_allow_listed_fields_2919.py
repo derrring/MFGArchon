@@ -17,8 +17,7 @@ found something.
   print, and every planted finding must arrive.
 - A tool that never ran, stopped on a fatal error but still wrote a well-formed report, or scanned nothing: its job and
   the summary read INCOMPLETE and the check blocks. So do a summary over an empty download and a malformed findings
-  file. A report of the wrong shape, and a count that is not an integer of 0 or more, read unreadable at the boundary,
-  which exits 1.
+  file. A count that is not an integer of 0 or more reads unreadable at the boundary, which exits 1.
 - Our scanners' own reports name a finding's file and line, never the text there.
 
 What this rests on, and does not test: download-artifact's layout, from its `src/download-artifact.ts` at v8; and the
