@@ -223,7 +223,7 @@ it by hand only to *read* its diagnostics (capability baseline, fail-fast counts
 push with `--no-verify` only if the working tree has not moved since.
 
 **A push that changes only text runs no test suite.** The hook runs the format checks, the citations, the examples of the user
-pages and the two tests that read the install commands (`./scripts/local_ci.sh --text`). Text is a `.md` file or
+pages and the tests that read README (`./scripts/local_ci.sh --text`). Text is a `.md` file or
 `scripts/citation_baseline.json`; anything else, or a push the hook cannot read, gets the full gate.
 
 **Ruff is pinned** (reproducible formatting, no surprise CI failures). Update it by hand, with

@@ -31,8 +31,9 @@ where it is fixed.
 2. **Why:** the issue. For a defect, the fact, its owner now, and any place left.
 3. **How it was checked:** for a change to code, the command that would fail if the change were wrong, and its result.
 
-Nothing else is owed: no census, no table of measurements, no comment of evidence. A number stands beside the command that
-printed it, or is left out. A changelog fragment (`changelog.d/README.md`) says in one or two sentences what a user must know.
+Nothing else is owed, beyond what `AGENTS.md` and `tests/ADMISSION.md` ask a PR to say: no census, no table of
+measurements, no comment of evidence. A number stands beside the command that printed it, or is left out. A changelog
+fragment (`changelog.d/README.md`) says in one or two sentences what a user must know.
 
 ### Review before merge (MANDATORY)
 
