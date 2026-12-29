@@ -1339,7 +1339,7 @@ is the control-cost object and `lambda_` its scalar weight.
   `conditions.u_terminal` is a callable and `problem.u_terminal` an array. Uppercase is for the array parameters of solver
   methods.
 - **`control_cost` is also an older spelling of `lambda_`** on a control cost's constructor. Giving both scalars raises. *Not
-  yet met (#2429):* it emits no warning, and three public functions still take `control_cost` as a scalar.
+  yet met (#2429):* it emits no warning.
 - **`obstacles`** are regions of the geometry. A penalty is `state_penalty`, and an obstacle on $u$ is
   `constraint=ObstacleConstraint(...)`.
 
