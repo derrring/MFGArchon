@@ -32,7 +32,6 @@ from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
 - Use comprehensive docstrings with LaTeX mathematical notation
 - Include examples: `$u(t,x)$` and `$m(t,x)$`
 - Reference code locations: `file_path:line_number`
-- Follow consistency guide in `docs/development/CONSISTENCY_GUIDE.md`
 
 ### Logging Standards
 ```python
@@ -48,22 +47,29 @@ logger = get_logger(__name__)
 
 **Pre-commit hooks** are mandatory for all contributors. This ensures consistent code quality across all contributions.
 
+With [uv](https://docs.astral.sh/uv/), from the project root, this makes `.venv` with the package, the development tools, the
+pinned Ruff and both git hooks. The hook that runs before a push also needs cvxpy and gmsh:
+
 ```bash
-# 1. Install pre-commit (one-time setup)
-pip install pre-commit
+./scripts/setup_development.sh
+source .venv/bin/activate
+uv pip install cvxpy gmsh
+```
 
-# 2. Install the MFGArchon hooks (from project root)
+In an environment of your own, with pip 25.1 or later:
+
+```bash
+pip install -e . --group dev
+pip install "ruff==$(python scripts/update_ruff_version.py --print-current)" cvxpy gmsh
 pre-commit install
-
-# 3. Run on all files (optional - hooks run automatically on commit)
-pre-commit run --all-files
 ```
 
 Our `.pre-commit-config.yaml` uses **modern Ruff tooling** (10-100x faster than legacy tools):
 - **Ruff Format**: Replaces Black for code formatting
 - **Ruff Lint**: Replaces Pylint + flake8 + isort for linting
-- **Mypy**: Type checking with pyproject.toml configuration
 - **Safety checks**: Prevents common errors and large files
+
+The pre-push hook runs the test suite and Mypy (`scripts/local_ci.sh`); a push that changes only text skips the suite.
 
 This configuration is **the only supported approach** - it matches our CI/CD pipeline and provides optimal performance.
 
@@ -125,7 +131,6 @@ This configuration is **the only supported approach** - it matches our CI/CD pip
 **Automated Quality Checks**: Our pre-commit hooks handle most quality assurance automatically. Every commit is automatically checked for:
 - Code formatting (Ruff Format)
 - Linting issues (Ruff Lint with auto-fix)
-- Type checking (Mypy)
 - Common errors and large files
 
 **Manual Verification Checklist**:
@@ -150,8 +155,6 @@ This library implements sophisticated Mean Field Games methods. Contributors sho
 - Optimal control theory
 - Numerical analysis
 - Hamilton-Jacobi-Bellman equations
-
-For mathematical foundations, see `mfg-research/docs/archon-notes/theory/`.
 
 ---
 
