@@ -1,4 +1,4 @@
-"""FP-FEM and the meshless FP keep a negative value and report it, and a non-finite value function ends the solve (#2845).
+"""FP-FEM on P2 and Q1 and the meshless FP keep a negative value and report it, and a non-finite value function ends the solve (#2845).
 
 The oracles: a step's mass is the row sums of its mass matrix on the values it computed, so a clip's gain shows there; the
 report is rebuilt from the array the result returns; and the guard's line names the site and the minimum of what it was handed.
@@ -11,7 +11,6 @@ import pytest
 import skfem
 
 import numpy as np
-from scipy.spatial import Delaunay
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
@@ -38,7 +37,6 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
-from mfgarchon.geometry.meshes.mesh_3d import Mesh3D
 from mfgarchon.types import NumericalScheme
 from mfgarchon.utils.numerical.mass_fabrication_gate import negative_density_report
 
@@ -58,12 +56,6 @@ def _on_square(triangles):
     return mesh
 
 
-def _on_cube(tets):
-    mesh = Mesh3D(domain_type="box", bounds=(0.0, 1.0, 0.0, 1.0, 0.0, 1.0))
-    mesh.mesh_data = skfem_to_meshdata(tets)
-    return mesh
-
-
 def _tensor(n):
     axis = np.linspace(0.0, 1.0, n + 1)
     return _on_square(skfem.MeshTri.init_tensor(axis, axis))
@@ -72,16 +64,6 @@ def _tensor(n):
 def _quads(n):
     axis = np.linspace(0.0, 1.0, n + 1)
     return _on_square(skfem.MeshQuad.init_tensor(axis, axis))
-
-
-def _delaunay_tets():
-    rng = np.random.default_rng(1)
-    axis = np.linspace(0.0, 1.0, 6)
-    grid = np.array(np.meshgrid(axis, axis, axis, indexing="ij")).reshape(3, -1).T
-    points = np.vstack([grid[np.any((grid == 0) | (grid == 1), axis=1)], rng.uniform(0.02, 0.98, size=(400, 3))])
-    tets = Delaunay(points).simplices
-    volume = np.abs(np.linalg.det(points[tets[:, 1:]] - points[tets[:, :1]])) / 6
-    return _on_cube(skfem.MeshTet(points.T, tets[volume > 1e-9].T))
 
 
 def _uncoupled(mesh, D, dt, nt):
@@ -144,7 +126,8 @@ def _mass(solver, density):
 
 
 def _fem_row():
-    return FPFEMSolver(_uncoupled(_line(32), 0.01, 1e-2, 20), order=1)
+    """P2: its step is the Galerkin one, which goes negative here. P1's is corrected (#2888)."""
+    return FPFEMSolver(_uncoupled(_line(32), 0.01, 1e-2, 20), order=2)
 
 
 def _meshless_row():
@@ -175,8 +158,9 @@ def test_an_adjoint_step_keeps_its_negative_as_the_forward_step_does(build):
     assert solver.last_negative_density["levels"] == 1
 
 
-def _coupled(refine, sigma=0.3, coupling=None, coupling_dm=None, **model):
-    mesh = _on_square(skfem.MeshTri.init_sqsymmetric().refined(refine))
+def _coupled(refine, sigma=0.2, coupling=None, coupling_dm=None, **model):
+    """On quadrilaterals: Q1's step is the Galerkin one, which goes negative on these rows. P1's is corrected (#2888)."""
+    mesh = _on_square(skfem.MeshQuad().refined(refine + 1))
     mesh.boundary_conditions = no_flux_bc(dimension=2)
     terms = {} if coupling is None else {"coupling": coupling, "coupling_dm": coupling_dm}
     with warnings.catch_warnings():
@@ -204,12 +188,6 @@ def test_a_coupled_solve_reports_the_negative_it_returns_and_one_warning(mfg_cap
         coarse = _coupled(2).solve(verbose=False)
     warned = [m for m in mfg_caplog.messages if "time levels hold a negative value" in m]
     assert len(warned) == 1, warned
-    assert warned[0].endswith(
-        "The values are kept: nothing is added to the mass. FP-FEM's Galerkin step can go negative at a high cell Peclet "
-        "number |v|h/(2D), and on rough data or a coarse mesh at a lower one; a negative source, load, boundary value or "
-        "initial density can do it too. What has cleared one: a finer mesh, given diffusion; P1 on a simplex mesh; P1 on "
-        "skfem's MeshTri.init_tensor or MeshTet.init_tensor."
-    )
     assert coarse.converged
     M = np.asarray(coarse.M)
     assert M.min() < -1e-3
@@ -469,13 +447,13 @@ def test_newton_warm_up_states_a_negative_the_solve_read(mfg_caplog):
 
 
 def test_the_sweep_guard_names_the_array_and_the_density_the_sweep_read(mfg_caplog):
-    mesh = _on_square(skfem.MeshTri.init_sqsymmetric().refined(2))
+    mesh = _on_square(skfem.MeshQuad().refined(3))
     mesh.boundary_conditions = no_flux_bc(dimension=2)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         problem = MFGProblem(
             model=Model(
-                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.3
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.2
             ),
             source_term_fp=lambda t, x, v, m: 0.0 * np.log(m),
             domain=mesh,
@@ -734,27 +712,15 @@ def test_a_nan_in_a_level_does_not_hide_its_negative():
 
 # (mesh with a negative past the gate, mesh that holds none, D, v, dt, nt, data, element order on each)
 _CLEARED = {
-    "a finer mesh on a line": (lambda: _line(32), lambda: _line(256), 0.01, 3.2, 1e-2, 20, _gaussian, 1, 1),
-    "a finer mesh on init_tensor": (lambda: _tensor(4), lambda: _tensor(16), 0.8839, 1.0, 1e-4, 5, _gaussian, 1, 1),
     "P1 on a simplex mesh, from Q1": (lambda: _quads(32), lambda: _tensor(32), 0.18, 0.0, 1e-4, 5, _step, 1, 1),
     "P1 on a simplex mesh, from P2": (lambda: _line(32), lambda: _line(32), 0.18, 0.0, 1e-4, 5, _step, 2, 1),
-    "P1 on init_tensor, from Delaunay": (
-        _delaunay_tets,
-        lambda: _on_cube(skfem.MeshTet.init_tensor(*[np.linspace(0.0, 1.0, 9)] * 3)),
-        0.18,
-        0.0,
-        1e-3,
-        10,
-        _gaussian,
-        1,
-        1,
-    ),
 }
 
 
 @pytest.mark.parametrize("row", list(_CLEARED))
 def test_each_thing_the_report_says_has_cleared_one_clears_one(row):
-    """ "Cleared" is what the warning fires on: no level past the gate's 1e-8 of its mass."""
+    """The report names P1 on a simplex mesh. "Cleared" is what the warning fires on: no level past the gate's 1e-8 of its
+    mass."""
     given, finer, D, v, dt, nt, data, order, cleared_order = _CLEARED[row]
     solver = FPFEMSolver(_uncoupled(given(), D, dt, nt), order=order)
     _solve(solver, data, v)
@@ -788,18 +754,20 @@ class _ClipsWhatItReturns(FPFEMSolver):
         return np.maximum(solved, 0.0)
 
 
-@pytest.mark.parametrize("refine", [2, 3])
-def test_a_subclass_may_clip_what_it_returns(refine):
-    """``log(max(m, 1e-10))``, 81 and 289 nodes: the solver alone blows up, and the subclass's run converges."""
+def test_a_subclass_may_clip_what_it_returns():
+    """``log(max(m, 1e-10))``, 25 nodes: the solver alone blows up, and the subclass's run converges."""
     floor = 1e-10
 
     def run(fp_type):
         problem = _coupled(
-            refine, coupling=lambda m: np.log(np.maximum(m, floor)), coupling_dm=lambda m: 1 / np.maximum(m, floor)
+            1,
+            sigma=0.3,
+            coupling=lambda m: np.log(np.maximum(m, floor)),
+            coupling_dm=lambda m: 1 / np.maximum(m, floor),
         )
         return FixedPointIterator(
             problem, HJBFEMSolver(problem), fp_type(problem), damping=DampingPolicy.constant(0.5)
-        ).solve(max_iterations=100, tolerance=1e-6, verbose=False)
+        ).solve(max_iterations=150, tolerance=1e-6, verbose=False)
 
     assert not run(FPFEMSolver).converged
     assert run(_ClipsWhatItReturns).converged

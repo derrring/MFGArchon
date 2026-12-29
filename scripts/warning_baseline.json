@@ -20,6 +20,8 @@
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py\tRuntimeWarning\tHJBGFDMSolver did not converge at t_idx=",
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py\tUserWarning\tHJBHowardSolver: running on non-SOCP ste",
     "mfgarchon/alg/numerical/hjb_solvers/hjb_howard.py\tRuntimeWarning\tHJBHowardSolver did not converge at t_id",
+    "mfgarchon/alg/numerical/weak_form_hjb_solver.py\tMatrixRankWarning\tMatrix is exactly singular",
+    "mfgarchon/alg/numerical/weak_form_hjb_solver.py\tRuntimeWarning\tHJBFEMSolver did not converge at t_idx=N",
     "mfgarchon/core/mfg_problem.py\tRuntimeWarning\tinvalid value encountered in subtract",
     "mfgarchon/core/mfg_problem.py\tUserWarning\tTensorProductGrid with dimension=N requi",
     "mfgarchon/core/stochastic/stochastic_problem.py\tUserWarning\tinitial density mass N.N on the grid mea",

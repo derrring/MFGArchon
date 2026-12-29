@@ -9,9 +9,9 @@ discretization and the boundary-condition strategy (the BC hooks).
 
 Time discretization: implicit Euler (backward), its time derivative on the discretization's ``time_mass``, as the FP
 solver's. Two nonlinearity modes:
-- Picard (default): ``H`` evaluated at the previous iterate's gradient.
 - Newton (``use_newton=True``): full/semismooth Newton per timestep with the
   Hamiltonian Jacobian ``H.dp()`` (Clarke element for nondifferentiable ``H``).
+- Picard (``use_newton=False``): ``H`` evaluated at the previous iterate's gradient.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     density_the_hjb_step_reads,
     hjb_residual_norm,
     hjb_step_threshold,
+    refuse_a_non_finite_dp,
 )
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.core.hamiltonian import HEvalState, checked_control
@@ -61,12 +62,10 @@ class WeakFormHJBSolver(BaseHJBSolver):
     boundary nodes for point clouds).
     """
 
-    # The inner solver when solve_hjb_system is not told: Picard. MeshlessGalerkinHJBSolver sets its own from its
-    # constructor.
-    _use_newton_default: bool = False
-
-    def __init__(self, problem: MFGProblem, discretization: WeakFormDiscretization) -> None:
+    def __init__(self, problem: MFGProblem, discretization: WeakFormDiscretization, *, use_newton: bool) -> None:
         super().__init__(problem)
+        # The inner solver when solve_hjb_system is not told.
+        self._use_newton_default = use_newton
         # A weak-form solver binds a coupling cost against its own discretization or refuses it. On a grid problem the
         # energies are the problem's, bound on its grid nodes and measure, and the coupled route would read them at the
         # dofs by index, a coefficient as a point value. Off a grid the problem binds no coupling cost, and this solver
@@ -274,14 +273,22 @@ class WeakFormHJBSolver(BaseHJBSolver):
         (``_M_time``: lumped for P1 FEM) and M the consistent mass.
         Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
 
+        Start: the first correction linearizes H at p = 0, not at grad U_next. The Galerkin step is not monotone and
+        can have a second solution, whose layer at a wall is one or two cells wide on any mesh. U_next with a wall's
+        value put in jumps over one cell where the two differ, and Newton from that slope can end at the second
+        solution. For H convex in p the iteration is Howard's, started from the control of a flat u. Howard's theorem
+        needs a monotone step, so nothing proves that Newton ends at the right solution. That the start at p = 0 does
+        is an observation, made against exact solutions.
+
         Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
         correction. That bound estimates an iterate's error by ``dt`` times its nodal residual F_n. ``-delta`` is that
         error less the error the correction leaves, so ``delta / dt`` takes the residual's place, with no inverse of
         the mass matrix. What it leaves is of second order where J is exact. It is a share of the error where J is not
         (order 2 above 1-D, whose gradient term J approximates, and streamline diffusion, whose operator J holds fixed).
-        In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof takes its value
-        before that correction, which is 0 there, and is not among the rows of ``osc_P``: at the step where the wall
-        data jump, the jump enters the bound only through what it moves inside.
+        In the bound, the first correction over ``dt`` stands for F_n(U_next). It ends no step, since H has not been
+        read at its own gradient. A condensed Dirichlet dof takes its value before that correction, which is 0 there,
+        and is not among the rows of ``osc_P``: at the step where the wall data jump, the jump enters the bound only
+        through what it moves inside.
         """
         self._build_gradient_operators()
 
@@ -318,7 +325,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
         pde_rows = np.zeros(N, dtype=bool)
         pde_rows[interior] = True
         for k in range(max_iterations):
-            p_nodal = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
+            gradient = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
+            p_nodal = gradient if k > 0 else np.zeros_like(gradient)
 
             state = HEvalState(x=x_grid, m=m_n, p=p_nodal, t=t)
             H_vals = H_class.evaluate_H(state).ravel()
@@ -330,6 +338,12 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 m=m_n,
                 method="dp",
             )
+            if k == 0:
+                # Later on, a step that diverges can reach a p where dp overflows: it fails as a step.
+                refuse_a_non_finite_dp(
+                    dH_dp, p_nodal, m_n, np.zeros(N, dtype=bool), t, reader=f"{type(self).__name__}'s Newton step"
+                )
+                H_vals = H_vals + (dH_dp * gradient).sum(axis=1)
 
             # K takes a constant to 0, so one is taken out of U first: the rounding of K @ U, which grows as the mesh is
             # refined, then has the size of U's variation and not of U.
@@ -377,7 +391,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
             if k == 0:
                 threshold = hjb_step_threshold(tolerance, self._stop_measure, U_next, rate, pde_rows, self.problem)
             rate_norm = hjb_residual_norm(rate, self._stop_measure)
-            if rate_norm <= threshold:
+            if k > 0 and rate_norm <= threshold:
                 logger.debug(f"Newton converged in {k + 1} iterations (norm={rate_norm:.2e})")
                 break
         else:
@@ -400,15 +414,22 @@ class WeakFormHJBSolver(BaseHJBSolver):
         `BaseHJBSolver.solve` passes the terminal condition, tiled over time, as the coupling iterate. The Picard
         branch evaluates H at that iterate's gradient, so its answer would be the HJB frozen at the terminal
         condition's gradient, a choice the caller never made. It is refused there; the Newton branch does not read
-        the iterate.
+        the iterate. It is refused too where ``dof_points`` is not, to the bit, the problem's points in their order.
         """
         if not self._use_newton_default:
             raise ValueError(
                 f"{type(self).__name__}.solve() runs the Picard branch, which evaluates H at the gradient of a "
                 "coupling iterate, and a standalone solve has none: it would linearize at the terminal condition, "
                 "which nobody chose (#2642). Call solve_hjb_system(M_density, U_terminal, U_coupling_prev) with the "
-                "iterate you mean, or solve_hjb_system(..., use_newton=True) -- or build a meshless solver with "
+                "iterate you mean, or solve_hjb_system(..., use_newton=True) -- or build the solver with "
                 "use_newton=True -- since the Newton inner solver does not read it."
+            )
+        points = np.asarray(self.problem.geometry.get_spatial_grid())
+        if not np.array_equal(points, self.dof_points):
+            raise ValueError(
+                f"{type(self).__name__}.solve() takes the problem's data at the problem's {len(points)} points, and this "
+                f"solver holds its {self._n_dof} values at dof_points, which are not those points in that order, to the "
+                "bit. Call solve_hjb_system(M_density, U_terminal) with both given at its dof_points."
             )
         return super().solve()
 
@@ -437,8 +458,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         A keyword this signature does not name raises.
 
-        ``use_newton=None`` takes the solver's default, ``_use_newton_default``: Picard here, and the
-        constructor's ``use_newton`` on the meshless-Galerkin solver.
+        ``use_newton=None`` takes the constructor's ``use_newton``.
 
         ``newton_tolerance`` is the Newton stop's relative tolerance, the rtol of `base_hjb.hjb_step_threshold`, as on
         FDM and GFDM; None takes its default. ``max_newton_iterations`` is a step's budget of corrections. With

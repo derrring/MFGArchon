@@ -44,7 +44,7 @@ result = problem.solve(verbose=False)
 
 On a grid the default takes no-flux and zero-Neumann walls, Dirichlet exits, and a box periodic on every axis. It
 refuses a box periodic on some axes only, and a Robin condition. A mesh has its own page,
-[Solving on a Mesh](mesh_domains.md), with the limit of its default at a small volatility.
+[Solving on a Mesh](mesh_domains.md), with what its default does at a small volatility.
 
 ## Read the verdict before the result
 
@@ -196,6 +196,10 @@ assert result.converged
 - `jacobian=` replaces the matrix of the Newton step by your own, for a Hamiltonian whose structure you can use.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
 - A step whose Newton iteration fails is recorded, and a coupled solve does not report convergence over one.
+
+On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `HJBFEMSolver(problem, use_newton=False)` takes the
+Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a
+volatility where Newton's method converges.
 
 The docstrings of `HJBFDMSolver` and `FPFDMSolver` state every option.
 

@@ -3,8 +3,8 @@ Finite Element Method (FEM) solver for the HJB equation on unstructured meshes.
 
 Thin scikit-fem backend over the backend-agnostic ``WeakFormHJBSolver``: this
 class supplies the mesh + Lagrange discretization (``FEMDiscretization``) and the
-scikit-fem boundary-condition strategy; the implicit-Euler time stepping, Picard
-linearization, and (semismooth) Newton iteration live in the base class.
+scikit-fem boundary-condition strategy; the implicit-Euler time stepping, the
+(semismooth) Newton iteration and the Picard linearization live in the base class.
 """
 
 from __future__ import annotations
@@ -35,14 +35,14 @@ logger = get_logger(__name__)
 class HJBFEMSolver(WeakFormHJBSolver):
     """FEM (mesh + Lagrange) HJB solver.
 
-    Uses Lagrange elements of degree ``order``, 1 or 2. Nonlinearity handling (Picard default, ``use_newton=True``
-    for semismooth Newton) and time stepping are inherited from ``WeakFormHJBSolver``.
+    Uses Lagrange elements of degree ``order``, 1 or 2. Each time step is solved by semismooth Newton. ``use_newton=False``
+    takes ``H`` at the previous coupling iterate's gradient instead: one linear solve a step, and no solution of its own
+    outside a coupled solve. Both are inherited from ``WeakFormHJBSolver``.
 
     Example:
         >>> from mfgarchon.alg.numerical.fem import HJBFEMSolver
         >>> solver = HJBFEMSolver(problem)
-        >>> U = solver.solve_hjb_system(M_density, U_terminal, U_coupling_prev)
-        >>> U = solver.solve_hjb_system(M_density, U_terminal, use_newton=True)
+        >>> U = solver.solve_hjb_system(M_density, U_terminal)
     """
 
     _scheme_family = SchemeFamily.FEM
@@ -54,7 +54,7 @@ class HJBFEMSolver(WeakFormHJBSolver):
         {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN}
     )
 
-    def __init__(self, problem: MFGProblem, order: int = 1) -> None:
+    def __init__(self, problem: MFGProblem, order: int = 1, use_newton: bool = True) -> None:
         # A geometry with no `mesh_data` attribute (a TensorProductGrid) and one whose mesh is not generated yet (None)
         mesh_data = getattr(problem.geometry, "mesh_data", None)
         if mesh_data is None:
@@ -73,7 +73,7 @@ class HJBFEMSolver(WeakFormHJBSolver):
         # lazily on first solve) sees them defined.
         self._use_consistent_mass: bool = False
         self._M_lu: Any | None = None  # scipy factorized(M) callable, where the lumped mass is not positive
-        super().__init__(problem, FEMDiscretization(self._basis))
+        super().__init__(problem, FEMDiscretization(self._basis), use_newton=use_newton)
         # `_SUPPORTED_BC_TYPES` refuses nothing unless this gate is called.
         self._validate_bc_support(self.get_boundary_conditions())
         self.hjb_method_name = "FEM"

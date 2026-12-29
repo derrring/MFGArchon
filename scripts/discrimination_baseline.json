@@ -43,7 +43,7 @@
       "status": "ok"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 337,
+      "kill_count": 335,
       "owner": "D = sigma^2/2 for scalar sigma (#811)",
       "status": "ok"
     },
@@ -143,7 +143,7 @@
       "status": "ok"
     },
     "optimal_control_sign": {
-      "kill_count": 3563,
+      "kill_count": 3558,
       "owner": "QuadraticControlCost alpha* = -p/lambda (#1649, #2373)",
       "status": "ok"
     },
@@ -163,7 +163,7 @@
       "status": "ok"
     },
     "picard_criterion_reads_as_or": {
-      "kill_count": 220,
+      "kill_count": 218,
       "owner": "The outer coupling tolerance bounds the RELATIVE L2 change, and an absolute bound applies only when `absolute_tolerance` is given -- then BOTH must hold (CONVENTIONS.md section 9, #2555). Owner: check_convergence_criteria in fixed_point_utils.py, read by all six coupling iterators. RETARGETED from the unconditional relative-AND-absolute criterion #2555 retired: with no absolute tolerance the disjunction accepts any relative change.",
       "status": "ok"
     },
@@ -178,7 +178,7 @@
       "status": "ok"
     },
     "terminal_condition_pinned_at_initial_index": {
-      "kill_count": 50,
+      "kill_count": 48,
       "owner": "u is boundary-data at the TERMINAL time and m at the INITIAL one: preserve_terminal_condition re-imposes u(T)=g on the LAST time row after damping/Anderson. Single owner, two callers: IterationState.write_back after every sweep of the routes it owns (#2997), and diverged_value_function's restore. No issue ",
       "status": "ok"
     },

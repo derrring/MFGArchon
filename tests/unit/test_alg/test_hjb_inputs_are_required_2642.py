@@ -38,7 +38,7 @@ T, SIGMA, G = 0.5, 0.4, 0.7
 
 
 def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
-    """HJB-FEM P1 on [0, 1], u = g at both ends, u(T) = 0, H = |p|^2 / 2, sigma = 0.4, T = 0.5: the issue's problem.
+    """HJB-FEM P1 with the Picard step on [0, 1], u = g at both ends, u(T) = 0, H = |p|^2 / 2, sigma = 0.4, T = 0.5: the issue's problem.
     m_initial has mass 1; the HJB reads the density it is passed, not this."""
     mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=n)
     mesh.generate_mesh()
@@ -47,7 +47,8 @@ def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=SIGMA
     )
     conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T)
-    solver = HJBFEMSolver(MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=nt), order=1)
+    problem = MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=nt)
+    solver = HJBFEMSolver(problem, order=1, use_newton=False)
     return solver, solver._disc.dof_coordinates[:, 0]
 
 
@@ -58,7 +59,7 @@ def _heat(x: np.ndarray, g: float = G) -> np.ndarray:
 
 
 def test_the_standalone_picard_call_is_refused_by_name():
-    """The issue's call: U_coupling_prev omitted on the default (Picard) branch."""
+    """The issue's call: U_coupling_prev omitted on the Picard branch."""
     solver, x = _fem(32, 80)
     with pytest.raises(ValueError, match=r"^U_coupling_prev is required on the Picard branch"):
         solver.solve_hjb_system(M_density=np.ones((81, x.size)), U_terminal=np.zeros(x.size))
@@ -96,10 +97,10 @@ def _grid_problem(n: int = 15) -> MFGProblem:
     return MFGProblem(model=model, domain=grid, conditions=conditions, Nt=10)
 
 
-def _meshless(use_newton: bool) -> MeshlessGalerkinHJBSolver:
-    return MeshlessGalerkinHJBSolver(
-        _grid_problem(), collocation_points=np.linspace(0.0, 1.0, 15)[:, None], delta=3.5 / 14, use_newton=use_newton
-    )
+def _meshless(use_newton: bool, order: int = 1) -> MeshlessGalerkinHJBSolver:
+    """At the grid's nodes, in their order or, with ``order=-1``, in the reverse one."""
+    points = np.linspace(0.0, 1.0, 15)[::order, None]
+    return MeshlessGalerkinHJBSolver(_grid_problem(), collocation_points=points, delta=3.5 / 14, use_newton=use_newton)
 
 
 def _gfdm() -> HJBGFDMSolver:
@@ -140,9 +141,13 @@ def test_gfdm_accepts_no_iterate_because_no_path_reads_it():
 
 def test_the_standalone_solve_is_refused_on_picard_and_runs_on_newton():
     """`BaseHJBSolver.solve` passes the terminal condition, tiled, as the iterate: the linearization point on the
-    Picard branch, which nobody chose. The Newton branch does not read it."""
+    Picard branch, which nobody chose. The Newton branch does not read it. Both read the problem's data by index, so a
+    solver that holds its values in another order than the problem's points is refused: it would solve from the wrong
+    terminal cost."""
     with pytest.raises(ValueError, match=r"^MeshlessGalerkinHJBSolver\.solve\(\) runs the Picard branch"):
         _meshless(False).solve()
+    with pytest.raises(ValueError, match=r"^MeshlessGalerkinHJBSolver\.solve\(\) .* dof_points"):
+        _meshless(True, order=-1).solve()
     U = np.asarray(_meshless(True).solve())
     assert U.shape == (11, 15)
     assert np.isfinite(U).all()

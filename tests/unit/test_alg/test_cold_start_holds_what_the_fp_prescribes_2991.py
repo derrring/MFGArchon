@@ -378,11 +378,12 @@ def test_each_regime_asks_its_own_fp_and_the_inflow_reads_the_cold_start():
 
 def _held_by_the_step(fp, shape):
     """The oracle, which does not ask the protocol: the FP's direct call on two unrelated inputs. A (level, node) is held
-    when the two outputs agree there to 1e-12; returns {level: (nodes, values)} for levels 1..NT."""
+    when the two outputs agree there to 1e-12; returns {level: (nodes, values)} for levels 1..NT. The potential is small,
+    so no step goes negative: a node that FP-FEM's correction empties would be 0 in both."""
     outs = []
     for seed, shift in ((1, 0.0), (2, 5.0)):
         m0 = np.random.default_rng(seed).uniform(0.5, 2.0, size=shape) + shift
-        U = np.random.default_rng(seed + 10).normal(size=(NT + 1, *shape)) * 0.1
+        U = np.random.default_rng(seed + 10).normal(size=(NT + 1, *shape)) * 0.01
         outs.append(np.asarray(fp.solve_fp_system(m0, U, show_progress=False), dtype=float).reshape(NT + 1, -1))
     a, b = outs
     held = {}

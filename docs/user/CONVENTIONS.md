@@ -491,6 +491,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 | every `solve_hjb_system` and `solve_fp_system`, before any work | `U_terminal`; `M_initial` |
 | HJB-FDM's Newton step, when it fails | the first non-finite read at the step's start, in this order: $u$, the volatility, the soft wall and the potentials, the densities, the Hamiltonian's value, the sources |
 | HJB-FDM's matrix | a non-finite `dp`, or an entry of the matrix that `jacobian=` returned |
+| the Newton step of HJB-FEM and of the meshless Galerkin solver | a non-finite `dp` at $p = 0$, where its first correction reads it at every node |
 | HJB-FDM with `constraint=` | the obstacle, where a projection reads it. $\mp\infty$ on the side where it does not bind is allowed |
 | FP-FDM's and FP-FVM's time step | the drift, the potential field, the volatility or the source, whichever made the result non-finite |
 | FP-FVM's sub-step count; the CFL number of HJB semi-Lagrangian in $d \geq 2$ | the face velocity; `dp` |
@@ -1003,12 +1004,20 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     `MAX_CLIP_MASS_FABRICATION` = $10^{-8}$ of the mass ($10^{-4}$ on a network), and stop the solve with a `ValueError` where it
     would add more. *Not yet met (#2573):* the semi-Lagrangian FP adds a source after that check, so with a sink it can return
     negative values.
-  - **FP-FEM and the meshless FP keep a step's negative values.** They are reported in a logged warning, one per FP solver, and
-    in `result.metadata["fp_negative_density"]`: per time level, `fraction`, the negative part against the positive, and
-    `minimum`, with their summaries. A list on several FP solvers. A solver called alone holds it as `last_negative_density`.
-  - **A coupling that is undefined at a negative density**, such as `np.log(m)`, makes $U$ non-finite. The coupled solve then
-    ends with `converged=False` and logs where. A read that stays finite there, such as `1/m`, is not caught, and only the
-    warning covers it.
+  - **FP-FEM of order 1 on triangles, tetrahedra or a line replaces a step with a wrong sign** by a flux-corrected one, which
+    keeps the mass balance. A step has a wrong sign where it goes negative, or lets mass in through an exit, a Dirichlet wall of
+    value 0. What the data take stays, below 0 or in at an exit: a sink, a prescribed outflow, a negative load or boundary
+    value, a negative initial density. So does what a Robin wall with $\alpha/\beta < 0$ does at a large time step.
+  - **No other step of FP-FEM is corrected, and none of the meshless FP.** Negative values, with those the data make, and
+    mass that enters through an exit are reported in logged warnings and in `result.metadata["fp_negative_density"]`: per
+    time level, `fraction`, the negative part against the positive, `minimum`, and `entered`, with their summaries.
+    `entered` is the net mass that an exit let in, against the density's mass, added over the exits that let in more than
+    they let out. Exits that an element joins are one. Mass that enters at one part of an exit while more leaves at another
+    is not seen. `entered` is 0 for a step that was corrected and on the meshless FP, where it is not measured. A list on
+    several FP solvers. A solver called alone holds it as `last_negative_density`.
+  - **A coupling that is undefined at the density it is handed**, such as `np.log(m)` at or below 0, makes $U$
+    non-finite. The coupled solve then ends with `converged=False` and logs where. A read that stays finite there, such as
+    `1/m` below 0, is not caught, and only the warning covers it.
 - **The measure has one owner.** A bare `np.sum(m) * dx` is another functional: it gives an end node a full cell and
   over-counts by $\tfrac{dx}{2}(m_0 + m_N)$.
   - `MFGProblem.spatial_measure()` returns the problem's, as `weights` per node with `integrate`, `l1`, `l2` and `linf`:
@@ -1098,7 +1107,8 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
 - **GFDM's measure** is the problem's where its points are the grid's nodes in the grid's order, and otherwise the average over
   its points.
 - **The weak-form Newton path** has its last correction $\delta$ over $\Delta t$ in the residual's place,
-  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. At order 2 above 1-D and with streamline diffusion
+  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. Its first correction, which linearizes $H$ at
+  $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline diffusion
   its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
   the dofs.
 

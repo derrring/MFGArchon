@@ -14,6 +14,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
@@ -42,7 +44,7 @@ class FPFEMSolver(WeakFormFPSolver):
     diffusion stiffness already does (``sum_i K[i,j] = integral(grad(sum_i phi_i) . grad phi_j)
     = 0`` since ``sum_i phi_i = 1``), and the advection block is assembled as ``-C^T`` (see
     :meth:`_build_advection`) so its column sums vanish too. Forward time stepping is inherited
-    from ``WeakFormFPSolver``.
+    from ``WeakFormFPSolver``, with its correction of a P1 step that goes negative or lets mass in at an exit.
 
     Example:
         >>> from mfgarchon.alg.numerical.fem import FPFEMSolver
@@ -52,9 +54,10 @@ class FPFEMSolver(WeakFormFPSolver):
 
     _scheme_family = SchemeFamily.FEM
     _negative_density_note = (
-        "FP-FEM's Galerkin step can go negative at a high cell Peclet number |v|h/(2D), and on rough data or a coarse mesh "
-        "at a lower one; a negative source, load, boundary value or initial density can do it too. What has cleared one: "
-        "a finer mesh, given diffusion; P1 on a simplex mesh; P1 on skfem's MeshTri.init_tensor or MeshTet.init_tensor."
+        "A negative source, load, boundary value or initial density can do it on any element, and so can a Robin wall with "
+        "alpha/beta < 0 at a large time step. Without them, solve_fp_system on a P1 simplex mesh keeps the density at or "
+        "above 0. A step on P2 or Q1, or of adjoint_mode='jacobian_transpose', can go negative at a high cell Peclet "
+        "number |v|h/(2D), and on rough data or a coarse mesh at a lower one."
     )
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,
@@ -116,6 +119,13 @@ class FPFEMSolver(WeakFormFPSolver):
 
         return get_dirichlet_dofs_and_values(self._basis, self._bc, t=t)
 
+    def _exit_of(self, dofs: NDArray) -> NDArray:
+        # The element table and not the mass matrix, whose entry between an end and the middle of a P2 triangle's edge is 0.
+        members = self._basis.element_dofs
+        elements = np.broadcast_to(np.arange(members.shape[1]), members.shape)
+        on = csr_matrix((np.ones(members.size), (members.ravel(), elements.ravel())))[dofs]
+        return connected_components(on @ on.T, directed=False)[1]
+
     def prescribed_density(self, level: int) -> tuple[NDArray, NDArray] | None:
         """The dofs the step condenses at level ``level`` and their values at t_level: `_dirichlet_dofs_and_values`, the
         read the step writes them from (`WeakFormFPSolver.solve_fp_system`, its condensing branch). None when the BC
@@ -126,13 +136,6 @@ class FPFEMSolver(WeakFormFPSolver):
         if dofs.size == 0:
             return None
         return dofs, values
-
-    def _apply_bc_to_system(
-        self, matrix: sparse.csr_matrix, rhs: NDArray, t: float | None = None
-    ) -> tuple[sparse.csr_matrix, NDArray]:
-        from .bc_adapter import apply_bc_to_fem_system
-
-        return apply_bc_to_fem_system(matrix, rhs, self._basis, self._bc, t=t)
 
     def _flux_load(self, t: float | None) -> NDArray | None:
         """The prescribed flux's load at ``t`` (`assemble_flux_load`), or None when no facet is FLUX."""

@@ -3,7 +3,7 @@
 A domain that is not a box, such as a room with a pillar or a disc, is given as a triangular mesh. A problem on a mesh
 is assembled from the same parts as on a grid ([Quickstart](quickstart.md)), and `problem.solve()` with no scheme pairs
 order-1 finite elements for the two equations. This page covers what differs from a grid: building the mesh, declaring
-its boundary conditions, how a field and a result are laid out, and the limit of the default pair.
+its boundary conditions, how a field and a result are laid out, and what the default pair does at a small volatility.
 
 ## What it needs
 
@@ -163,26 +163,34 @@ leaving = 1.0 - room_weights @ exit_result.M[-1]
 assert leaving > 0  # the mass that has left through the exit by time T
 ```
 
-## The limit of the default pair
+## A small volatility
 
-The order-1 pair discretises the drift without upwinding, and nothing in its step keeps the density nonnegative. Where the
-drift dominates the diffusion on the scale of the mesh, the density undershoots below zero (#2888). The library keeps
-the negative values, so that the mass is not changed, and reports them in the log and in
-`result.metadata["fp_negative_density"]`. With a coupling the iteration then usually stops contracting: the solve
-returns with `result.converged` false, or raises. Without one it can converge to a density that is negative in places.
-**Read `result.converged` and `result.M.min()`, both.**
-
-This page's first problem is such a case at `volatility=0.3`. It needs more sweeps than the default budget, and then
-converges to a density that dips below zero:
+The order-1 pair discretises the drift without upwinding. Where the drift dominates the diffusion on the scale of the
+mesh, its density step can come out negative, or let mass in through an exit. Such a step is replaced by a
+flux-corrected one, which keeps the mass balance and does neither, unless a sink or a prescribed outflow does:
 
 ```python
-small = MFGProblem(model=Model(hamiltonian=H, volatility=0.3), domain=mesh, conditions=conditions, Nt=20)
-small_result = small.solve(max_iterations=400)
+small = MFGProblem(model=Model(hamiltonian=H, volatility=0.2), domain=mesh, conditions=conditions, Nt=20)
+small_result = small.solve()
 assert small_result.converged
-assert small_result.M.min() < 0
-assert min(small_result.metadata["fp_negative_density"]["minimum"]) < 0
+assert small_result.M.min() >= 0
 ```
 
-A finer mesh is not a dependable cure (#2888 holds the measurements). Until that issue closes, a problem with small
-volatility belongs on a grid, where the default pair is upwind
-([Multi-Dimensional Problems](multidimensional_mfg_guide.md)).
+- **Read `result.converged`.** A smaller volatility or a stronger coupling takes more sweeps. At a volatility of 0.1 or less
+  on a mesh like this one, a solve can need more than the default 100, or not converge at all.
+- **A corrected step can leave nodes at zero**, where a coupling such as `np.log(m)` is not defined.
+- **The correction is for order 1 on triangles and tetrahedra.** On a mesh of quadrilaterals or hexahedra, which you bring
+  yourself, `problem.solve()` takes the same pair without it, and so does a pair built with `order=2`. **There the density can
+  be wrong while `result.converged` is true:** read the warnings in the log, or `result.metadata["fp_negative_density"]`,
+  which holds the negative values and the net mass that entered through an exit. What a sink or a prescribed outflow does
+  on triangles and tetrahedra is in both too.
+
+## An exit that costs more than the terminal cost
+
+The value function then has a steep layer at the exit. Newton's method, which solves each of its time steps, can fail
+there: the solve takes much longer and returns with `result.converged` false, or raises. Expect it at an exit whose cost
+is above the value around it, so that agents keep away from it, and more often the larger the difference and the smaller
+the volatility. A finer mesh alone does not cure it.
+
+**Compare two meshes.** Where the mesh does not resolve the layer, the solve can converge and let out less mass than
+should leave.

@@ -54,7 +54,7 @@ def _hjb(geometry, nt: int = NT):
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=SIGMA
     )
     conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T)
-    return HJBFEMSolver(MFGProblem(model=model, domain=geometry, conditions=conditions, Nt=nt))
+    return HJBFEMSolver(MFGProblem(model=model, domain=geometry, conditions=conditions, Nt=nt), use_newton=False)
 
 
 def _u(bc: BoundaryConditions) -> np.ndarray:

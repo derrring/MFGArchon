@@ -222,7 +222,7 @@ def test_hjb_fem_holds_a_shared_dirichlet_of_every_readable_value(value):
     """The HJB's u = g on the exit at every level the solve writes, for each value class."""
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
-    solver = HJBFEMSolver(_problem(_mesh(1), _exit(1, value)))
+    solver = HJBFEMSolver(_problem(_mesh(1), _exit(1, value)), use_newton=False)
     x = solver._disc.dof_coordinates[:, 0]
     U = np.asarray(
         solver.solve_hjb_system(
@@ -263,7 +263,7 @@ def _build(route: str, bc: BoundaryConditions, domain=None):
         if domain is None:
             return _fem(_problem(_mesh(1), _exit(1, EXIT_VALUE)), bc)
         return _fem(_problem(domain, no_flux_bc(dimension=bc.dimension)), bc)
-    return HJBFEMSolver(_problem(_mesh(1) if domain is None else domain, bc))
+    return HJBFEMSolver(_problem(_mesh(1) if domain is None else domain, bc), use_newton=False)
 
 
 def _wall_and_exit(route: str, bc: BoundaryConditions) -> tuple[float, float]:
