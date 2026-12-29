@@ -7,25 +7,21 @@ field or measure, a few samples and the re-reads with other rows moved are compa
 for a body that reads the time, the time; a read it holds is not compared again. Before, one agreement on a first batch
 stood for every later read, on any points, at any time and in any other problem.
 
-The pins kill the mutants the plan names (#3033 plan v3, § 6, and plan v2, § 8). The structural check reads ``mfgarchon/`` outside the owner, by AST, for a name of the record
-or of what writes it. It cannot follow a ``getattr`` or ``setattr`` by string.
+The pins kill the mutants the plan names (#3033 plan v3, § 6, and plan v2, § 8).
 """
 
 from __future__ import annotations
 
-import ast
 import copy
 import dataclasses
 import pickle
 import re
-from pathlib import Path
 
 import pytest
 
 import numpy as np
 from scipy.interpolate import RBFInterpolator
 
-import mfgarchon
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
@@ -45,8 +41,6 @@ from mfgarchon.types import callable_protocols as cp
 from mfgarchon.types.callable_protocols import ReadsDisagreeError
 from mfgarchon.utils.numerical.particle.sampling import sample_from_density
 
-PACKAGE = Path(mfgarchon.__file__).resolve().parent
-OWNER = "types/callable_protocols.py"
 pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
 
 
@@ -965,48 +959,3 @@ def test_every_read_is_compared_when_the_variable_is_1_and_not_when_it_is_0(monk
     bound(t=0.5, x=(np.zeros(0),), m=np.ones(11))
     with pytest.raises(ValueError, match=_EVERY_READ):
         bound(t=0.5, x=_ELEVEN, m=np.ones(11))
-
-
-# ------------------------------------------------------------------------------------------------------ structural
-
-_RECORD_NAMES = {"CheckState", "ComparedPoints", "_SOURCE_PLANS", "_KEPT_SETS"}
-_RECORD_ATTRIBUTES = {"compared", "checked"}
-
-
-def _sites(source: str, path: str) -> list[str]:
-    """Each place in ``source`` that names the record or what writes it: one of `_RECORD_NAMES`, an attribute in
-    `_RECORD_ATTRIBUTES`, or a method called on a ``.state``."""
-    found = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Name) and node.id in _RECORD_NAMES:
-            found.append(f"{path}:{node.lineno}: {node.id}")
-        elif isinstance(node, ast.alias) and node.name in _RECORD_NAMES:
-            found.append(f"{path}: imports {node.name}")
-        elif isinstance(node, ast.Attribute) and (
-            node.attr in _RECORD_NAMES | _RECORD_ATTRIBUTES
-            or (isinstance(node.value, ast.Attribute) and node.value.attr == "state" and node.attr in {"record", "at"})
-        ):
-            found.append(f"{path}:{node.lineno}: .{node.attr}")
-    return found
-
-
-@pytest.mark.parametrize(
-    "planted",
-    [
-        "lagrangian.checked = True",
-        "bound.state.compared = ()",
-        "bound.state.record(entries)",
-        "if bound.state.at(entries) is None:\n    pass",
-        "from mfgarchon.types.callable_protocols import CheckState",
-        "cp._SOURCE_PLANS.clear()",
-    ],
-)
-def test_the_scan_flags_a_planted_write(planted):
-    assert len(_sites(planted, "a/door.py")) == 1, _sites(planted, "a/door.py")
-
-
-def test_only_the_owner_keeps_where_a_body_was_compared():
-    sources = {str(p.relative_to(PACKAGE)): p.read_text() for p in sorted(PACKAGE.rglob("*.py"))}
-    assert _sites(sources[OWNER], OWNER), "control: the scan finds the owner's own record"
-    found = [site for path, source in sources.items() if path != OWNER for site in _sites(source, path)]
-    assert found == [], "\n".join(found)

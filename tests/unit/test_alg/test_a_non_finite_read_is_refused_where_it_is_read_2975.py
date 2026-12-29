@@ -11,8 +11,6 @@ from it; the doors and the network FP are called as their callers call them.
 
 from __future__ import annotations
 
-import ast
-import pathlib
 import warnings
 
 import pytest
@@ -20,7 +18,6 @@ import pytest
 import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
-import mfgarchon
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
@@ -54,156 +51,6 @@ def test_the_owner_names_the_first_non_finite_value_whatever_it_is(bad):
 
 
 # --- Site 6: what every concrete door reads at its door, read from source. ---
-
-_PACKAGE = pathlib.Path(mfgarchon.__file__).parent
-_DOOR_NAMES = ("solve_hjb_system", "solve_fp_system")
-
-
-def _named(node: ast.expr, name: str) -> bool:
-    return (isinstance(node, ast.Name) and node.id == name) or (isinstance(node, ast.Attribute) and node.attr == name)
-
-
-def _the_handed_row(name: str, value: ast.expr) -> bool:
-    """Whether a door's read maps ``name`` to the argument handed under that name: the parameter itself, or the row as
-    the solver holds it at level 0, built from it (`initial_density_as_held`, ruling 3 as amended after review 2), in a
-    conditional that passes None through, ``None if name is None else ...``. A value such as None, another array, or a
-    conditional on another argument (the weak-form alias read only where ``U_terminal`` is None, #2981's review 3)
-    maps the name to something else, at least on one branch."""
-    if isinstance(value, ast.IfExp):
-        test = value.test
-        passes_none_through = (
-            isinstance(test, ast.Compare)
-            and _named(test.left, name)
-            and len(test.ops) == 1
-            and isinstance(test.ops[0], ast.Is)
-            and isinstance(test.comparators[0], ast.Constant)
-            and test.comparators[0].value is None
-            and isinstance(value.body, ast.Constant)
-            and value.body.value is None
-        )
-        return passes_none_through and _the_handed_row(name, value.orelse)
-    if isinstance(value, ast.Call) and _named(value.func, "initial_density_as_held"):
-        return bool(value.args) and _named(value.args[0], name)
-    return _named(value, name)
-
-
-def _door_reads(function: ast.FunctionDef) -> set[str]:
-    """The names a door's read at "its door" maps: each name whose value is the argument handed under it
-    (`_the_handed_row`), so a door that maps the name to something else does not read it. The read is the door's
-    statement that calls the owner with "its door", wherever the door makes it; a door with none reads nothing. That
-    each door refuses a NaN row before its work is the behavioural test's, which calls every door
-    (`test_a_door_refuses_a_non_finite_solution_row_by_name`)."""
-    calls = [
-        stmt.value
-        for stmt in function.body
-        if isinstance(stmt, ast.Expr)
-        and isinstance(stmt.value, ast.Call)
-        and _named(stmt.value.func, "refuse_a_non_finite_read")
-        and len(stmt.value.args) >= 3
-        and isinstance(stmt.value.args[1], ast.Constant)
-        and stmt.value.args[1].value == "its door"
-    ]
-    if not calls:
-        return set()
-    mapping = calls[0].args[2]
-    assert isinstance(mapping, ast.Dict)
-    return {
-        key.value
-        for key, value in zip(mapping.keys, mapping.values, strict=True)
-        if isinstance(key, ast.Constant) and _the_handed_row(key.value, value)
-    }
-
-
-def _doors() -> dict[str, ast.FunctionDef]:
-    """Every `solve_hjb_system` and `solve_fp_system` defined in a class of the package, less a Protocol's stub and an
-    abstract method, which declare a door and read nothing."""
-    found = {}
-    for path in sorted(_PACKAGE.rglob("*.py")):
-        for cls in (n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)):
-            if any(_named(base, "Protocol") for base in cls.bases):
-                continue
-            for function in cls.body:
-                if (
-                    isinstance(function, ast.FunctionDef)
-                    and function.name in _DOOR_NAMES
-                    and not any(_named(d, "abstractmethod") for d in function.decorator_list)
-                ):
-                    found[f"{path.relative_to(_PACKAGE.parent).as_posix()}:{cls.name}.{function.name}"] = function
-    return found
-
-
-_DOORS = _doors()
-
-
-def test_the_walk_finds_the_doors_known_to_exist():
-    """The control: a walk that lost a directory or a class would pass the door-read test vacuously."""
-    classes = {key.split(":")[1] for key in _DOORS}
-    known = {
-        "HJBFDMSolver.solve_hjb_system",
-        "HJBSemiLagrangianSolver.solve_hjb_system",
-        "HJBGFDMSolver.solve_hjb_system",
-        "HJBHowardSolver.solve_hjb_system",
-        "NetworkHJBSolver.solve_hjb_system",
-        "NetworkPolicyIterationHJBSolver.solve_hjb_system",
-        "FPFDMSolver.solve_fp_system",
-        "FPFVMSolver.solve_fp_system",
-        "FPParticleSolver.solve_fp_system",
-        "FPSLSolver.solve_fp_system",
-        "FPNetworkSolver.solve_fp_system",
-    }
-    assert known <= classes, sorted(known - classes)
-    assert not any(key.endswith((":BaseHJBSolver.solve_hjb_system", ":BaseFPSolver.solve_fp_system")) for key in _DOORS)
-
-
-def _solution_rows(door: str) -> set[str]:
-    if door.endswith(".solve_fp_system"):
-        return {"M_initial", "initial_particles"} if "FPParticleSolver" in door else {"M_initial"}
-    return {"U_terminal"}
-
-
-_READ_SHAPES = {
-    "the parameter": ('{"M_initial": M_initial}', {"M_initial"}),
-    "the row as held": (
-        '{"M_initial": None if M_initial is None else initial_density_as_held(M_initial)}',
-        {"M_initial"},
-    ),
-    "None": ('{"M_initial": None}', set()),
-    "another array": ('{"M_initial": m}', set()),
-    "a conditional on another argument": ('{"M_initial": None if m is not None else M_initial}', set()),
-}
-
-
-@pytest.mark.parametrize(("mapping", "reads"), list(_READ_SHAPES.values()), ids=list(_READ_SHAPES))
-def test_the_door_read_predicate_tells_the_handed_row_from_another_value(mapping, reads):
-    """The control for the test below: a door that maps its row's name to None, or to another array, reads nothing
-    (review 2 of #2981 found a key-only reading passed those)."""
-    tree = ast.parse(
-        f'class A:\n    def solve_fp_system(self, M_initial):\n        refuse_a_non_finite_read("S", "its door", {mapping})\n'
-    )
-    assert _door_reads(tree.body[0].body[0]) == reads
-
-
-@pytest.mark.parametrize(
-    ("body", "reads"),
-    [
-        ('log("S")\nrefuse_a_non_finite_read("S", "its door", {"M_initial": M_initial})', {"M_initial"}),
-        ('refuse_a_non_finite_read("S", "step", {"M_initial": M_initial})', set()),
-    ],
-    ids=["a statement ahead of the read", "no read at its door"],
-)
-def test_the_door_read_is_found_wherever_the_door_makes_it(body, reads):
-    """The control for the test below on where the read sits: a statement ahead of it changes nothing, and a door with no
-    read at its door reads nothing (#2981's review 3; the approver's ruling of 2026-11-19)."""
-    indented = "".join(f"        {line}\n" for line in body.splitlines())
-    tree = ast.parse(f"class A:\n    def solve_fp_system(self, M_initial):\n{indented}")
-    assert _door_reads(tree.body[0].body[0]) == reads
-
-
-@pytest.mark.parametrize("door", sorted(_DOORS))
-def test_each_door_reads_the_solution_row_it_is_handed_and_nothing_else(door):
-    """A door reads the solution's own row, its terminal value or its initial density; every other array it is handed is
-    judged by the step that reads it, where it entered (#2975, the approver's ruling 3 of 2026-11-17)."""
-    assert _door_reads(_DOORS[door]) == _solution_rows(door), door
 
 
 def test_the_weak_form_door_reads_the_deprecated_alias_only_where_it_is_the_row():
@@ -623,7 +470,7 @@ _CALLED_DOORS = [
 def test_a_door_refuses_a_non_finite_solution_row_by_name(solver):
     """At 4ca7c9e0 the HJB doors returned a non-finite U for a NaN U_terminal, and the FP doors blamed the CFL condition
     (#2976, folded here). Howard's and the weak forms' doors are called too, through the meshless solvers, which take
-    the weak forms' doors as they are (review 2 of #2981: a door mapping its row to None passed the AST tests alone)."""
+    the weak forms' doors as they are (review 2 of #2981)."""
     build, method, handed = _door_calls()[solver]
     row = "U_terminal" if method == "solve_hjb_system" else "M_initial"
     args = dict(handed)

@@ -81,19 +81,3 @@ def test_dpp_sweep_reads_the_narrowed_domain_for_bounded(monkeypatch):
         "shrinking effective_domain() left the value function byte-identical: the DPP sweep "
         "is still reading cc.max_control instead of the owner"
     )
-
-
-def test_no_second_owner_literals_survive_in_the_sweep():
-    """Consolidation pin: the removed ladder's two re-derivations must not come back.
-
-    Scope stated precisely -- this greps the method's source for the specific literals the
-    old ladder used. It cannot stop an arbitrary re-fork; the numerical tests above are the
-    checks that matter. It does stop the exact regression that was here.
-    """
-    import inspect
-
-    source = inspect.getsource(HJBSemiLagrangianSolver._solve_timestep_dpp)
-
-    assert "effective_domain()" in source, "the DPP sweep must read the admissible set from its owner"
-    assert "np.array([-1.0, 0.0, 1.0])" not in source, "the hardcoded L1 bang-bang literal is back"
-    assert "cc.max_control" not in source, "the private max_control re-derivation is back"

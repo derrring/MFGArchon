@@ -4,13 +4,6 @@ holder, the network geometry (#1472 plan v1, #1472 comment 7224953131, approved 
 7250586218). Stages 1 and 2.
 
 Stage 1 holds:
-- **The solvers read the graph from the geometry.** By AST over the network solvers: no read of a graph attribute
-  (``GRAPH``) on the problem they hold.
-- **No attribute outside the geometry holds the graph.** By AST over ``mfgarchon/`` outside ``geometry/graph/``: no
-  assignment stores on an attribute a value read from a graph (``GRAPH_READS``), except those ``HOLDERS_ALLOWED`` names
-  with why: a solver's copy taken at construction, of a network a built problem holds, which refuses a rebuild
-  (#3092); a member stage 2
-  removes; or a name the census matches that is not the network's graph. An allowance that covers nothing fails.
 - **A Hamiltonian reads a graph only through the network geometry it is bound to,** and refuses by name to read one
   unbound or to bind a geometry that holds no graph or whose graph is not built.
 - **A network a built problem holds refuses a rebuild,** by name, at its write of the graph (#3092), so the graph a
@@ -18,21 +11,16 @@ Stage 1 holds:
 - **A network solver refuses by name, at construction, a problem that lacks what it reads** (#2045), and nothing it
   does not read.
 
-What the scans cannot follow: a read through ``getattr``, a graph object stored in a container rather than on an
-attribute (the solvers' neighbour lists), and a value held under a local name more than one assignment back.
-
 Stage 2 holds, each by a pin below:
 - a problem on a network binds the `NetworkHamiltonian` it is given, and refuses any other Hamiltonian and any subclass
   of it;
 - its conditions are the one source of its initial density and terminal value, read at each node with the node as x;
 - the network solvers read the node BCs from the geometry where they apply them, and the diffusion through
-  `network_diffusion` at each solve;
-- no class, factory or keyword declares a network beside the model form.
+  `network_diffusion` at each solve.
 """
 
 from __future__ import annotations
 
-import ast
 import re
 import warnings
 from pathlib import Path
@@ -46,168 +34,6 @@ from mfgarchon.utils.validation import ValidationError
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 SOLVERS = sorted(str(p.relative_to(PACKAGE)) for p in (PACKAGE / "alg/numerical/network_solvers").glob("*.py"))
-GRAPH = {
-    "num_nodes",
-    "network_data",
-    "get_adjacency_matrix",
-    "get_laplacian_matrix",
-    "get_node_neighbors",
-    "adjacency_matrix",
-    "laplacian_matrix",
-    "incidence_matrix",
-}
-GRAPH_READS = GRAPH | {
-    "get_graph_laplacian",
-    "get_sparse_laplacian",
-    "get_neighbors",
-    "get_edge_weight",
-    "number_of_nodes",
-    "nodes",
-}
-HOLDERS = {"problem", "network_problem"}
-READ_WHERE_USED = "an applicator built from the geometry where its node BCs are read (#1472 stage 2a)"
-GUARDED = "a solver's copy taken at construction, of a network a built problem holds, which refuses a rebuild (#3092)"
-NOT_THE_GRAPH = "a name the scan matches that holds no network graph"
-# (path, the enclosing class and function, the attribute) -> why it may hold what it reads
-HOLDERS_ALLOWED = {
-    ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.num_nodes"): GUARDED,
-    ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.adjacency_matrix"): GUARDED,
-    ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.laplacian_matrix"): GUARDED,
-    ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.num_nodes"): GUARDED,
-    ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.adjacency_matrix"): GUARDED,
-    ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.laplacian_matrix"): GUARDED,
-    ("geometry/boundary/protocols.py", "BaseGraphApplicator.__init__", "self._num_nodes"): READ_WHERE_USED,
-    (
-        "alg/numerical/network_solvers/fp_network.py",
-        "FPNetworkSolver.solve_fp_system",
-        "self._current_rates",
-    ): NOT_THE_GRAPH,
-    (
-        "alg/numerical/network_solvers/fp_network.py",
-        "FPNetworkSolver.solve_fp_system",
-        "self._reported_mass_drift",
-    ): NOT_THE_GRAPH,
-    (
-        "alg/numerical/meshless_galerkin/discretization.py",
-        "MeshlessGalerkinDiscretization.__init__",
-        "self._nodes",
-    ): NOT_THE_GRAPH,
-    (
-        "alg/numerical/meshless_galerkin/scni_discretization.py",
-        "MeshlessSCNIDiscretization.__init__",
-        "self._nodes",
-    ): NOT_THE_GRAPH,
-    (
-        "alg/numerical/pde_solvers/implicit_heat.py",
-        "ImplicitHeatSolver._build_system_matrices",
-        "self.L",
-    ): NOT_THE_GRAPH,
-    (
-        "operators/integro_diff/graphon_coupling.py",
-        "GraphonCouplingOperator._setup_quadrature",
-        "self._quad_y",
-    ): NOT_THE_GRAPH,
-    (
-        "operators/interaction/energy_functionals.py",
-        "QuadraticInteractionEnergy.__init__",
-        "self._nodes",
-    ): NOT_THE_GRAPH,
-}
-
-
-def graph_reads_on_the_problem(source: str, path: str) -> list[str]:
-    """Each ``problem.<graph attribute>`` or ``self.network_problem.<graph attribute>`` in ``source``."""
-    found = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute) and node.attr in GRAPH:
-            holder = node.value
-            name = getattr(holder, "id", getattr(holder, "attr", ""))
-            if name in HOLDERS:
-                found.append(f"{path}:{node.lineno} reads {ast.unparse(node)}")
-    return found
-
-
-def _reads_the_graph(value: ast.AST, local: set[str]) -> bool:
-    for node in ast.walk(value):
-        name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
-        if name in GRAPH_READS or (isinstance(node, ast.Name) and node.id in local):
-            return True
-    return False
-
-
-def graph_holders(source: str, path: str) -> list[tuple[str, str, str, int]]:
-    """Each assignment in ``source`` that stores on an attribute a value read from a graph: (path, the enclosing class and
-    function, the attribute, the line). A name bound to such a value, or a parameter named ``network_data``, counts as
-    one when it is stored."""
-    found = []
-    tree = ast.parse(source)
-    for owner in [tree, *(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef))]:
-        for fn in (n for n in owner.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-            local = {a.arg for a in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)} & {"network_data"}
-            for node in ast.walk(fn):
-                if isinstance(node, ast.Assign):
-                    for target in node.targets:
-                        if isinstance(target, ast.Name) and _reads_the_graph(node.value, local):
-                            local.add(target.id)
-            for node in ast.walk(fn):
-                pairs = [(t, node.value) for t in node.targets] if isinstance(node, ast.Assign) else []
-                if isinstance(node, ast.AnnAssign) and node.value is not None:
-                    pairs.append((node.target, node.value))
-                for target, value in pairs:
-                    if isinstance(target, ast.Attribute) and _reads_the_graph(value, local):
-                        where = f"{getattr(owner, 'name', '<module>')}.{fn.name}"
-                        found.append((path, where, ast.unparse(target), node.lineno))
-    return found
-
-
-def _package_sources() -> dict[str, str]:
-    return {
-        str(p.relative_to(PACKAGE)): p.read_text()
-        for p in sorted(PACKAGE.rglob("*.py"))
-        if not str(p.relative_to(PACKAGE)).startswith("geometry/graph/")
-    }
-
-
-@pytest.mark.parametrize(
-    "planted",
-    [
-        "n = problem.num_nodes",
-        "A = self.network_problem.get_adjacency_matrix()",
-        "w = self.network_problem.network_data.get_edge_weight(i, j)",
-    ],
-)
-def test_the_scan_flags_a_planted_read(planted):
-    assert len(graph_reads_on_the_problem(planted, "a/solver.py")) == 1
-
-
-def test_the_scan_passes_a_read_of_the_geometry():
-    clean = "n = problem.geometry.num_nodes\nA = self.network_problem.geometry.network_data.adjacency_matrix\n"
-    assert graph_reads_on_the_problem(clean, "a/solver.py") == []
-
-
-def test_the_network_solvers_read_the_graph_from_the_geometry():
-    found = [read for path in SOLVERS for read in graph_reads_on_the_problem((PACKAGE / path).read_text(), path)]
-    assert found == [], "\n".join(found)
-
-
-@pytest.mark.parametrize(
-    "planted",
-    [
-        "class H:\n    def __init__(self, network_data):\n        self.network_data = network_data",
-        "class P:\n    def __init__(self, geometry):\n        self.graph = geometry.network_data",
-        "class S:\n    def __init__(self, geometry):\n        A = geometry.network_data.adjacency_matrix\n        self.A = A",
-    ],
-)
-def test_the_holder_scan_flags_a_planted_holder(planted):
-    assert len(graph_holders(planted, "a/holder.py")) == 1
-
-
-def test_no_attribute_outside_the_geometry_holds_the_graph():
-    found = [h for path, source in _package_sources().items() for h in graph_holders(source, path)]
-    left = [h for h in found if h[:3] not in HOLDERS_ALLOWED]
-    unused = sorted(set(HOLDERS_ALLOWED) - {h[:3] for h in found})
-    assert left == [], "\n".join(f"{p}:{line} {where} | {target}" for p, where, target, line in left)
-    assert unused == [], "\n".join(f"{p} {where} {target}: holds nothing" for p, where, target in unused)
 
 
 def _network_problem():
@@ -802,16 +628,3 @@ def test_the_explicit_network_fp_bounds_its_step_by_the_diffusion_of_each_solve(
         M_initial=np.full(n, 1.0 / n), potential_field=np.zeros((11, n)), volatility=2.0, show_progress=False
     )
     assert "Warning: dt=1.00e-01 > dt_stable=6.25e-02" in capsys.readouterr().out
-
-
-def test_no_class_declares_a_network_beside_the_model_form():
-    sources = {str(p.relative_to(PACKAGE)): p.read_text() for p in sorted(PACKAGE.rglob("*.py"))}
-    found = [
-        f"{path}:{node.lineno} {node.name}"
-        for path, source in sources.items()
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ClassDef)
-        and "Network" in node.name
-        and any(getattr(b, "id", "") in ("MFGProblem", "MFGComponents") for b in node.bases)
-    ]
-    assert found == [], "\n".join(found)

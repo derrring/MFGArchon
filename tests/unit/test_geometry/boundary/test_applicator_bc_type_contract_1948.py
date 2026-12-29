@@ -322,8 +322,7 @@ def test_each_cell_either_applies_or_refuses(name, cls, call, field, bc_type):
 #: The cross-alphabet question is real and is not this table's: `BCType` and `GraphBCType` share the
 #: `.value` strings {"dirichlet", "neumann"} while being different members, so a `BCType` handed to
 #: `NodeBC` matched no branch and returned the field untouched. #2292 refuses it where it is handed
-#: over (the acceptance gate below), and row N1's guard, `test_graph_bc_alphabet_has_one_owner_2512.py`,
-#: holds each reader to one alphabet.
+#: over (the acceptance gate below, row N1 of `scripts/oracle_pins.txt`).
 def _graph_field_types() -> tuple[str, ...]:
     """The second axis, read from `apply`'s own `Literal` rather than listed here.
 

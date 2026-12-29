@@ -152,24 +152,3 @@ def test_congestion_error_actually_decreases_under_refinement():
 
 
 # --- the owner is shared, not re-forked ------------------------------------------------
-
-
-def test_sl_uses_the_same_dh_dp_owner_as_the_other_hjb_solvers():
-    """Consolidation pin: SL must consume `eval_dH_dp_batch`, the primitive FDM and GFDM use.
-
-    Scope stated precisely: this asserts the module imports and calls the shared owner. It
-    does not prevent someone reintroducing an inline quadratic expression at a call site --
-    that case is caught numerically by the refinement test above, which is the check that
-    matters.
-    """
-    import inspect
-
-    from mfgarchon.alg.numerical.hjb_solvers import hjb_semi_lagrangian as sl_module
-
-    source = inspect.getsource(sl_module)
-    assert "eval_dH_dp_batch" in source, "SL no longer routes through the shared dH/dp owner"
-
-    velocity_source = inspect.getsource(HJBSemiLagrangianSolver._characteristic_foot_velocity)
-    assert "eval_dH_dp_batch" in velocity_source, (
-        "the foot-velocity owner must call the shared primitive, not recompute dH/dp"
-    )

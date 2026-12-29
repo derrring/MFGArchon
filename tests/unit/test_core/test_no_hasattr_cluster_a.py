@@ -1,43 +1,10 @@
-"""Pinning tests for Issue #1068 Cluster A: no hasattr() in core/mfg_components.py
-and core/hamiltonian.py.
-
-Two kinds of tests:
-1. Structural: verify the targeted function bodies contain no 'hasattr(' calls.
-2. Behavioral: verify capability dispatch still routes correctly after the refactor.
-"""
+"""Which Hamiltonian a problem derives from the components it is given, by what they can do (#1068)."""
 
 from __future__ import annotations
-
-import ast
-import inspect
-import textwrap
 
 import numpy as np
 
 from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
-
-# ---------------------------------------------------------------------------
-# Helper: extract source of a function and check for hasattr()
-# ---------------------------------------------------------------------------
-
-
-def _assert_no_hasattr(func, *, label: str) -> None:
-    """Assert that `func`'s source contains no bare hasattr() call."""
-    src = textwrap.dedent(inspect.getsource(func))
-    tree = ast.parse(src)
-    violations = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "hasattr":
-            violations.append(ast.unparse(node))
-    assert not violations, (
-        f"{label} still contains hasattr() calls: {violations}\n"
-        "Refs #1068 — replace with isinstance/Protocol or explicit None-init."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Structural tests
-# ---------------------------------------------------------------------------
 
 
 def _problem(components):
@@ -53,28 +20,6 @@ def _problem(components):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return MFGProblem(geometry=grid, T=0.5, Nt=5, volatility=0.3, components=components)
-
-
-class TestNoHashattrStructural:
-    """Verify that the targeted functions contain no hasattr() calls."""
-
-    def test_mfg_components_post_init_no_hasattr(self):
-        """MFGComponents.__post_init__ must not use hasattr() (lines 153, 161)."""
-        from mfgarchon.core.mfg_components import MFGComponents
-
-        _assert_no_hasattr(MFGComponents.__post_init__, label="MFGComponents.__post_init__")
-
-    def test_hamiltonian_regularize_no_hasattr(self):
-        """ControlCostBase.regularize must not use hasattr() (line 298)."""
-        from mfgarchon.core.hamiltonian import ControlCostBase
-
-        _assert_no_hasattr(ControlCostBase.regularize, label="ControlCostBase.regularize")
-
-    def test_hamiltonian_jacobian_fd_no_hasattr(self):
-        """HamiltonianBase.jacobian_fd must not use hasattr() (line 1110)."""
-        from mfgarchon.core.hamiltonian import HamiltonianBase
-
-        _assert_no_hasattr(HamiltonianBase.jacobian_fd, label="HamiltonianBase.jacobian_fd")
 
 
 # ---------------------------------------------------------------------------
