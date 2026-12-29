@@ -2,7 +2,7 @@
 JAX utility functions for MFGarchon accelerated solvers.
 
 This module provides common utilities for JAX-based implementations,
-including numerical operations, device management, and optimization helpers.
+including numerical operations and the transfer of an array back to numpy.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import DEFAULT_DEVICE, HAS_GPU, HAS_JAX
+from . import HAS_JAX
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,7 +23,7 @@ else:
 if HAS_JAX:
     import jax
     import jax.numpy as jnp
-    from jax import device_put, grad, jacfwd, jacrev, jit, vmap
+    from jax import grad, jacfwd, jacrev, jit
     from jax.lax import cond, scan
 
     # Through the single owner
@@ -31,21 +31,10 @@ if HAS_JAX:
 
     require_x64("jax_utils (Newton's method needs float64 for tight tolerances)")
 
-    # Optax is optional for optimization schedules
-    try:
-        import optax
-
-        HAS_OPTAX = True
-    except ImportError:
-        optax = None
-        HAS_OPTAX = False
 else:
     # Dummy implementations for graceful fallback
     jax = None
     jnp = np  # type: ignore[misc]
-
-    def device_put(x: Any, device: Any = None) -> Any:
-        return x
 
     def grad(f: Any) -> Any:  # type: ignore[misc]
         return lambda x: x
@@ -59,33 +48,17 @@ else:
     def jit(f: Any) -> Any:  # type: ignore[misc]
         return f  # Identity decorator when JAX not available
 
-    def vmap(f: Any) -> Any:  # type: ignore[misc]
-        return f
-
     def cond(pred: Any, true_fn: Any, false_fn: Any, operand: Any) -> Any:  # type: ignore[misc]
         return true_fn(operand) if pred else false_fn(operand)
 
     def scan(f: Any, init: Any, xs: Any) -> Any:  # type: ignore[misc]
         return (init, xs)
 
-    optax = None
-    HAS_OPTAX = False
-
 
 def ensure_jax_available():
     """Ensure JAX is available, raise error if not."""
     if not HAS_JAX:
         raise ImportError("JAX is required for accelerated solvers. Install with: pip install jax jaxlib")
-
-
-def to_device(array: np.ndarray | Any, device: Any | None = None) -> Any:
-    """Move array to specified device."""
-    ensure_jax_available()
-
-    if device is None:
-        device = DEFAULT_DEVICE
-
-    return device_put(array, device)
 
 
 def from_device(array: Any) -> np.ndarray:
@@ -164,197 +137,6 @@ def compute_jacobian(
 
     # Convert back to numpy
     return np.asarray(J)
-
-
-def compute_jacobian_jit(
-    F: Callable,
-    x: np.ndarray,
-    original_shape: tuple | None = None,
-    mode: str = "reverse",
-    jit_cache: dict | None = None,
-) -> np.ndarray:
-    """
-    Compute Jacobian with JIT compilation caching.
-
-    For repeated calls with the same F, this caches the JIT-compiled
-    Jacobian function for better performance.
-
-    Args:
-        F: Function F: R^n -> R^m
-        x: Point at which to compute Jacobian
-        original_shape: Original shape of x
-        mode: 'forward' or 'reverse'
-        jit_cache: Optional dict to store JIT-compiled functions
-
-    Returns:
-        Jacobian matrix as numpy array
-    """
-    ensure_jax_available()
-
-    if original_shape is None:
-        original_shape = x.shape
-
-    x_flat = x.flatten()
-
-    # Create cache key from function id and shape
-    cache_key = (id(F), original_shape, mode)
-
-    # Check if we have a cached JIT-compiled Jacobian
-    if jit_cache is not None and cache_key in jit_cache:
-        jac_fn_jit = jit_cache[cache_key]
-    else:
-        # Create wrapper function for flat arrays
-        def F_flat(x_in: JAXArray) -> JAXArray:
-            x_reshaped = x_in.reshape(original_shape)
-            result = F(np.asarray(x_reshaped))
-            return jnp.asarray(result).flatten()
-
-        # Select AD mode
-        if mode == "forward":
-            jac_fn = jacfwd(F_flat)
-        else:
-            jac_fn = jacrev(F_flat)
-
-        # JIT compile
-        jac_fn_jit = jit(jac_fn)
-
-        # Cache if provided
-        if jit_cache is not None:
-            jit_cache[cache_key] = jac_fn_jit
-
-    # Compute Jacobian
-    x_jax = jnp.asarray(x_flat)
-    J = jac_fn_jit(x_jax)
-
-    return np.asarray(J)
-
-
-@jit
-def finite_difference_1d(u: JAXArray, dx: float, order: int = 2) -> JAXArray:
-    """
-    Compute first derivative using finite differences.
-
-    Args:
-        u: 1D array to differentiate
-        dx: Grid spacing
-        order: Order of accuracy (2, 4, or 6)
-
-    Returns:
-        First derivative array
-    """
-    if order == 2:
-        # Second-order central difference
-        u_padded = jnp.pad(u, 1, mode="edge")
-        return (u_padded[2:] - u_padded[:-2]) / (2 * dx)
-
-    elif order == 4:
-        # Fourth-order central difference
-        u_padded = jnp.pad(u, 2, mode="edge")
-        return (-u_padded[4:] + 8 * u_padded[3:-1] - 8 * u_padded[1:-3] + u_padded[:-4]) / (12 * dx)
-
-    elif order == 6:
-        # Sixth-order central difference
-        u_padded = jnp.pad(u, 3, mode="edge")
-        return (
-            u_padded[6:]
-            - 9 * u_padded[5:-1]
-            + 45 * u_padded[4:-2]
-            - 45 * u_padded[2:-4]
-            + 9 * u_padded[1:-5]
-            - u_padded[:-6]
-        ) / (60 * dx)
-
-    else:
-        raise ValueError(f"Unsupported order: {order}")
-
-
-@jit
-def finite_difference_2d(u: JAXArray, dx: float, order: int = 2) -> JAXArray:
-    """
-    Compute second derivative using finite differences.
-
-    Args:
-        u: 1D array to differentiate
-        dx: Grid spacing
-        order: Order of accuracy (2, 4, or 6)
-
-    Returns:
-        Second derivative array
-    """
-    if order == 2:
-        # Second-order central difference for second derivative
-        u_padded = jnp.pad(u, 1, mode="edge")
-        return (u_padded[2:] - 2 * u_padded[1:-1] + u_padded[:-2]) / (dx**2)
-
-    elif order == 4:
-        # Fourth-order central difference for second derivative
-        u_padded = jnp.pad(u, 2, mode="edge")
-        return (-u_padded[4:] + 16 * u_padded[3:-1] - 30 * u_padded[2:-2] + 16 * u_padded[1:-3] - u_padded[:-4]) / (
-            12 * dx**2
-        )
-
-    elif order == 6:
-        # Sixth-order central difference for second derivative
-        u_padded = jnp.pad(u, 3, mode="edge")
-        return (
-            2 * u_padded[6:]
-            - 27 * u_padded[5:-1]
-            + 270 * u_padded[4:-2]
-            - 490 * u_padded[3:-3]
-            + 270 * u_padded[2:-4]
-            - 27 * u_padded[1:-5]
-            + 2 * u_padded[:-6]
-        ) / (180 * dx**2)
-
-    else:
-        raise ValueError(f"Unsupported order: {order}")
-
-
-def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: float = 0.0) -> JAXArray:
-    """
-    Apply boundary conditions to array.
-
-    Args:
-        u: Array to apply boundary conditions to
-        bc_type: Type of boundary condition ('neumann' or 'dirichlet'); any other is refused. A periodic axis is the
-            geometry's, and a wrap needs the array's layout, which this function is not given.
-        bc_value: Boundary condition value
-
-    Returns:
-        Array with boundary conditions applied
-    """
-    if bc_type not in ("dirichlet", "neumann"):
-        raise ValueError(f"apply_boundary_conditions: bc_type must be 'dirichlet' or 'neumann', got {bc_type!r}.")
-    # Handle both JAX and numpy arrays
-    if HAS_JAX and hasattr(u, "at"):
-        # JAX array - use immutable updates with type-safe access
-        try:
-            if bc_type == "dirichlet":
-                u = u.at[0].set(bc_value)
-                u = u.at[-1].set(bc_value)
-            elif bc_type == "neumann":
-                u = u.at[0].set(u[1])
-                u = u.at[-1].set(u[-2])
-        except AttributeError:
-            # Fallback to numpy path if .at access fails
-            u = u.copy()
-            if bc_type == "dirichlet":
-                u[0] = bc_value
-                u[-1] = bc_value
-            elif bc_type == "neumann":
-                u[0] = u[1]
-                u[-1] = u[-2]
-    else:
-        # Numpy array - use mutable updates
-        u = u.copy()  # Make a copy to avoid modifying input
-        if bc_type == "dirichlet":
-            u[0] = bc_value
-            u[-1] = bc_value
-        elif bc_type == "neumann":
-            u[0] = u[1]
-            u[-1] = u[-2]
-
-    return u
 
 
 def tridiagonal_solve(a: JAXArray, b: JAXArray, c: JAXArray, d: JAXArray) -> JAXArray:
@@ -475,44 +257,6 @@ def compute_optimal_control(u_x: JAXArray) -> JAXArray:
 
 
 @jit
-def mass_conservation_constraint(m: JAXArray, dx: float) -> float:
-    """
-    Compute mass conservation constraint.
-
-    Args:
-        m: Density function
-        dx: Grid spacing
-
-    Returns:
-        Mass conservation error
-    """
-    total_mass = jnp.sum(m) * dx
-    return float(jnp.abs(total_mass - 1.0))
-
-
-def create_optimization_schedule(learning_rate: float = 1e-3, decay_steps: int = 1000, decay_rate: float = 0.9) -> Any:
-    """
-    Create learning rate schedule for optimization.
-
-    Args:
-        learning_rate: Initial learning rate
-        decay_steps: Steps between decay
-        decay_rate: Decay rate
-
-    Returns:
-        Optax scheduler
-    """
-    ensure_jax_available()
-
-    if not HAS_OPTAX or optax is None:
-        raise ImportError("Optimization schedules require optax. Install with: pip install optax")
-
-    schedule = optax.exponential_decay(init_value=learning_rate, transition_steps=decay_steps, decay_rate=decay_rate)
-
-    return optax.adam(schedule)
-
-
-@jit
 def adaptive_time_step(
     error: float,
     dt: float,
@@ -544,144 +288,13 @@ def adaptive_time_step(
     return float(dt * factor)
 
 
-def vectorized_solve(solve_func: Callable, problems: list, batch_size: int | None = None) -> list:
-    """
-    Solve multiple problems in vectorized batches.
-
-    Args:
-        solve_func: JAX-compiled solving function
-        problems: List of problem configurations
-        batch_size: Batch size for processing (None for auto)
-
-    Returns:
-        List of solutions
-    """
-    ensure_jax_available()
-
-    if batch_size is None:
-        # Auto-determine batch size based on available memory
-        batch_size = min(len(problems), 32)  # Conservative default
-
-    results = []
-
-    for i in range(0, len(problems), batch_size):
-        batch = problems[i : i + batch_size]
-
-        # Convert to JAX arrays if needed
-        batch_arrays = []
-        for problem in batch:
-            if hasattr(problem, "to_jax_arrays"):
-                batch_arrays.append(problem.to_jax_arrays())
-            else:
-                batch_arrays.append(problem)
-
-        # Vectorized solve
-        batch_results = vmap(solve_func)(batch_arrays)
-
-        # Convert back to numpy if needed
-        batch_results_np = [from_device(result) for result in batch_results]
-        results.extend(batch_results_np)
-
-    return results
-
-
-def profile_jax_function(func: Callable, *args, num_runs: int = 10) -> dict:
-    """
-    Profile JAX function performance.
-
-    Args:
-        func: JAX function to profile
-        *args: Arguments to function
-        num_runs: Number of runs for timing
-
-    Returns:
-        Performance metrics
-    """
-    ensure_jax_available()
-
-    import time
-
-    # Compile function first
-    compiled_func = jit(func)
-
-    # Warm-up run
-    _ = compiled_func(*args)
-
-    # Time compilation
-    compile_start = time.time()
-    compiled_func = jit(func)
-    _ = compiled_func(*args)
-    compile_time = time.time() - compile_start
-
-    # Time execution
-    exec_times = []
-    for _ in range(num_runs):
-        start = time.time()
-        result = compiled_func(*args)
-
-        if HAS_GPU:
-            # Ensure GPU computation is complete
-            result.block_until_ready()
-
-        exec_times.append(time.time() - start)
-
-    return {
-        "compile_time": compile_time,
-        "mean_exec_time": np.mean(exec_times),
-        "std_exec_time": np.std(exec_times),
-        "min_exec_time": np.min(exec_times),
-        "max_exec_time": np.max(exec_times),
-        "speedup_vs_numpy": None,  # Could be computed with numpy baseline
-    }
-
-
-def memory_usage_tracker():
-    """Create memory usage tracker for JAX computations."""
-    ensure_jax_available()
-
-    class MemoryTracker:
-        def __init__(self):
-            self.peak_memory = 0
-            self.current_memory = 0
-
-        def update(self):
-            if HAS_GPU and jax is not None:
-                try:
-                    # Get GPU memory usage
-                    for device in jax.devices("gpu"):
-                        if hasattr(device, "memory_stats"):
-                            stats = device.memory_stats()
-                            current = stats.get("bytes_in_use", 0) / 1024**3  # GB
-                            self.current_memory = max(self.current_memory, current)
-                            self.peak_memory = max(self.peak_memory, current)
-                except (AttributeError, KeyError, RuntimeError):
-                    # Memory stats may not be available or accessible
-                    pass
-
-        def reset(self):
-            self.peak_memory = 0
-            self.current_memory = 0
-
-    return MemoryTracker()
-
-
 # Export utility functions
 __all__ = [
     "adaptive_time_step",
-    "apply_boundary_conditions",
     "compute_hamiltonian",
     "compute_jacobian",
-    "compute_jacobian_jit",
     "compute_optimal_control",
-    "create_optimization_schedule",
     "ensure_jax_available",
-    "finite_difference_1d",
-    "finite_difference_2d",
     "from_device",
-    "mass_conservation_constraint",
-    "memory_usage_tracker",
-    "profile_jax_function",
-    "to_device",
     "tridiagonal_solve",
-    "vectorized_solve",
 ]

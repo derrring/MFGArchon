@@ -11,7 +11,7 @@ For logging (preferred import path):
 
 Organization:
 - mfg_logging/: Logging utilities and decorators (preferred import path)
-- performance/: Performance monitoring and optimization
+- performance/: Performance monitoring
 - notebooks/: Jupyter notebook integration
 - numerical/: Numerical computation utilities
 - data/: Data handling and validation

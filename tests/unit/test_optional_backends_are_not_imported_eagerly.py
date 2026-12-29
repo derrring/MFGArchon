@@ -192,7 +192,7 @@ def test_the_numpy_backend_does_not_import_a_solver_it_never_uses(pkg):
 
     Measured before the fix: `import mfgarchon.backends.numpy_backend` put cvxpy and numba in
     `sys.modules`. One eager site each -- `gfdm_components/joint_socp.py` (the only module-level
-    `import cvxpy` in the package) and `utils/performance/optimization.py`, reached via
+    `import cvxpy` in the package) and a module of `utils/performance`, removed since, reached via
     `utils/__init__.py`. Deferring each one alone is sufficient; that was checked rather than
     assumed, because the torch case in this same file needed two sites and cutting either alone
     changed nothing.

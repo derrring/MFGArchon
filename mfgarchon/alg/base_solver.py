@@ -5,10 +5,8 @@ This module defines the foundational classes that all algorithm paradigms inheri
 ensuring consistent interfaces while allowing paradigm-specific customization.
 
 Boundary conditions:
-    A solver reads its boundary conditions through `BaseMFGSolver.get_boundary_conditions`. Helpers, by paradigm:
-    - Numerical: apply_boundary_conditions() -> field operations
-    - Neural: sample_boundary_points()
-    - RL: get_environment_boundary_config()
+    A solver reads its boundary conditions through `BaseMFGSolver.get_boundary_conditions`. A numerical solver also has
+    `apply_boundary_conditions`, which applies them to a field.
 """
 
 from __future__ import annotations
@@ -17,12 +15,11 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.exceptions import INNER_FAILURE_POLICIES, InnerSolveFailure
 
 if TYPE_CHECKING:
+    import numpy as np
     from numpy.typing import NDArray
 
     from mfgarchon.config import BaseConfig
@@ -120,7 +117,7 @@ class BaseMFGSolver(ABC):
     Abstract base class for all MFG solvers across paradigms.
 
     This class defines the common interface that all solvers must implement,
-    regardless of their mathematical approach (numerical, neural, RL, optimization).
+    regardless of their mathematical approach (numerical, optimization).
     """
 
     #: The BC a caller handed the solver, which outranks the problem's; a solver that takes one sets it.
@@ -425,175 +422,3 @@ class BaseOptimizationSolver(BaseMFGSolver):
     @abstractmethod
     def compute_gradient(self, variables: Any) -> Any:
         """Compute the gradient of the objective function."""
-
-
-class BaseNeuralSolver(BaseMFGSolver):
-    """Base class for neural network methods (PINN, neural operators, etc.)."""
-
-    def __init__(self, problem: MFGProblem, config: BaseConfig) -> None:
-        super().__init__(problem, config)
-        self.training_history: dict[str, list[float]] = {}
-
-    @abstractmethod
-    def build_networks(self) -> None:
-        """Build the neural network architectures."""
-
-    @abstractmethod
-    def compute_loss(self, *args: Any, **kwargs: Any) -> dict[str, float]:
-        """Compute the total loss and its components."""
-
-    @abstractmethod
-    def train_step(self) -> dict[str, float]:
-        """Perform one training step."""
-
-    def sample_boundary_points(self, n_points: int) -> NDArray[np.floating]:
-        """
-        Sample points on domain boundary for BC loss computation.
-
-        Args:
-            n_points: Number of boundary points to sample
-
-        Returns:
-            Array of shape (n_points, dimension) with boundary coordinates
-
-        Note:
-            Uses geometry.sample_boundary_points() if available,
-            otherwise falls back to uniform sampling on boundary faces.
-        """
-        geometry = self.problem.geometry
-
-        # Try geometry method first
-        try:
-            return geometry.sample_boundary_points(n_points)
-        except AttributeError:
-            pass
-
-        # Fallback: sample on domain boundary
-        bounds = geometry.get_bounds()
-        if bounds is None:
-            raise ValueError("Cannot sample boundary: geometry has no bounds")
-
-        min_coords, max_coords = bounds
-        dim = geometry.dimension
-
-        # Sample uniformly on boundary faces
-        points_per_face = n_points // (2 * dim)
-        boundary_points = []
-
-        for d in range(dim):
-            for is_max in [False, True]:
-                face_points = np.random.uniform(min_coords, max_coords, size=(points_per_face, dim))
-                # Fix one coordinate to boundary
-                face_points[:, d] = max_coords[d] if is_max else min_coords[d]
-                boundary_points.append(face_points)
-
-        return np.vstack(boundary_points)
-
-
-class BaseRLSolver(BaseMFGSolver):
-    """Base class for reinforcement learning methods."""
-
-    def __init__(self, problem: MFGProblem, config: BaseConfig) -> None:
-        super().__init__(problem, config)
-        self.training_metrics: dict[str, list[float]] = {}
-        self.population_size: int | None = getattr(config, "population_size", None)
-
-    @abstractmethod
-    def create_environment(self) -> Any:
-        """Create the MFG environment for RL agents."""
-
-    @abstractmethod
-    def create_agents(self) -> Any:
-        """Create the RL agents."""
-
-    @abstractmethod
-    def train_agents(self) -> dict[str, float]:
-        """Train the RL agents to reach Nash equilibrium."""
-
-    def evaluate_nash_gap(self) -> float:
-        """Evaluate the Nash equilibrium gap. A subclass must override it: the base raises, since a gap it did not
-        compute would report an equilibrium that nothing checked.
-        """
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement evaluate_nash_gap(). It previously "
-            "returned 0.0, which reports an exact Nash equilibrium (Issue #1688). Override it "
-            "with a real computation, or do not call it."
-        )
-
-    def scale_to_mean_field(self) -> Any:
-        """Convert a finite-population solution to the mean field limit.
-
-        For an infinite population it is ``self.solution``. For a finite one the base raises, and a subclass must
-        override it.
-        """
-        if self.population_size is None or self.population_size == float("inf"):
-            return self.solution
-
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement scale_to_mean_field() for a finite "
-            f"population (population_size={self.population_size}). It previously returned the "
-            "finite-population solution unchanged, presenting it as the mean field limit "
-            "(Issue #1688)."
-        )
-
-    def get_environment_boundary_config(self) -> dict[str, Any]:
-        """
-        Get environment boundary configuration from problem BCs.
-
-        Returns a config dict that environments can use to handle boundaries:
-        - bounds: Domain bounds (low, high)
-        - boundary_mode: How to handle boundary crossings
-            - "wrap": a geometry periodic on every axis (`periodic_axes`)
-            - "reflect": Elastic bounce (reflecting)
-            - "clip": Clip to bounds (default)
-            - "absorb": Episode ends at boundary
-
-        Returns:
-            Dictionary with boundary configuration for environment setup
-        """
-        config: dict[str, Any] = {}
-
-        # Get domain bounds
-        bounds = self.problem.geometry.get_bounds()
-        if bounds is not None:
-            min_coords, max_coords = bounds
-            config["bounds"] = {
-                "low": min_coords,
-                "high": max_coords,
-            }
-
-        # A periodic axis is the geometry's: it wraps, and a BC governs only the walls; one that names a face of a
-        # periodic axis, or carries any condition when every axis is periodic, is refused.
-        from mfgarchon.geometry.boundary.conditions import wrapped_axes
-
-        bc = self.get_boundary_conditions()
-        periodic = wrapped_axes(bc, self.problem.geometry)
-        if periodic:
-            if len(periodic) < self.problem.geometry.dimension:
-                raise NotImplementedError(
-                    f"get_environment_boundary_config: the geometry declares axes {sorted(periodic)} of "
-                    f"{self.problem.geometry.dimension} periodic, and boundary_mode is one mode for every axis (#3125)."
-                )
-            config["boundary_mode"] = "wrap"
-            return config
-
-        # Map BC type to environment behavior
-        if bc is not None:
-            from mfgarchon.geometry.boundary import BCType, BoundaryConditions
-
-            # A BoundaryConditions with default_bc unset (None) is refused.
-            if isinstance(bc, BoundaryConditions):
-                bc_type = bc._resolve_default_bc("BaseRLSolver.get_environment_boundary_config")
-            else:
-                bc_type = getattr(bc, "default_bc", None)
-
-            if bc_type in (BCType.REFLECTING, BCType.NO_FLUX, BCType.NEUMANN):
-                config["boundary_mode"] = "reflect"
-            elif bc_type == BCType.DIRICHLET:
-                config["boundary_mode"] = "absorb"
-            else:
-                config["boundary_mode"] = "clip"
-        else:
-            config["boundary_mode"] = "clip"
-
-        return config
