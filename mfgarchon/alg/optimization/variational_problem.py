@@ -334,60 +334,6 @@ class VariationalMFGProblem:
 
         return derivatives
 
-    def convert_to_hamiltonian(self) -> dict[str, Callable]:
-        """
-        A Hamiltonian for this Lagrangian: |p|²/2, plus the Lagrangian at v = 0 where ``lagrangian_dm_func`` is given.
-
-        It is not the Legendre transform max_v [p·v - L(x,v,m)]: the kinetic part is taken as |v|²/2 whatever the
-        Lagrangian's, and the velocity-free part is added where the transform subtracts it (#2558).
-
-        Returns:
-            Dictionary with Hamiltonian functions
-        """
-
-        def hamiltonian(t: float, x: float, p: float, m: float) -> float:
-            """
-            |p|²/2 + I(x,m), with I the Lagrangian at v = 0.
-            """
-            # For standard quadratic Lagrangian
-            kinetic_hamiltonian = 0.5 * p**2
-
-            # Interaction terms (independent of velocity)
-            interaction_term = 0.0
-            if self.components.lagrangian_dm_func:
-                # Extract interaction part by evaluating at v=0
-                total_cost_at_zero_velocity = self.evaluate_lagrangian(t, x, 0.0, m)
-                kinetic_at_zero = 0.0  # No kinetic energy at v=0
-                interaction_term = float(total_cost_at_zero_velocity - kinetic_at_zero)
-                # Ensure scalar return for scalar inputs
-
-                if hasattr(interaction_term, "ndim") and getattr(interaction_term, "ndim", None) == 0:
-                    interaction_term = float(interaction_term)
-
-            result = kinetic_hamiltonian + interaction_term
-            # Ensure scalar return for scalar inputs
-            if isinstance(result, np.ndarray) and result.ndim == 0:
-                return float(result.item())
-            return float(result)
-
-        def hamiltonian_dp(t: float, x: float, p: float, m: float) -> float:
-            """∂H/∂p = p (for quadratic Hamiltonian)"""
-            return p
-
-        def hamiltonian_dm(t: float, x: float, p: float, m: float) -> float:
-            """∂H/∂m from Lagrangian coupling"""
-            if self.components.lagrangian_dm_func:
-                # For velocity-independent coupling, ∂H/∂m = ∂L/∂m
-                return self._bound("lagrangian_dm_func")(t=t, x=(x,), v=p, m=m)
-            else:
-                return 0.0
-
-        return {
-            "hamiltonian": hamiltonian,
-            "hamiltonian_dp": hamiltonian_dp,
-            "hamiltonian_dm": hamiltonian_dm,
-        }
-
     def compute_action_functional(self, trajectory: NDArray, velocity: NDArray, density_evolution: NDArray) -> float:
         """
         Compute action functional for given trajectory and density evolution.

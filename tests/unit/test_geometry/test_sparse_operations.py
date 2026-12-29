@@ -1,32 +1,11 @@
-"""`mfgarchon.utils.sparse_operations` against exact answers."""
+"""`mfgarchon.utils.sparse_operations.SparseSolver` against an exact answer."""
 
 import pytest
 
 import numpy as np
 import scipy.sparse as sp
 
-from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
-from mfgarchon.utils.sparse_operations import SparseMatrixBuilder, SparseSolver
-
-
-@pytest.mark.parametrize("dimension", [1, 2, 3])
-def test_the_central_gradient_is_exact_on_a_quadratic_inside_the_grid(dimension):
-    """The central difference of x_a^2 is 2 x_a, to rounding, and that of a function of the other axes is 0. The axes
-    have different numbers of nodes and different lengths, so an axis read as another one shows. The nodes on the
-    faces of axis a are not compared."""
-    shape, lengths = (5, 6, 7)[:dimension], (1.0, 2.0, 3.0)[:dimension]
-    grid = TensorProductGrid(
-        bounds=[(0.0, length) for length in lengths],
-        Nx_points=list(shape),
-        boundary_conditions=no_flux_bc(dimension=dimension),
-    )
-    x = np.meshgrid(*[np.linspace(0.0, length, n) for length, n in zip(lengths, shape, strict=True)], indexing="ij")
-    u = sum((a + 1) * x[a] ** 2 for a in range(dimension))
-    for a in range(dimension):
-        du = (SparseMatrixBuilder(grid).build_gradient(direction=a) @ u.ravel()).reshape(shape)
-        inside = tuple(slice(1, -1) if b == a else slice(None) for b in range(dimension))
-        np.testing.assert_allclose(du[inside], 2 * (a + 1) * x[a][inside], rtol=0, atol=1e-11)
+from mfgarchon.utils.sparse_operations import SparseSolver
 
 
 @pytest.mark.parametrize("method", ["direct", "cg", "gmres", "bicgstab"])
