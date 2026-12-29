@@ -211,6 +211,8 @@ class HJBFDMSolver(BaseHJBSolver):
             max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
                 once its residual's L2 norm under the problem's measure is at most the bound given there. Default 1e-6.
+                Newton also stops where the step is solved to rounding (`base_hjb.solved_to_rounding`), except with a
+                caller's ``jacobian``.
             constraint: The set K of a variational inequality:
                 - ObstacleConstraint: u ≥ ψ or u ≤ ψ
                 - BilateralConstraint: ψ_lower ≤ u ≤ ψ_upper
@@ -734,6 +736,21 @@ class HJBFDMSolver(BaseHJBSolver):
                     )
                 return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, F, time=time)
 
+            built: tuple[NDArray, sparse.csr_matrix] | None = None
+
+            def matrix_at(U: NDArray) -> sparse.csr_matrix:
+                """The matrix at an iterate, which the stop and the step that follows it both read, built once."""
+                nonlocal built
+                if built is None or built[0] is not U:
+                    built = (U, jacobian(U))
+                return built[1]
+
+            def solved(U: NDArray, F_U: NDArray) -> tuple[bool, str]:
+                if base_hjb.hjb_residual_norm(F_U, self.measure) <= threshold:
+                    return True, "within the step's bound"
+                own = self._jacobian is None
+                return own and base_hjb.solved_to_rounding(F_U, matrix_at(U), U, U_next), "solved to rounding"
+
             newton_failed = False
             newton_error: Exception | None = None
             # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's
@@ -742,7 +759,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 level = base_hjb.level_of_a_step(F, U_next, a_row_reads_u_itself(bc, wall), self.dt)
                 U_next, U_guess = U_next - level, U_guess - level
                 threshold = self._step_threshold(U_next, residual_at_U_next, wall)
-                U_solution, info = self.nonlinear_solver.solve(F, U_guess, jacobian=jacobian, tolerance=threshold)
+                U_solution, info = self.nonlinear_solver.solve(F, U_guess, jacobian=matrix_at, converged=solved)
                 newton_failed = not info.converged
             except NotImplementedError:
                 # An operation the residual does not support is a refusal, not a Newton solve that failed, and is not

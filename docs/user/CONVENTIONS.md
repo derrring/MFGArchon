@@ -1086,6 +1086,16 @@ where
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
+**FDM's Newton also stops where $u$ solves the step to rounding:** where every row meets
+
+$$
+|F_n(u)| \;\le\; 100\,\varepsilon\,\bigl(|J|\,(|u| + |U^{n+1}|) + |J u - F_n(u)|\bigr) , \qquad J = F_n'(u) ,
+$$
+
+each row against the sizes of its own terms. A step from a constant $U^{n+1}$ to a wall's value needs it: $\rho_n$ reads
+$U^{n+1}$ alone, and the residual that rounding leaves in the diffusion of $u$ is above it. With a caller's `jacobian=`, and in
+the fixed-point path, the bound decides alone.
+
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
 $\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's and GFDM's Newton steps subtract the level $c$ of the
@@ -1106,7 +1116,8 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
   its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
   the dofs.
 
-The owners are `hjb_residual_norm`, `hjb_step_threshold`, `level_of_a_step` and `checked_inner_tolerance` in `base_hjb.py`.
+The owners are `hjb_residual_norm`, `hjb_step_threshold`, `solved_to_rounding`, `level_of_a_step` and
+`checked_inner_tolerance` in `base_hjb.py`.
 
 *Not yet met (#3067):* some other iterations' stops, reports and public utilities compute a norm of their own.
 
