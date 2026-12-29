@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 # The network's user callables and their slots, bound by `NetworkHamiltonian`.
 _USER_CALLABLE_SLOTS = {
     "_hamiltonian_func": NETWORK_HAMILTONIAN_SLOTS,
-    "_hamiltonian_dm_func": NETWORK_HAMILTONIAN_SLOTS,
     "_node_potential": NODE_POTENTIAL_SLOTS,
     "_node_interaction": NODE_INTERACTION_SLOTS,
 }
@@ -51,9 +50,6 @@ class NetworkHamiltonian(HamiltonianBase):
         honours it (any solve_ivp scheme, on a geometry without node BCs); policy iteration and the network FP
         solver refuse it (#1545). If None, the built-in one-sided control ``0.5*sum_j w_ij*max(u_i - u_j, 0)^2``
         minus the node potential and the node congestion.
-    hamiltonian_dm_func : callable or None
-        Custom dH/dm(t, node, neighbors, p, m) -> float, the same order as ``hamiltonian_func``. Read only by
-        ``dm``, which no network solver calls, so each refuses it.
     node_potential_func : callable or None
         V(t, node) -> float.
     node_interaction_func : callable or None
@@ -72,7 +68,7 @@ class NetworkHamiltonian(HamiltonianBase):
     def __init__(
         self,
         hamiltonian_func=None,
-        hamiltonian_dm_func=None,
+        *,
         node_potential_func=None,
         node_interaction_func=None,
         population_index: int = 0,
@@ -92,19 +88,12 @@ class NetworkHamiltonian(HamiltonianBase):
             )
         self._geometry: NetworkGeometry | None = None
         self._hamiltonian_func = hamiltonian_func
-        self._hamiltonian_dm_func = hamiltonian_dm_func
         self._node_potential = node_potential_func
         self._node_interaction = node_interaction_func
         # Each user callable is bound when it is accepted and called by keyword.
         for attr, slots in _USER_CALLABLE_SLOTS.items():
             if getattr(self, attr) is not None:
                 bound_attribute(self, attr, slots, role=attr.lstrip("_"))
-
-    @property
-    def has_custom_dm(self) -> bool:
-        """True when a user-supplied ``hamiltonian_dm_func`` replaces the built-in dH/dm, which no network solver reads,
-        so each refuses it."""
-        return self._hamiltonian_dm_func is not None
 
     @property
     def has_custom_hamiltonian(self) -> bool:
@@ -280,17 +269,10 @@ class NetworkHamiltonian(HamiltonianBase):
 
         It is exact for the default congestion, ``-m_own[node]``. For a custom ``node_interaction_func`` it is a
         central difference in entry ``node`` of the density it is given, which in a stacked density is population
-        0's whatever ``population_index`` is. A custom ``hamiltonian_func`` is not differentiated:
-        ``hamiltonian_dm_func`` gives its derivative (#1545). No network solver calls this method.
+        0's whatever ``population_index`` is. A custom ``hamiltonian_func`` is not differentiated (#1545). No network
+        solver calls this method.
         """
         node = self._node(x, "dm")
-        if self._hamiltonian_dm_func is not None:
-            neighbors = self.network_data.get_neighbors(node)
-            return float(
-                self._bound("_hamiltonian_dm_func")(
-                    t=t, node=node, neighbors=neighbors, p=np.atleast_1d(p), m=np.atleast_1d(m)
-                )
-            )
         if self._node_interaction is None:
             return -float(self._extract_own_density(np.atleast_1d(m))[node])
         # A custom node_interaction_func: a central difference in one entry of the full density.

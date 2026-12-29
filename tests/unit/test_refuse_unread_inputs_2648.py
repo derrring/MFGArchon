@@ -26,6 +26,7 @@ from mfgarchon.alg.optimization.optimal_transport.wasserstein_solver import Wass
 from mfgarchon.alg.optimization.variational_problem import VariationalMFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.multi_population import MultiPopulationProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
 from mfgarchon.geometry.graph.maze_hybrid import AlgorithmSpec, HybridMazeConfig, HybridStrategy
 from mfgarchon.utils.notebooks.reporting import MFGNotebookReporter
@@ -116,7 +117,7 @@ POSITIONAL = [
     (HJBFDMSolver, 9),
     (HJBGFDMSolver, 14),
     (MFGProblem.H, 4),
-    (MFGProblem.dH_dm, 4),
+    (NetworkHamiltonian, 1),
     (SolverResult, 9),
 ]
 

@@ -87,12 +87,10 @@ def network_diffusion(
 
 def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, sources: tuple[str, ...]) -> None:
     """Refuse by name, at construction, an input of ``problem`` that ``solver`` does not read: one of the problem's
-    ``sources`` that it was given; a `NetworkHamiltonian`'s ``hamiltonian_dm_func``, which no network solver reads;
-    and a ``population_index`` other than 0, since a network solver hands one population's density."""
+    ``sources`` that it was given, and a ``population_index`` other than 0, since a network solver hands one
+    population's density."""
     unread = [f"{name}=" for name in sources if getattr(problem, name) is not None]
     hamiltonian = problem.hamiltonian_class
-    if hamiltonian.has_custom_dm:
-        unread.append("NetworkHamiltonian(hamiltonian_dm_func=...)")
     if hamiltonian.population_index != 0:
         unread.append(f"NetworkHamiltonian(population_index={hamiltonian.population_index})")
     if unread:
@@ -168,7 +166,6 @@ class FPNetworkSolver(BaseFPSolver):
             (
                 "geometry.network_data",
                 "hamiltonian_class.has_custom_hamiltonian",
-                "hamiltonian_class.has_custom_dm",
                 "hamiltonian_class.population_index",
                 "source_term_fp",
             ),

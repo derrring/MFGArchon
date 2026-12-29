@@ -378,22 +378,6 @@ def test_hamiltonian_h_default():
 
 
 @pytest.mark.unit
-def test_hamiltonian_dh_dm_default():
-    """Test default Hamiltonian derivative dH/dm."""
-    problem = create_test_problem()
-
-    x_idx = 5
-    m_at_x = 1.0
-    # Issue #673: Use derivs with tuple notation (p_values was removed before 1.0)
-    derivs = {(1,): 0.1}  # 1D gradient = 0.1
-    t_idx = 5
-
-    dH_val = problem.dH_dm(x_idx=x_idx, m_at_x=m_at_x, derivs=derivs, t_idx=t_idx)
-
-    assert isinstance(dH_val, (float, np.floating))
-
-
-@pytest.mark.unit
 def test_mfg_problem_custom_hamiltonian():
     """Test MFGProblem with custom Hamiltonian (class-based API)."""
     from mfgarchon.core.hamiltonian import HamiltonianBase

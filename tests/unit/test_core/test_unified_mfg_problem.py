@@ -378,43 +378,6 @@ class TestCustomComponentExceptionPropagation:
         ):
             MFGProblem(geometry=domain, T=1.0, Nt=10, volatility=0.1, components=components)
 
-    def test_custom_hamiltonian_dm_exception_propagates(self):
-        """Test that exceptions in custom dH/dm propagate to caller."""
-        from mfgarchon.core.hamiltonian import HamiltonianBase
-        from mfgarchon.core.mfg_problem import MFGComponents
-
-        # Custom Hamiltonian class with broken dm() method
-        class BrokenDmHamiltonian(HamiltonianBase):
-            def __call__(self, t, x, p, m):
-                # One value per point, m's shape, as the doors' check reads it on a batch (#2901)
-                return np.zeros_like(np.asarray(m, dtype=float))
-
-            def dp(self, t, x, p, m):
-                # p's shape, as the owner of dp's shape reads it (#2875); the consistency check reads it (#2901)
-                return np.zeros_like(np.asarray(p, dtype=float))
-
-            def dm(self, t, x, p, m):
-                raise RuntimeError("Intentional error in dH/dm")
-
-        domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
-        components = MFGComponents(
-            hamiltonian=BrokenDmHamiltonian(),
-            m_initial=lambda x: np.exp(-10 * (np.asarray(x[0]) - 0.5) ** 2).squeeze(),
-            u_terminal=lambda x: 0.0,
-            problem_type="custom",
-        )
-
-        problem = MFGProblem(geometry=domain, T=1.0, Nt=10, volatility=0.1, components=components)
-
-        # Exception should propagate, not be silently caught
-        with pytest.raises(RuntimeError, match="Intentional error"):
-            problem.dH_dm(
-                x_idx=5,
-                m_at_x=1.0,
-                derivs={(1,): 0.5},
-                t_idx=0,
-            )
-
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

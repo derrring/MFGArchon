@@ -535,14 +535,6 @@ def test_a_node_bc_the_geometry_holds_is_the_one_each_solver_reads(solver):
         ("NetworkPolicyIterationHJBSolver", {"source_term_hjb": lambda t, x, v, m: 1.0}, "source_term_hjb="),
         ("NetworkHJBSolver", {"nonlocal_operator": object()}, "nonlocal_operator="),
         ("NetworkPolicyIterationHJBSolver", {"nonlocal_operator": object()}, "nonlocal_operator="),
-        *(
-            (
-                name,
-                {"hamiltonian": {"hamiltonian_dm_func": lambda t, node, neighbors, p, m: 0.0}},
-                "hamiltonian_dm_func=",
-            )
-            for name in SOLVER_NAMES
-        ),
         *((name, {"hamiltonian": {"population_index": 1}}, "population_index=1") for name in SOLVER_NAMES),
     ],
 )

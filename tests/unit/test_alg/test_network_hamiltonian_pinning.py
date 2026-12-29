@@ -198,22 +198,6 @@ def test_hamiltonian_dm_custom_interaction_finite_difference():
         assert H.dm(x=node, m=m, p=p, t=0.0) == pytest.approx(-0.6 * m[node], abs=1e-4)
 
 
-def test_a_custom_dm_receives_each_argument_by_its_name():
-    """#2378 phase 5 part 3b: `hamiltonian_dm_func` is bound like the other network callables, time first; no other
-    test binds it (#2405 review)."""
-    net = GridNetwork(width=3, height=1)
-    net.create_network()
-    seen = {}
-
-    def dm(t, node, neighbors, p, m):
-        seen["dm"] = (t, node, list(neighbors), p[0], m[1])
-        return 0.0
-
-    m, p = np.array([0.1, 0.2, 0.3]), np.array([7.0, 8.0, 9.0])
-    NetworkHamiltonian(hamiltonian_dm_func=dm).bind(net).dm(t=0.25, x=1, p=p, m=m)
-    assert seen == {"dm": (0.25, 1, list(net.get_neighbors(1)), 7.0, 0.2)}
-
-
 def test_a_non_uniform_running_cost_reaches_the_right_nodes_with_the_cost_sign():
     """#2378 phase 2 (#2375 rulings 3-4): the network source is cost-signed and lands node by node.
 

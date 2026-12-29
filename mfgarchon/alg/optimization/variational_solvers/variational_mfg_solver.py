@@ -421,26 +421,6 @@ class VariationalMFGSolver(BaseVariationalSolver):
             current_cost = self.cost_history[-1] if self.cost_history else np.inf
             logger.info(f"    Iteration {self.iteration_count}: cost = {current_cost:.6e}")
 
-    def create_comparison_with_hamiltonian(self) -> dict[str, Any]:
-        """
-        Create equivalent Hamiltonian problem for comparison.
-
-        Returns:
-            Dictionary with converted Hamiltonian problem and solver
-        """
-        # Convert Lagrangian to Hamiltonian formulation
-        hamiltonian_problem = self.problem.create_compatible_mfg_problem()
-
-        # Create HJB-FP solver for comparison using problem.solve() API
-        # Note: The solver is accessed via problem.solve() which creates the appropriate solver internally
-
-        return {
-            "hamiltonian_problem": hamiltonian_problem,
-            "hamiltonian_solver": None,  # Use hamiltonian_problem.solve() instead
-            "lagrangian_problem": self.problem,
-            "lagrangian_solver": self,
-        }
-
     def get_solver_info(self) -> dict[str, Any]:
         """Return detailed solver information."""
         base_info = super().get_solver_info()

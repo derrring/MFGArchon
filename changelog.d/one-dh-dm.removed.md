@@ -1,0 +1,6 @@
+- **`HamiltonianBase.dm` is the one $\partial H/\partial m$** (#1919). The other three are removed:
+  - `HamiltonianBase.dH_dm(state)`. Call `hamiltonian.dm(t, x, p, m)`.
+  - The per-point `MFGProblem.dH_dm`, from `MFGComponents`. Call `problem.hamiltonian_class.dm(t, x, p, m)`. A `dH_dm` of your own on a problem is still refused by name: give the derivative in the Hamiltonian, as its `coupling_dm=`.
+  - `NetworkHamiltonian(hamiltonian_dm_func=...)`, which every network solver refused, and `NetworkHamiltonian.has_custom_dm`. `node_potential_func`, `node_interaction_func` and `population_index` are keyword-only now.
+- **`SparseMatrixBuilder.build_laplacian` is removed** (#2895). Its sign changed with the dimension, and in two and more dimensions `neumann` gave the matrix of `dirichlet`. `LaplacianOperator` of `mfgarchon.operators` takes the grid's boundary conditions, and its `as_scipy_sparse()` gives the matrix.
+- **`VariationalMFGProblem.create_compatible_mfg_problem` and `VariationalMFGSolver.create_comparison_with_hamiltonian` are removed** (#1919). Each raised a `TypeError` on every call.
