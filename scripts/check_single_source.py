@@ -2,7 +2,7 @@
 """Ratchet on restated quantities: how many sites compute something that has one owner.
 
 The axiom's single-source rule triggers on "the same quantity, convention, or dispatch
-decision restated in >= 2 places", and CLAUDE.md names three owners by hand
+decision restated in >= 2 places", and three owners were named by hand
 (`diffusion_from_volatility`, `fp_drift_coefficient`, and since #1894 `hjb_residual_norm`).
 Nothing measured whether the restatements were growing. This does: each registry entry
 records how many sites currently restate a quantity, and the check fails in BOTH

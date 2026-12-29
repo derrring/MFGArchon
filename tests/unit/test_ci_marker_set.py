@@ -63,13 +63,3 @@ def test_a_marker_declared_non_automatic_is_excluded_by_the_gate(marker: str):
         f"pytest.ini declares `{marker}` as running in no automatic tier, but the gate's marker "
         f"set does not exclude it: {markers!r}"
     )
-
-
-def test_the_discrimination_script_and_the_gate_agree_at_runtime():
-    """Not a string comparison: the value the script actually holds, against the file."""
-    import sys
-
-    sys.path.insert(0, str(REPO / "scripts"))
-    import test_discrimination as td
-
-    assert MARKER_FILE.read_text().strip() == td.MARKERS

@@ -6,17 +6,9 @@ being true. `citation_baseline.json` holds how many of the adjudicable citations
 repository's live prose name a symbol that is not near the cited line (Issue #2102).
 
 THIS IS A REVIEW QUEUE, NOT A DEFECT LIST, and the distinction is measured rather than modest.
-There is 1 in the standing backlog. The rows read by hand contained both kinds -- **genuinely wrong
-citations, and the instrument mis-attributing a symbol** -- in a proportion two independent hand-reads
-disagreed about, so none is stated here. The row whose disposition was already settled, a claim withdrawn
-under this repository's retraction convention (#2112), has left the population: the prose carrying
-it was deleted. So have a stale line number whose prose #2378 rewrote, a citation of a line #2583
-deleted, a citation whose claim #2648 removed with the restatement it described, two citations
-in one sentence, about two log writers that #2058 fixed and #1919 deleted, a stale line number in
-the meshless HJB that #3057 replaced with the symbol it meant, a stale line number in Howard's
-solver that #3195 replaced with the function's name, and the logger line AGENTS.md's `mfg_caplog`
-rule cited, which its rewrite replaced with the issue (#2083), and two rows of changelog fragments, which
-v0.22.0's release deleted.
+The rows read by hand contained both kinds -- **genuinely wrong citations, and the instrument
+mis-attributing a symbol** -- in a proportion two independent hand-reads disagreed about, so none is
+stated here.
 A prose line often carries a citation and a backticked name belonging to a DIFFERENT clause
 -- "`propagate = False` (logger.py, line 211), so whether `caplog` sees..." is a CORRECT citation
 whose target line really is `logger.propagate = False`, with `caplog` sitting in the consequence
@@ -31,17 +23,12 @@ positional rule sees a clause boundary. So the instrument reports a superset and
 which is the shape `local_ci.sh` already uses for assertion strength: a review queue, not a delete
 list.
 
-That is 12 of the 28 that are JUDGED AT ALL, and the coverage figure belongs beside it: 94
-citations are recorded `unadjudicable`, a large majority. Quoting the 43% bare reads as "43% of
-this repository's citations are wrong" and would be #1918's own failure committed against this
-report.
-
 Every figure here moves when prose is edited anywhere in the repository, this file's prose
 included. Transcribing them by hand from one tree into prose describing another is how three
 separate wrong counts were published. Run the script.
 
-THAT PERCENTAGE IS A FUNCTION OF `WINDOW`, AND THE SWEEP HAS NO PLATEAU
------------------------------------------------------------------------
+THE DRIFTED PERCENTAGE IS A FUNCTION OF `WINDOW`, AND THE SWEEP HAS NO PLATEAU
+------------------------------------------------------------------------------
 It moves about 1 point per unit near 12, and the denominator does not move at all -- only the split
 between anchored and drifted:
 
@@ -49,7 +36,7 @@ between anchored and drifted:
     drifted  56.2%  53.1%  46.9%  40.6%  37.5%  34.4%  25.0%  21.9%
 
 There is no plateau, so quote the number with its window, never bare. The one WINDOW-INDEPENDENT
-statement available is the floor: **7 of the then-32 adjudicable citations survived any window** (NOT re-measured since; the denominator is 28 today -- run the script rather than quoting this), each
+statement available is the floor: **7 of the then-32 adjudicable citations survived any window**, each
 naming a symbol that is not in the target file at all. `WINDOW = 12` is a choice, not a
 measurement, and it is the constant a reader should attack first.
 
@@ -788,12 +775,6 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             + "\n      - the citation is right and this line's backticked name belongs to a"
             + "\n        neighbouring clause. Then change nothing and record it -- a"
             + "\n        legitimate outcome, not a workaround."
-            + "\n    There is 1 in the standing backlog (eleven more left with the prose carrying"
-            + "\n    them: #2112's withdrawn claim, a stale line #2378 rewrote, a line #2583"
-            + "\n    deleted, a claim #2648 removed, two citations in a sentence #1919"
-            + "\n    deleted, two stale lines #3057 and #3195 replaced with a symbol, a logger line AGENTS.md"
-            + "\n    stopped citing, and two rows of the fragments v0.22.0's release deleted). Two independent hand-reads disagreed"
-            + "\n    about which fall in which kind -- so no proportion here is worth acting on."
             + "\n    Read the line."
         )
     if left := sorted(was - is_now):
@@ -836,7 +817,7 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             f"shrank, so fewer citations are being judged than before. Three causes, in the order "
             f"you should check them:\n"
             f"      1. A VERSION BUMP collated `changelog.d/` into `CHANGELOG.md`, which is exempt "
-            f"(AGENTS.md's checklist). Mechanical and expected -- re-record and move on.\n"
+            f"(.github/PULL_REQUESTS.md's checklist). Mechanical and expected -- re-record and move on.\n"
             f"      2. Prose carrying citations was deleted.\n"
             f"      3. A symbol name was removed from beside a citation, which moves the row to "
             f"`unadjudicable` where nothing judges it. This is the one the pin exists for."

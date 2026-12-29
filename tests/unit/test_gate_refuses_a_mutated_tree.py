@@ -17,7 +17,6 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -67,21 +66,6 @@ def test_the_gate_greps_for_the_marker_at_the_point_of_consumption():
             f"the guard at line {index + 1} does not reach `cannot_run` within 8 lines. A mutated tree is an "
             f"ENVIRONMENT failure -- nothing was measured -- so it must exit 2, not as a normal red gate (exit 1)"
         )
-
-
-def test_every_mutation_carries_the_marker_the_guard_greps_for():
-    """The guard is complete only if no mutation can land without the marker.
-
-    Measured rather than assumed, over whatever `MUTATIONS` currently declares -- no count here, since
-    the list grows and a number in this docstring would be a claim nothing checks (#2349). If a future
-    axis is added without a marker, the guard silently stops covering it and this is the only thing
-    that says so.
-    """
-    sys.path.insert(0, str(REPO / "scripts"))
-    import test_discrimination as td
-
-    missing = [m.name for m in td.MUTATIONS if "MUTATED" not in m.new]
-    assert not missing, f"mutations whose `new` text carries no marker, so the gate cannot see them: {missing}"
 
 
 def test_the_guard_actually_refuses(tmp_path):

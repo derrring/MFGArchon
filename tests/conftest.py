@@ -1229,7 +1229,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     if payload["tests_run"] == 0:
         # A session that ran nothing has nothing to census, and writing anyway DESTROYS a real one
         # (#2287). `scripts/local_ci.sh` exports MFGARCHON_WARNING_CENSUS and leaves it exported, so
-        # every later pytest invocation in that run inherits it -- and `report_discrimination.py`
+        # every later pytest invocation in that run inherits it -- and `check_oracle_pins.py`
         # issues `pytest --collect-only` AFTER the ratchet has read the census. Measured: the gate's
         # own census went from 225 identities to 0 identities / 294 bytes, so `--write-baseline` --
         # which the ratchet's failure message instructs you to run -- could not be fed from the

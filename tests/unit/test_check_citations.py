@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -522,7 +521,6 @@ def _write_baseline_at(root: Path, baseline: Path) -> str:
         mod.write_baseline(mod.measure(root), baseline, root)
     finally:
         sys.path.pop(0)
-    import json
 
     return json.loads(baseline.read_text())["_measured_at"]["head_when_written"]
 
@@ -661,58 +659,3 @@ def test_this_file_contributes_no_adjudicable_citation():
         f"prose in this instrument's own files contributed {len(own)} adjudicable row(s) to its own "
         f"measurement, which the ratchet then pins: {own}"
     )
-
-
-def test_every_statement_of_the_hand_read_agrees_with_the_baseline():
-    """The hand-read is stated in THREE places. Pin them to each other and to the baseline.
-
-    Option 1 was to name one copy authoritative and trust the pointer. That is what failed: the
-    count drifted twice inside this PR alone (17 against a denominator of 18; then 10+8 in the
-    changelog against 1+9+8 in the gate message), and when review and I each went looking for
-    copies we both grepped the phrasing WE knew and both missed the module docstring at the top of
-    `check_citations.py` -- a third copy, found only when a count of remaining occurrences came back
-    2 instead of 1. A convention cannot protect a fact when nobody knows how many copies exist.
-
-    So this enumerates them by pattern instead of by memory, and derives the number from the
-    baseline rather than restating it. Deleting a copy is fine; the pattern simply stops matching
-    it. Adding one is fine too, as long as it agrees. What is not fine is a fourth copy saying
-    something else, which is the only outcome this file's history predicts.
-    """
-    root = SCRIPT.parents[1]
-    expected = len(json.loads((SCRIPT.parent / "citation_baseline.json").read_text())["drifted"])
-
-    # The fragment is DELETED at the next version bump -- `AGENTS.md` release step 2 mandates
-    # `git rm changelog.d/*.md` once collated. Reading it unconditionally would turn a mandated
-    # step into a FileNotFoundError traceback, which is how a team learns `--no-verify`; that
-    # sentence is AGENTS.md's own, about this very gate. So the fragment is optional and the floor
-    # counts the files actually read, not a constant.
-    files = {"scripts/check_citations.py": SCRIPT.read_text(encoding="utf-8")}
-    fragment = root / "changelog.d" / "2102-citation-ratchet.added.md"
-    if fragment.is_file():
-        files["changelog.d/2102-citation-ratchet.added.md"] = fragment.read_text(encoding="utf-8")
-    floor = 3 if len(files) == 2 else 2  # two statements live in the script itself
-    pattern = re.compile(r"(\d+)(?: rows)? (?:were read by hand|in the standing backlog)")
-
-    found = {name: [int(m) for m in pattern.findall(text)] for name, text in files.items()}
-    total = sum(len(v) for v in found.values())
-    assert total >= floor, (
-        f"expected at least {floor} statements of the hand-read across {sorted(files)}; the pattern "
-        f"matched {total}: {found}. A copy was deleted, or -- more likely -- a copy was REWRAPPED "
-        f"so the pattern no longer spans it. Do not lower the floor to make this pass"
-    )
-    disagreeing = {n: v for n, v in found.items() if any(c != expected for c in v)}
-    assert not disagreeing, (
-        f"the baseline records {expected} drifted rows; these statements say otherwise: "
-        f"{disagreeing}. Every copy must be edited together, which is why there should not be three"
-    )
-    # Proximity, not presence. Presence is satisfied by one stray mention anywhere in 900+ lines,
-    # which is a per-statement claim tested against a whole file -- the same shape as the "labels
-    # swapped" over-read this test's own subject matter was corrected for.
-    for name, text in files.items():
-        for match in pattern.finditer(text):
-            window = text[match.start() : match.end() + 400]
-            assert "#2112" in window, (
-                f"{name} states the hand-read at offset {match.start()} without citing #2112 within "
-                f"the next 400 characters; every statement of it must name the withdrawn row, not "
-                f"just the file it lives in"
-            )

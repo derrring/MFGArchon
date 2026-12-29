@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Hold the number of committed tests to a recorded baseline: test functions and collected nodes.
 
-User ruling, 2026-12-16 (#3088 comment 7766837309): before 1.0 a test is committed only in the four
-classes of AGENTS.md § Admission, and nothing stopped a PR from adding one outside them. The count is
-held exactly. A rise fails until the PR's own diff raises the baseline, and a fall fails until the
-baseline records it, because the slack a deletion left would let a later addition through without
-touching this file. Two things the count does not separate: a PR that deletes one test and adds
+User ruling, 2026-12-16 (#3088 comment 7766837309): before 1.0 few tests are committed, those that
+tests/ADMISSION.md lists, and nothing stopped a PR from adding another. The count is held exactly.
+A rise fails until the PR's own diff raises the baseline, and a fall fails until the baseline
+records it, because the slack a deletion left would let a later addition through without touching
+this file. Two things the count does not separate: a PR that deletes one test and adds
 another leaves both numbers equal, so the review reads the tests the diff adds rather than this
 number; and a library change can move the node count with no test in the diff, as a new member of
 an enum that a test is parametrised over does.
@@ -257,7 +257,7 @@ def main() -> int:
     print(
         "A PR whose change moves the count records it in its own diff:\n"
         "    python scripts/check_test_count.py --write-baseline\n"
-        "and its review checks each added test against AGENTS.md § Admission."
+        "and its review checks each added test against tests/ADMISSION.md."
     )
     return 1
 

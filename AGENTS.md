@@ -28,7 +28,7 @@ commit only what § *Admission* admits, write docs, ensure API consistency, open
 ### Bug fixes from research
 
 Before modifying MFGArchon for a bug found in mfg-research:
-1. A GitHub issue holds quantified validation evidence, anchored so it does not expire (§ *Closing out a fix*).
+1. A GitHub issue holds quantified validation evidence, with the commit it was measured at.
 2. A standalone validation experiment in mfg-research demonstrates the fix, and is re-run against it.
 3. The approach is discussed and approved before the code changes.
 4. Reference the validation experiment in code comments:
@@ -134,17 +134,11 @@ for i in progress:
 
 ### Admission — a test earns its place before it is written (#2227)
 
-Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10). A committed test is
-one every later change must pass.
+**Checking a change and committing a test are two acts.** Every change to code is checked by a run that would fail if the
+change were wrong, and the PR names it. Committing a test is the exception.
 
-**Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change other than to prose
-alone is verified by a run that would go red if the change were wrong, and that run goes into the evidence comment with
-its command and sha; a fix whose symptom cannot be reproduced closes under § *Closing out a fix*. Committing a test is
-the exception.
-
-**The text of this section is `tests/ADMISSION.md`. Read it whole before you add, change or delete a test, helper or
-fixture, delete a name the package exports, review a pull request that does either, or work on the suite sweep
-(#3088).** "§ *Admission*" means that text.
+**The text of this section is `tests/ADMISSION.md`. Read it before you add, change or delete a test, or review a pull request
+that does.** "§ *Admission*" means that text.
 
 ### The dimension must be able to express the property under test
 
@@ -181,30 +175,11 @@ def test_the_drift_is_reported(mfg_caplog):
 **Pair every absence assertion with a presence assertion on the same logger name.** `assert not mfg_caplog.records` is
 satisfied by a misspelt name exactly as by a solve that did not warn.
 
-### Closing out a fix — name the oracle, or say there isn't one
+### Closing out a fix
 
-"Add a test" is **not** the default close-out for a fix here. State which of these the fix ends with, in the PR body,
-in this order of preference:
-
-1. **An external oracle** — a law the scheme must reproduce, computed independently of the scheme: regime masses
-   against `M(0) @ expm(Qt)`, an LQG analytic solution, a closed form. It cannot go tautological when the two paths are
-   later consolidated, which is what kills agreement tests.
-2. **A mutation-verified convention pin** — the mutation stated, with the run in which the pin's own assertion turned
-   red under it. It is committed only where § *Admission* admits it; otherwise its run stays in the evidence comment.
-3. **A capability cell** — when the question is "can this configuration solve at all". Deliberately fixed-size: the
-   matrix must not grow with the library.
-4. **A happy-path run that went red with the fix reverted** — recorded in the evidence comment and not committed,
-   saying what it would not catch. It is not a reason to add a test.
-
-"There is no oracle for this yet" is an acceptable close-out and a fileable issue; for a fix whose symptom can be
-reproduced, that run, red at the base and green at the head, is still owed. A green suite is not evidence: independent
-review has found defects with the full local gate green (#1802).
-
-**A quantified claim must be anchored or it expires**, in an issue and above all in its title, which is what a reader
-takes without opening anything. Write it over something that cannot move — a commit sha, a count over past commits, a
-published constant — or name the command that owns it. A claim quantified over the current tree drifts the moment
-someone fixes it; one quantified over immutable history cannot. When a re-derivation moves the number, move the title
-with it in the same pass.
+The PR names the run that failed before the fix and passes after it. Prefer an answer computed without the library: a closed
+form, a manufactured solution, a conservation law. Where the defect cannot be reproduced, the PR says so. A green suite does not
+show that a fix is right.
 
 ---
 
@@ -227,11 +202,9 @@ maintainer explicitly chooses a minor release; do not add compatibility shims fo
 
 ### Plans, pull requests, issues and releases
 
-**The text of these sections is `.github/PULL_REQUESTS.md`: *Local patches are the anti-pattern*, *A PR stays at its
-plan*, *Branches & PRs* with *Review before merge*, *GitHub issue/PR management* with *Before filing an issue*, and
-*Version-bump checklist*. Read it whole before you plan or approve the fix of a defect or the removal of a duplicate,
-create or delete a branch or a worktree, open, push to, comment on, review or merge a pull request, file, comment on or
-close an issue, or bump the version.** A reference to one of them as a section of this file means that text.
+**The text of these sections is `.github/PULL_REQUESTS.md`:** fixing a class of defects, the scope and the body of a PR, *Review
+before merge*, branches, issues, and the version bump. Read it before you plan a fix, open or review a pull request, file an
+issue, or bump the version.
 
 ### Pre-commit / pre-merge checks
 ```bash
@@ -246,10 +219,12 @@ mypy mfgarchon/affected_module.py
 pays for it twice, and the second run is the one that decides. After every edit, `ruff check --fix … && ruff format …`
 or `./scripts/local_ci.sh --fast`, and the test files you touched, by path; when behaviour could have changed, the
 blast radius **by path**, not by `-k` name match; at the boundary, **`git push`**, and the hook runs the gate once. Run
-it by hand only to *read* its diagnostics (discrimination fraction, capability baseline, fail-fast counts), and then
+it by hand only to *read* its diagnostics (capability baseline, fail-fast counts), and then
 push with `--no-verify` only if the working tree has not moved since.
 
-Between fix rounds, push, so the hook runs the gate, and run what the fix's reach touches and the red runs for the tests the round adds. The second stack (main's `.venv`, beside `mfg_env`) and a repeated fuzz run once, when a review returns MERGE-OK; a failure there that does not reproduce at the base sha is a Blocker, and one that does goes through *Before filing an issue*. Logic a correction adds still gets its own fuzz before the next review.
+**A push that changes only text runs no test suite.** The hook runs the format checks, the citations, the examples of the user
+pages and the tests that read README (`./scripts/local_ci.sh --text`). Text is a `.md` file or
+`scripts/citation_baseline.json`; anything else, or a push the hook cannot read, gets the full gate.
 
 **Ruff is pinned** (reproducible formatting, no surprise CI failures). Update it by hand, with
 `python scripts/update_ruff_version.py --update`.

@@ -212,19 +212,18 @@ def test_the_numpy_backend_does_not_import_a_solver_it_never_uses(pkg):
     #
     #   nightly.yml          [numerical]+numba, `pytest tests/unit` ignoring only
     #                        test_visualization/, which holds no tests  -> collected, ASSERTS
-    #   discrimination.yml   [numerical]+numba, via scripts/test_discrimination.py -> ASSERTS
     #   deprecation-check.yml  installs both and never invokes pytest at all -> does not run this
     #   python-compat.yml    no extras -> collected, SKIPS
     #   ci.yml               no extras; it runs only tests/unit/test_core and tests/unit/test_backends,
     #                        so this file is NOT COLLECTED.
     #
-    # So the guard is live on exactly two runners. The torch guard above was vacuous on nightly for
+    # So the guard is live on exactly one runner. The torch guard above was vacuous on nightly for
     # a different reason -- torch is in `[nn]`/`[all]`, which nightly does not install.
     if not loaded[f"{pkg}__installed"]:
         pytest.skip(
             f"{pkg} is not installed in this environment, so the assertion below cannot fail here. "
             f"It discriminates where {pkg} is present -- `[numerical]` carries cvxpy, `[all]` carries "
-            f"numba, and nightly/discrimination run this test with both installed. A pass HERE is "
+            f"numba, and nightly runs this test with both installed. A pass HERE is "
             f"vacuous, not evidence."
         )
 
