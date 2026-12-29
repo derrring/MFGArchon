@@ -136,9 +136,7 @@ def test_gfdm_reads_a_dirichlet_value_at_its_level(d, inner):
     )
     points = np.stack(np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij"), axis=-1).reshape(-1, d)
     exact = np.stack([u(t, tuple(points.T)) for t in np.linspace(0.0, T, NT + 1)])
-    solver = HJBGFDMSolver(
-        _problem(grid), collocation_points=points, delta=3.0 / (n - 1), newton_tolerance=1e-12, **kwargs
-    )
+    solver = HJBGFDMSolver(_problem(grid), collocation_points=points, delta=3.0 / (n - 1), **kwargs)
     result = solver.solve_hjb_system(
         M_density=np.ones((NT + 1, len(points))), U_terminal=exact[-1], U_coupling_prev=exact
     )

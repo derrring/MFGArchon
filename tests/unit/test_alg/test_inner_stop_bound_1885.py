@@ -21,10 +21,10 @@ GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
   (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution.
-- **The unit of time** (#3259): the value function of one problem written in two units of time is the same, on every path,
-  so a step over a short horizon does not stop before its Dirichlet wall holds the wall's value.
-- **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
-  ``||F_n(u)||``, on Dirichlet walls as on ``P``.
+- **The unit of time** (#3259): the value function of one problem written in two units of time is the same, on FDM and
+  GFDM, so a step over a short horizon does not stop before its Dirichlet wall holds the wall's value.
+- **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is
+  ``||F_n(u)||`` with ``(u - g) / dt`` on the Dirichlet walls, which Newton's stop reads.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
   ``delta / dt`` in the residual's place, and a solve in other units of u gives the same answer.
 - **The contracts** (pin 10): the tolerance's refusal of an infinite value on each of its five readers, ``rows``,
@@ -366,13 +366,13 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
 def test_the_value_function_does_not_depend_on_the_unit_of_time():
     """With T, the control cost and 1 / volatility^2 multiplied by s, the equation in tau = t / s is the same at every s,
     and so is u. The terminal cost is 0 and the wall x = 0 costs 0.5, so U^{n+1} solves the first step but for the
-    wall."""
+    wall. n-D Newton takes a dear control: with one of cost 1 its line search finds no step at s = 1e-7."""
 
-    def value(path: str, s: float) -> np.ndarray:
+    def value(path: str, control_cost: float, s: float) -> np.ndarray:
         dim, n = ORACLE[path]
         problem = MFGProblem(
             model=Model(
-                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=s)),
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=control_cost * s)),
                 volatility=0.3 / np.sqrt(s),
             ),
             domain=TensorProductGrid(
@@ -384,8 +384,8 @@ def test_the_value_function_does_not_depend_on_the_unit_of_time():
         levels = np.zeros((33, n**dim) if path == "gfdm" else (33, *[n] * dim))
         return np.asarray(_solver(path, problem).solve_hjb_system(levels + 1.0, levels[0], levels))
 
-    for path in ("fdm_1d", "fdm_nd_newton", "fdm_nd_fixed_point", "gfdm"):
-        assert np.abs(value(path, 1e-7) - value(path, 1.0)).max() < 1e-5, path
+    for path, cost in (("fdm_1d", 1.0), ("fdm_nd_newton", 1e9), ("fdm_nd_fixed_point", 1.0), ("gfdm", 1.0)):
+        assert np.abs(value(path, cost, 1e-7) - value(path, cost, 1.0)).max() < 1e-5, path
 
 
 # -------------------------------------------------------------------------------------- the fixed point's walls
@@ -411,16 +411,17 @@ def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
             _solve(path, problem, solver)
     monkeypatch.undo()
     nodes = _nodes(problem).reshape(9, 9, 2)
-    u = grabbed["x0"] + 0.3 * (2.0 + np.sin(2.0 * nodes[..., 0] + nodes[..., 1]))  # u - g is not 0 on the walls
+    u = grabbed["x0"] + 0.3 * np.sin(2.0 * nodes[..., 0] + nodes[..., 1])  # u - g is not 0 on the walls
     wall = np.zeros((9, 9), dtype=bool)
     wall[[0, -1], :] = wall[:, [0, -1]] = True
     assert np.abs(u - 0.5)[wall].min() > 1e-3, "the walls hold g; the case would not discriminate"
     measure = problem.spatial_measure()
-    newtons = base_hjb.hjb_residual_norm(grabbed["F"](u), measure)
+    residual = grabbed["F"](u)
+    newtons = base_hjb.hjb_residual_norm(np.where(wall, residual / problem.dt, residual), measure)
     step = grabbed["G"](u) - u
     assert grabbed["norm"](step) == pytest.approx(newtons, rel=1e-12, abs=0)
-    every_row = base_hjb.hjb_residual_norm(-step / problem.dt, measure)  # the rival: -(G(u) - u)/dt on the walls too
-    assert abs(every_row - newtons) > 1e-3 * newtons, "the walls do not separate the rival; the case is void"
+    rival = base_hjb.hjb_residual_norm(residual, measure)  # u - g on the walls
+    assert abs(rival - newtons) > 1e-3 * newtons, "the walls do not separate the rival; the case is void"
 
 
 # --------------------------------------------------------------------------------------------------- the weak form

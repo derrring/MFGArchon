@@ -2,6 +2,6 @@
   (#3259). Where the running cost is constant too, the inner HJB stop had nothing that gave that step a size: its bound
   read `U^{n+1}` and not the value the wall sets. It now reads `U^{n+1}` with the Dirichlet walls' values at `t_n`, on FDM
   and GFDM. A solve over a long horizon or on a very fine grid can still report such a step (#3260).
-- **The value of an exit is on the wall however short the horizon** (#3259). Where `newton_tolerance / T` was near 1 or
-  above, the 2-D FDM and the GFDM steps could stop before the wall held its value, with `converged=True`. Each step now
-  starts with the walls' values in place. **Such an answer is to be recomputed.**
+- **A step does not stop before a Dirichlet wall holds its value** (#3259). The stop compared `u - g` on the wall with a
+  bound that is a rate, so where `newton_tolerance / T` was near 1 or above, FDM and GFDM could stop with another value on
+  the wall and `converged=True`. It now reads `(u - g) / dt`. **Such an answer is to be recomputed.**

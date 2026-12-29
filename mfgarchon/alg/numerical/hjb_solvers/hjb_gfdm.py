@@ -46,6 +46,7 @@ from .base_hjb import (
     density_the_hjb_step_reads,
     hjb_residual_norm,
     hjb_step_threshold,
+    hjb_stop_norm,
     level_of_a_step,
 )
 
@@ -2733,16 +2734,15 @@ class HJBGFDMSolver(BaseHJBSolver):
         # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
         level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
         u_n_plus_1 = u_n_plus_1 - level
-        # The start holds the walls' values, as in `base_hjb.solve_hjb_timestep_newton`
-        u_current = self._apply_boundary_conditions_to_solution(u_n_plus_1.copy(), time_idx)
-        # The stop's bound, from the residual at U^{n+1}, the rows the BC writer does not replace, and those it replaces
-        # by a value of u
+        u_current = u_n_plus_1.copy()
+        # The stop's bound, from the residual at U^{n+1}, which is the start, the rows the BC writer does not replace,
+        # and those it replaces by a value of u
         threshold = hjb_step_threshold(
             self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem, reads_u
         )
         for _newton_iter in range(self.max_newton_iterations):
-            derivs, residual, _, r0_norm = _residual(u_current)
-            if r0_norm <= threshold:
+            derivs, residual, all_rows, r0_norm = _residual(u_current)
+            if hjb_stop_norm(all_rows, self._measure, reads_u, self.problem) <= threshold:
                 break
             if use_hamiltonian_batch:
                 jacobian_sparse = self._compute_hjb_jacobian_hamiltonian(derivs[0], m_n_plus_1, H_class, current_time)
@@ -2780,7 +2780,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             u_current = u_trial
         else:
             # Out of iterations: the iterate is not a root, unless the last step made it one.
-            r0_norm = _residual(u_current)[3]
+            r0_norm = hjb_stop_norm(_residual(u_current)[2], self._measure, reads_u, self.problem)
             if not r0_norm <= threshold:
                 self._inner_solve_failed(
                     InnerSolveFailure(

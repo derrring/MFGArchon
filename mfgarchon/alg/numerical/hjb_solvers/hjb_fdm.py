@@ -648,8 +648,6 @@ class HJBFDMSolver(BaseHJBSolver):
         # The rows read the same owner as the ghosts, with the same geometry, so they are the ghosts' faces, and a
         # placement the owner refuses is refused before the solve.
         wall, g_wall = dirichlet_wall_rows(bc, self.shape, time, self.problem.geometry)
-        # The start holds the walls' values, as in `base_hjb.solve_hjb_timestep_newton`
-        U_guess = np.where(wall, g_wall, U_guess)
 
         def name_a_non_finite_read_at_the_start() -> None:
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
@@ -744,7 +742,16 @@ class HJBFDMSolver(BaseHJBSolver):
                 level = base_hjb.level_of_a_step(F, U_next, a_row_reads_u_itself(bc, wall), self.dt)
                 U_next, U_guess = U_next - level, U_guess - level
                 threshold = self._step_threshold(U_next, residual_at_U_next, wall)
-                U_solution, info = self.nonlinear_solver.solve(F, U_guess, jacobian=jacobian, tolerance=threshold)
+                stop_norm = np.inf
+
+                def meets(_: NDArray, residual: NDArray) -> tuple[bool, str]:
+                    nonlocal stop_norm
+                    stop_norm = base_hjb.hjb_stop_norm(residual, self.measure, wall, self.problem)
+                    return stop_norm <= threshold, "residual"
+
+                U_solution, info = self.nonlinear_solver.solve(F, U_guess, jacobian=jacobian, converged=meets)
+                # Newton asks at every iterate it ends at, so the last answer is the returned one's
+                info.residual = stop_norm
                 newton_failed = not info.converged
             except NotImplementedError:
                 # An operation the residual does not support is a refusal, not a Newton solve that failed, and is not
@@ -919,14 +926,16 @@ class HJBFDMSolver(BaseHJBSolver):
         return np.where(wall, -step, -step / self.dt)
 
     def _fixed_point_solver(self, max_iterations: int, wall: NDArray) -> FixedPointSolver:
-        """A fixed-point solver for one step, whose norm is the measure's L2 of F_n read from ``G(u) - u``, the
-        quantity Newton's stop reads, so both compare it with the step's bound."""
+        """A fixed-point solver for one step, whose norm is what Newton's stop reads, `hjb_stop_norm`, from
+        ``G(u) - u``."""
         return FixedPointSolver(
             relaxation=self.relaxation,
             max_iterations=max_iterations,
             tolerance=None,
             norm_type="absolute",
-            norm=lambda step: base_hjb.hjb_residual_norm(self._fixed_point_residual(step, wall), self.measure),
+            norm=lambda step: base_hjb.hjb_stop_norm(
+                self._fixed_point_residual(step, wall), self.measure, wall, self.problem
+            ),
         )
 
     def _compute_gradients_nd(self, U: NDArray, *, time: float) -> dict[int, NDArray]:
