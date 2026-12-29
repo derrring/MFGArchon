@@ -10,9 +10,9 @@ The test paths are relative to the repository root. The tests run twice in a scr
 deleted at the end: first unchanged, where they must pass, then with the mutation, up to the first failure. Nothing is
 written to this checkout. The copy is not a git checkout, so a test that calls git fails in the first run.
 
-Exit codes: 0 a test failed under the mutation; 1 they all passed; 2 nothing was measured. A failure counts only if the
-test's own assertion failed, so read it: a mutation that the library refuses while a problem is built fails every test
-that builds one.
+Exit codes: 0 a test failed under the mutation; 3 they all passed; any other, nothing was measured. A failure counts
+only if the test's own assertion failed, so read it: a mutation that the library refuses while a problem is built fails
+every test that builds one.
 """
 
 from __future__ import annotations
@@ -310,11 +310,10 @@ def run(tree: Path, *args: str, capture: bool = False) -> subprocess.CompletedPr
     return subprocess.run([sys.executable, *args], cwd=tree, env=env, text=True, capture_output=capture)
 
 
-def run_the_tests(tree: Path, paths: list[str]) -> int:
+def run_the_tests(tree: Path, paths: list[str], capture: bool = False) -> subprocess.CompletedProcess[str]:
     markers = (tree / "scripts" / "ci_markers.txt").read_text().strip()
-    return run(
-        tree, "-m", "pytest", *paths, "-x", "-q", "--tb=short", "-p", "no:cacheprovider", "-m", markers
-    ).returncode
+    options = ["-x", "-q", "--tb=short", "-p", "no:cacheprovider", "-m", markers]
+    return run(tree, "-m", "pytest", *paths, *options, capture=capture)
 
 
 def main() -> int:
@@ -326,6 +325,10 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="mfgarchon-mutation-") as scratch:
         tree = copy_of_the_tree(Path(scratch))
+        # A path outside the copy runs that checkout's tests, which import that checkout's library.
+        if outside := [p for p in args.paths if not (tree / p.split("::")[0]).resolve().is_relative_to(tree)]:
+            print(f"NOTHING MEASURED: not inside the copy, so give a path relative to the repository root: {outside}")
+            return 2
         # An editable install resolves `mfgarchon` to its own checkout, and every mutation would then go unnoticed (#1677).
         imported = run(tree, "-c", "import mfgarchon; print(mfgarchon.__file__)", capture=True).stdout.strip()
         if imported != str(tree / "mfgarchon" / "__init__.py"):
@@ -338,11 +341,13 @@ def main() -> int:
                 f"NOTHING MEASURED: the text that {mutation.name} replaces stands {source.count(mutation.old)} times in {mutation.path}"
             )
             return 2
-        if code := run_the_tests(tree, args.paths):
-            print(f"NOTHING MEASURED: without the mutation pytest exits {code}")
+        before = run_the_tests(tree, args.paths, capture=True)
+        print(before.stdout + before.stderr, end="")
+        if before.returncode or " passed" not in before.stdout.splitlines()[-1]:  # a run that only skips exits 0
+            print(f"NOTHING MEASURED: without the mutation pytest exits {before.returncode}, or no test passed")
             return 2
         target.write_text(source.replace(mutation.old, mutation.new))
-        code = run_the_tests(tree, args.paths)
+        code = run_the_tests(tree, args.paths).returncode
 
     print(f"mutation : {mutation.name} in {mutation.path}")
     print(f"the fact : {mutation.fact}")
@@ -350,7 +355,7 @@ def main() -> int:
         print(f"NOTHING MEASURED: with the mutation pytest exits {code}")
         return 2
     print("NOTICED: a test failed, above" if code else "NOT NOTICED: every test passed")
-    return 0 if code else 1
+    return 0 if code else 3
 
 
 if __name__ == "__main__":

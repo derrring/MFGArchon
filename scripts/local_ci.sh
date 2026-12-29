@@ -8,7 +8,7 @@
 #
 # Usage:  ./scripts/local_ci.sh            # full gate
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
-#         ./scripts/local_ci.sh --text     # --fast, the user pages and two tests that read README; gate_hook.sh
+#         ./scripts/local_ci.sh --text     # --fast, the user pages and the tests that read README; gate_hook.sh
 #                                          # chooses it for a push that changes only text
 #         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
 # The full gate counts every test, so it also needs each test module to import: cvxpy, today. It runs the user pages,
@@ -677,12 +677,13 @@ if [[ $FAST -eq 0 || $TEXT -eq 1 ]]; then
 fi
 
 if [[ $TEXT -eq 1 ]]; then
-  # Of the suite, the two tests that read a page and run nothing: README's install commands, and its list of packages.
+  # README's first example, its install commands and its list of packages.
   step "The tests that read README"
   PYTHONSAFEPATH=1 "$PY" -P -m pytest -q --disable-warnings \
     tests/unit/test_install_commands_name_real_extras_2167.py \
-    tests/unit/test_required_packages_are_imported_plainly_2930.py
-  check $? "every install command names a real extra, and README lists what pyproject requires"
+    tests/unit/test_required_packages_are_imported_plainly_2930.py \
+    tests/integration/test_readme_example_3181.py
+  check $? "README's first example holds, every install command names a real extra, and README lists what pyproject requires"
 fi
 
 if [[ $FAST -eq 0 ]]; then

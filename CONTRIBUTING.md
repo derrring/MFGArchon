@@ -81,10 +81,8 @@ This configuration is **the only supported approach** - it matches our CI/CD pip
 - Follow mathematical notation conventions: `u(t,x)`, `m(t,x)`
 
 ### Testing
-- Write unit tests for all new functionality
-- Include integration tests for complex features
-- Use meaningful test names and documentation
-- Test both success and error cases
+- Run something that would fail if your change were wrong, and say in the pull request what it was
+- [tests/ADMISSION.md](tests/ADMISSION.md) says which tests are committed; before 1.0 they are few
 
 ## Mathematical Standards
 
@@ -117,7 +115,8 @@ This configuration is **the only supported approach** - it matches our CI/CD pip
 ### PR Requirements
 - All tests must pass
 - Code follows style guidelines
-- New features include tests and documentation
+- The description follows [.github/PULL_REQUESTS.md](.github/PULL_REQUESTS.md)
+- New features include documentation
 - Mathematical notation is consistent
 - No emojis in Python code files
 
