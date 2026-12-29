@@ -746,10 +746,13 @@ class HJBFDMSolver(BaseHJBSolver):
                 return built[1]
 
             def solved(U: NDArray, F_U: NDArray) -> tuple[bool, str]:
-                if base_hjb.hjb_residual_norm(F_U, self.measure) <= threshold:
+                norm = base_hjb.hjb_residual_norm(F_U, self.measure)
+                if norm <= threshold:
                     return True, "within the step's bound"
-                own = self._jacobian is None
-                return own and base_hjb.solved_to_rounding(F_U, matrix_at(U), U, U_next), "solved to rounding"
+                own = self._jacobian is None and base_hjb.solved_to_rounding(
+                    self.newton_tolerance, self.measure, F_U, norm, matrix_at(U), U, U_next, self.problem
+                )
+                return own, "solved to rounding"
 
             newton_failed = False
             newton_error: Exception | None = None

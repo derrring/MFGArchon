@@ -1086,21 +1086,24 @@ where
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
-**FDM's Newton also stops where $u$ solves the step to rounding:** where every row meets
+**FDM's Newton also stops where $u$ solves the step to rounding:** where, with $J = F_n'(u)$, every row meets the first of these
+and the residual the second,
 
 $$
-|F_n(u)| \;\le\; 100\,\varepsilon\,\bigl(|J|\,(|u| + |U^{n+1}|) + |J u - F_n(u)|\bigr) , \qquad J = F_n'(u) ,
+|F_n(u)| \;\le\; 100\,\varepsilon\,\bigl(|J|\,(|u| + |U^{n+1}|) + |J u - F_n(u)|\bigr) , \qquad
+\lVert F_n(u)\rVert \;\le\; \mathrm{rtol}\;\frac{\operatorname{osc}(u)}{T} .
 $$
 
-each row against the sizes of its own terms. A step from a constant $U^{n+1}$ to a wall's value needs it: $\rho_n$ reads
-$U^{n+1}$ alone, and the residual that rounding leaves in the diffusion of $u$ is above it. With a caller's `jacobian=`, and in
-the fixed-point path, the bound decides alone.
+A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
+in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
+as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. With a
+caller's `jacobian=`, and in the fixed-point path, $\tau_n$ decides alone.
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
 $\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's and GFDM's Newton steps subtract the level $c$ of the
 step before they solve. At a Dirichlet or a Robin wall, in the fixed-point path and in the weak form $c = 0$, and $\rho_n$
-grows with a constant in $u$.
+and the bound on each row grow with a constant in $u$.
 
 The solve as a whole is not gauge-invariant, in three places: the step cap of FDM's Newton in 1-D is absolute, 100 in the $L^2$
 norm per correction, so rescale a problem whose $u$ is in the thousands or raise `max_newton_iterations` (#3076); the outer

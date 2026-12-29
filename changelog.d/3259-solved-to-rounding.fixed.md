@@ -1,4 +1,3 @@
-- **HJB-FDM no longer reports a solved step as failed** (#3259). A constant terminal cost beside an exit of another value,
-  with no coupling, gave `converged=False` by `problem.solve()` and a `ConvergenceError` from `HJBFDMSolver` alone. Newton
-  now also stops where each row of the step is solved to rounding, so an answer can move by rounding. With a caller's
-  `jacobian=`, in the fixed-point path and in HJB-GFDM the stop is as it was.
+- **HJB-FDM's Newton also stops where a step's residual is rounding and within `newton_tolerance` of `u`'s own oscillation** (#3259).
+  A constant terminal cost beside an exit of another value now converges, unless `u` comes to rest on a constant. An answer can move
+  within what `newton_tolerance` allows.
