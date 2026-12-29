@@ -6,18 +6,21 @@ function read at the nodes, can have two values there, and a solve uses one of t
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from numpy.typing import NDArray
 
-#: The gap between two values at one point that counts as rounding, relative to the largest value: some eighty roundings of
-#: single precision.
-ROUNDING = 1e-5
-#: The same for a value of u that is zero up to the rounding of its terms, relative to their size (`size_of_u`).
+#: The gap between two values at one point that counts as rounding: relative to the largest value on the grid, some eighty
+#: roundings of single precision; and, for a value of u that is zero up to its rounding, relative to `size_of_u`.
+_ROUNDING = 1e-5
 _ROUNDING_OF_ZERO = 1e-12
 
 
@@ -58,15 +61,13 @@ class RepeatedNodes:
                     return False
         return True
 
-    def gaps(self, rows: NDArray) -> NDArray:
-        """How far apart the two values of each pair are in ``rows`` (`by_node`)."""
+    def apart(self, rows: NDArray, size_of_u: float = 0.0) -> NDArray[np.bool_]:
+        """Which pairs have two values in ``rows`` (`by_node`), beyond `_ROUNDING` of the largest finite one and, for values
+        of u, `_ROUNDING_OF_ZERO` of their size."""
         with np.errstate(invalid="ignore"):  # two infinite values
-            return np.asarray(np.abs(rows[self.first] - rows[self.last]).max(axis=1))
-
-    def apart(self, rows: NDArray, size: float = 0.0) -> NDArray[np.bool_]:
-        """Which pairs have two values in ``rows``, beyond `ROUNDING` of the largest and, for values of u, beyond
-        `_ROUNDING_OF_ZERO` of their ``size``."""
-        return np.asarray(self.gaps(rows) > max(ROUNDING * float(np.abs(rows).max()), _ROUNDING_OF_ZERO * size))
+            gaps = np.abs(rows[self.first] - rows[self.last]).max(axis=1)
+        largest = float(np.abs(rows[np.isfinite(rows)]).max(initial=0.0))
+        return np.asarray(gaps > max(_ROUNDING * largest, _ROUNDING_OF_ZERO * size_of_u))
 
     def points(self, pair: int) -> tuple[tuple[float, ...], tuple[float, ...]]:
         """The two coordinates of a pair."""
@@ -81,9 +82,37 @@ class RepeatedNodes:
 
 
 #: What a refusal and a warning advise.
-WRITE_IT_PERIODIC = "They are the two ends of a periodic axis. Write it as a function of x modulo the period."
+WRITE_IT_PERIODIC = "They are the two ends a and b of a periodic axis. A function of (x - a) % (b - a) has one value there, to the last bit."
 
 
 def size_of_u(nodes: RepeatedNodes, T: float) -> float:
     """The larger of 1 and L^2/T, the size that a value of u has on a domain of length L over the time T."""
     return max(1.0, nodes.extent**2 / T)
+
+
+@dataclass(frozen=True)
+class EndsCompared:
+    """What the library compares while it reads on a grid that repeats ``nodes``, and the size that a value of u has there."""
+
+    nodes: RepeatedNodes
+    size_of_u: float
+
+
+_COMPARED: ContextVar[EndsCompared | None] = ContextVar("_COMPARED", default=None)
+
+
+def ends_compared() -> EndsCompared | None:
+    """The comparison of the solve that runs now, or of the problem that binds its costs; None elsewhere, or where the grid
+    repeats no node."""
+    return _COMPARED.get()
+
+
+@contextmanager
+def comparing_the_ends(nodes: RepeatedNodes | None, T: float) -> Iterator[None]:
+    """Within it, `ends_compared` gives ``nodes``. A solve on a grid that repeats no node enters it too, since a user's
+    function may run it inside another solve."""
+    token = _COMPARED.set(None if nodes is None else EndsCompared(nodes, size_of_u(nodes, T)))
+    try:
+        yield
+    finally:
+        _COMPARED.reset(token)

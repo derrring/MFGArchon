@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.types.callable_protocols import CallableRefusedError as _CallableRefusedError
-from mfgarchon.types.callable_protocols import comparing_the_ends
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, size_of_u
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, comparing_the_ends, size_of_u
 from mfgarchon.utils.exceptions import MFGSolverError
 from mfgarchon.utils.validation.protocol import ValidationResult
 
@@ -857,7 +856,7 @@ def _refuse_two_values_at_a_repeated_node(
     since it can be zero up to the rounding of its terms, and nothing shows their size.
 
     A function that a solve calls, such as a potential, a source or a callable volatility, is compared where the solve
-    reads it (`comparing_the_ends`), and not here: a call from here is not one that a solve makes (#2336).
+    reads it (`BoundCallable.__call__`), and not here: a call from here is not one that a solve makes (#2336).
     """
     from mfgarchon.utils.validation import ValidationError
 
@@ -887,9 +886,8 @@ def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R]) -> Calla
     node that a periodic axis repeats (#2336).
 
     The initial density, the terminal value and the volatility that it is called with are compared before the first step.
-    Each function that it reads at the grid's nodes is judged when it has run, by the largest value that it read
-    (`comparing_the_ends`). The other arrays are a coupled solve's own iterates. So is a terminal value of a problem with
-    ``Model(terminal_coupling=)``.
+    While it runs, `BoundCallable.__call__` compares each function that it reads at the grid's nodes. The other arrays are a
+    coupled solve's own iterates. So is a terminal value of a problem with ``Model(terminal_coupling=)``.
     """
     from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
 

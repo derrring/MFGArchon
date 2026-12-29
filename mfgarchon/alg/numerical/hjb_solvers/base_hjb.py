@@ -11,13 +11,8 @@ import scipy.sparse as sparse
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
-from mfgarchon.types.callable_protocols import (
-    CallableRefusedError,
-    coordinate_tuple,
-    ends_compared,
-    evaluate_solver_source,
-)
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC
+from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
@@ -1270,7 +1265,7 @@ def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) ->
     if compared is not None:
         nodes = compared.nodes
         rows, given = np.reshape(projected, (nodes.count, -1)), np.reshape(u, (nodes.count, -1))
-        apart = nodes.apart(rows, compared.size) & ~nodes.apart(given, compared.size)
+        apart = nodes.apart(rows, compared.size_of_u) & ~nodes.apart(given, compared.size_of_u)
         if apart.any():
             raise ValueError(
                 f"{type(constraint).__name__} projects one value onto two values at one point ({where}): "

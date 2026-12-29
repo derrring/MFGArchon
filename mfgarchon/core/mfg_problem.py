@@ -2323,7 +2323,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             return None
         from mfgarchon.core.coupling_costs import bound_energy_functional
         from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
-        from mfgarchon.types.callable_protocols import comparing_the_ends
+        from mfgarchon.types.repeated_nodes import comparing_the_ends
 
         with comparing_the_ends(repeated_nodes(self.geometry), self.T):
             energy = bound_energy_functional(cost, self)

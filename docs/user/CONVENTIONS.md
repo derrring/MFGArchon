@@ -953,17 +953,20 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
   what you give has one value there. Two values, beyond rounding, are refused by name and not averaged:
     - `u_terminal`, `m_initial` and a volatility array, where the problem is built or a solver is handed one;
-    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, when the solver that read it on the
-      grid ends. Its widest gap is compared with the largest value read, so one that is zero only up to rounding at every
-      time is refused too: write 0;
+    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, where it is read on the grid;
     - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
 
   A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal
-  ones of these; Python's default filter shows it once per session. Write each as a function of $x$ modulo the period, and a
-  volatility whose sign differs there as $|\sigma|$. *Not compared:* a function read at one node at a time, as HJB-SL reads a
-  potential above 1-D, or at points other than the nodes, such as faces and particles; a Lagrangian, a coupling or a terminal
-  cost of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value that you
-  hand one beside `Model(terminal_coupling=)`.
+  ones of these; Python's default filter shows it once per session. On an axis $[a, b]$ write each as a
+  function of $(x - a) \bmod (b - a)$, whose two values are equal to the last bit, and a volatility whose sign differs there
+  as $|\sigma|$.
+
+  Rounding is $10^{-5}$ of the largest value in that array or that read. So a valid function whose terms cancel to rounding
+  on the whole grid, as the difference of two waves can at one time, is refused too, unless it is written like that.
+
+  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than the
+  nodes, such as faces and particles; a Lagrangian, a coupling or a terminal cost of your own class; an array of $m$, $u$
+  or a drift over time that you hand a solver, and a terminal value that you hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 
