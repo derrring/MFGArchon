@@ -3,7 +3,6 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![CI/CD](https://github.com/derrring/MFGArchon/actions/workflows/ci.yml/badge.svg)](https://github.com/derrring/MFGArchon/actions/workflows/ci.yml)
 [![python-compat](https://img.shields.io/github/actions/workflow/status/derrring/MFGArchon/python-compat.yml?branch=main&label=python-compat)](https://github.com/derrring/MFGArchon/actions/workflows/python-compat.yml)
-[![codecov](https://codecov.io/gh/derrring/MFGArchon/graph/badge.svg?token=HGZFRSF5V6)](https://codecov.io/gh/derrring/MFGArchon)
 [![Release](https://img.shields.io/github/v/release/derrring/MFGArchon)](https://github.com/derrring/MFGArchon/releases)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19251867.svg)](https://doi.org/10.5281/zenodo.19251867)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/derrring/MFGArchon/blob/main/LICENSE)
@@ -112,10 +111,10 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 ## Installation
 
 ```bash
-pip install mfgarchon          # everything the default needs on a grid
-pip install mfgarchon gmsh     # + Gmsh, which builds the meshes
-pip install mfgarchon[nn]      # + PyTorch
-pip install mfgarchon[all]     # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
+pip install "git+https://github.com/derrring/MFGArchon"                        # everything the default needs on a grid
+pip install "mfgarchon[nn] @ git+https://github.com/derrring/MFGArchon"        # + PyTorch
+pip install "mfgarchon[all] @ git+https://github.com/derrring/MFGArchon"       # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
+pip install gmsh                                                               # + Gmsh, which builds the meshes
 ```
 
 **Default install** includes: NumPy, SciPy, Matplotlib, Rich, Pydantic, scikit-fem, meshio, igraph, Plotly, pandas, h5py, nbformat, psutil.

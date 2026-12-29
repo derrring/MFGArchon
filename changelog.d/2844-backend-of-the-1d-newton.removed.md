@@ -1,2 +1,0 @@
-- **`compute_hjb_residual`, `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `solve_hjb_system_backward` no longer take `backend`** (Issue #2844), and the first three no longer take `t_idx_n`, which they did not need (Issue #1749). Pass what follows them by keyword, or move a positional call's later arguments up.
-- **`backend_aware_copy`, `backend_aware_assign` and `has_nan_or_inf` are removed from `mfgarchon.backends.compat`** (Issue #2844), and so is the attribute `HJBFDMSolver.backend`. Nothing in the library reads them any more.

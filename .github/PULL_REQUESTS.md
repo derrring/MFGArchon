@@ -101,6 +101,7 @@ In a single commit:
 1. `pyproject.toml` — `version = "X.Y.Z"` + inline `# vX.Y.Z: <one-line scope>`.
 2. `CHANGELOG.md` — collate the `changelog.d/` fragments into a new `## [X.Y.Z] - YYYY-MM-DD` section: `python scripts/collate_changelog.py --version X.Y.Z --date $(date +%F)`, paste it under the new heading, then `git rm changelog.d/*.md` (keep the README).
 3. `scripts/citation_baseline.json` — re-record it: `python scripts/check_citations.py --write-baseline`. Step 2 moves `changelog.d/` prose into `CHANGELOG.md`, which the citation ratchet exempts, so **both its pins fire on a correct release**. This is mechanical and expected; the gate says so in its own message.
+4. `uv.lock` — run `uv lock`. The one line it changes is this package's `version`.
 
 Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfgarchon/__init__.py` re-exports it as
 `__version__`), backend version reporting (external libs), historical version notes in docstrings. Sanity check:

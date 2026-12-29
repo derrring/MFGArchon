@@ -7,7 +7,7 @@ its boundary conditions, how a field and a result are laid out, and what the def
 
 ## What it needs
 
-`Mesh2D.generate_mesh()` calls [Gmsh](https://gmsh.info), which `pip install mfgarchon` does not install:
+`Mesh2D.generate_mesh()` calls [Gmsh](https://gmsh.info), which the package does not install:
 
 ```bash
 pip install gmsh

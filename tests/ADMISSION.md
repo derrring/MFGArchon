@@ -236,7 +236,7 @@ it under its regression, never by matching a keyword.
 | Utility function | `tests/unit` |
 
 `tests/unit` and `tests/integration` run in the local gate on every push, and on GitHub in the smoke subset,
-`python-compat.yml`, `discrimination.yml`, nightly and release.
+`python-compat.yml`, `discrimination.yml` and nightly.
 
 **The discrimination figures are not written here.** `./scripts/local_ci.sh` prints them beside the suite result, with
 its own staleness flag. Read the vector, not the fraction (#2148): `scripts/discrimination_baseline.json` holds the

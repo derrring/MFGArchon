@@ -158,6 +158,8 @@ with warnings.catch_warnings():
 assert result.converged
 ```
 
+- **Beside a Dirichlet exit, compare the answer with the default solve's.** Newton's method can end on another root of a
+  step, and the value function is then wrong while `result.converged` is true (#3266).
 - **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
   not shrink with the points. The library warns when it leaves a point with too few neighbours.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
