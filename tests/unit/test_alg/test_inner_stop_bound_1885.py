@@ -7,9 +7,9 @@ that hold the PDE,
     tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + rho_n,
     rho_n = 100 eps (||V - c|| + dt ||F_n(U^{n+1})||) / dt,
 
-V being U^{n+1} with the Dirichlet walls' values at t_n, and c the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and
-GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths. The rows of a Dirichlet wall are read apart, by
-the largest ``|u - g|`` and a bound of their own.
+c being the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and GFDM's Newton steps, and 0 where a wall is Dirichlet and on the
+other paths. V is U^{n+1}, in FDM with the Dirichlet walls' values at t_n. FDM reads the rows of a Dirichlet wall apart, by the
+largest ``|u - g|`` and a bound of their own.
 
 - **The hand oracle** (pin 8, an external oracle): the weights are written by hand, ``h`` inside and ``h/2`` at the two
   walls of the unit interval, ``h^2``, ``h^2/2`` and ``h^2/4`` inside, on an edge and at a corner of the unit square, and
@@ -23,9 +23,9 @@ the largest ``|u - g|`` and a bound of their own.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
   (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution; with an exit
   of 0 nothing does, and it converges to 0.
-- **The root Newton finds** (#3259): beside an exit, on the schemes that are not monotone, a step ends at the value function
-  and not at another root of the step, against the Cole-Hopf solution.
-- **The wall's value** (#3259): a step holds it over a short horizon, where u is the same as in another unit of time, and
+- **The root Newton finds** (#3259): beside an exit, with the centered momentum, a step ends at the value function and not at
+  another root of the step, against the Cole-Hopf solution.
+- **The wall's value** (#3259): FDM's step holds it over a short horizon, where u is the same as in another unit of time, and
   on a long step at a loose tolerance, whatever the unit of length.
 - **The walls' bound by hand** (pin 9): on n-D FDM, Newton's stop and the fixed point's accept a residual on ``P`` just
   under the hand tau_n and refuse one just above it, and the same on the walls with the hand bound of ``|u - g|``. The
@@ -232,8 +232,8 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
         events.append(("read", np.array(residual, dtype=float).ravel(), value))
         return value
 
-    monkeypatch.setattr(base_hjb, "hjb_step_threshold", recorded_bound)
     for module in (base_hjb, hjb_gfdm):
+        monkeypatch.setattr(module, "hjb_step_threshold", recorded_bound)
         monkeypatch.setattr(module, "hjb_residual_norm", recorded_norm)
     U = np.asarray(_solve(path, problem, _solver(path, problem, points), points), dtype=float).reshape(Nt + 1, -1)
     monkeypatch.undo()
@@ -289,6 +289,7 @@ def test_the_bounds_relative_part_has_the_gauge_and_the_scale_of_u(path, kind, m
         raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), pde_rows, prob)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
+    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
     with pytest.raises(_Captured) as captured:
         _solve(path, problem, _solver(path, problem))
     monkeypatch.undo()
@@ -318,7 +319,7 @@ def test_a_constant_in_the_terminal_cost_only_adds_itself_to_gfdms_answer(monkey
     T, Nt, x = 1.0, 20, np.linspace(0.0, 1.0, 201)
     problem = _problem(1, x.size, no_flux_bc(dimension=1), T=T, Nt=Nt, potential=lambda t, x: 0.0 * np.asarray(x[0]))
     bounds, owner = [], base_hjb.hjb_step_threshold
-    monkeypatch.setattr(base_hjb, "hjb_step_threshold", lambda *a: bounds.append(owner(*a)) or bounds[-1])
+    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", lambda *a: bounds.append(owner(*a)) or bounds[-1])
 
     def answer(c):
         solver = HJBGFDMSolver(problem, collocation_points=x[:, None])
@@ -388,18 +389,15 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
 
 
 def test_newton_beside_an_exit_finds_the_value_function():
-    """The centered momentum and GFDM are not monotone, and a step can have roots that are not the value function. If
-    Newton starts from U^{n+1} with the exit's value put on its node it ends at one, 2.8 or more away, and no step is
-    reported failed. The scheme's own error at 20 steps is under 0.3."""
+    """The centered momentum is not monotone, and a step can have roots that are not the value function. If Newton starts
+    from U^{n+1} with the exit's value put on its node it ends at one, 4 away, and no step is reported failed. The
+    scheme's own error at 20 steps is under 0.3."""
     problem, exact = _beside_an_exit(lambda x: 3.0 * np.cos(np.pi * x), 0.2, 41, 20)
     x = np.linspace(0.0, 1.0, 41)
     levels = np.zeros((21, 41))
-    for solver in (
-        HJBFDMSolver(problem, advection_scheme="gradient_centered"),
-        HJBGFDMSolver(problem, collocation_points=x[:, None], delta=3.0 / 40),
-    ):
-        u = solver.solve_hjb_system(levels + 1.0, 3.0 * np.cos(np.pi * x), levels)[0]
-        assert np.abs(u - exact).max() < 1.0, (type(solver).__name__, np.abs(u - exact).max())
+    solver = HJBFDMSolver(problem, advection_scheme="gradient_centered")
+    u = solver.solve_hjb_system(levels + 1.0, 3.0 * np.cos(np.pi * x), levels)[0]
+    assert np.abs(u - exact).max() < 1.0, np.abs(u - exact).max()
 
 
 # ------------------------------------------------------------------------------------------ the walls and the units
@@ -429,9 +427,8 @@ def _in_other_units(path, *, s=1.0, length=1.0, cost=1.0, amplitude, g, T, Nt, *
         ),
         Nt=Nt,
     )
-    shape = (n**dim,) if path == "gfdm" else (n,) * dim
-    terminal = amplitude * np.cos(np.pi * _nodes(problem)[:, 0] / length).reshape(shape)
-    levels = np.zeros((Nt + 1, *shape))
+    terminal = amplitude * np.cos(np.pi * _nodes(problem)[:, 0] / length).reshape((n,) * dim)
+    levels = np.zeros((Nt + 1, *terminal.shape))
     return np.asarray(_solver(path, problem, **options).solve_hjb_system(levels + 1.0, terminal, levels))
 
 
@@ -441,7 +438,7 @@ def test_a_wall_holds_its_value_on_a_short_horizon_and_on_a_long_step():
 
     One long step, dt = 5 at a tolerance of 1e-2, from 10 cos(pi x) to a wall of -10. The guess 0 is far off the wall, and
     dt times H at the gradient of U^{n+1}, about 2500, is far above what u varies by. w_n is at most 0.2."""
-    for path, cost in (("fdm_1d", 1.0), ("fdm_nd_newton", 1e9), ("fdm_nd_fixed_point", 1.0), ("gfdm", 1.0)):
+    for path, cost in (("fdm_1d", 1.0), ("fdm_nd_newton", 1e9), ("fdm_nd_fixed_point", 1.0)):
         one, other = (_in_other_units(path, s=s, cost=cost, amplitude=0.0, g=0.5, T=1.0, Nt=32) for s in (1e-7, 1.0))
         assert np.abs(one - other).max() < 1e-5, path
     for length in (1.0, 1e3):

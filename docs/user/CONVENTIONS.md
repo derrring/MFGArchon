@@ -1082,23 +1082,15 @@ to $U^n$ stops at the first iterate $u$ with
 
 $$
 \lVert F_n(u)\rVert \;\le\; \tau_n
-\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} V + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n
-\qquad\text{and}\qquad
-\max_{\text{Dirichlet walls}} \lvert u - g\rvert \;\le\; w_n ,
+\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} V + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n ,
 $$
 
 where
 
 - rtol is `newton_tolerance`, a finite number greater than 0;
 - $F_n(u) = (u - U^{n+1})/\Delta t + H - S - \operatorname{tr}(A D^2 u)$ is the residual on the rows $P$ that hold the PDE. On a
-  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row but those of
-  the Dirichlet walls;
-- $V$ is $U^{n+1}$ with the value $g$ that each Dirichlet wall holds at $t_n$ in that wall's place, since a wall's value can be
-  all that gives the step its size. Beside a wall whose value is far above the rest of $u$, the rest is solved relative to
-  that value too, and a smaller rtol tightens it;
-- $w_n = \mathrm{rtol}\,(\max W - \min W) + 100\,\varepsilon \max \lvert W\rvert$, with $W = g$ on the Dirichlet walls and
-  $W = U^{n+1} - \Delta t\,(H(x, 0, m) - S)$ on $P$. By the comparison principle a monotone step whose other walls a constant
-  satisfies has $\min W \le U^n \le \max W$, so $w_n$ is rtol of what the data lets $U^n$ vary by;
+  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row;
+- $V = U^{n+1}$, except in FDM beside a Dirichlet wall (below);
 - $\operatorname{osc} v = \lVert v - \bar v\rVert$ with $\bar v$ the mean, and $\operatorname{osc}_P$ the same over $P$;
 - $\rho_n = 100\,\varepsilon\,(\lVert V - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
@@ -1117,11 +1109,25 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
   $u + \mathrm{relaxation}\,(G(u) - u)$, one step further.
 - **GFDM's measure** is the problem's where its points are the grid's nodes in the grid's order, and otherwise the average over
   its points.
+- **Beside a Dirichlet wall, FDM** reads the wall's value $g$ at $t_n$, which can be all that gives the step its size. $V$ is
+  $U^{n+1}$ with $g$ on the walls, the norm covers the other rows, and the walls have a bound of their own,
+
+  $$
+  \max_{\text{walls}} \lvert u - g\rvert \;\le\; w_n = \mathrm{rtol}\,(\max W - \min W) + 100\,\varepsilon \max \lvert W\rvert ,
+  $$
+
+  with $W = g$ on the walls and $W = U^{n+1} - \Delta t\,(H(x, 0, m) - S)$ on $P$. By the comparison principle a monotone step
+  whose other walls a constant satisfies has $\min W \le U^n \le \max W$, so $w_n$ is rtol of what the data lets $U^n$ vary
+  by. Beside a wall whose value is far above the rest of $u$, the rest is solved relative to that value too, and a smaller rtol
+  tightens it.
+- **GFDM reads a Dirichlet wall's row $u - g$ in the same norm as the others,** against a bound that is a rate. Where rtol$/T$
+  is near 1 or more, a step can stop with another value on the wall. Beside an exit, a step from a constant terminal cost can
+  be reported as failed when it is solved (#3266).
 - **The weak-form Newton path** has its last correction $\delta$ over $\Delta t$ in the residual's place,
-  $\lVert \delta/\Delta t\rVert \le \tau_n$ with $V = U^{n+1}$, and returns the iterate after it. Its first correction, which
-  linearizes $H$ at $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline
-  diffusion its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the
-  average over the dofs.
+  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. Its first correction, which linearizes $H$ at
+  $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline diffusion
+  its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
+  the dofs.
 
 The owners are `hjb_residual_norm`, `hjb_step_threshold`, `inner_stop_of_a_step`, `level_of_a_step` and
 `checked_inner_tolerance` in `base_hjb.py`.

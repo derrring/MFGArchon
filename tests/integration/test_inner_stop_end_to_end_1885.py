@@ -118,8 +118,8 @@ def _counted(path: str, run, monkeypatch):
         events.append("read")
         return norm(residual, measure)
 
-    monkeypatch.setattr(base_hjb, "hjb_step_threshold", counted_bound)
     for module in (base_hjb, hjb_gfdm):
+        monkeypatch.setattr(module, "hjb_step_threshold", counted_bound)
         monkeypatch.setattr(module, "hjb_residual_norm", counted_norm)
     try:
         result = run()

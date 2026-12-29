@@ -921,7 +921,7 @@ class HJBFDMSolver(BaseHJBSolver):
     ) -> tuple[float, Callable[[NDArray], float]]:
         """The step's bound and the norm of F_n that it bounds (`base_hjb.inner_stop_of_a_step`)."""
         return base_hjb.inner_stop_of_a_step(
-            self.newton_tolerance, self.measure, U_next, residual_at_U_next, ~wall, self.problem, wall, residual_at
+            self.newton_tolerance, self.measure, U_next, residual_at_U_next, self.problem, wall, residual_at
         )
 
     def _fixed_point_stop(

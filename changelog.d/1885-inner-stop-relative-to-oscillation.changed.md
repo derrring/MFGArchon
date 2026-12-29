@@ -9,12 +9,12 @@
   This replaces the absolute bound on `||F||_2 * sqrt(dx)` that the § 9 entry on the Newton tolerance and #1878's
   entry on `hjb_residual_norm` describe, and on n-D FDM and GFDM an unscaled `||F||_2`. `docs/user/CONVENTIONS.md`
   § *The measure*, *What a tolerance bounds*, states the stop. The weak-form Newton path takes the same bound (#3065).
-  Beside a Dirichlet wall, FDM and GFDM read the wall's value too (#3259's entry).
+  Beside a Dirichlet wall, FDM reads the wall's value too (#3259's entry).
 - **A `newton_tolerance` that is not a finite number greater than 0 is refused** with a `ValueError`, on each of
   those paths, by `base_hjb.checked_inner_tolerance` (#1885). GFDM stored it unchecked, and FDM's check let NaN
   through.
 - **The line searches' merits and the 1-D Newton step cap read the measure's L2,** so each merit decreases the
-  quantity the stop reads, a Dirichlet wall's rows apart (#1885). The steps, the Armijo constant and the cap's value
+  quantity the stop reads, a Dirichlet wall's rows in FDM apart (#1885). The steps, the Armijo constant and the cap's value
   are unchanged.
 - **`base_hjb.hjb_residual_norm(residual, measure)`** takes the problem's `SpatialMeasure` in place of `dx` (#1885).
 - **`NewtonSolver` and `FixedPointSolver` take a required `norm=`** at construction, the norm their stop, line search
