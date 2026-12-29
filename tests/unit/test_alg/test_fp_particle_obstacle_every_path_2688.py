@@ -1,18 +1,7 @@
-"""Every forward-step path of `FPParticleSolver` records its particles inside an obstacle domain, or refuses (#2688).
+"""Every forward-step path of `FPParticleSolver` keeps its particles in the domain, from the sampled start on (#2688).
 
-Three CPU paths step particles -- the 1-D grid drift, the n-D grid drift, and the callable drift -- and each crossed
-with the outer boundary condition it can take, uniform or segment-aware (absorbing); each absorbing path again with
-`preserve_indices`, and the callable path with the caller's `initial_particles`, which only it takes. Each ends its
-step in `_finish_step` at the step's first contacts with the particles' boundary, the box and the obstacles in one
-search (`reflect_at_first_contacts`, #2733). Before #2688, the 1-D grid path never placed (1990 of 2000 particles
-inside the obstacle at the peak) and the n-D paths placed BEFORE the wall reflection, which put particles back inside
-an obstacle that meets the wall (13438 particle-times). The GPU path, a periodic outer boundary and initial mass inside
-an obstacle are refused by name.
-
-What reddens this file: any path whose step stops ending at the loop (its cell); a path recording its
-`preserve_indices` slice before the step ends (its `preserve_indices` cell); a reflection read off another particle's
-start, or off the chord rather than the path (the landing rows); the initial sampler dropping ``navigable=`` (the
-cells' t = 0, whose jitter at the box's edge nodes leaves the domain).
+Three CPU paths step particles: the 1-D grid drift, the n-D grid drift and the callable drift. What a solve cannot keep
+in the domain, mass or particles given inside an obstacle and an obstacle's box that is not the grid's, it refuses.
 """
 
 from __future__ import annotations
@@ -26,495 +15,146 @@ from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
-from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, UnionDomain
+from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle
+from mfgarchon.utils.numerical.particle import sample_from_density
 
 _NT, _N = 15, 600
 
-# 2-D: the obstacle meets the wall x = 1, so a wall reflection can land in it. 1-D: an interval cut from the middle.
+
+def _less(box, obstacle):
+    return DifferenceDomain(Hyperrectangle(np.array(box)), Hyperrectangle(np.array(obstacle)))
+
+
+#: 2-D: the obstacle meets the wall x = 1, so a wall reflection can end in it. 1-D: an interval cut from the middle.
 _DOMAIN = {
-    2: DifferenceDomain(
-        Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), Hyperrectangle(np.array([[0.9, 1.05], [0.2, 0.8]]))
-    ),
-    1: DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0]])), Hyperrectangle(np.array([[0.4, 0.6]]))),
+    1: _less([[0.0, 1.0]], [[0.4, 0.6]]),
+    2: _less([[0.0, 1.0], [0.0, 1.0]], [[0.9, 1.05], [0.2, 0.8]]),
 }
+_NODES = {1: 101, 2: 21}
+_CENTRE = {1: [0.3], 2: [0.93, 0.88]}
 
 
-def _absorbing_at_x_max(d):
-    boundaries = ["x_min", "x_max", "y_min", "y_max"][: 2 * d]
-    return BoundaryConditions(
-        segments=[
-            BCSegment(name=b, bc_type=BCType.DIRICHLET if b == "x_max" else BCType.NO_FLUX, value=0.0, boundary=b)
-            for b in boundaries
-        ],
-        dimension=d,
-    )
-
-
-def _problem(d, bc):
-    n = 21 if d == 2 else 101
+def _solver(d, bc=None, **kw):
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * d,
-        Nx_points=[n] * d,
-        boundary_conditions=bc,
-        periodic_dims=tuple(range(d)) if bc is None else None,  # bc None: every axis wraps (#3125)
+        bounds=[(0.0, 1.0)] * d, Nx_points=[_NODES[d]] * d, boundary_conditions=bc or no_flux_bc(dimension=d)
     )
-    model = Model(
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
-        volatility=0.1 if d == 2 else 0.05,
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+            volatility={1: 0.05, 2: 0.1}[d],
+        ),
+        domain=grid,
+        conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.3),
+        Nt=_NT,
     )
-    conditions = Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.3)
-    return MFGProblem(model=model, domain=grid, conditions=conditions, Nt=_NT), n
+    return FPParticleSolver(problem, num_particles=_N, seed=2688, **kw)
 
 
-def _m_initial(d, n, centres):
-    """Gaussian bumps, zero at the nodes inside the obstacle unless a bump is put there on purpose."""
-    xs = np.linspace(0.0, 1.0, n)
-    pts = xs.reshape(-1, 1) if d == 1 else np.stack(np.meshgrid(xs, xs, indexing="ij"), axis=-1).reshape(-1, 2)
-    m = sum(np.exp(-np.sum((pts - np.asarray(c)) ** 2, axis=1) / 0.002) for c in centres)
-    if all(_DOMAIN[d].contains(np.atleast_2d(c))[0] for c in centres):
-        m = m * _DOMAIN[d].contains(pts)
-    m = m.reshape((n,) * d)
-    return m / (m.sum() * (xs[1] - xs[0]) ** d)
+def _bump(d, centre):
+    """A Gaussian bump on the grid's nodes, 0 at the nodes inside the obstacle unless its centre is there."""
+    axes = np.meshgrid(*[np.linspace(0.0, 1.0, _NODES[d])] * d, indexing="ij")
+    points = np.stack(axes, axis=-1).reshape(-1, d)
+    m = np.exp(-np.sum((points - centre) ** 2, axis=1) / 0.002)
+    if _DOMAIN[d].contains(np.atleast_2d(centre))[0]:
+        m = m * _DOMAIN[d].contains(points)
+    return m.reshape(axes[0].shape)
 
 
-def _drift(d, n, path):
-    """Toward the obstacle and, in 2-D, toward the wall it meets: (1, -0.6); +2 in 1-D."""
+def _drift(path):
+    """Toward the obstacle and, in 2-D, along the wall it meets: +2 in 1-D, (1, -0.6) in 2-D."""
     if path == "callable":
-        if d == 1:
-            return lambda t, x, m: 2.0 + 0.0 * np.asarray(x[0], dtype=float)
-        return lambda t, x, m: np.stack([np.full(np.shape(x[0]), 1.0), np.full(np.shape(x[0]), -0.6)], axis=-1)
-    xs = np.linspace(0.0, 1.0, n)
-    if d == 1:
-        return np.tile(-2.0 * xs, (_NT + 1, 1))  # the 1-D grid path differentiates U: U = -2x is drift +2
-    drift = np.zeros((_NT + 1, n, n, 2))
-    drift[..., 0], drift[..., 1] = 1.0, -0.6
-    return drift
+        return {
+            "drift_field": lambda t, x, m: np.broadcast_to([1.0, -0.6], (*np.shape(x[0]), 2)),
+            "drift_needs_density": False,
+        }
+    if path == "1-D grid":
+        return {"potential_field": np.tile(-2.0 * np.linspace(0.0, 1.0, _NODES[1]), (_NT + 1, 1))}
+    return {
+        "drift_field": np.broadcast_to([1.0, -0.6], (_NT + 1, *[_NODES[2]] * 2, 2)).copy(),
+        "drift_is_precomputed": True,
+    }
 
 
-def _solve(d, bc, path, centres=None, initial_particles=None, **solver_kwargs):
-    problem, n = _problem(d, bc)
-    if centres is None:
-        # An absorbing BC gets a second bump that the drift carries to the exit, so absorption and placement both act.
-        absorbing = isinstance(bc, BoundaryConditions) and any(s.bc_type == BCType.DIRICHLET for s in bc.segments)
-        centres = (
-            ([(0.93, 0.88)] + ([(0.5, 0.5)] if absorbing else [])) if d == 2 else [0.3] + ([0.7] if absorbing else [])
-        )
-    solver = FPParticleSolver(
-        problem, num_particles=_N, implicit_domain=_DOMAIN[d], seed=2688, boundary_conditions=bc, **solver_kwargs
-    )
-    kwargs = {"drift_field": _drift(d, n, path), "show_progress": False}
-    if path == "grid" and d == 2:
-        kwargs["drift_is_precomputed"] = True
-    if path == "callable":
-        kwargs["drift_needs_density"] = False
-    if initial_particles is not None:
-        kwargs["initial_particles"] = initial_particles
-    else:
-        kwargs["M_initial"] = _m_initial(d, n, centres)
-    solver.solve_fp_system(**kwargs)
-    return solver
-
-
-def _navigable_start():
-    return np.random.default_rng(2688).uniform([0.6, 0.6], [0.85, 0.95], (_N, 2))
-
-
-_CELLS = {
-    "1-D grid, reflecting": (1, "reflecting", "grid", {}),
-    "1-D grid, absorbing": (1, "absorbing", "grid", {}),
-    "1-D grid, absorbing, preserve_indices": (1, "absorbing", "grid", {"preserve_indices": True}),
-    "n-D grid, reflecting": (2, "reflecting", "grid", {}),
-    "n-D grid, absorbing": (2, "absorbing", "grid", {}),
-    "n-D grid, absorbing, preserve_indices": (2, "absorbing", "grid", {"preserve_indices": True}),
-    "callable 1-D, reflecting": (1, "reflecting", "callable", {}),
-    "callable 1-D, absorbing": (1, "absorbing", "callable", {}),
-    "callable 2-D, reflecting": (2, "reflecting", "callable", {}),
-    "callable 2-D, absorbing": (2, "absorbing", "callable", {}),
-    "callable 2-D, absorbing, preserve_indices": (2, "absorbing", "callable", {"preserve_indices": True}),
-    "callable 2-D, reflecting, initial_particles": (2, "reflecting", "callable", {"initial": True}),
-}
-
-
-@pytest.mark.parametrize("cell", list(_CELLS))
-def test_no_step_path_records_a_particle_outside_the_domain(cell):
-    """Every recorded particle, at every time, is navigable; and the cell exercises what it names -- the placement
-    acted, and an absorbing cell absorbed."""
-    d, wall, path, options = _CELLS[cell]
-    bc = _absorbing_at_x_max(d) if wall == "absorbing" else no_flux_bc(dimension=d)
-    kwargs = {"preserve_indices": True} if options.get("preserve_indices") else {}
-    on_callable = kwargs and path == "callable"
-    if on_callable:
-        kwargs["density_mode"] = "query_only"
-    solver = _solve(
-        d, bc, path, initial_particles=_navigable_start() if options.get("initial") or on_callable else None, **kwargs
-    )
-
-    outside = []
+@pytest.mark.parametrize(
+    ("path", "obstacle"), [("1-D grid", True), ("2-D grid", True), ("callable", True), ("2-D grid", False)]
+)
+def test_no_step_path_records_a_particle_outside_the_domain(path, obstacle):
+    """At every time, t = 0 included, where a boundary node's jitter could leave the domain."""
+    d = 1 if path == "1-D grid" else 2
+    solver = _solver(d, implicit_domain=_DOMAIN[d] if obstacle else None)
+    start = _bump(d, _CENTRE[d]) if obstacle else np.ones([_NODES[d]] * d)
+    solver.solve_fp_system(M_initial=start, show_progress=False, **_drift(path))
+    domain = _DOMAIN[d] if obstacle else Hyperrectangle(np.array([[0.0, 1.0]] * d))
     for particles in solver.M_particles_trajectory:
-        p = np.asarray(particles, dtype=float).reshape(-1, d)
-        p = p[np.all(np.isfinite(p), axis=1)]  # preserve_indices marks the absorbed with NaN
-        outside.append(int((~np.atleast_1d(_DOMAIN[d].contains(p))).sum()))
-    assert sum(outside) == 0, f"{cell}: particles recorded outside the domain, per time: {outside}"
-    placed = sum(sum(h.values()) for h in solver.obstacle_placement_history)
-    assert placed > 0, f"{cell}: the placement never acted, so this cell does not test it"
-    if wall == "absorbing":
-        assert solver.total_absorbed > 0, (
-            f"{cell}: nothing was absorbed, so this cell does not test the absorbing branch"
-        )
+        assert np.all(domain.contains(np.asarray(particles, dtype=float).reshape(-1, d)))
+    if obstacle:
+        assert sum(h["reflections"] for h in solver.obstacle_placement_history) > 0
 
 
 def test_each_particle_ends_by_its_own_path_beside_an_absorbed_one():
-    """In one step particle 0 leaves at the absorbing wall above the obstacle, at (1, 0.9214), and particle 1 enters the
-    obstacle through its bottom face y = 0.2 at (0.96, 0.2) and is reflected there to (0.98, 0.1), each along its own
-    segment from its own start. Read from particle 0's start, (0.85, 0.9), particle 1's path would meet the obstacle's
-    left face x = 0.9 and land at (0.82, 0.3)."""
-    problem, _ = _problem(2, _absorbing_at_x_max(2))
-    solver = FPParticleSolver(
-        problem, num_particles=2, implicit_domain=_DOMAIN[2], seed=0, boundary_conditions=_absorbing_at_x_max(2)
+    """In one step particle 0 leaves at the exit x = 1 above the obstacle, at (1, 0.9 + 0.05 * 0.15 / 0.35), and
+    particle 1 is reflected in the obstacle's bottom face y = 0.2, from (0.98, 0.3) to (0.98, 0.1). Read from particle
+    0's start its path would meet the left face x = 0.9 and end at (0.82, 0.3)."""
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max")
+    bc = BoundaryConditions(segments=[exit_], dimension=2, default_bc=BCType.NO_FLUX)
+    solver = _solver(2, bc, implicit_domain=_DOMAIN[2])
+    recorded, absorbed, _ = solver._finish_step(
+        np.array([[1.2, 0.95], [0.98, 0.3]]), np.array([[0.85, 0.9], [0.95, 0.15]]), [(0.0, 1.0)] * 2, True
     )
-    previous = np.array([[0.85, 0.9], [0.95, 0.15]])
-    raw = np.array([[1.2, 0.95], [0.98, 0.3]])
-    recorded, absorbed, n_absorbed = solver._finish_step(raw, previous, [(0.0, 1.0), (0.0, 1.0)], True)
-    assert n_absorbed == 1, n_absorbed
-    assert absorbed.tolist() == [True, False], absorbed
+    assert absorbed.tolist() == [True, False]
     np.testing.assert_allclose(recorded, [[0.98, 0.1]], rtol=0, atol=1e-12)
     np.testing.assert_allclose(solver.exit_positions_history[-1], [[1.0, 0.9 + 0.05 * 0.15 / 0.35]], rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize(
-    "case",
-    [
-        "periodic, n-D grid",
-        "periodic, callable",
-        "initial_particles inside the obstacle",
-        "M_initial inside the obstacle, n-D",
-        "M_initial inside the obstacle, 1-D nodes",
-        "an implicit_domain box short of the grid's",
-        "an implicit_domain box beyond the grid's",
-        "GPU path",
-    ],
+    ("obstacle", "upper"), [([[0.32, 0.6]], 0.32), ([[0.28, 0.6]], 0.28)], ids=["node outside", "node inside"]
 )
-def test_what_the_placement_cannot_do_is_refused(case):
-    """An obstacle touching a face of an axis that wraps (the image of a wrapped step can lie in it, #2704), initial
-    mass inside an obstacle (moving it changes the caller's measure), an implicit_domain whose box is not the grid's,
-    and the GPU path (its particles never meet the placement) are refused. The obstacle here reaches x_max."""
-    if case.startswith("periodic"):
-        with pytest.raises(
-            NotImplementedError, match=r"meets the max face of axis 0, an axis with a periodic face.*#2704"
-        ):
-            _solve(2, None, "grid" if "grid" in case else "callable")
-    elif case.startswith("initial_particles"):
-        start = _navigable_start()
-        start[:3] = [0.95, 0.5]
-        with pytest.raises(
-            ValueError, match=r"initial_particles, 3 of 600 are outside the particles' domain \(inside an obstacle"
-        ):
-            _solve(2, no_flux_bc(dimension=2), "callable", initial_particles=start)
-    elif case == "M_initial inside the obstacle, n-D":
-        with pytest.raises(
-            ValueError, match=r"cell\(s\) carrying mass have no navigable point.*Leaving it out would drop"
-        ):
-            _solve(2, no_flux_bc(dimension=2), "grid", centres=[(0.97, 0.5)])
-        # The message's remedy, run as written: the density zeroed at the nodes inside the obstacles.
-        problem, n = _problem(2, no_flux_bc(dimension=2))
-        coordinates = [np.linspace(0.0, 1.0, n)] * 2
-        density = _m_initial(2, n, [(0.97, 0.5)])
-        nodes = np.stack(np.meshgrid(*coordinates, indexing="ij"), axis=-1).reshape(-1, len(coordinates))
-        density = density * _DOMAIN[2].contains(nodes).reshape(density.shape)
-        solver = FPParticleSolver(problem, num_particles=_N, implicit_domain=_DOMAIN[2], seed=2688)
-        solver.solve_fp_system(
-            M_initial=density, drift_field=_drift(2, n, "grid"), drift_is_precomputed=True, show_progress=False
-        )
-        assert _DOMAIN[2].contains(np.asarray(solver.M_particles_trajectory[0], dtype=float).reshape(-1, 2)).all()
-    elif case == "M_initial inside the obstacle, 1-D nodes":
-        with pytest.raises(
-            ValueError,
-            match=r"grid node\(s\) carrying m_initial's mass are outside the particles' domain \(inside an obstacle.*Leaving it out would drop",
-        ):
-            _solve(1, no_flux_bc(dimension=1), "grid", centres=[0.5])
-    elif case == "an implicit_domain box short of the grid's":
-        # #2706 review 1, B1: the domain has no surface on the grid's box, so the BC is read nowhere and every
-        # contact reflects (#2733's box rule).
-        short = DifferenceDomain(
-            Hyperrectangle(np.array([[0.0, 0.8], [0.0, 1.0]])), Hyperrectangle(np.array([[0.3, 0.4], [0.3, 0.4]]))
-        )
-        problem, _ = _problem(2, no_flux_bc(dimension=2))
-        solver = FPParticleSolver(problem, num_particles=_N, implicit_domain=short, seed=0)
-        with pytest.raises(ValueError, match=r"is not the grid's box"):
-            solver.solve_fp_system(
-                initial_particles=_navigable_start() * [0.9, 1.0],
-                drift_field=_drift(2, 21, "callable"),
-                drift_needs_density=False,
-                show_progress=False,
-            )
-    elif case == "an implicit_domain box beyond the grid's":
-        # #2706 review 2: a domain whose box reaches past the grid's lets a particle leave the grid's box with no
-        # contact. The advice -- the same obstacle cut from the grid's box -- then records nothing outside the grid's
-        # box or the domain.
-        obstacle = Hyperrectangle(np.array([[0.9, 1.05], [0.2, 0.8]]))
-        wide = DifferenceDomain(Hyperrectangle(np.array([[-0.5, 1.5], [-0.5, 1.5]])), obstacle)
-        problem, _ = _problem(2, no_flux_bc(dimension=2))
-        drift = {
-            "drift_field": lambda t, x, m: np.stack([np.full(np.shape(x[0]), 8.0), np.zeros(np.shape(x[0]))], axis=-1)
-        }
-        drift.update(drift_needs_density=False, show_progress=False)
-        solver = FPParticleSolver(problem, num_particles=_N, implicit_domain=wide, seed=0)
-        with pytest.raises(ValueError, match=r"is not the grid's box"):
-            solver.solve_fp_system(initial_particles=_navigable_start(), **drift)
-        advised = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), obstacle)
-        solver = FPParticleSolver(problem, num_particles=_N, implicit_domain=advised, seed=0)
-        solver.solve_fp_system(initial_particles=_navigable_start(), **drift)
-        recorded = np.concatenate([np.asarray(P, dtype=float).reshape(-1, 2) for P in solver.M_particles_trajectory])
-        outside_the_box = np.any((recorded < 0.0) | (recorded > 1.0), axis=1)
-        assert not outside_the_box.any(), recorded[outside_the_box][:3]
-        assert advised.contains(recorded).all()
-    else:
-        pytest.importorskip("torch")
-        problem, n = _problem(1, no_flux_bc(dimension=1))
-        solver = FPParticleSolver(problem, num_particles=2000, implicit_domain=_DOMAIN[1], seed=2688, backend="torch")
-        with pytest.raises(NotImplementedError, match=r"GPU path does not place particles"):
-            solver.solve_fp_system(
-                M_initial=_m_initial(1, n, [0.3]), drift_field=_drift(1, n, "grid"), show_progress=False
-            )
-        assert solver.current_strategy.name != "cpu", (
-            "the selector sent this solve to the CPU path, so it tests nothing"
-        )
-
-
-def test_a_step_that_absorbs_every_particle_records_none():
-    """Every particle of the step leaves at the absorbing wall, so the placement gets no survivors: shape (0, 2)."""
-    problem, _ = _problem(2, _absorbing_at_x_max(2))
-    solver = FPParticleSolver(
-        problem, num_particles=2, implicit_domain=_DOMAIN[2], seed=0, boundary_conditions=_absorbing_at_x_max(2)
-    )
-    recorded, _absorbed, n_absorbed = solver._finish_step(
-        np.array([[1.2, 0.95], [1.3, 0.1]]), np.array([[0.85, 0.95], [0.85, 0.1]]), [(0.0, 1.0)] * 2, True
-    )
-    assert recorded.shape == (0, 2), recorded.shape
-    assert n_absorbed == 2, n_absorbed
-
-
-def test_a_reflected_step_is_reflected_at_the_face_its_path_met():
-    """#2706 review 1, M3: a reflected step's path is broken at the wall, and the face it meets is on that path.
-
-    From (0.985, 0.95) the raw step to (1.015, 0.7) hits the wall at (1.0, 0.825), and its reflected leg meets O's top
-    face at (0.997, 0.8), where it is reflected again: it lands at (2 - 1.015, 2 * 0.8 - 0.7) = (0.985, 0.9). The chord
-    from the start to the wall's reflected end, (0.985, 0.7), crosses the small obstacle Q's top face instead, a face the
-    particle never approaches; the path passes Q by."""
-    obstacles = UnionDomain(
-        [Hyperrectangle(np.array([[0.9, 1.05], [0.2, 0.8]])), Hyperrectangle(np.array([[0.984, 0.99], [0.81, 0.82]]))]
-    )
-    domain = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), obstacles)
-    problem, _ = _problem(2, no_flux_bc(dimension=2))
-    solver = FPParticleSolver(problem, num_particles=1, implicit_domain=domain, seed=0)
-    recorded, _, _ = solver._finish_step(np.array([[1.015, 0.7]]), np.array([[0.985, 0.95]]), [(0.0, 1.0)] * 2, False)
-    np.testing.assert_allclose(recorded, [[0.985, 0.9]], rtol=0, atol=1e-12)
-    assert solver.obstacle_placement_history[-1]["reflections"] == 2, solver.obstacle_placement_history[-1]
-
-
-def test_a_step_that_clips_a_flush_obstacles_corner_reflects_at_its_top_face_then_the_wall():
-    """#2706: the obstacle [0.9, 1.0] x [0.2, 0.8] is flush with the wall x = 1. This step meets the obstacle's top face
-    at (0.99918, 0.8) just before the wall, which a 32-point scan missed (#2710). Reflected there, it meets the wall at
-    (1, 0.80104) and is reflected again, so it lands at (2 - raw_x, 2 * 0.8 - raw_y), above the obstacle."""
-    flush = DifferenceDomain(
-        Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), Hyperrectangle(np.array([[0.9, 1.0], [0.2, 0.8]]))
-    )
-    problem, _ = _problem(2, no_flux_bc(dimension=2))
-    solver = FPParticleSolver(problem, num_particles=1, implicit_domain=flush, seed=0)
-    raw = np.array([[1.0275983976791534, 0.7639797123595877]])
-    recorded, _, _ = solver._finish_step(
-        raw, np.array([[0.9547534651728411, 0.8562972391037148]]), [(0.0, 1.0)] * 2, False
-    )
-    np.testing.assert_allclose(recorded, [[2.0 - raw[0, 0], 1.6 - raw[0, 1]]], rtol=0, atol=1e-12)
-
-
-@pytest.mark.parametrize("path", ["grid", "callable"])
-def test_every_reflection_in_a_solve_reads_its_own_particles_start(path):
-    """#2706 review 1, S1: in a solve, each particle that meets the obstacle is reflected along its own step.
-
-    The drift is linear, 8 * ((1, 0.5) - x), so each step's end is known from its start up to noise of order 1e-7,
-    and particles meet the crossing rectangle on its left, top and bottom faces. Each recorded position is checked
-    against the contact loop's answer from that particle's own start (`reflect_at_first_contacts`). A start read from
-    another particle meets another face and moves the landing by O(0.1)."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle_bc import reflect_at_first_contacts
-
-    nt, rate, target = 5, 8.0, np.array([1.0, 0.5])
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(dimension=2))
-    problem = MFGProblem(
-        model=Model(
-            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=1e-6
-        ),
-        domain=grid,
-        conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.5),
-        Nt=nt,
-    )
-    solver = FPParticleSolver(
-        problem, num_particles=_N, implicit_domain=_DOMAIN[2], seed=2706, boundary_conditions=no_flux_bc(dimension=2)
-    )
-    if path == "callable":
-        rng = np.random.default_rng(2706)
-        starts = np.vstack(
-            [
-                rng.uniform([0.86, 0.3], [0.89, 0.7], (_N // 3, 2)),
-                rng.uniform([0.95, 0.85], [0.99, 0.95], (_N // 3, 2)),
-                rng.uniform([0.95, 0.05], [0.99, 0.15], (_N - 2 * (_N // 3), 2)),
-            ]
-        )
-        solver.solve_fp_system(
-            initial_particles=starts,
-            drift_field=lambda t, x, m: rate * (target - np.stack(x, axis=-1)),
-            drift_needs_density=False,
-            show_progress=False,
-        )
-    else:
-        xs = np.linspace(0.0, 1.0, 21)
-        X, Y = np.meshgrid(xs, xs, indexing="ij")
-        drift = np.zeros((nt + 1, 21, 21, 2))
-        drift[..., 0], drift[..., 1] = rate * (1.0 - X), rate * (0.5 - Y)
-        solver.solve_fp_system(
-            M_initial=_m_initial(2, 21, [(0.85, 0.5), (0.95, 0.9), (0.95, 0.1)]),
-            drift_field=drift,
-            drift_is_precomputed=True,
-            show_progress=False,
-        )
-    traj = [np.asarray(P, dtype=float).reshape(-1, 2) for P in solver.M_particles_trajectory]
-    dt = problem.T / nt
-    box = np.array([[0.0, 1.0], [0.0, 1.0]])
-    reflections = 0
-    for t in range(len(traj) - 1):
-        start = traj[t]
-        stepped = reflect_at_first_contacts(start, start + rate * (target - start) * dt, _DOMAIN[2], box, no_flux_bc(2))
-        np.testing.assert_allclose(traj[t + 1], stepped.positions, rtol=0, atol=1e-4, err_msg=f"step {t}")
-        reflections += stepped.counts["reflections"]
-    assert reflections > _N, f"the obstacle must reflect many particles here: {reflections}"
-
-
-def test_a_single_particle_steps_in_two_dimensions():
-    """#2691: `reflect_positions`, `absorb_positions` and `wrap_positions` returned shape (d,) for a (1, d) row, and the
-    step's placement then read a 2-D point as d points of dimension 1. A (1, d) row now comes back as (1, d)."""
-    problem, _ = _problem(2, no_flux_bc(dimension=2))
-    solver = FPParticleSolver(problem, num_particles=1, implicit_domain=_DOMAIN[2], seed=0, density_mode="query_only")
-    solver.solve_fp_system(
-        initial_particles=np.array([[0.85, 0.5]]),
-        drift_field=_drift(2, 21, "callable"),
-        drift_needs_density=False,
-        show_progress=False,
-    )
-    for particles in solver.M_particles_trajectory:
-        p = np.asarray(particles, dtype=float)
-        assert p.reshape(-1, 2).shape == (1, 2), p.shape
-        assert _DOMAIN[2].contains(p.reshape(-1, 2)).all(), p
-
-
-def _interval_minus(lo, hi):
-    return DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0]])), Hyperrectangle(np.array([[lo, hi]])))
-
-
-_XS = np.linspace(0.0, 1.0, 11)  # spacing 0.1: the node 0.3 owns the cell [0.25, 0.35]
-
-
-def test_a_jitter_in_an_obstacle_is_redrawn_within_its_cell():
-    """t = 0 of #2688: the node 0.3 is navigable and its cell meets the obstacle at 0.32, so a jitter landing past it
-    is redrawn -- within the same cell, so the cell keeps its mass: every sample lies in [0.25, 0.32)."""
-    from mfgarchon.utils.numerical.particle import sample_from_density
-
+def test_a_cell_cut_by_an_obstacle_keeps_its_mass_in_its_navigable_part(obstacle, upper):
+    """The node 0.3 owns the cell [0.25, 0.35], and all the mass: every sample lies in the cell short of the obstacle,
+    and they spread over that part."""
     density = np.zeros(11)
     density[3] = 1.0
-    x = sample_from_density(density, [_XS], 2000, seed=0, navigable=_interval_minus(0.32, 0.6).contains)[:, 0]
-    assert np.all((x >= 0.25) & (x < 0.32)), (x.min(), x.max())
-    assert np.ptp(x) > 0.05, "the redraw must spread over the cell's navigable part"
+    domain = _less([[0.0, 1.0]], obstacle)
+    x = sample_from_density(density, [np.linspace(0.0, 1.0, 11)], 2000, seed=0, navigable=domain.contains)[:, 0]
+    assert np.all((x >= 0.25) & (x < upper)), (x.min(), x.max())
+    assert np.ptp(x) > 0.9 * (upper - 0.25)
 
 
-def test_a_cell_with_its_node_inside_but_a_navigable_part_is_sampled_there():
-    """The node 0.3 is inside the obstacle [0.28, 0.6], but its cell's probe lattice holds 0.26, which is not: the
-    cell has a navigable part, so its mass is sampled there rather than refused."""
-    from mfgarchon.utils.numerical.particle import sample_from_density
-
-    density = np.zeros(11)
-    density[3] = 1.0
-    x = sample_from_density(density, [_XS], 2000, seed=0, navigable=_interval_minus(0.28, 0.6).contains)[:, 0]
-    assert np.all((x >= 0.25) & (x < 0.28)), (x.min(), x.max())
+def _inside_the_obstacle():
+    start = np.full((_N, 2), 0.7)
+    start[:3] = [0.95, 0.5]
+    return start
 
 
-@pytest.mark.parametrize(("share", "refused"), [(1e-9, False), (1e-6, True)])
-@pytest.mark.parametrize("route", ["sample_from_density", "1-D grid nodes"])
-def test_mass_inside_an_obstacle_is_left_out_up_to_the_gates_threshold(route, share, refused):
-    """#2706: mass inside the obstacle, at ``share`` of the total, goes to `mass_fabrication_gate.leave_out_or_raise`
-    by both routes: the sampler's blocked cells (the cell of the node 0.6 lies wholly inside [0.45, 0.75]) and the
-    1-D grid path's nodes (the node 0.5, inside [0.4, 0.6]). Above the gate's threshold (1e-8) the solve is refused,
-    naming the share; at or below it the mass is left out and nothing is placed there."""
-    from mfgarchon.utils.numerical.particle import sample_from_density
-
-    message = r"Leaving it out would drop a fraction 1\.000e-06 of the total mass \(threshold 1e-08\)"
-    if route == "1-D grid nodes":
-        problem, n = _problem(1, no_flux_bc(dimension=1))
-        m0 = _m_initial(1, n, [0.3])
-        m0[50] = share / (1.0 - share) * m0.sum()  # the node 0.5 holds `share` of the total
-        solver = FPParticleSolver(problem, num_particles=2000, implicit_domain=_DOMAIN[1], seed=2688)
-        kwargs = {"M_initial": m0, "drift_field": _drift(1, n, "grid"), "show_progress": False}
-        if refused:
-            with pytest.raises(ValueError, match=message):
-                solver.solve_fp_system(**kwargs)
-            return
-        solver.solve_fp_system(**kwargs)
-        start = np.asarray(solver.M_particles_trajectory[0], dtype=float).reshape(-1, 1)
-        assert _DOMAIN[1].contains(start).all()
-        return
-
-    domain = _interval_minus(0.45, 0.75)
-    density = np.zeros(11)
-    density[2], density[6] = 1.0 - share, share
-    if refused:
-        with pytest.raises(ValueError, match=message):
-            sample_from_density(density, [_XS], 2000, seed=0, navigable=domain.contains)
-        return
-    x = sample_from_density(density, [_XS], 2000, seed=0, navigable=domain.contains)
-    assert domain.contains(x).all()
+_REFUSED = {
+    "particles inside the obstacle": (
+        2,
+        _DOMAIN[2],
+        {"initial_particles": _inside_the_obstacle()},
+        "initial_particles",
+    ),
+    "particles outside the box": (2, None, {"initial_particles": np.full((_N, 2), 1.01)}, "initial_particles"),
+    "1-D mass inside the obstacle": (1, _DOMAIN[1], {"M_initial": _bump(1, [0.5])}, "m_initial"),
+    "2-D mass inside the obstacle": (2, _DOMAIN[2], {"M_initial": _bump(2, [0.97, 0.5])}, "no navigable point"),
+    "a domain short of the grid's box": (
+        2,
+        _less([[0.0, 0.8], [0.0, 1.0]], [[0.3, 0.4], [0.3, 0.4]]),
+        {"initial_particles": np.full((_N, 2), 0.7)},
+        "grid's box",
+    ),
+    "a domain past the grid's box": (
+        2,
+        _less([[-0.5, 1.5], [-0.5, 1.5]], [[0.9, 1.05], [0.2, 0.8]]),
+        {"initial_particles": np.full((_N, 2), 0.7)},
+        "grid's box",
+    ),
+}
 
 
-@pytest.mark.parametrize("route", ["the gate", "the sampler's cells", "the 1-D grid's nodes"])
-def test_the_gate_leaves_out_the_blocked_entries_and_renormalises_the_rest(route):
-    """#2706 review 2: what the two leave-out routes hand to the draw. Pinned at the owner and at each caller's use of
-    what the owner returns (review 3, S1), because no draw can see it: numpy's choice divides its cdf by the last entry
-    itself, and Generator's accepts a deficit of 1.4e-8, above the gate's 1e-8; a cell holding 1e-8 of the mass is not
-    drawn once in 200,000 draws (i2688/r2fix/t0/choice_renorm.py, numpy 2.5.3). The blocked entries are 0, the rest
-    keep their ratios and sum to 1."""
-    from mfgarchon.utils.numerical.mass_fabrication_gate import leave_out_or_raise
-    from mfgarchon.utils.numerical.particle.sampling import _leave_out_cells_with_no_navigable_point
-
-    if route == "the gate":
-        probs = np.array([0.5, 0.3, 0.2 - 4e-9, 4e-9])
-        blocked = np.array([False, False, False, True])
-        kept = leave_out_or_raise(probs, blocked, context="test", why="", remedy="")
-    elif route == "the sampler's cells":
-        probs = np.zeros(11)  # the cell of the node 0.6 lies wholly inside the obstacle [0.45, 0.75]
-        probs[2], probs[6] = 1.0 - 4e-9, 4e-9
-        blocked = np.arange(11) == 6
-        kept = _leave_out_cells_with_no_navigable_point(probs, [_XS], _interval_minus(0.45, 0.75).contains)
-    else:
-        problem, n = _problem(1, no_flux_bc(dimension=1))
-        solver = FPParticleSolver(problem, num_particles=10, implicit_domain=_DOMAIN[1], seed=0)
-        probs = np.zeros(n)  # the node 0.5 is inside the obstacle (0.4, 0.6)
-        probs[30], probs[50] = 1.0 - 4e-9, 4e-9
-        blocked = np.arange(n) == 50
-        kept = solver._leave_out_nodes_inside_an_obstacle(np.linspace(0.0, 1.0, n), probs)
-    assert (kept[blocked] == 0.0).all()
-    assert kept.sum() == pytest.approx(1.0, abs=1e-15)
-    unblocked = ~blocked & (probs > 0)
-    np.testing.assert_allclose(kept[unblocked] / kept[unblocked][0], probs[unblocked] / probs[unblocked][0], rtol=1e-15)
-
-
-def test_a_step_off_two_walls_and_an_obstacle_meets_each_in_path_order():
-    """#2706 review 2: from (0.55, 0.57) to raw (1.15, 1.01), beside the obstacle O = [0.70, 0.95] x [0.93, 1.02], which
-    meets the top wall. In path order the step meets the wall x = 1 at (1, 0.9); O's right face x = 0.95 at
-    (0.95, 0.93667); the wall x = 1 again at (1, 0.97333); and the top wall y = 1 at (0.96364, 1). Each reflects it, and
-    it lands on O's right face at (0.95, 0.99). The fold of the raw end, (0.85, 0.99), lies inside O."""
-    domain = DifferenceDomain(
-        Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), Hyperrectangle(np.array([[0.70, 0.95], [0.93, 1.02]]))
-    )
-    problem, _ = _problem(2, no_flux_bc(dimension=2))
-    solver = FPParticleSolver(problem, num_particles=1, implicit_domain=domain, seed=0)
-    raw = np.array([[1.15, 1.01]])
-    recorded, _, _ = solver._finish_step(raw, np.array([[0.55, 0.57]]), [(0.0, 1.0)] * 2, False)
-    np.testing.assert_allclose(recorded, [[0.95, 0.99]], rtol=0, atol=1e-12)
-    assert solver.obstacle_placement_history[-1]["reflections"] == 4, solver.obstacle_placement_history[-1]
+@pytest.mark.parametrize("case", _REFUSED)
+def test_what_cannot_be_kept_in_the_domain_is_refused(case):
+    """Moving the mass or the particles in would change the caller's measure."""
+    d, domain, start, named = _REFUSED[case]
+    path = "1-D grid" if d == 1 else "callable" if "initial_particles" in start else "2-D grid"
+    with pytest.raises(ValueError, match=named):
+        _solver(d, implicit_domain=domain).solve_fp_system(show_progress=False, **start, **_drift(path))

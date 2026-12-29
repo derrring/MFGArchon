@@ -145,10 +145,9 @@ def _failing_premise():
 def test_a_failing_premise_reports_itself_rather_than_the_retirement(still_refused):
     """The premise's AssertionError must pass through, not be swallowed into a false retirement.
 
-    `test_gpu_particle_refuses_absorbing_bc_1910.py` depends on exactly this: its premise asserts
-    the GPU strategy was selected, and a routing change must say so rather than print "the
-    capability landed". A broad `exc_type` would defeat it, which is why that knob is documented as
-    load-bearing on the fixture.
+    A premise that asserts which path was selected depends on this: a routing change must say so rather than print "the
+    capability landed". A broad `exc_type` would defeat it, which is why that knob is documented as load-bearing on the
+    fixture.
     """
     with (
         pytest.raises(AssertionError, match="premise failed"),
