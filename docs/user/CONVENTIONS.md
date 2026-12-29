@@ -777,7 +777,7 @@ or of every point. The library hands either, so write a body that reads both the
 | slot | at | holds | a point read gets |
 |---|---|---|---|
 | `m`, `v` | `source_term_hjb`, `source_term_fp`; `m` at a volatility, diffusion, drift or coefficient | a field over the points `x` holds | the field whole, so `np.max(m)` may read it |
-| `p`, `m` | a raw Hamiltonian, a conditional Hamiltonian, `alpha_star` | one value per point, in step with `x` | that point's |
+| `p`, `m` | a raw Hamiltonian, `alpha_star` | one value per point, in step with `x` | that point's |
 | `v`, `m` | a variational Lagrangian | one value per point, in step with `x` | that point's |
 | `cross_density` | a density term that declares it (§ *Several populations*) | one row per population, each one value per point | that point's column |
 | `t`, `t_idx`, `mu` | wherever they appear | one value for the call | that value |

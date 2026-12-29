@@ -89,11 +89,7 @@ def _transpose_gap(shape: tuple[int, ...], numerical_hamiltonian: str | None) ->
         ]
 
     interior = indices(1)
-    # The FP side comes from the solver's own operator (#2338), not from a second copy of this assembly here. That
-    # method is this call's owner -- same `_INTERIOR_HANDLERS` stencil, same dt -> infinity and sigma = 0 -- and the
-    # runtime `adjoint_verify` check compares against the same object, so the oracle this test uses and the one a
-    # user's solve uses cannot drift apart. It resolves the coupling coefficient from the problem rather than the
-    # 1.0 hardcoded here before; on these fixtures the two agree, which is why the figures below did not move.
+    # The FP side comes from the solver's own operator (#2338), not from a second copy of its assembly here.
     fp = FPFDMSolver(problem).build_advection_operator(u).toarray()
     solver = (
         HJBFDMSolver(problem)

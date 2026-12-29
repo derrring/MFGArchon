@@ -888,6 +888,7 @@ class PreallocatedGhostBuffer:
         domain_bounds: NDArray[np.floating] | None = None,
         dtype: np.dtype = np.float64,
         ghost_depth: int = 1,
+        *,
         geometry: object | None = None,
         spacing: float | Sequence[float] | None = None,
         periods: dict[int, float] | None = None,

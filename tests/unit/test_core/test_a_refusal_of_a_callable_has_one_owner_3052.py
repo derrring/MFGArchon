@@ -310,6 +310,27 @@ def test_the_hamiltonian_checks_batch_clause_raises_a_refusal_whatever_the_decla
     assert type(refused.value) is ReadsDisagreeError
 
 
+@pytest.mark.parametrize("name", ["dp", "dm"])
+def test_the_default_dp_and_dm_do_not_loop_over_the_points_past_a_refusal(name):
+    """`HamiltonianBase.dp` and ``dm`` go to one point at a time where a batch ``self(...)`` cannot be read. A refusal of
+    a callable the Hamiltonian holds is not such a batch: the loop would return numbers for a potential whose reads
+    disagree."""
+    on = [True]
+    flip = _flipped_after(on)
+
+    class _NoDerivativesOfItsOwn(hm.HamiltonianBase):
+        inner = hm.SeparableHamiltonian(
+            hm.QuadraticControlCost(control_cost=1.0), potential=lambda x: flip(0.3 * _at(x))
+        )
+
+        def __call__(self, t, x, p, m):
+            return self.inner(t=t, x=x, p=p, m=m)
+
+    x = np.linspace(0.1, 0.9, 5)
+    with pytest.raises(ReadsDisagreeError, match=re.escape("potential")):
+        getattr(_NoDerivativesOfItsOwn(), name)(t=0.25, x=(x,), p=2.0 * x[:, None], m=0.5 + x)
+
+
 # ------------------------------------------------------------------------------ the two raises review 1 found unpinned
 
 

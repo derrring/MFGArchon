@@ -2622,7 +2622,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             >>> fp = FPFDMSolver(problem)
             >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp)
         """
-        # An input only a dedicated route reads, or none, is refused here, naming that route
         refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig

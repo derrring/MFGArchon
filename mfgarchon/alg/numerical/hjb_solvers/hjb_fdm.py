@@ -200,9 +200,10 @@ class HJBFDMSolver(BaseHJBSolver):
                 - 'gradient_centered': central differences, second order. Experimental: not monotone in general, so the
                   solution may oscillate.
             numerical_hamiltonian: Which monotone numerical Hamiltonian 'gradient_upwind' evaluates:
-                - 'engquist_osher' (default): H at sqrt(a+^2 + b-^2) per axis. On the interior its linearisation is
-                  the transpose of the FDM FP 'divergence_upwind' operator, local maxima included; the wall rows are
-                  not, because `build_linearized_operator` zeroes them. C^1 wherever H is.
+                - 'engquist_osher' (default): H at sqrt(a+^2 + b-^2) per axis. For a quadratic control cost its
+                  linearisation is, on the interior, the transpose of the FDM FP 'divergence_upwind' operator, local
+                  maxima included; the wall rows are not, because `build_linearized_operator` zeroes them. C^1 wherever
+                  H is.
                 - 'rouy_tourin': H at max(a+, -b-) per axis, the min/max form. Not C^1 where the branches tie, so its
                   Jacobian there is a Clarke element.
                 The two differ only at a discrete local maximum along an axis.
@@ -1071,8 +1072,8 @@ class HJBFDMSolver(BaseHJBSolver):
         which weigh both one-sided differences. It reads the upwind momentum under ``gradient_centered`` too, and is not
         that solver's Jacobian there.
 
-        Under ``engquist_osher`` the transpose is, on the interior, the operator of an FP-FDM with
-        ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
+        Under ``engquist_osher`` and a quadratic control cost the transpose is, on the interior, the operator of an FP-FDM
+        with ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
         ``rouy_tourin`` the interior rows and columns that a local maximum touches differ too.
 
         Args:

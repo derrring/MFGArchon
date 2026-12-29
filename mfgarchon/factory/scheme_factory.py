@@ -146,8 +146,9 @@ def _create_fdm_pair(
     The HJB half differentiates by ``gradient_upwind`` under both schemes: FDM_CENTERED centres the FP half only
     (#1866). The FP half is in divergence form, and conserves mass where no mass crosses the boundary.
 
-    The FP operator is assembled on its own. With FDM_UPWIND and the HJB solver's default numerical Hamiltonian it is
-    the transpose of the HJB's linearised operator between interior nodes; in general it is not.
+    The FP operator is assembled on its own. With FDM_UPWIND, the HJB solver's default numerical Hamiltonian and a
+    quadratic control cost it is the transpose of the HJB's linearised operator between interior nodes; in general it is
+    not.
 
     Args:
         problem: MFG problem

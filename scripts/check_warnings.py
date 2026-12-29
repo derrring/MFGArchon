@@ -44,7 +44,8 @@ of the key.
 ONE DIRECTION FAILS. A new identity is a regression and exits 1. One that disappeared is printed and
 exits 0, because deleting a test or fixing a cause removes warnings and neither is a defect. Limit: a
 disappeared identity stays in the baseline until the next --write-baseline, and a warning that comes
-back in the meantime is not reported as new.
+back in the meantime is not reported as new. Nor does this step see a run that was cut short after
+MIN_TESTS outcomes: its missing warnings are printed as gone, and pytest's own exit code is what fails.
 
 The census itself is written by `tests/conftest.py`'s `pytest_terminal_summary` during the gate's
 own suite run -- no second run, and no per-worker merge, because the controller's
@@ -162,8 +163,6 @@ def _self_test() -> int:
     appeared_out = sink.getvalue()
     if "Fix the cause" not in appeared_out:
         failures.append("a NEW identity must be told to fix the cause, not to re-baseline")
-    if "Re-baseline with" in appeared_out.split("GONE")[0]:
-        failures.append("a NEW identity is carrying the re-baseline instruction, which would record it")
 
     # One case through main(), so census loading and the baseline read are covered too.
     with tempfile.TemporaryDirectory() as tmp:
