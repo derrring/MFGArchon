@@ -1099,8 +1099,8 @@ in the diffusion of $u$ can be above it. A solved step is still reported as fail
 as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. A
 caller's `jacobian=` and the fixed-point path do not have this second way to stop.
 
-**Above 1-D, FDM also asks each Dirichlet wall for its value $g$**, on Newton's path and on the fixed point's, before
-`constraint=` projects the step:
+**GFDM, and FDM above 1-D, also ask each Dirichlet wall for its value $g$**, FDM on Newton's path and on the fixed point's,
+before `constraint=` projects the step:
 
 $$
 |u - g| \;\le\; \frac{T\,\tau_n + \mathrm{rtol}\,\operatorname{osc}(u)}{\lVert 1\rVert} + 100\,\varepsilon\,|g| .
@@ -1110,6 +1110,11 @@ $\tau_n$ bounds a rate and grows like $1/T$, so over a short horizon it says not
 norm of the constant 1, turns a norm over the domain into a value at a point. $\tau_n$ and $\operatorname{osc}(u)$ are sizes
 over the whole domain: a value that is large in one place, such as a penalty in the terminal cost, loosens this bound at every
 wall, and the bound on the residual with it.
+
+GFDM's rows for a slope have no such condition. Over a short horizon, where the layer at such a wall is thinner than a cell, it
+can keep the slope of $U^{n+1}$, or take its own where an exit is off its value: $u$ there then moves by about the change over a
+cell. And a step of GFDM solved to these bounds can still be wrong: its gradient is not monotone, and beside an exit whose value
+is far from those around it, $u$ at the first points inside can be off by more than its range, with nothing reported (#2610).
 
 *Not yet met in 1-D (#3286):* there the residual alone decides, and the wall takes $g$ after the step. Over a horizon about as
 small as rtol, $u$ at the node beside an exit can be off by far more than the tolerance, and nothing is reported.

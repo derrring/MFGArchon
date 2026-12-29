@@ -47,6 +47,7 @@ from .base_hjb import (
     hjb_residual_norm,
     hjb_step_threshold,
     level_of_a_step,
+    walls_hold,
 )
 
 logger = get_logger(__name__)
@@ -267,9 +268,10 @@ class HJBGFDMSolver(BaseHJBSolver):
             weight_scale: The Gaussian kernel's width at the points whose stencil this solver rebuilds. At every other
                 point the width is the length given under ``delta``.
             max_newton_iterations: Newton's budget for one time step. Default 30. Policy iteration does not read it.
-            newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`. Default
-                1e-6. Policy iteration does not read it.
-            on_inner_failure: What a time step whose Newton, or Howard, exhausts its budget does: "raise" (the
+            newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
+                once its residual is within the bound given there and each Dirichlet wall has its value
+                (`base_hjb.walls_hold`). Default 1e-6. Policy iteration does not read it.
+            on_inner_failure: What a time step whose Newton, or Howard, fails does: "raise" (the
                 default) refuses it; "record" keeps the iterate, records the step in ``inner_solve_failures()`` and
                 warns.
             inner_solver: How each time step is solved. ``"newton"``, the default, is Newton with an Armijo line
@@ -2678,11 +2680,18 @@ class HJBGFDMSolver(BaseHJBSolver):
         time_idx: int,
         additive_source: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Solve one time step by Newton's method with an Armijo line search.
+        """Solve one time step by Newton's method.
 
-        A step alpha delta is taken once ``|r(u + alpha delta)| <= (1 - c1 alpha) |r(u)|``, from alpha = 1 by
-        halves (Nocedal & Wright, Numerical Optimization, § 3.1). Where no alpha down to about MIN_ALPHA meets it,
-        the smallest one tried is taken all the same, a trial with a non-finite residual included (#2380).
+        While u is off the value at a Dirichlet wall (`base_hjb.walls_hold`), the full step is taken. The boundary
+        conditions' rows are linear in u, so the full step solves them, and they hold from then on. A line search would
+        refuse it: the PDE's residual rises where the wall's value reaches the points beside it. The iterate would then be
+        led to another root of the step, which this scheme, not being monotone, can have.
+
+        Otherwise Armijo's rule chooses the step alpha delta: the first alpha of 1, 1/2, 1/4, ... at which
+        ``|r(u + alpha delta)| <= (1 - c1 alpha) |r(u)|`` (Nocedal & Wright, Numerical Optimization, § 3.1).
+
+        A step whose residual is not finite is halved in either case, and where no alpha down to MIN_ALPHA is accepted, the
+        time step has failed and u stays where it was.
         """
         from scipy.sparse.linalg import spsolve
 
@@ -2695,10 +2704,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         current_time = time_idx * (self.problem.T / self.problem.Nt)
 
-        # The residual that Newton solves: the PDE's, with its boundary rows replaced by the conditions'. The stop, the
-        # merit and the line search read this one, since the PDE's rows alone hold no boundary value and the Newton
-        # direction need not reduce them. Returns the derivatives, the PDE residual, the residual with its boundary
-        # rows, and its norm.
+        # The residual that Newton solves: the PDE's, with its boundary rows replaced by the conditions'. The stop and the
+        # line search read this one, since the PDE's rows alone hold no boundary value and the Newton direction need not
+        # reduce them. Returns the derivatives, the PDE residual, the residual with its boundary rows, and its norm.
         def _residual(u_trial: np.ndarray) -> tuple[Any, np.ndarray, np.ndarray, float]:
             derivs: Any
             if use_hamiltonian_batch:
@@ -2729,13 +2737,13 @@ class HJBGFDMSolver(BaseHJBSolver):
             return derivs, pde, residual_with_bc, hjb_residual_norm(residual_with_bc, self._measure)
 
         ARMIJO_C1 = 1e-4  # the sufficient decrease
-        BACKTRACK_FACTOR = 0.5
-        MIN_ALPHA = 1e-6  # no halving below this
+        MIN_ALPHA = 1e-6  # no step below this
 
         residual_at_start = _residual(u_current)[2]
         # A wall's row that reads u itself is one entry: a Dirichlet point's, or that of a point with no weights. A
         # Robin row would read it with more, and `_bc_row_for_point` refuses one unless its coefficient of u is 0
-        reads_u = [np.count_nonzero(row) == 1 for row, _ in self._value_form_bc_rows(time_idx).values()]
+        conditions = self._value_form_bc_rows(time_idx)
+        reads_u = [np.count_nonzero(row) == 1 for row, _ in conditions.values()]
         # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
         level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
         u_n_plus_1 = u_n_plus_1 - level
@@ -2745,9 +2753,32 @@ class HJBGFDMSolver(BaseHJBSolver):
         threshold = hjb_step_threshold(
             self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem
         )
-        for _newton_iter in range(self.max_newton_iterations):
+        exits = np.zeros(self.n_points, dtype=bool)
+        g = np.zeros(self.n_points)
+        for (i, (_, target)), reads in zip(conditions.items(), reads_u, strict=True):
+            exits[i], g[i] = reads, target
+
+        def fails(residual_norm: float, steps: int, reason: str) -> None:
+            self._inner_solve_failed(
+                InnerSolveFailure(
+                    t_idx=int(time_idx),
+                    residual=float(residual_norm),
+                    tolerance=threshold,
+                    steps=steps,
+                    reason=reason,
+                    measure="the measure's L2 norm of the returned step's residual, its boundary rows included",
+                )
+            )
+
+        for steps in range(self.max_newton_iterations + 1):
             derivs, residual, _, r0_norm = _residual(u_current)
-            if r0_norm <= threshold:
+            held, off_the_walls = walls_hold(
+                self.newton_tolerance, threshold, self._measure, u_current, exits, g, self.problem
+            )
+            if held and r0_norm <= threshold:
+                break
+            if steps == self.max_newton_iterations:
+                fails(r0_norm, steps, "HJB-GFDM Newton iteration budget exhausted" + off_the_walls)
                 break
             if use_hamiltonian_batch:
                 jacobian_sparse = self._compute_hjb_jacobian_hamiltonian(derivs[0], m_n_plus_1, H_class, current_time)
@@ -2766,37 +2797,18 @@ class HJBGFDMSolver(BaseHJBSolver):
                 logger.warning(f"Sparse solver failed in Newton iteration (using dense fallback): {e}")
                 delta_u = np.linalg.lstsq(jacobian_bc.toarray(), -residual_bc, rcond=None)[0]
 
-            # The Newton direction reduces the residual's norm, but its full step can overshoot.
             alpha = 1.0
-            u_trial = u_current + alpha * delta_u
-            u_trial = self._apply_boundary_conditions_to_solution(u_trial, time_idx)
-            r_trial_norm = _residual(u_trial)[3]
-            if not np.isfinite(r_trial_norm):
-                r_trial_norm = float("inf")
-            while r_trial_norm > (1.0 - ARMIJO_C1 * alpha) * r0_norm and alpha > MIN_ALPHA:
-                alpha *= BACKTRACK_FACTOR
+            u_trial = u_current + delta_u
+            # While a wall is off its value any finite residual will do. `not <=` refuses a NaN too
+            while not _residual(u_trial)[3] <= ((1.0 - ARMIJO_C1 * alpha) * r0_norm if held else np.finfo(float).max):
+                alpha /= 2
+                if alpha < MIN_ALPHA:
+                    break
                 u_trial = u_current + alpha * delta_u
-                u_trial = self._apply_boundary_conditions_to_solution(u_trial, time_idx)
-                r_trial_norm = _residual(u_trial)[3]
-                if not np.isfinite(r_trial_norm):
-                    r_trial_norm = float("inf")
-
-            # The accepted trial, or the smallest where none was accepted
+            if alpha < MIN_ALPHA:
+                fails(r0_norm, steps, "HJB-GFDM Newton: no step along its direction is accepted" + off_the_walls)
+                break
             u_current = u_trial
-        else:
-            # Out of iterations: the iterate is not a root, unless the last step made it one.
-            r0_norm = _residual(u_current)[3]
-            if not r0_norm <= threshold:
-                self._inner_solve_failed(
-                    InnerSolveFailure(
-                        t_idx=int(time_idx),
-                        residual=float(r0_norm),
-                        tolerance=threshold,
-                        steps=self.max_newton_iterations,
-                        reason="HJB-GFDM Newton iteration budget exhausted",
-                        measure="the measure's L2 norm of the returned step's residual, its boundary rows included",
-                    )
-                )
 
         return u_current + level
 
@@ -2835,30 +2847,3 @@ class HJBGFDMSolver(BaseHJBSolver):
             return self.problem.H(point_idx, m_at_x, derivs=d, x_position=x_pos)
 
         return approx_fprime(p, H_of_p, epsilon=1e-7)
-
-    def _apply_boundary_conditions_to_solution(self, u: np.ndarray, time_idx: int) -> np.ndarray:
-        """Write the Dirichlet value onto the Dirichlet points of ``u``, by the classifier and the values the boundary
-        rows use. A Neumann point needs no write: its row holds the condition.
-        """
-        if len(self.boundary_indices) == 0:
-            return u
-
-        try:
-            use_per_point_bc = self.boundary_conditions.is_mixed
-        except AttributeError:
-            use_per_point_bc = False
-        global_bc_type = self._get_boundary_condition_property("type") if not use_per_point_bc else None
-        if not use_per_point_bc and str(global_bc_type or "").lower() != "dirichlet":
-            return u
-        legacy_normals = self._bc_config.get("normals", None) if not use_per_point_bc and self._bc_config else None
-        current_time = time_idx * (self.problem.T / self.problem.Nt)
-
-        for local_idx, i in enumerate(self.boundary_indices):
-            i = int(i)
-            bc_enum, segment, _ = self._classify_boundary_point(
-                i, local_idx, use_per_point_bc, global_bc_type, legacy_normals
-            )
-            if bc_enum == BCType.DIRICHLET:
-                u[i] = self._eval_bc_dirichlet_value(i, segment, current_time)
-
-        return u
