@@ -408,10 +408,7 @@ def test_the_particle_callable_drift_path_reads_a_declared_field_on_a_d_by_d_gri
 
 
 def test_the_particle_grid_drift_path_refuses_the_problems_field():
-    """With an ndarray drift, the path consumes one scalar; it averaged the problem's field before.
-
-    The None default reaches it from the coupled solve; the override route is pinned in #1248's file.
-    """
+    """With an ndarray drift, the path consumes one scalar, so a field cannot be read there."""
     from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 
     U = np.tile(0.3 * (np.linspace(0.0, 1.0, N) - 0.5) ** 2, (5, 1))

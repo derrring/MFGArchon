@@ -822,8 +822,8 @@ def still_refused():
     earlier version of this paragraph said it could: since ``premise()`` moved to the ``finally`` of
     the same ``try`` the handler is attached to (#2290), the handler is already past when it runs.
     Measured over ``NotImplementedError``, ``AssertionError``, ``Exception`` and ``BaseException``:
-    the premise's ``AssertionError`` escapes in every case. ``test_gpu_particle_refuses_absorbing_bc_1910.py``
-    relies on that, and it is now structural rather than a convention its callers must respect.
+    the premise's ``AssertionError`` escapes in every case, by structure and not by a convention its callers must
+    respect.
     """
 
     @contextlib.contextmanager

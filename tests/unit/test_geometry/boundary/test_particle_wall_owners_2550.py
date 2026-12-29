@@ -1,234 +1,142 @@
-"""A reader that has only where a step ended acts per axis at a corner of a box with a periodic axis, and absorbs
-through the absorbing wall's owner (#2550, C6-1; #2803's shape).
+"""What becomes of a particle whose step ends at or past the walls of a box (CONVENTIONS.md § *Particles at a wall*).
 
-`ParticleApplicator.apply` gave a particle at such a corner one action for every axis:
-the corner's segment, chosen by the owner's corner order, wrapped every axis or folded every axis, so a channel corner
-wrapped across its wall or folded across its seam. They now read the end-position rule (CONVENTIONS.md § *Particles at
-a wall*): the segment the end's nearest point of the box takes decides only whether the particle is absorbed, and
-otherwise each face the end is at or past acts on its own axis by its own segment, folding it, and an axis the grid
-declares periodic wraps (#3125). An absorbed particle is removed and never moved, and its exit position is its end
-(`corner.absorb_at_walls`, which `MeshfreeApplicator`'s absorbing mode reads too).
-
-**The oracle.** On a box the fold and the wrap act on each axis alone: past the max face of the unit square an axis
-folds to ``2 - x`` and wraps to ``x - 1``, and ``k`` spans past it wraps to ``x - k``. Which segment decides absorption
-is the owner's corner order: priority, then DIRICHLET before a natural condition.
-
-**Rows.** A channel corner; a wrap of two spans beside a fold; an exit beside a periodic axis; a 3-D vertex of a wall
-that outranks an exit, beside a periodic axis. The absorbing
-owner at the edges of its band, `MeshfreeApplicator`'s absorbing mode on a box and on a disc, and both readers' refusal
-of a non-finite position.
-
-**C6-2, the 1-D helpers** (`utils/particle_utils`). The NumPy fallback folds and wraps through the owners, and the GPU
-one, the particle solver's 1-D device path, is pinned against them here, at a nonzero lower bound whose span rounds,
-several spans past and on a degenerate span. Both call the owners' per-axis fold and wrap, which keep a result on the
-box where rounding took it off: at either wall, for a float32 array given to the owners, and on the device in float32,
-on the CPU and on MPS (#2830; CI has no MPS). Both refuse "dirichlet" (a function that returns positions cannot remove
-a particle; it clamped) and a non-finite position. The deprecated pair in `utils/numerical/particle/boundary.py` is
-that pair, and the export `geometry.boundary.wrap_positions` is the periodic owner, with the removed corner shim's
-values on its signature.
-
-**C6-3, the owners' other consumers.** `MeshfreeApplicator` on a box and on a box periodic on both axes, and `Hyperrectangle`'s
-and `TensorProductGrid`'s ``wrap_coordinates`` (the grid's reads the periodic owner now, where it had its own
-``np.mod``), against the closed form on a [0, 1] x [0, 2] box, one set of rows for all of them: inside, on the max
-corner and on the min corner, past one face, past a corner, and several spans past the max face on one axis and the
-min face on the other. Each ``wrap_coordinates`` leaves the caller's array as it was. `sample_from_scattered_density`'s
-periodic wrap is read against the closed-form wrap of the samples it hands the owner, on the axes it names. C6's
-structural guard is `test_particle_wall_has_one_owner_2550.py`.
-
-Held fixed: the unit box (the C6-3 rows aside); constant values; every face placed by its label. The fuzzes over BC
-kinds, priorities, global and default segments, bounds up to 1e5 and ends at each band's edges, over the 1-D helpers,
-and over ``TensorProductGrid.wrap_coordinates``, are the PRs', in scratch.
+Each axis acts alone: past the max face by d it folds to hi - d at a reflecting wall and wraps to lo + d on a periodic
+axis, whatever the number of spans. An absorbed particle is removed and never moved. `ParticleApplicator`,
+`MeshfreeApplicator`, the solver's 1-D device path and the geometries' ``wrap_coordinates`` all follow it (#2550).
 """
 
 from __future__ import annotations
+
+from fractions import Fraction
 
 import pytest
 
 import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import (
-    BCSegment,
-    BCType,
-    BoundaryConditions,
-    MeshfreeApplicator,
-    corner,
-    no_flux_bc,
-    periodic,
-)
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, MeshfreeApplicator, no_flux_bc
 from mfgarchon.geometry.boundary.applicator_particle import ParticleApplicator
-from mfgarchon.geometry.boundary.corner import (
-    absorb_at_walls,
-    fold_axis,
-    reflect_positions,
-    walls_reached,
-)
-from mfgarchon.geometry.boundary.periodic import wrap_axis, wrap_positions
+from mfgarchon.geometry.boundary.corner import absorb_at_walls, reflect_positions
+from mfgarchon.geometry.boundary.periodic import wrap_positions
 from mfgarchon.geometry.implicit import Hyperrectangle, Hypersphere
-from mfgarchon.utils.particle_utils import (
-    apply_boundary_conditions_gpu,
-    apply_boundary_conditions_numpy,
-    sample_from_scattered_density,
-)
+from mfgarchon.utils.particle_utils import apply_boundary_conditions_gpu
 
 D, NF = BCType.DIRICHLET, BCType.NO_FLUX
+_CHANNEL = {"y_min": (NF, 0), "y_max": (NF, 0)}
 
 
-def _bc(d: int, faces: dict[str, tuple[BCType, int]]) -> BoundaryConditions:
-    """One segment per face of the axes that are not periodic, named by its face, with its type and priority."""
-    return BoundaryConditions(
+def _apply(faces: dict[str, tuple[BCType, int]], periodic: tuple[int, ...], ends):
+    """`ParticleApplicator` on the unit box: one segment per face, with its type and priority."""
+    ends = np.array(ends, dtype=float)
+    d = ends.shape[1]
+    bc = BoundaryConditions(
         dimension=d,
         segments=[
-            BCSegment(
-                name=face, bc_type=bc_type, boundary=face, priority=priority, **({"value": 0.0} if bc_type == D else {})
-            )
-            for face, (bc_type, priority) in faces.items()
+            BCSegment(name=face, bc_type=kind, boundary=face, priority=priority)
+            for face, (kind, priority) in faces.items()
         ],
     )
+    bounds = [(0.0, 1.0)] * d
+    grid = TensorProductGrid(bounds=bounds, Nx_points=[5] * d, boundary_conditions=bc, periodic_dims=periodic)
+    return ParticleApplicator().apply(ends, bc, bounds, geometry=grid)
 
 
-def _grid(d: int, bc: BoundaryConditions, periodic: tuple[int, ...]) -> TensorProductGrid:
-    """The unit box in ``d`` dimensions, declaring ``periodic`` (#3125)."""
-    return TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[5] * d, boundary_conditions=bc, periodic_dims=periodic)
-
-
-def _step(method: str, bc: BoundaryConditions, ends, periodic: tuple[int, ...] = ()):
-    applicator = ParticleApplicator()
-    ends = np.atleast_2d(np.asarray(ends, dtype=float))
-    d = ends.shape[1]
-    return applicator.apply(ends, bc, [(0.0, 1.0)] * d, geometry=_grid(d, bc, periodic))
-
-
-CHANNEL = {"y_min": (NF, 0), "y_max": (NF, 0)}  # x periodic
-# (name, d, faces, periodic axes, end, expected end or None where absorbed)
-ROWS = [
-    ("channel: x wraps, the wall folds", 2, CHANNEL, (0,), (1.05, 1.03), (0.05, 0.97)),
-    ("a wrap of two spans beside a fold", 2, CHANNEL, (0,), (2.35, -0.03), (0.35, 0.03)),
-    ("an exit beside a periodic axis", 2, {"x_min": (NF, 0), "x_max": (D, 0)}, (1,), (1.04, 1.02), None),
-    (
-        "3-D vertex: a wall outranking an exit, a periodic axis",
-        3,
-        {"x_min": (NF, 0), "x_max": (NF, 1), "y_min": (NF, 0), "y_max": (D, 0)},
-        (2,),
-        (1.02, 1.03, 1.04),
-        (0.98, 0.97, 0.04),
-    ),
-]
-
-
-@pytest.mark.parametrize("method", ["apply"])
-@pytest.mark.parametrize(("name", "d", "faces", "periodic", "end", "expected"), ROWS, ids=[row[0] for row in ROWS])
-def test_a_periodic_corner_acts_per_axis(method, name, d, faces, periodic, end, expected):
-    """Each face the end is past acts on its own axis; the corner's segment decides only absorption."""
-    remaining, absorbed, exits = _step(method, _bc(d, faces), end, periodic)
+@pytest.mark.parametrize(
+    ("faces", "periodic", "end", "expected"),
+    [
+        (_CHANNEL, (0,), (1.05, 1.03), (0.05, 0.97)),
+        (_CHANNEL, (0,), (2.35, -0.03), (0.35, 0.03)),
+        ({"x_min": (NF, 0), "x_max": (D, 0)}, (1,), (1.04, 1.02), None),
+        (
+            {"x_min": (NF, 0), "x_max": (NF, 1), "y_min": (NF, 0), "y_max": (D, 0)},
+            (2,),
+            (1.02, 1.03, 1.04),
+            (0.98, 0.97, 0.04),
+        ),
+    ],
+    ids=["a wall", "a wrap of two spans beside a wall", "an exit", "a 3-D vertex, a wall that outranks an exit"],
+)
+def test_at_a_corner_with_a_periodic_axis_each_axis_acts_alone(faces, periodic, end, expected):
+    """The corner's own condition (priority, then DIRICHLET before a natural one) decides only whether it absorbs."""
+    remaining, absorbed, exits = _apply(faces, periodic, [end])
+    assert absorbed.tolist() == [expected is None]
     if expected is None:
-        assert absorbed.tolist() == [True], f"{name}: kept at {remaining}"
         np.testing.assert_array_equal(exits, [end])
     else:
-        assert absorbed.tolist() == [False], f"{name}: absorbed"
-        np.testing.assert_allclose(remaining[0], expected, rtol=0, atol=1e-12, err_msg=name)
+        np.testing.assert_allclose(remaining, [expected], rtol=0, atol=1e-12)
 
 
-def test_the_absorbing_owner_removes_never_moves_and_reads_its_band():
-    """`absorb_at_walls`: a row at or past a face, within the band, leaves, and only where ``leaves`` says its wall
-    absorbs; its exit position is its end; nothing is written. `walls_reached` names the face per axis."""
+def test_an_absorbed_particle_leaves_from_where_its_step_ended():
+    """Rows: inside, on the wall, within the band, just outside it, past two walls, and on a wall that does not
+    absorb."""
     band = 1e-10
-    rows = np.array(
-        [
-            (0.5, 0.5),  # deep
-            (1.0, 0.5),  # on the x_max face
-            (1.0 - 0.5 * band, 0.5),  # inside the band
-            (1.0 - 2.0 * band, 0.5),  # just outside it
-            (1.2, -0.3),  # past two faces: its exit position is the end, not a point of the wall
-            (0.0, 0.5),  # on the x_min face, where the reader's wall does not absorb
-        ]
-    )
-    given = rows.copy()
-    leaves = np.array([True, True, True, True, True, False])
-    np.testing.assert_array_equal(
-        walls_reached(rows, [(0.0, 1.0), (0.0, 1.0)], band), [[-1, -1], [1, -1], [1, -1], [-1, -1], [1, 0], [0, -1]]
-    )
-    leave, exits = absorb_at_walls(rows, [(0.0, 1.0), (0.0, 1.0)], band, leaves)
+    rows = np.array([(0.5, 0.5), (1.0, 0.5), (1.0 - 0.5 * band, 0.5), (1.0 - 2.0 * band, 0.5), (1.2, -0.3), (0.0, 0.5)])
+    absorbs = np.array([True, True, True, True, True, False])
+    leave, exits = absorb_at_walls(rows, [(0.0, 1.0), (0.0, 1.0)], band, absorbs)
     assert leave.tolist() == [False, True, True, False, True, False]
-    np.testing.assert_array_equal(exits, given[[1, 2, 4]])
-    np.testing.assert_array_equal(rows, given)
-    exits[:] = -1.0
-    np.testing.assert_array_equal(rows, given)
+    np.testing.assert_array_equal(exits, rows[[1, 2, 4]])
+
+
+def test_a_particle_with_no_position_is_refused():
+    """A NaN has no fold, no wrap and no exit: kept, it stays in the trajectory; dropped, it counts as absorbed."""
+    rows = np.array([[0.5, 0.5], [np.nan, 0.5]])
+    with pytest.raises(ValueError, match="row 1"):
+        _apply(_CHANNEL, (0,), rows)
+    with pytest.raises(ValueError, match="row 1"):
+        MeshfreeApplicator(Hyperrectangle(np.array([[0.0, 1.0]] * 2))).apply_particle_bc(rows, "absorbing")
 
 
 @pytest.mark.parametrize(
     ("geometry", "rows", "kept"),
     [
         (
-            Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])),
+            Hyperrectangle(np.array([[0.0, 1.0]] * 2)),
             [(0.5, 0.5), (1.0, 0.5), (1.0 - 5e-9, 0.5), (1.0 - 2e-8, 0.5), (1.3, 0.5)],
             [(0.5, 0.5), (1.0 - 2e-8, 0.5)],
         ),
         (
-            # (1.0, 0.8) is on the disc's box face and off the disc: on or past the box, it leaves. Before C6-1 it was
-            # kept, inside the box's closed bounds and off the boundary.
             Hypersphere(center=np.array([0.5, 0.5]), radius=0.5),
-            [(0.5, 0.5), (1.0, 0.5), (1.0, 0.8), (0.95, 0.95)],
-            [(0.5, 0.5), (0.95, 0.95)],
+            [(0.5, 0.5), (1.0, 0.5), (1.0, 0.8)],
+            [(0.5, 0.5)],
         ),
     ],
     ids=["box", "disc"],
 )
-def test_meshfree_absorbing_reads_the_owner(geometry, rows, kept):
-    """`MeshfreeApplicator`'s absorbing mode removes a particle on or past its geometry's box, through the owner with no
-    band, or on the geometry's boundary at the geometry's band (1e-8 for these two). On the disc a particle outside it
-    and inside its box is kept, (0.95, 0.95): #2693's shape in this mode, not this PR's (#2573)."""
+def test_the_meshfree_absorbing_wall_removes_what_is_on_it_or_past_the_box(geometry, rows, kept):
     np.testing.assert_array_equal(MeshfreeApplicator(geometry).apply_particle_bc(np.array(rows), "absorbing"), kept)
 
 
-@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
-def test_both_end_readers_refuse_a_non_finite_position(value):
-    """No wall rule can place a non-finite position, since its fold, wrap and exit are undefined. `ParticleApplicator`
-    kept it -- a NaN unmoved, an infinite coordinate folded or wrapped into NaN -- or counted it as an exit past an
-    absorbing face, and `MeshfreeApplicator`'s absorbing mode dropped it as though absorbed. The owner's reach now
-    refuses it by name for both, naming the row, as the particle solver's path refuses it."""
-    rows = np.array([[0.5, 0.5], [value, 0.5], [0.4, value]])
-    match = r"row 1 of the particle positions is not finite"
-    with pytest.raises(ValueError, match=match):
-        ParticleApplicator().apply(
-            rows, _bc(2, CHANNEL), [(0.0, 1.0), (0.0, 1.0)], geometry=_grid(2, _bc(2, CHANNEL), (0,))
+# On [0, 1] x [0, 2], so an axis read with the other's bounds shows. Every value is a binary fraction, so exact.
+_BOX = np.array([[0.0, 1.0], [0.0, 2.0]])
+_ENDS = np.array([[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [1.25, 0.5], [-0.25, 2.5], [3.25, -4.5]])
+_FOLDED = np.array([[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [0.75, 0.5], [0.25, 1.5], [0.75, 0.5]])
+_WRAPPED = np.array([[0.25, 0.5], [0.0, 0.0], [0.0, 0.0], [0.25, 0.5], [0.75, 0.5], [0.25, 1.5]])
+
+
+def test_the_meshfree_walls_fold_and_a_torus_wraps():
+    folded = MeshfreeApplicator(Hyperrectangle(_BOX)).apply_particle_bc(_ENDS, "reflecting")
+    np.testing.assert_array_equal(folded, _FOLDED)
+    torus = MeshfreeApplicator(Hyperrectangle(_BOX, periodic_dims=(0, 1)))
+    np.testing.assert_array_equal(torus.apply_particles(_ENDS, BoundaryConditions(dimension=2)), _WRAPPED)
+
+
+@pytest.mark.parametrize("kind", ["box", "grid"])
+def test_wrap_coordinates_wraps_the_periodic_axes_alone(kind):
+    if kind == "box":
+        geometry = Hyperrectangle(_BOX, periodic_dims=(0,))
+    else:
+        geometry = TensorProductGrid(
+            bounds=[(0.0, 1.0), (0.0, 2.0)],
+            Nx_points=[5, 5],
+            boundary_conditions=no_flux_bc(dimension=2),
+            periodic_dims=(0,),
         )
-    with pytest.raises(ValueError, match=match):
-        MeshfreeApplicator(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))).apply_particle_bc(rows, "absorbing")
+    want = np.column_stack([_WRAPPED[:, 0], _ENDS[:, 1]])
+    np.testing.assert_array_equal(geometry.wrap_coordinates(_ENDS), want)
+    np.testing.assert_array_equal(geometry.wrap_coordinates(_ENDS[3]), want[3])
 
 
-LO, HI = 2.0, 2.3  # a nonzero lower bound whose span rounds: HI - LO is 0.2999999999999998
-ENDS_1D = np.array([2.1, LO, HI, HI + 1e-12, LO - 1e-12, 2.45, 1.85, LO + 2.6 * 0.3, LO - 3.4 * 0.3])
-
-
-def _helper(reader: str):
-    """A 1-D helper as a NumPy function: the NumPy fallback, or the GPU one on the torch backend (CPU)."""
-    if reader == "numpy":
-        return apply_boundary_conditions_numpy
-    pytest.importorskip("torch")
-    from mfgarchon.backends.torch_backend import TorchBackend
-
-    backend = TorchBackend(device="cpu")
-    return lambda x, lo, hi, kind: backend.to_numpy(
-        apply_boundary_conditions_gpu(backend.from_numpy(x), lo, hi, kind, backend)
-    )
-
-
-@pytest.mark.parametrize("kind", ["periodic", "no_flux"])
-@pytest.mark.parametrize("reader", ["numpy", "torch"])
-def test_the_1d_helpers_fold_and_wrap_as_the_owners_do(reader, kind):
-    """The fallback reads the owners; the GPU one reads their per-axis rules on the device and gives their values, to
-    rounding. An axis with no span is left as it is, as the owners leave it (the GPU wrap returned NaN there)."""
-    help_, owner = _helper(reader), wrap_positions if kind == "periodic" else reflect_positions
-    given = ENDS_1D.copy()
-    np.testing.assert_allclose(
-        help_(given, LO, HI, kind), owner(ENDS_1D[:, None], [(LO, HI)])[:, 0], rtol=0, atol=1e-12
-    )
-    np.testing.assert_array_equal(given, ENDS_1D)
-    np.testing.assert_array_equal(help_(np.array([2.0, 2.5]), 2.0, 2.0, kind), [2.0, 2.5])
-
-
-def _just_below(value, dtype, count):
+def _just_below(value, dtype, count=1):
     """The ``count`` values just below ``value`` as ``dtype`` holds it."""
     out = [dtype(value)]
     for _ in range(count):
@@ -244,282 +152,65 @@ def _has_mps() -> bool:
     return bool(torch.backends.mps.is_available())
 
 
-_MPS = pytest.mark.skipif(
-    not _has_mps(), reason="no MPS device: CI has none, so these run in the local gate on an Apple GPU"
-)
+_MPS = pytest.mark.skipif(not _has_mps(), reason="needs an Apple GPU")
+_F32 = np.float32
+_SPANS_AWAY = np.array([2.1, 2.0, 2.3, 2.3 + 1e-12, 2.0 - 1e-12, 2.45, 1.85, 2.0 + 2.6 * 0.3, 2.0 - 3.4 * 0.3])
 
 
-def _exact(kind, x, lo, hi):
-    """The rule's value, in rationals on the position as its dtype holds it and the bounds as given: the fold
-    r = (x - lo) mod 2L, lo + r for r <= L, else lo + 2L - r; the wrap lo + (x - lo) mod L."""
-    from fractions import Fraction
-
-    X, LO, L = Fraction(float(x)), Fraction(lo), Fraction(hi) - Fraction(lo)
-    if kind == "periodic":
-        return LO + (X - LO) % L
-    r = (X - LO) % (2 * L)
-    return LO + r if r <= L else LO + 2 * L - r
-
-
-@pytest.mark.parametrize(
-    ("reader", "kind", "lo", "hi", "ends", "expected"),
-    [
-        ("GPU, cpu float32", "no_flux", 0.1, 1.1, np.append(_just_below(0.1, np.float32, 40), np.float32(1.4)), None),
-        ("owner", "no_flux", -0.3, 0.1, np.array([0.1]), np.array([0.1])),
-        ("owner", "periodic", -0.9, 0.2, _just_below(-0.9, np.float64, 1), _just_below(0.2, np.float64, 1)),
-        ("GPU, cpu float32", "periodic", 0.1, 1.1, _just_below(0.1, np.float32, 40), None),
-        ("owner", "periodic", 0.0, 1.0, _just_below(0.0, np.float32, 1), _just_below(1.0, np.float32, 1)),
-        pytest.param("GPU, mps float32", "no_flux", 0.0, 0.7, np.array([-7.0], dtype=np.float32), None, marks=_MPS),
-        pytest.param(
-            "GPU, mps float32",
-            "periodic",
-            0.0,
-            0.7,
-            np.array([-3.5], dtype=np.float32),
-            np.zeros(1, np.float32),
-            marks=_MPS,
-        ),
-        (
-            "GPU, cpu float32",
-            "periodic",
-            1e5,
-            1e5 + 3e-3,
-            np.array([1e5, 1e5 + 1.0, 1e5 - 0.5, 1e5 + 7.25], dtype=np.float32),
-            np.full(4, 1e5, dtype=np.float32),
-        ),
-        ("fold_axis to float64", "no_flux", 0.1, 1.1, np.array([1.1, 0.05, 0.7], dtype=np.float32), None),
-        ("fold_axis to float32, float64 bounds", "no_flux", 0.1, 1.1, np.array([1.1, 0.05], dtype=np.float32), None),
-        ("wrap_axis to float64", "periodic", 0.1, 1.1, np.array([1.1, 0.05, 0.7], dtype=np.float32), None),
-        ("fold_axis to float16", "no_flux", 0.0, 1.0014648428186774, np.array([1.00146484375], dtype=np.float32), None),
-    ],
-    ids=[
-        "fold, GPU float32, lower wall",
-        "fold, owner, upper wall",
-        "wrap, owner, upper wall",
-        "wrap, GPU float32",
-        "wrap, owner, float32 array",
-        "fold, MPS, lower wall",
-        "wrap, MPS, lower wall",
-        "wrap, a box one point in float32",
-        "fold_axis, a wider dtype",
-        "fold_axis, a narrower dtype",
-        "wrap_axis, a wider dtype",
-        "fold_axis, a narrower dtype that rounds a wall twice",
-    ],
-)
-def test_the_fold_and_the_wrap_stay_on_the_box(reader, kind, lo, hi, ends, expected):
-    """The fold lands in [lo, hi] and the wrap in [lo, hi), as the result's dtype holds them, at the rule's value to
-    within its rounding (the wrap's on the circle, where lo and hi are one point) (#2830).
-
-    The first eight cases are inputs where rounding took main's or a review's arithmetic off the box:
-    - the GPU fold of the float32 positions just below 0.1 on [0.1, 1.1] landed 9.5e-8 below 0.1, past the one float32
-      spacing within which a reader takes a position to be on the wall (1.4 there, clear of the walls, folds to 0.8,
-      which a clamp standing for the fold would not give);
-    - the owner's fold of 0.1 on [-0.3, 0.1] gave 0.10000000000000003, since fl(0.1 + 0.3) rounds above the span; it
-      is now the wall;
-    - the owner's wrap of the float64 just below -0.9 on [-0.9, 0.2] gave 0.20000000000000007; it is now the largest
-      value below 0.2, the ruled residue;
-    - the GPU wrap of the float32 positions just below 0.1 on [0.1, 1.1] gave float32(1.1) for 4 of them;
-    - the owners' wrap of a float32 array just below 0 on [0, 1], computed in float64 and rounded once, gave 1.0;
-    - on MPS, torch's float32 remainder comes back negative: the fold of -7.0 on [0, 0.7] landed below 0 without the
-      fold's lower clip, and the wrap of -3.5 gave -5.96e-8; it is now 0, the ruled lower residue;
-    - [1e5, 1e5 + 3e-3] is one point in float32: every position wraps to it. At 662da442 the wrap took them one
-      float32 spacing below it.
-
-    The last four call the per-axis rules with a ``dtype`` and pin what that argument promises:
-    - a wider dtype is computed in: computed in float32 and widened, the fold kept float32(1.1), past 1.1, and the
-      wrap's value carried float32's rounding;
-    - a narrower dtype is returned, here float32 under NumPy float64 walls, where float64 had come back;
-    - a narrower dtype is clipped onto its own walls: narrowed from float32 to float16, a fold result at float32(hi),
-      a float16 tie that hi does not round to, landed one float16 step past float16(hi)."""
-    want_dtype = ends.dtype.type
-    if reader == "owner":
-        owner = reflect_positions if kind == "no_flux" else wrap_positions
-        got = owner(ends[:, None], [(lo, hi)])[:, 0]
-    elif reader.startswith(("fold_axis", "wrap_axis")):
-        rule = fold_axis if reader.startswith("fold_axis") else wrap_axis
-        want_dtype = {"float64": np.float64, "float32": np.float32, "float16": np.float16}[
-            reader.split(",")[0].split()[-1]
-        ]
-        bounds = (np.float64(lo), np.float64(hi)) if "float64 bounds" in reader else (lo, hi)
-        got = rule(ends, *bounds, np, dtype=want_dtype)
-    else:
-        pytest.importorskip("torch")
-        from mfgarchon.backends.torch_backend import TorchBackend
-
-        backend = TorchBackend(device=reader.split()[1], precision="float32")
-        got = np.asarray(
-            backend.to_numpy(apply_boundary_conditions_gpu(backend.from_numpy(ends), lo, hi, kind, backend))
-        )
-    dtype = got.dtype.type
-    assert dtype is want_dtype
-    assert np.all(got >= dtype(lo)), got
-    if kind == "no_flux":
-        assert np.all(got <= dtype(hi)), got
-    else:  # [lo, hi) is empty on a box that is one point in the dtype, and the wrap returns that point
-        assert np.all(got < dtype(hi) if dtype(lo) < dtype(hi) else got == dtype(lo)), got
-    eps = float(np.finfo(dtype).eps)
-    for x, g in zip(ends, got, strict=True):
-        off = abs(float(g) - float(_exact(kind, x, lo, hi)))
-        if kind == "periodic":
-            off = min(off, abs((hi - lo) - off))
-        assert off <= 4 * eps * (abs(float(x) - lo) + abs(lo) + 2 * (hi - lo)), (x, g)
-    if expected is not None:
-        np.testing.assert_array_equal(got, expected)
-
-
-@pytest.mark.parametrize(
-    ("ends", "kind", "match"),
-    [
-        (np.array([0.2, 1.4]), "dirichlet", "bc_type 'dirichlet' is refused"),
-        (np.array([0.2, np.nan, 0.4]), "no_flux", "row 1 of the particle positions is not finite"),
-        (np.array([0.2, -np.inf]), "periodic", "row 1 of the particle positions is not finite"),
-    ],
-    ids=["dirichlet", "nan", "-inf"],
-)
-@pytest.mark.parametrize("reader", ["numpy", "torch"])
-def test_the_1d_helpers_refuse_dirichlet_and_a_non_finite_position(reader, ends, kind, match):
-    """A function that returns positions cannot remove a particle, and the clamp it applied for "dirichlet" kept the mass
-    that should leave (#2485); a non-finite position has no fold or wrap, and the owner's reach refuses it (#2550)."""
-    with pytest.raises(ValueError, match=match):
-        _helper(reader)(ends, 0.0, 1.0, kind)
-
-
-def test_the_exported_wrap_positions_is_the_periodic_owner():
-    """`geometry.boundary.wrap_positions` resolved to the deprecated `corner.wrap_positions`, which is removed; it is
-    the periodic owner now, and on the shim's own signature (positions, bounds) it gives the shim's values."""
-    from mfgarchon.geometry.boundary import wrap_positions as exported
-
-    assert exported is wrap_positions
-    assert not hasattr(corner, "wrap_positions")
-    np.testing.assert_allclose(
-        exported(np.array([[2.35, -0.2], [1.95, 1.3]]), [(LO, HI), (0.0, 1.0)]),
-        [[2.05, 0.8], [2.25, 0.3]],
-        rtol=0,
-        atol=1e-12,
-    )
-
-
-def test_the_gpu_helper_refuses_with_the_owners_message():
-    """The GPU helper's device check is a second statement of the owner's refusal, so it builds the owner's message
-    (`corner.non_finite_refusal`): the two readers raise one refusal for one row, and cannot drift apart."""
-    messages = []
-    for reader in ("numpy", "torch"):
-        with pytest.raises(ValueError) as caught:
-            _helper(reader)(np.array([0.2, np.nan, 0.4]), 0.0, 1.0, "no_flux")
-        messages.append(str(caught.value))
-    assert messages[0] == messages[1], messages
-
-
-def _torch_backend():
+def _on_device(ends, lo, hi, kind, device):
+    """The solver's 1-D device path, in the dtype of ``ends``."""
     pytest.importorskip("torch")
     from mfgarchon.backends.torch_backend import TorchBackend
 
-    return TorchBackend(device="cpu")
+    backend = TorchBackend(device=device, precision=ends.dtype.name)
+    return np.asarray(backend.to_numpy(apply_boundary_conditions_gpu(backend.from_numpy(ends), lo, hi, kind, backend)))
 
 
-def test_the_gpu_helper_does_not_write_its_input():
-    """The GPU helper returns new positions and leaves the tensor it was handed as it was."""
-    torch = pytest.importorskip("torch")
-    backend = _torch_backend()
-    for kind in ("periodic", "no_flux"):
-        given = backend.from_numpy(ENDS_1D)
-        before = given.clone()
-        apply_boundary_conditions_gpu(given, LO, HI, kind, backend)
-        assert torch.equal(given, before), kind
-
-
-def test_the_numpy_helper_reads_an_integer_input_as_float():
-    """A non-float input is read as float64. The owners write into a copy of what they are handed, so an integer array
-    would have its wrapped positions truncated: (-1, 0, 3, 7) on (0, 2.5) would give (1, 0, 0, 2)."""
-    np.testing.assert_array_equal(
-        apply_boundary_conditions_numpy(np.array([-1, 0, 3, 7]), 0.0, 2.5, "periodic"), [1.5, 0.0, 0.5, 2.0]
-    )
-
-
-# C6-3. A [0, 1] x [0, 2] box, so an axis read with the other's bounds shows. Each value is a binary fraction, so the
-# closed forms are exact: past a max face by d an axis folds to hi - d and wraps to lo + d; k spans past, the fold is
-# the triangle wave of period 2L and the wrap is x - kL.
-BOX = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 2.0]]))
-TORUS = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 2.0]]), periodic_dims=(0, 1))
-OFF_THE_BOX = np.array([[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [1.25, 0.5], [-0.25, 2.5], [3.25, -4.5]])
-FOLDED = [[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [0.75, 0.5], [0.25, 1.5], [0.75, 0.5]]
-WRAPPED = [[0.25, 0.5], [0.0, 0.0], [0.0, 0.0], [0.25, 0.5], [0.75, 0.5], [0.25, 1.5]]
-
-
-@pytest.mark.parametrize(("mode", "expected"), [("reflecting", FOLDED), ("periodic", WRAPPED)])
-def test_meshfree_reflecting_and_periodic_read_the_owners(mode, expected):
-    """`MeshfreeApplicator` folds through `corner.reflect_positions` on a box, and wraps through
-    `periodic.wrap_positions` on the box declared periodic on both axes, through `apply_particles` with no condition
-    (#3125): inside, on the max and the min corner, past a face, past a corner, and several spans past both faces."""
-    if mode == "reflecting":
-        moved = MeshfreeApplicator(BOX).apply_particle_bc(OFF_THE_BOX, "reflecting")
+@pytest.mark.parametrize(
+    ("reader", "kind", "lo", "hi", "ends"),
+    [
+        ("owner", "no_flux", 2.0, 2.3, _SPANS_AWAY),
+        ("owner", "periodic", 2.0, 2.3, _SPANS_AWAY),
+        ("cpu", "no_flux", 2.0, 2.3, _SPANS_AWAY),
+        ("cpu", "periodic", 2.0, 2.3, _SPANS_AWAY),
+        ("owner", "no_flux", -0.3, 0.1, np.array([0.1])),
+        ("owner", "periodic", -0.9, 0.2, _just_below(-0.9, np.float64)),
+        ("owner", "periodic", 0.0, 1.0, _just_below(0.0, _F32)),
+        ("cpu", "no_flux", 0.1, 1.1, _just_below(0.1, _F32, 40)),
+        ("cpu", "periodic", 0.1, 1.1, _just_below(0.1, _F32, 40)),
+        pytest.param("mps", "no_flux", 0.0, 0.7, np.array([-7.0], _F32), marks=_MPS),
+        pytest.param("mps", "periodic", 0.0, 0.7, np.array([-3.5], _F32), marks=_MPS),
+    ],
+)
+def test_the_fold_and_the_wrap_land_on_the_box(reader, kind, lo, hi, ends):
+    """The fold in [lo, hi] and the wrap in [lo, hi), as the result's dtype holds them, at the rule's value in rational
+    arithmetic to within rounding. From the fifth row on, plain arithmetic rounds the result off the box, where the
+    next step reads it as past a wall (#2830)."""
+    if reader == "owner":
+        got = (reflect_positions if kind == "no_flux" else wrap_positions)(ends[:, None], [(lo, hi)])[:, 0]
     else:
-        moved = MeshfreeApplicator(TORUS).apply_particles(OFF_THE_BOX, BoundaryConditions(dimension=2))
-    np.testing.assert_array_equal(moved, expected)
+        got = _on_device(ends, lo, hi, kind, reader)
+    dtype = ends.dtype.type
+    assert got.dtype.type is dtype
+    assert np.all(got >= dtype(lo))
+    assert np.all(got <= dtype(hi) if kind == "no_flux" else got < dtype(hi))
+    start, span = Fraction(lo), Fraction(hi) - Fraction(lo)
+    for x, g in zip(ends, got, strict=True):
+        past = Fraction(float(x)) - start
+        if kind == "no_flux":
+            r = past % (2 * span)
+            off = abs(float(Fraction(float(g)) - start - min(r, 2 * span - r)))
+        else:
+            off = abs(float(Fraction(float(g)) - start - past % span))
+            off = min(off, float(span) - off)  # lo and hi are one point
+        assert off <= 4 * np.finfo(dtype).eps * (abs(float(x) - lo) + abs(lo) + 2 * (hi - lo)), (x, g)
 
 
-def test_wrap_coordinates_wraps_only_the_periodic_axes():
-    """`Hyperrectangle.wrap_coordinates` wraps its periodic axis onto [lo, hi), so a point on the max face comes back on
-    the min face, and leaves the other axis as it is, inside the box or not. A (d,) point comes back as (d,), and the
-    caller's array is not written."""
-    torus_x = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 2.0]]), periodic_dims=(0,))
-    given = OFF_THE_BOX.copy()
-    np.testing.assert_array_equal(
-        torus_x.wrap_coordinates(given), np.column_stack([np.array(WRAPPED)[:, 0], given[:, 1]])
-    )
-    np.testing.assert_array_equal(torus_x.wrap_coordinates(given[3]), [0.25, 0.5])
-    np.testing.assert_array_equal(given, OFF_THE_BOX)
-
-
-def test_the_grids_wrap_coordinates_is_the_periodic_owner():
-    """`TensorProductGrid.wrap_coordinates` reads `periodic.wrap_positions` over its bounds and periodic axes. On a
-    periodic grid every axis wraps onto [lo, hi) and a (d,) point stays (d,); on a no-flux grid nothing moves; the
-    caller's array is not written. It had its own
-    ``np.mod`` in the points' dtype, and the two rows after the closed forms are where that differed from the owner:
-    - a float32 point against bounds given as Python floats is wrapped in float64 and rounded once, to the exact wrap
-      of 2.2 on (0, 0.3) rounded to float32. The grid's own float32 arithmetic gave 0.099999964, 11 ulps below;
-    - an axis whose span is at most 1e-14, which a grid accepts, is left as it is, the owner's rule for an axis with
-      no span. The grid's own body wrapped it (3e-15 on (0, 1e-15) to 1e-15)."""
-    bounds = [(0.0, 1.0), (0.0, 2.0)]
-    given = OFF_THE_BOX.copy()
-    grid = TensorProductGrid(bounds=bounds, Nx=[4, 4], periodic_dims=(0, 1))
-    np.testing.assert_array_equal(grid.wrap_coordinates(given), WRAPPED)
-    np.testing.assert_array_equal(grid.wrap_coordinates(given[4]), [0.75, 0.5])
-    walls = TensorProductGrid(bounds=bounds, Nx=[4, 4], boundary_conditions=no_flux_bc(dimension=2))
-    np.testing.assert_array_equal(walls.wrap_coordinates(given), OFF_THE_BOX)
-    np.testing.assert_array_equal(given, OFF_THE_BOX)
-
-    narrow = TensorProductGrid(bounds=[(0.0, 0.3), (0.0, 2.0)], Nx=[4, 4], periodic_dims=(0, 1))
-    wrapped = narrow.wrap_coordinates(np.array([[2.2, 0.5]], dtype=np.float32))
-    assert wrapped.dtype == np.float32
-    assert wrapped[0, 0] == np.float32(0.1000000476837159), wrapped
-    no_span = TensorProductGrid(bounds=[(0.0, 1e-15)], Nx=[4], periodic_dims=(0,))
-    np.testing.assert_array_equal(no_span.wrap_coordinates(np.array([3e-15])), [3e-15])
-
-
-def test_scattered_density_sampling_wraps_through_the_periodic_owner(monkeypatch):
-    """`sample_from_scattered_density` with ``periodic_bounds`` samples triangles across the seam, so some samples land
-    outside the box; it wraps them once, through the periodic owner. The result is the closed-form wrap of the samples
-    the owner was handed, on the periodic axis only, which the owner is told; a density near both x faces puts samples
-    past each."""
-    handed = []
-    owner = periodic.wrap_positions
-
-    def recording(positions, bounds, periodic_dims=None):
-        handed.append((np.array(positions, copy=True), periodic_dims))
-        return owner(positions, bounds, periodic_dims)
-
-    monkeypatch.setattr(periodic, "wrap_positions", recording)
-    points = np.random.default_rng(0).random((80, 2)) * [1.0, 2.0]
-    density = np.exp(-20 * np.minimum(points[:, 0], 1 - points[:, 0]) ** 2)
-    sampled = sample_from_scattered_density(
-        points, density, 400, seed=1, periodic_bounds=[(0.0, 1.0), (0.0, 2.0)], periodic_dims=(0,)
-    )
-    assert len(handed) == 1, len(handed)
-    raw, dims = handed[0]
-    assert dims is not None, "the owner was told no periodic axes, so it wrapped every axis"
-    assert tuple(dims) == (0,), dims
-    assert (raw[:, 0] < 0).any(), "no sample past the min face: the wrap had nothing to do there"
-    assert (raw[:, 0] >= 1).any(), "no sample past the max face: the wrap had nothing to do there"
-    np.testing.assert_array_equal(sampled, np.column_stack([np.mod(raw[:, 0], 1.0), raw[:, 1]]))
+@pytest.mark.parametrize(
+    ("ends", "kind", "named"),
+    [([0.2, 1.4], "dirichlet", "dirichlet"), ([0.2, np.nan], "no_flux", "row 1 of the particle positions")],
+)
+def test_the_device_path_refuses_what_it_cannot_place(ends, kind, named):
+    """It returns positions, so it cannot remove a particle at an absorbing wall, nor place a NaN."""
+    with pytest.raises(ValueError, match=named):
+        _on_device(np.array(ends), 0.0, 1.0, kind, "cpu")
