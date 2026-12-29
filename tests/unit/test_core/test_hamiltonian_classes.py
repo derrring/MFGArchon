@@ -29,7 +29,6 @@ from mfgarchon.core.hamiltonian import (
     QuadraticMFGHamiltonian,
     SeparableHamiltonian,
     SeparableLagrangian,
-    create_hamiltonian,
 )
 
 
@@ -317,48 +316,12 @@ class TestQuadraticMFGHamiltonian:
         assert abs(dm - (-0.6)) < 1e-10
 
     @pytest.mark.parametrize("c", [0.0, -1.0])
-    @pytest.mark.parametrize(
-        "build",
-        [QuadraticMFGHamiltonian, lambda c: create_hamiltonian("default", coupling_coefficient=c)],
-        ids=["constructor", "create_hamiltonian"],
-    )
-    def test_a_non_positive_coupling_coefficient_is_refused(self, build, c):
+    def test_a_non_positive_coupling_coefficient_is_refused(self, c):
         """#2980: c <= 0 built lambda = 1, so the solve read c = 1 while ``coupling_coefficient`` reported c. c = 0.5
         is the control: it builds lambda = 2."""
-        assert build(0.5).control_cost.lambda_ == 2.0
+        assert QuadraticMFGHamiltonian(0.5).control_cost.lambda_ == 2.0
         with pytest.raises(ValueError, match=re.escape("coupling_coefficient")):
-            build(c)
-
-
-class TestCreateHamiltonian:
-    """Tests for create_hamiltonian factory function."""
-
-    def test_create_quadratic(self):
-        """Test creating quadratic Hamiltonian via factory."""
-        H = create_hamiltonian("quadratic", control_cost=2.0)
-
-        assert isinstance(H, SeparableHamiltonian)
-
-        x = np.array([0.5])
-        m = 0.0
-        p = np.array([1.0])
-        t = 0.0
-
-        H_val = H(x=x, m=m, p=p, t=t)
-        # H = ½|p|²/λ = 0.5 * 1 / 2 = 0.25
-        assert abs(H_val - 0.25) < 1e-10
-
-    def test_create_default(self):
-        """Test creating default MFG Hamiltonian via factory."""
-        H = create_hamiltonian("default", coupling_coefficient=2.0)
-
-        assert isinstance(H, QuadraticMFGHamiltonian)
-        assert H.coupling_coefficient == 2.0
-
-    def test_create_invalid_raises(self):
-        """Test that invalid type raises ValueError."""
-        with pytest.raises(ValueError, match=r"\binvalid_type\b"):
-            create_hamiltonian("invalid_type")
+            QuadraticMFGHamiltonian(c)
 
 
 # Issue #673: TestToLegacyFunc removed - to_legacy_func() method deleted

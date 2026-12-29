@@ -27,7 +27,6 @@ from .core.hamiltonian import (  # noqa: E402
     QuadraticMFGHamiltonian,
     SeparableHamiltonian,
     SeparableLagrangian,
-    create_hamiltonian,
 )
 from .core.mfg_problem import (  # noqa: E402
     MFGComponents,
@@ -104,7 +103,6 @@ __all__ = [
     "HamiltonianBase",
     "SeparableHamiltonian",
     "QuadraticMFGHamiltonian",
-    "create_hamiltonian",
     "LagrangianBase",
     "SeparableLagrangian",
     "DualHamiltonian",

@@ -30,7 +30,6 @@ from .hamiltonian import (
     QuadraticMFGHamiltonian,
     Regularizer,
     SeparableHamiltonian,
-    create_hamiltonian,
 )
 from .mfg_components import (
     ConditionsMixin,
@@ -68,7 +67,6 @@ __all__ = [
     "SeparableHamiltonian",
     "CongestionHamiltonian",
     "QuadraticMFGHamiltonian",
-    "create_hamiltonian",
     "LagrangianBase",
     "DualHamiltonian",
     "DualLagrangian",
