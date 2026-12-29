@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mfgarchon"
-version = "0.22.0"  # v0.22.0: one stated meaning for every input; answers from v0.21.0 are to be computed again
+version = "0.22.1.dev0"  # Unreleased development line; the latest published release is v0.22.0.
 authors = [
     { name = "Jiongyi Wang", email = "jiongyiwang@gmail.com" },
     # et al.
