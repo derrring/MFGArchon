@@ -3,7 +3,7 @@
 Security report generation script for MFGArchon security pipeline.
 
 Renders security-dashboard.html and security-summary.md from security-findings.json, which
-`security_findings.py collect` builds from the five scan jobs' findings files.
+`security_findings.py collect` builds from the four scan jobs' findings files.
 """
 
 import json

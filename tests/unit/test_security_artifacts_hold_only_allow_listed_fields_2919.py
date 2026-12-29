@@ -5,20 +5,19 @@ writes a planted report where the workflow's flags tell it to, and exits with th
 found something.
 
 - The workflow census:
-  - each scan job uploads one `<job>-findings.json`, the five names distinct, and the summary job its three reports;
+  - each scan job uploads one `<job>-findings.json`, the four names distinct, and the summary job its three reports;
   - every scanner line sends stdout and stderr to a file under `$RUNNER_TEMP`, and no other line reads that directory;
   - every call-out a flag turns off on a fresh runner is off: each tool's line carries the flags in TOOLS;
   - no job can be skipped, the steps that must run after a failure carry `if: always()`, the actions are a fixed set,
     and no other workflow starts a scanner.
 - The fault injection: a marker is planted in every string field that the allow-list does not carry and no count reads,
-  in each of the twelve report shapes as modelled here. Each scan job's own scanner steps run with the stubs; our
+  in each of the nine report shapes as modelled here. Each scan job's own scanner steps run with the stubs; our
   scanners' reports are planted under the names they write, and the job's boundary step runs. The uploaded files merge into one directory, as the download step lays
   them out, and the summary job's steps run there. The marker must reach no uploaded file and no line our scripts
   print, and every planted finding must arrive.
 - A tool that never ran, stopped on a fatal error but still wrote a well-formed report, or scanned nothing: its job and
   the summary read INCOMPLETE and the check blocks. So do a summary over an empty download and a malformed findings
-  file. A report of the wrong shape, and a count that is not an integer of 0 or more, read unreadable at the boundary,
-  which exits 1.
+  file. A count that is not an integer of 0 or more reads unreadable at the boundary, which exits 1.
 - Our scanners' own reports name a finding's file and line, never the text there.
 
 What this rests on, and does not test: download-artifact's layout, from its `src/download-artifact.ts` at v8; and the
@@ -45,14 +44,12 @@ OUR_SCRIPTS = ("security_findings.py", "generate_security_report.py", "check_cri
 OUR_SCANNERS = (
     "custom_security_checks.py",
     "custom_secrets_scan.py",
-    "container_security_check.py",
     "license_compliance_check.py",
 )
 SCAN_JOBS = {
     "dependency-scanning": "dependency",
     "static-code-analysis": "static",
     "secrets-scanning": "secrets",
-    "container-security": "container",
     "license-compliance": "license",
 }
 SUMMARY_OUTPUTS = {"security-dashboard.html", "security-summary.md", "security-findings.json"}
@@ -62,7 +59,6 @@ ACTIONS = {
     "actions/cache",
     "actions/upload-artifact",
     "actions/download-artifact",
-    "docker/setup-buildx-action",
     "actions/github-script",
 }
 
@@ -74,8 +70,6 @@ TOOLS = {
     "semgrep": ("--metrics=off", "--disable-version-check"),
     "detect-secrets": ("--no-verify",),
     "trufflehog": ("--no-verification", "--no-update"),
-    "trivy": ("--disable-telemetry", "--skip-version-check", "--offline-scan"),
-    "./hadolint": (),
 }
 
 #: Modules a `python -m` line could start a scanner with.
@@ -89,8 +83,6 @@ FINDING_EXIT = {
     "semgrep": 0,  # 1 only with --error
     "detect-secrets": 0,  # detect_secrets/main.py: main returns 0 after a scan
     "trufflehog": 0,  # main.go: 183 only with --fail
-    "trivy": 0,  # --exit-code defaults to 0
-    "./hadolint": 1,  # app/Main.hs: exitFailure on a rule at or above --failure-threshold, default info
 }
 
 
@@ -377,71 +369,6 @@ def _planted_reports(m):
             "summary": {"secret_types_found": [m], "tracked_files": 6, "text_files_scanned": 5},
             "all_findings": [{"file": "deploy.sh", "line": 2, "type": "private_key", "severity": "HIGH", "match": m}],
         },
-        "trivy": {
-            "SchemaVersion": 2,
-            "ArtifactName": m,
-            "Results": [
-                {"Target": m, "Class": "os-pkgs", "Type": m},
-                {
-                    "Target": "app/settings.py",
-                    "Class": "secret",
-                    "Secrets": [
-                        {
-                            "RuleID": "aws-access-key-id",
-                            "Category": m,
-                            "Severity": "CRITICAL",
-                            "Title": m,
-                            "StartLine": 4,
-                            "EndLine": 4,
-                            "Code": {"Lines": [{"Number": 4, "Content": m}]},
-                            "Match": m,
-                        }
-                    ],
-                },
-                {
-                    "Target": m,
-                    "Class": "lang-pkgs",
-                    "Vulnerabilities": [
-                        {
-                            "VulnerabilityID": "CVE-2024-0001",
-                            "PkgName": "urllib3",
-                            "InstalledVersion": "1.26.0",
-                            "FixedVersion": m,
-                            "Severity": "HIGH",
-                            "Title": m,
-                            "Description": m,
-                            "References": [m],
-                        },
-                        # Trivy omits an empty field, and this one has no installed version.
-                        {"VulnerabilityID": "CVE-2024-0002", "PkgName": "libfoo", "Severity": "MEDIUM", "Title": m},
-                    ],
-                },
-            ],
-        },
-        "hadolint": [
-            {"code": "DL3008", "column": 1, "file": "Dockerfile", "level": "warning", "line": 6, "message": m}
-        ],
-        "container_security_check": {
-            "summary": {"dockerfile_exists": True, "compose_files_found": [], "note": m},
-            "all_findings": [
-                {
-                    "type": m,
-                    "severity": "high",
-                    "line": 8,
-                    "file": "Dockerfile",
-                    "issue": "Potential secret in ENV",
-                    "description": m,
-                    "recommendation": m,
-                },
-                {
-                    "type": m,
-                    "severity": "medium",
-                    "issue": "Container image scanning",
-                    "description": m,
-                    "recommendation": m,
-                },
-            ],
-        },
         "license_compliance_check": {
             "approved": [{"name": m, "version": m, "license": m, "category": m}],
             "review_required": [{"name": "gplpkg", "version": "1.0", "license": "GPL-3.0", "category": m}],
@@ -466,14 +393,6 @@ ARRIVES = {
         ("trufflehog", "docs/logo.png", None, "unknown"),
         ("custom_secrets_scan", "deploy.sh", 2, "high"),
     },
-    "container": {
-        ("trivy", "app/settings.py", 4, "critical"),
-        ("trivy", "urllib3", "1.26.0", "high"),
-        ("trivy", "libfoo", None, "medium"),
-        ("hadolint", "Dockerfile", 6, "medium"),
-        ("container_security_check", "Dockerfile", 8, "high"),
-        ("container_security_check", None, None, "medium"),
-    },
     "license": {
         ("license_compliance_check", "gplpkg", "1.0", "medium"),
         ("license_compliance_check", "mystery", "0.1", "low"),
@@ -488,9 +407,7 @@ COUNTED = {
     "semgrep": {"scanned": 2, "errors": 1},
     "pip-audit": {"scanned": 2, "errors": 1},
     "safety": {"scanned": 2},
-    "container_security_check": {"scanned": 1, "errors": 0},
     "license_compliance_check": {"scanned": 3},
-    "trivy": {"scanned": 2},
     "trufflehog": {"scanned": 10},
     "custom_secrets_scan": {"scanned": 5},
     "custom_security_checks": {"scanned": 3, "errors": 1},
@@ -578,7 +495,7 @@ class _Run:
         """
         job, key = self.jobs[name], SCAN_JOBS[name]
         label = "-".join(absent) or (f"override-{override[0]}" if override else "all")
-        workspace = self._workspace(self.root / "jobs" / f"{len(self.printed)}-{name}-{label}".replace("./", ""))
+        workspace = self._workspace(self.root / "jobs" / f"{len(self.printed)}-{name}-{label}")
         stubs = workspace / ".stubs"
         stubs.mkdir()
         env = self._env(workspace)
@@ -588,13 +505,13 @@ class _Run:
                 continue
             for tool in tools:
                 if tool in absent:
-                    assert shutil.which(tool.lstrip("./"), path=env["PATH"]) is None
+                    assert shutil.which(tool, path=env["PATH"]) is None
                     continue
-                stub = workspace / "hadolint" if tool == "./hadolint" else stubs / tool
-                report, code = self._report_file(tool.lstrip("./")), FINDING_EXIT[tool]
+                stub = stubs / tool
+                report, code = self._report_file(tool), FINDING_EXIT[tool]
                 log = self._report_file(f"{tool}.log") if f"{tool}.log" in self.reports else ""
                 if override and override[0] == tool:
-                    report, code = self.root / "planted" / f"override-{tool.lstrip('./')}", override[2]
+                    report, code = self.root / "planted" / f"override-{tool}", override[2]
                     report.write_text(override[1], encoding="utf-8")
                     if len(override) > 3:
                         log = self.root / "planted" / f"override-{tool}.log"
@@ -681,9 +598,9 @@ def test_a_tool_that_never_ran_leaves_the_run_incomplete(complete, tool):
     run, done = complete
     (name,) = [name for name in SCAN_JOBS if any(t == tool for t, _ in _scanner_lines(run.jobs[name]))]
     workspace, result = run.scan_job(name, absent=(tool,))
-    key, tool_key = SCAN_JOBS[name], tool.lstrip("./")
+    key = SCAN_JOBS[name]
     findings = json.loads((workspace / f"{key}-findings.json").read_text(encoding="utf-8"))
-    assert findings["tools"][tool_key]["status"] != "read"
+    assert findings["tools"][tool]["status"] != "read"
     assert result.returncode == 1
 
     uploaded = [item for other, (ws, _) in done.items() if other != name for item in run.uploads(other, ws)]
@@ -692,7 +609,7 @@ def test_a_tool_that_never_ran_leaves_the_run_incomplete(complete, tool):
     assert (collected["summary"]["overall_status"], collected["summary"]["scans_failed"]) == ("INCOMPLETE", [key])
     assert results[0].returncode == 1
     assert results[-1].returncode != 0
-    assert f"results incomplete: {tool_key}" in results[-1].stdout
+    assert f"results incomplete: {tool}" in results[-1].stdout
 
 
 #: A tool that stops on a fatal error, with the report it still leaves and its exit code, as its source has them.
@@ -709,11 +626,6 @@ FATAL = {
         ),
         2,
     ),
-    # src/Hadolint/Formatter/Json.hs renders a Dockerfile it cannot parse as DL1000; app/Main.hs exits 1.
-    "./hadolint": (
-        json.dumps([{"code": "DL1000", "column": 1, "file": "Dockerfile", "level": "error", "line": 1, "message": ""}]),
-        1,
-    ),
     # The control: bandit's -o is argparse.FileType("w"), created empty before a fatal exit 2, which the boundary
     # already could not read.
     "bandit": ("", 2),
@@ -726,16 +638,16 @@ def test_a_tool_that_stops_on_a_fatal_error_leaves_the_run_incomplete(complete, 
     (name,) = [name for name in SCAN_JOBS if any(t == tool for t, _ in _scanner_lines(run.jobs[name]))]
     text, code = FATAL[tool]
     workspace, result = run.scan_job(name, override=(tool, text, code))
-    key, tool_key = SCAN_JOBS[name], tool.lstrip("./")
+    key = SCAN_JOBS[name]
     findings = json.loads((workspace / f"{key}-findings.json").read_text(encoding="utf-8"))
-    assert findings["tools"][tool_key]["status"] != "read"
+    assert findings["tools"][tool]["status"] != "read"
     assert result.returncode == 1
 
     uploaded = [item for other, (ws, _) in done.items() if other != name for item in run.uploads(other, ws)]
     summary, results = run.summary(uploaded + run.uploads(name, workspace))
     collected = json.loads((summary / "security-findings.json").read_text(encoding="utf-8"))
     assert (collected["summary"]["overall_status"], collected["summary"]["scans_failed"]) == ("INCOMPLETE", [key])
-    assert f"results incomplete: {tool_key}" in results[-1].stdout
+    assert f"results incomplete: {tool}" in results[-1].stdout
 
 
 #: A run that scanned nothing, or could scan none of what it found, as each tool's report records it.
@@ -752,10 +664,6 @@ NOTHING_SCANNED = {
     },
     "pip-audit": {"dependencies": [{"name": "mfgarchon", "skip_reason": "not on PyPI"}], "fixes": []},
     "safety": {"scanned_packages": {}, "vulnerabilities": []},
-    "container_security_check": {
-        "summary": {"dockerfile_exists": True, "compose_files_found": []},
-        "all_findings": [{"type": "error", "severity": "medium", "issue": "Failed to read Dockerfile: OSError"}],
-    },
     "license_compliance_check": {
         "approved": [],
         "review_required": [],
@@ -780,7 +688,6 @@ NOTHING_SCANNED = {
         "",
         json.dumps({"level": "info-0", "msg": "finished scanning", "chunks": 4, "bytes": -1}),
     ),
-    "trivy": {"SchemaVersion": 2},
     "custom_secrets_scan": {"summary": {"tracked_files": 3, "text_files_scanned": 0}, "all_findings": []},
     "custom_security_checks": {"summary": {"files_scanned": 2, "files_unreadable": 2}, "findings": []},
 }
@@ -815,7 +722,7 @@ def test_a_summary_over_an_empty_download_is_incomplete(complete):
     assert collected["summary"]["scans_failed"] == list(ARRIVES)
     assert results[0].returncode == 1
     assert results[-1].returncode != 0
-    assert results[-1].stdout.count("results not found") == 5
+    assert results[-1].stdout.count("results not found") == 4
 
 
 def _load(script):
@@ -826,16 +733,6 @@ def _load(script):
 
 
 def test_our_scanners_report_the_file_and_line_not_the_text(tmp_path):
-    container = _load("container_security_check.py").ContainerSecurityChecker()
-    dockerfile = container.check_dockerfile_lines(["FROM python:3.12", f"ENV API_TOKEN={MARKER}", "USER app"])
-    assert {(f["issue"], f.get("file"), f.get("line")) for f in dockerfile} >= {
-        ("Potential secret in ENV", "Dockerfile", 2)
-    }
-    (tmp_path / "Dockerfile").write_bytes(b"FROM python:3.12\nENV NAME=caf\xe9\n")
-    container.dockerfile_path = tmp_path / "Dockerfile"
-    unread = container.check_dockerfile_security()
-    assert [f["issue"] for f in unread] == ["Failed to read Dockerfile: UnicodeDecodeError"]
-
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "service_config.py").write_text(f'\n\napi_key = "{MARKER}"\n', encoding="utf-8")
     checks = _load("custom_security_checks.py").CustomSecurityChecker()
@@ -849,46 +746,7 @@ def test_our_scanners_report_the_file_and_line_not_the_text(tmp_path):
     summary = checks._generate_summary()
     assert (summary.get("files_scanned"), summary.get("files_unreadable")) == (3, 2)
 
-    assert MARKER not in json.dumps(dockerfile) + json.dumps(checks.findings)
-
-
-def test_the_base_image_arm_reads_trivy_vulnerabilities_and_hadolint_only(tmp_path, monkeypatch):
-    """The deleted parser fed this arm trivy's vulnerabilities and hadolint; trivy's secrets, which name a file, are
-    not base-image issues however their path reads."""
-    secrets = [
-        {"tool": "trivy", "rule": "generic-secret", "file": f"usr/lib/pkg{i}/database.py", "line": 1, "severity": "low"}
-        for i in range(6)
-    ]
-    jobs = {
-        job: {"status": "read", "tools": {}, "findings": secrets if job == "container" else []}
-        for job in ("dependency", "static", "secrets", "container", "license")
-    }
-    for job, data in jobs.items():
-        data["tools"] = {tool: {"status": "read", "findings": 0} for tool in _load("security_findings.py").JOBS[job]}
-    (tmp_path / "security-findings.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    summary = _load("check_critical_issues.py").CriticalIssuesChecker().check_all_results()
-    assert summary["blocking_issues"] == []
-    assert summary["critical_issues"] == []
-
-
-#: A report of the wrong top-level shape, which a tool that exits the same on findings and on failure leaves.
-WRONG_SHAPE = {
-    "hadolint, an object": ("./hadolint", "{}", 1),
-    "hadolint, a string": ("./hadolint", '""', 1),
-    "trivy, no SchemaVersion": ("trivy", "{}", 0),
-}
-
-
-@pytest.mark.parametrize("case", list(WRONG_SHAPE))
-def test_a_report_of_the_wrong_shape_leaves_the_run_incomplete(complete, case):
-    run, _ = complete
-    tool, text, code = WRONG_SHAPE[case]
-    (name,) = [name for name in SCAN_JOBS if any(t == tool for t, _ in _scanner_lines(run.jobs[name]))]
-    workspace, result = run.scan_job(name, override=(tool, text, code))
-    findings = json.loads((workspace / f"{SCAN_JOBS[name]}-findings.json").read_text(encoding="utf-8"))
-    assert findings["tools"][tool.lstrip("./")] == {"status": "unreadable", "error": "TypeError"}
-    assert result.returncode == 1
+    assert MARKER not in json.dumps(checks.findings)
 
 
 def _secrets_status(case):

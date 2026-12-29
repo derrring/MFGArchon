@@ -2,7 +2,7 @@
 """
 Critical security issues checker for MFGArchon CI/CD pipeline.
 
-This script reads security-findings.json, which `security_findings.py collect` builds from the five
+This script reads security-findings.json, which `security_findings.py collect` builds from the four
 scan jobs' findings files, and determines if there are any critical issues that should fail the CI/CD
 pipeline.
 """
@@ -36,10 +36,6 @@ class CriticalIssuesChecker:
             "secrets": {
                 "total_secrets": 5,  # Max 5 potential secrets (scientific code may have examples)
             },
-            "container": {
-                "critical_vulns": 10,  # Allow more container vulns for research (base image limitations)
-                "high_vulns": 20,  # Max 20 high severity container vulns (research tolerance)
-            },
             "license": {
                 "non_compliant": 3,  # Allow some non-compliant licenses for research tools
             },
@@ -54,7 +50,6 @@ class CriticalIssuesChecker:
         self._check_dependency_results()
         self._check_static_analysis_results()
         self._check_secrets_results()
-        self._check_container_results()
         self._check_license_results()
         self._check_custom_security_results()
 
@@ -212,49 +207,6 @@ class CriticalIssuesChecker:
                         "details": [finding],
                     }
                 )
-
-    def _check_container_results(self):
-        """Check container scan results for critical issues."""
-        findings = self._findings("container", ("trivy", "hadolint"))
-        if findings is None:
-            return
-
-        vulnerabilities = [f for f in findings if f["tool"] == "trivy" and "advisory" in f]
-        critical = [f for f in vulnerabilities if f["severity"] == "critical"]
-        high = [f for f in vulnerabilities if f["severity"] == "high"]
-
-        if len(critical) > self.critical_criteria["container"]["critical_vulns"]:
-            self.critical_issues.append(
-                {
-                    "type": "container",
-                    "severity": "critical",
-                    "message": f"Found {len(critical)} critical container vulnerabilities",
-                    "details": critical[:3],
-                }
-            )
-
-        if len(high) > self.critical_criteria["container"]["high_vulns"]:
-            self.blocking_issues.append(
-                {
-                    "type": "container",
-                    "severity": "high",
-                    "message": f"Found {len(high)} high severity container vulnerabilities (max allowed: {self.critical_criteria['container']['high_vulns']})",
-                    "details": high[:3],
-                }
-            )
-
-        # Check for base image issues, over trivy's vulnerabilities and hadolint, as the deleted parser read them
-        dockerfile_issues = [f for f in findings if f["tool"] == "hadolint"]
-        base_image_issues = [f for f in vulnerabilities + dockerfile_issues if "base" in f.get("file", "").lower()]
-        if len(base_image_issues) > 5:
-            self.blocking_issues.append(
-                {
-                    "type": "container",
-                    "severity": "high",
-                    "message": f"Base image has {len(base_image_issues)} security issues",
-                    "details": base_image_issues[:3],
-                }
-            )
 
     def _check_license_results(self):
         """Check license compliance results for critical issues."""
