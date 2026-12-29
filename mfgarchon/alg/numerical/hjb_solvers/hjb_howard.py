@@ -233,10 +233,13 @@ class HJBHowardSolver:
     """Howard's policy iteration for the HJB steps on a collocation cloud. The module docstring has the iteration and
     what its convergence needs.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     Parameters
     ----------
     problem : MFGProblem
-        Read for `Nt` and `T`. Its volatility is read through the `stencil_provider`.
+        Read for `Nt` and `T`. Its volatility is read through the `stencil_provider`. Its Hamiltonian is not read: a
+        potential, a coupling or a `state_penalty` enters only through `running_cost`.
     stencil_provider : HJBGFDMSolver
         Gives the collocation points and the weights of D_lap and D_grad: `JointSOCP`'s, else those of its
         operator's `get_derivative_weights`. Under `discretisation="guarded_fan"` it gives the Laplacian and the

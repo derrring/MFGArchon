@@ -57,6 +57,8 @@ class HJBWENOSolver(BaseHJBSolver):
     """
     WENO solver for the HJB equation, in any dimension, on a `CartesianGrid` with uniform spacing.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     One step advances every axis at once. Each of its stages reads H once per node, at the mean of the left- and
     right-biased gradients, and adds a Lax-Friedrichs term per axis; the diffusion is the three-point difference. The
     step from t_{n+1} to t_n reads the density m^{n+1} and takes as many sub-steps as stability asks for.

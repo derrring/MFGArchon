@@ -116,6 +116,9 @@ def test_gfdm_falls_back_to_the_field_not_to_one():
     assert solver._get_volatility_value(3) == pytest.approx(RAMP[3], abs=1e-15)
     with pytest.raises(NotImplementedError, match="space-only volatility callable"):
         HJBGFDMSolver(_problem(**CALLABLE), collocation_points=points)._get_volatility_value(None)
+    # A first-order fit has no second derivative, so the diffusion term would be 0
+    with pytest.raises(ValueError, match="taylor_order"):
+        HJBGFDMSolver(_problem(**FIELD), collocation_points=points, taylor_order=1)
 
 
 def test_fvm_refuses_the_problems_tensor_even_when_its_entries_are_equal():

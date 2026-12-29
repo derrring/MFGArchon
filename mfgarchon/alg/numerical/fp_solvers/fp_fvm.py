@@ -112,6 +112,9 @@ def _from_the_handed_field(handed: np.ndarray | None, name: str, i: int, face_sh
 class FPFVMSolver(BaseFPSolver):
     """Conservative finite-volume Fokker-Planck solver (1D/2D, upwind or MUSCL).
 
+    Experimental: docs/user/numerical_methods.md has its known limits, under `FVM_UPWIND` and
+    `FVM_MUSCL`.
+
     Parameters
     ----------
     problem : MFGProblem

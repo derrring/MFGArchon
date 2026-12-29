@@ -53,6 +53,8 @@ class TimeDependentDomain:
     """
     Container for time-evolving level set domain.
 
+    Experimental, with the limits of its `LevelSetEvolver`: the enclosed volume is not conserved, among others.
+
     Manages the evolution of a domain represented by φ(t), where the zero
     level set {x : φ(x,t) = 0} represents the moving boundary.
 

@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 
 
 class HJBFEMSolver(WeakFormHJBSolver):
-    """FEM (mesh + Lagrange) HJB solver.
+    """FEM (mesh + Lagrange) HJB solver. ``order=2`` is experimental (docs/user/numerical_methods.md).
 
     Uses Lagrange elements of degree ``order``, 1 or 2. Each time step is solved by semismooth Newton. ``use_newton=False``
     takes ``H`` at the previous coupling iterate's gradient instead: one linear solve a step, and no solution of its own

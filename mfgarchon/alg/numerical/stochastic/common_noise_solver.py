@@ -157,6 +157,8 @@ class CommonNoiseMFGSolver:
     """
     Solver for Mean Field Games with common noise via path-conditional Monte Carlo.
 
+    Experimental.
+
     .. note::
         **The mean is not the value of the game with common noise, and this is NOT a Master Equation solver.** This
         solver computes the path-conditional mean of value functions:

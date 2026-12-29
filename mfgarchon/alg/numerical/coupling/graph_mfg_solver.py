@@ -68,6 +68,8 @@ if TYPE_CHECKING:
 class GraphMFGSolver(BaseCouplingIterator):
     """Picard sweeps over the nodes of a graph, each with its own problem, HJB solver and FP solver.
 
+    Experimental.
+
     A sweep solves every node's HJB equation at the densities and value functions of the sweep's start, then every
     node's FP equation at the value functions just found and the densities of the sweep's start. A
     `GraphCouplingOperator` gives the sources. `RegimeSwitchingIterator` solves the system whose coupling is a

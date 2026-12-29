@@ -88,6 +88,9 @@ class ObstacleConstraint:
             - Lower: P_K(u) = max(u, ψ)  (enforce lower bound)
             - Upper: P_K(u) = min(u, ψ)  (enforce upper bound)
 
+    **Projecting a density onto a capacity removes the mass above it.** Nothing puts that mass elsewhere, so
+    ``project`` alone does not solve a capacity-constrained problem.
+
     **MFG Applications**:
         1. **Capacity-constrained MFG**: m(t,x) ≤ m_max
            >>> m_max = 0.5 * np.ones(grid_shape)
@@ -128,7 +131,7 @@ class ObstacleConstraint:
         >>> m = 0.6 * np.ones(grid_shape)  # Exceeds capacity
         >>> assert not constraint.is_feasible(m)
         >>>
-        >>> # Enforce capacity limit
+        >>> # Cut the density at the capacity: the mass above it is lost
         >>> m_feasible = constraint.project(m)
         >>> assert constraint.is_feasible(m_feasible)
         >>> assert np.allclose(m_feasible, 0.5)  # Clipped to capacity

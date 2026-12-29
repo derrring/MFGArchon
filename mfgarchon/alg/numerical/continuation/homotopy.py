@@ -77,6 +77,8 @@ class ContinuationResult:
 class HomotopyContinuation:
     """Predictor-corrector continuation for MFG equilibria.
 
+    Experimental: the module docstring has its limits. It does not read whether the inner solves converged (#1719).
+
     Tracks equilibrium branches as a problem parameter varies.
     Detects bifurcation points via singular value monitoring.
 

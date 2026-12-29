@@ -136,6 +136,8 @@ class FPParticleSolver(BaseFPSolver):
     """
     Particle-based Fokker-Planck solver using Monte Carlo sampling and KDE.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     This solver samples particles from the initial distribution, evolves them
     using SDE dynamics, and reconstructs the density on a grid using KDE.
 

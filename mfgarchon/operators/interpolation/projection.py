@@ -156,6 +156,9 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
     """
     Base class for projecting solution values between different geometries.
 
+    Experimental. **From a mesh to a grid a density's integral is not preserved.** The values are interpolated, and a
+    hole of the mesh is filled as well, so the grid's integral differs from the mesh's.
+
     Handles mapping of:
     - Value functions U(x): HJB geometry → FP geometry
     - Density functions m(x): FP geometry → HJB geometry

@@ -60,6 +60,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
     """
     Newton's method on F(U, M) = 0, with F of the module docstring.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     **Cost.** The Jacobian is a central difference over every unknown, so one Newton step solves the HJB and the FP
     equation twice for each of the 2 (Nt+1) N entries of (U, M). That is a method for small 1-D problems; elsewhere
     use `FixedPointIterator`.
