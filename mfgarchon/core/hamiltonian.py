@@ -930,9 +930,9 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
 
 @dataclass(frozen=True)
 class HEvalState:
-    """The points a Hamiltonian is evaluated at, as ``evaluate_H``, ``evaluate_dp``, ``evaluate_optimal_control`` and
-    ``dH_dm`` take them: the time, the position, the momentum and the density, at one point or on a batch of N. It
-    holds nothing of the discretization.
+    """The points a Hamiltonian is evaluated at, as ``evaluate_H``, ``evaluate_dp`` and ``evaluate_optimal_control``
+    take them: the time, the position, the momentum and the density, at one point or on a batch of N. It holds nothing
+    of the discretization.
 
     Attributes
     ----------
@@ -1291,10 +1291,6 @@ class HamiltonianBase(MFGOperatorBase):
         Jacobian's. This base reads ``optimal_control`` at the population's own density; a library family class whose
         terms may read every population's reads them here at the state's rows."""
         return np.asarray(self.optimal_control(x=_state_x(state), m=state.m, p=state.p, t=state.t), dtype=float)
-
-    def dH_dm(self, state: HEvalState) -> NDArray:
-        """``∂H/∂m`` at a state's points, a float array of the shape ``dm`` returns. No solver reads it."""
-        return np.asarray(self.dm(x=_state_x(state), m=state.m, p=state.p, t=state.t), dtype=float)
 
     def evaluate(self, state: HEvalState, volatility: float | NDArray) -> HamiltonianValues:
         """``H``, ``∂H/∂p`` and the volatility σ in one ``HamiltonianValues``. No solver reads it.
@@ -2996,8 +2992,7 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
 
 #: The doors the solvers read, each with the method it must agree with and a reader that hands it each form, at one
 #: point and on a batch. None means the door is not compared in that form. The control door has other readers than the
-#: one named: the FVM, particle, FEM and meshless Galerkin FP solvers. No solver reads the ``dH_dm`` door or
-#: ``evaluate``.
+#: one named: the FVM, particle, FEM and meshless Galerkin FP solvers. No solver reads ``evaluate``.
 _DOORS = (
     (
         "evaluate_H",

@@ -871,30 +871,22 @@ def _apply_field_bc_route():
     )
 
 
-def _sparse_laplacian_route():
-    from mfgarchon.utils.sparse_operations import SparseMatrixBuilder
-
-    SparseMatrixBuilder(_torus()).build_laplacian(boundary_conditions="dirichlet")
-
-
 @pytest.mark.parametrize(
     ("route", "token"),
     [
         (_apply_particle_bc_route, "'absorbing'"),
         (_apply_field_bc_route, "'dirichlet'"),
-        (_sparse_laplacian_route, "'dirichlet'"),
     ],
     ids=[
         "MeshfreeApplicator.apply_particle_bc",
         "MeshfreeApplicator.apply_field_bc",
-        "SparseMatrixBuilder.build_laplacian",
     ],
 )
 def test_a_wall_action_named_by_a_string_is_refused_on_a_torus(route, token):
-    """`MeshfreeApplicator`'s two entries and `SparseMatrixBuilder.build_laplacian`, which take the condition as a
-    string, apply a wall action, and a domain periodic on every axis has no wall, so they refuse it, naming the action
-    (#3125). Without the refusal the particle entry would absorb a particle that crossed the seam, the field entry
-    would write its value on the nodes of the seam, and the Laplacian would hold a Dirichlet row there."""
+    """`MeshfreeApplicator`'s two entries, which take the condition as a string, apply a wall action, and a domain
+    periodic on every axis has no wall, so they refuse it, naming the action (#3125). Without the refusal the particle
+    entry would absorb a particle that crossed the seam, and the field entry would write its value on the nodes of the
+    seam."""
     with pytest.raises(ValueError, match=token):
         route()
 

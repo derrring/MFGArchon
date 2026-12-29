@@ -78,7 +78,6 @@ class NetworkHJBSolver(BaseHJBSolver):
     # What a solve reads from its problem, refused by name at construction when absent
     _problem_reads: tuple[str, ...] = (
         "geometry.network_data",
-        "hamiltonian_class.has_custom_dm",
         "hamiltonian_class.population_index",
         "source_term_hjb",
         "nonlocal_operator",

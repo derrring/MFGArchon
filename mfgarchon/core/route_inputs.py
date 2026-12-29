@@ -53,7 +53,6 @@ INPUTS: dict[str, str] = {
     "hamiltonian_class": "the Hamiltonian",
     "lagrangian_class": "the Hamiltonian",
     "dH_dp": "the Hamiltonian",
-    "dH_dm": "the Hamiltonian",
     "running_cost": "the Hamiltonian",
     "declared_coupling_cost": "the coupling costs",
     "coupling_energy": "the coupling costs",
@@ -113,6 +112,7 @@ RETIRED_NAMES: dict[str, str] = {
     "setup_components": "the components",
     "Dx": "the domain",
     "get_hjb_residual_m_coupling_term": "the Hamiltonian",
+    "dH_dm": "the Hamiltonian",
 }
 
 

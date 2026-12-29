@@ -967,7 +967,8 @@ class HamiltonianCallable(Protocol):
 @runtime_checkable
 class HamiltonianDerivativeCallable(Protocol):
     """
-    ∂H/∂m read at one grid point, the form of ``MFGProblem.dH_dm``. The arguments are `HamiltonianCallable`'s.
+    ∂H/∂m read at one grid point. The arguments are `HamiltonianCallable`'s, and a problem takes no such callable either:
+    its Hamiltonian's ``dm`` gives ∂H/∂m.
     """
 
     def __call__(

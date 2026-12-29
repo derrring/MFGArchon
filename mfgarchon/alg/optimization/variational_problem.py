@@ -334,60 +334,6 @@ class VariationalMFGProblem:
 
         return derivatives
 
-    def convert_to_hamiltonian(self) -> dict[str, Callable]:
-        """
-        A Hamiltonian for this Lagrangian: |p|²/2, plus the Lagrangian at v = 0 where ``lagrangian_dm_func`` is given.
-
-        It is not the Legendre transform max_v [p·v - L(x,v,m)]: the kinetic part is taken as |v|²/2 whatever the
-        Lagrangian's, and the velocity-free part is added where the transform subtracts it (#2558).
-
-        Returns:
-            Dictionary with Hamiltonian functions
-        """
-
-        def hamiltonian(t: float, x: float, p: float, m: float) -> float:
-            """
-            |p|²/2 + I(x,m), with I the Lagrangian at v = 0.
-            """
-            # For standard quadratic Lagrangian
-            kinetic_hamiltonian = 0.5 * p**2
-
-            # Interaction terms (independent of velocity)
-            interaction_term = 0.0
-            if self.components.lagrangian_dm_func:
-                # Extract interaction part by evaluating at v=0
-                total_cost_at_zero_velocity = self.evaluate_lagrangian(t, x, 0.0, m)
-                kinetic_at_zero = 0.0  # No kinetic energy at v=0
-                interaction_term = float(total_cost_at_zero_velocity - kinetic_at_zero)
-                # Ensure scalar return for scalar inputs
-
-                if hasattr(interaction_term, "ndim") and getattr(interaction_term, "ndim", None) == 0:
-                    interaction_term = float(interaction_term)
-
-            result = kinetic_hamiltonian + interaction_term
-            # Ensure scalar return for scalar inputs
-            if isinstance(result, np.ndarray) and result.ndim == 0:
-                return float(result.item())
-            return float(result)
-
-        def hamiltonian_dp(t: float, x: float, p: float, m: float) -> float:
-            """∂H/∂p = p (for quadratic Hamiltonian)"""
-            return p
-
-        def hamiltonian_dm(t: float, x: float, p: float, m: float) -> float:
-            """∂H/∂m from Lagrangian coupling"""
-            if self.components.lagrangian_dm_func:
-                # For velocity-independent coupling, ∂H/∂m = ∂L/∂m
-                return self._bound("lagrangian_dm_func")(t=t, x=(x,), v=p, m=m)
-            else:
-                return 0.0
-
-        return {
-            "hamiltonian": hamiltonian,
-            "hamiltonian_dp": hamiltonian_dp,
-            "hamiltonian_dm": hamiltonian_dm,
-        }
-
     def compute_action_functional(self, trajectory: NDArray, velocity: NDArray, density_evolution: NDArray) -> float:
         """
         Compute action functional for given trajectory and density evolution.
@@ -480,53 +426,6 @@ class VariationalMFGProblem:
             residual[i] = a - derivatives["dx"]
 
         return residual
-
-    def create_compatible_mfg_problem(self):
-        """
-        Raises TypeError: it passes ``MFGComponents`` fields that it does not have (#2558).
-        """
-        from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
-
-        # Convert to Hamiltonian formulation
-        hamiltonian_funcs = self.convert_to_hamiltonian()
-
-        # hamiltonian_func signature: (x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem)
-        def _hamiltonian_adapter(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem):
-            """Adapter converting modern derivs format to converted Hamiltonian."""
-            p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-            t = current_time if current_time is not None else self.t[t_idx] if t_idx < len(self.t) else 0.0
-            return hamiltonian_funcs["hamiltonian"](t=t, x=x_position, p=p, m=m_at_x)
-
-        def _hamiltonian_dm_adapter(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem):
-            """Adapter converting modern derivs format to converted Hamiltonian dm."""
-            p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-            t = current_time if current_time is not None else self.t[t_idx] if t_idx < len(self.t) else 0.0
-            return hamiltonian_funcs["hamiltonian_dm"](t=t, x=x_position, p=p, m=m_at_x)
-
-        mfg_components = MFGComponents(
-            hamiltonian_func=_hamiltonian_adapter,
-            hamiltonian_dm_func=_hamiltonian_dm_adapter,
-            m_initial=self.components.m_initial,
-            u_terminal=lambda x: -self.evaluate_terminal_cost(x[0]),  # Value = -cost
-            description=f"Hamiltonian formulation of {self.components.description}",
-        )
-
-        # Create MFG problem
-        from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import no_flux_bc
-
-        geometry = TensorProductGrid(
-            bounds=[(self.xmin, self.xmax)],
-            Nx_points=[self.Nx + 1],  # Nx intervals -> Nx + 1 grid points
-            boundary_conditions=no_flux_bc(dimension=1),
-        )
-        return MFGProblem(
-            geometry=geometry,
-            T=self.T,
-            Nt=self.Nt,
-            volatility=self.volatility,
-            components=mfg_components,
-        )
 
     def get_problem_info(self) -> dict[str, Any]:
         """Get comprehensive problem information."""

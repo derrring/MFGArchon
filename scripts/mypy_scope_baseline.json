@@ -20,9 +20,9 @@
     "visualization": "excluded"
   },
   "counts": {
-    "alg": 382,
+    "alg": 379,
     "config": 0,
-    "core": 41,
+    "core": 40,
     "extensions": 0,
     "factory": 2,
     "geometry": 158,
