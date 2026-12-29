@@ -34,9 +34,10 @@ assert data.elements.shape[1] == 3  # one row per triangle: the indices of its t
 ```
 
 - **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused. An assignment
-  to the size or the shape, such as `mesh.mesh_size = 0.05`, drops the mesh: generate it again.
-- **To leave a body out in a `geometry_func`,** take it out with `gmsh.model.occ.remove` and then synchronize.
-  `gmsh.model.removeEntities` leaves it in `gmsh.model.occ`, and the mesh is refused.
+  to the size or the shape, such as `mesh.mesh_size = 0.05`, drops the mesh: generate it again. A change inside a value,
+  such as `mesh.holes[0]["radius"] = 0.1`, is not seen: assign `mesh.holes` again.
+- **A `geometry_func` that draws with `gmsh.model.occ` calls `gmsh.model.occ.synchronize()` last**, or it is refused. To
+  leave a body out, take it out with `gmsh.model.occ.remove` before that call, not with `gmsh.model.removeEntities`.
 - **`bounds` is `(xmin, xmax, ymin, ymax)`**, not the grid's list of one `(min, max)` per axis.
 - **A hole** is `{"type": "circle", "center": (x, y), "radius": r}` or
   `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. It may cross a wall or another hole. One that is written
