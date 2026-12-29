@@ -21,6 +21,8 @@ GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
   (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution.
+- **The root Newton finds** (#3259): beside an exit, on the schemes that are not monotone, a step ends at the value function
+  and not at another root of the step, against the Cole-Hopf solution.
 - **The unit of time** (#3259): the value function of one problem written in two units of time is the same, on FDM and
   GFDM, so a step over a short horizon does not stop before its Dirichlet wall holds the wall's value.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is
@@ -140,6 +142,31 @@ def _solve(path: str, problem: MFGProblem, solver, points=None) -> np.ndarray:
         U_terminal=terminal.reshape(shape),
         U_coupling_prev=np.zeros((problem.Nt + 1, *shape)),
     )
+
+
+def _beside_an_exit(u_terminal, g: float, n: int, Nt: int) -> tuple[MFGProblem, np.ndarray]:
+    """An exit at x = 1 that costs ``g``, a zero slope at x = 0, sigma = T = 1 and H = p^2 / 2, on ``n`` nodes; and
+    its u(0, x) by Cole-Hopf: exp(-u) solves the heat equation, whose cosine series is summed here."""
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=g, boundary="x_max")
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=1.0
+        ),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0)],
+            Nx_points=[n],
+            boundary_conditions=mixed_bc(
+                [exit_], dimension=1, domain_bounds=np.array([[0.0, 1.0]]), default_bc=BCType.NO_FLUX
+            ),
+        ),
+        conditions=Conditions(u_terminal=lambda x: u_terminal(x[0]), m_initial=lambda x: 1.0 + 0.0 * x[0], T=1.0),
+        Nt=Nt,
+    )
+    k = np.pi * (np.arange(50)[:, None] + 0.5)
+    y = (np.arange(4000) + 0.5) / 4000  # midpoints
+    modes = 2.0 * np.mean((np.exp(-u_terminal(y)) - np.exp(-g)) * np.cos(k * y), axis=1, keepdims=True)
+    x = np.linspace(0.0, 1.0, n)
+    return problem, -np.log(np.exp(-g) + np.sum(modes * np.exp(-(k**2) / 2) * np.cos(k * x), axis=0))
 
 
 # ------------------------------------------------------------------------------------------------- the hand oracle
@@ -340,24 +367,28 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
     monkeypatch.undo()
 
-    # u_T = 0 and an exit at x = 1 that costs g: exp(-u / sigma^2) solves the heat equation, with a zero slope at x = 0
-    g, sigma, x = 0.1, 1.0, np.linspace(0.0, 1.0, 401)
-    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=g, boundary="x_max")
-    walls = mixed_bc([exit_], dimension=1, domain_bounds=np.array([[0.0, 1.0]]), default_bc=BCType.NO_FLUX)
-    problem = MFGProblem(
-        model=Model(
-            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=sigma
-        ),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[x.size], boundary_conditions=walls),
-        conditions=Conditions(u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=T),
-        Nt=100,
-    )
+    problem, exact = _beside_an_exit(lambda x: 0.0 * x, 0.1, 401, 100)
     result = problem.solve(verbose=False)
-    k = np.arange(50)[:, None] + 0.5
-    modes = 2 * (-1.0) ** (k - 0.5) / (np.pi * k) * np.cos(np.pi * k * x) * np.exp(-((np.pi * k * sigma) ** 2) * T / 2)
-    exact = -(sigma**2) * np.log(np.exp(-g / sigma**2) + (1 - np.exp(-g / sigma**2)) * modes.sum(axis=0))
     assert result.converged, result.metadata["inner_hjb_failures"]
     assert np.abs(result.U[0] - exact).max() < 0.01 * np.ptp(exact), np.abs(result.U[0] - exact).max() / np.ptp(exact)
+
+
+# --------------------------------------------------------------------------------------------- the root Newton finds
+
+
+def test_newton_beside_an_exit_finds_the_value_function():
+    """The centered momentum and GFDM are not monotone, and a step can have roots that are not the value function. If
+    Newton starts from U^{n+1} with the exit's value put on its node it ends at one, 2.8 or more away, and no step is
+    reported failed. The scheme's own error at 20 steps is under 0.3."""
+    problem, exact = _beside_an_exit(lambda x: 3.0 * np.cos(np.pi * x), 0.2, 41, 20)
+    x = np.linspace(0.0, 1.0, 41)
+    levels = np.zeros((21, 41))
+    for solver in (
+        HJBFDMSolver(problem, advection_scheme="gradient_centered"),
+        HJBGFDMSolver(problem, collocation_points=x[:, None], delta=3.0 / 40),
+    ):
+        u = solver.solve_hjb_system(levels + 1.0, 3.0 * np.cos(np.pi * x), levels)[0]
+        assert np.abs(u - exact).max() < 1.0, (type(solver).__name__, np.abs(u - exact).max())
 
 
 # ------------------------------------------------------------------------------------------------ the unit of time
