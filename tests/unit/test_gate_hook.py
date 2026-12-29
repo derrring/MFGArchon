@@ -97,6 +97,31 @@ def test_the_gates_exit_code_survives_the_adapter(tmp_path, rc):
         assert "Activate the env" in summary, f"CANNOT RUN lost its remedy:\n{summary}"
 
 
+@pytest.mark.parametrize(
+    ("pushed_from", "diff", "mode"),
+    [
+        ("a", "printf 'README.md\\nscripts/citation_baseline.json\\n'", "--text"),
+        ("a", "printf 'README.md\\nmfgarchon/__init__.py\\n'", ""),
+        ("a", "printf 'docs/a.md.py\\n'", ""),
+        ("a", "true", ""),
+        ("a", "printf 'README.md\\n'; exit 1", ""),
+        ("", "printf 'README.md\\n'", ""),
+    ],
+    ids=["text", "one_module", "md_inside_a_name", "empty_diff", "git_fails", "no_ref"],
+)
+def test_only_a_push_of_text_alone_runs_the_text_mode(tmp_path, monkeypatch, pushed_from, diff, mode):
+    """A push with code that ran the text mode would reach the remote with no suite behind it, and a green hook."""
+    git = tmp_path / "bin" / "git"
+    git.parent.mkdir()
+    git.write_text(f"#!/usr/bin/env bash\n{diff}\n")
+    git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{git.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PRE_COMMIT_FROM_REF", pushed_from)
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", "b")
+    _, _, log = _run(tmp_path, rc=0, body='echo "mode=[$*]"', noise=2)
+    assert f"mode=[{mode}]" in log
+
+
 def test_a_coloured_per_check_FAIL_reaches_the_summary(tmp_path):
     """The gate prints `\\033[31mFAIL\\033[0m <name>`, so the escape sits where a space would be."""
     body = r"""printf '\033[31mFAIL\033[0m ruff check mfgarchon/\n'

@@ -41,11 +41,12 @@ repos:
   # THE TEST GATE (2026-07-19). The full suite no longer runs on GitHub for PRs --
   # it exceeded a 25-minute step budget while taking ~141 s locally -- so this hook
   # is where it actually runs. Pre-PUSH, not pre-commit: it is ~2.5 min, which is
-  # right before a push and wrong before every commit.
+  # right before a push and wrong before every commit. A push that changes only text runs no
+  # suite: scripts/gate_hook.sh decides.
   - repo: local
     hooks:
       - id: local-ci-gate
-        name: Full test gate (scripts/local_ci.sh)
+        name: Local gate (scripts/local_ci.sh)
         entry: scripts/gate_hook.sh
         language: system
         pass_filenames: false

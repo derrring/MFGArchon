@@ -8,14 +8,18 @@
 #
 # Usage:  ./scripts/local_ci.sh            # full gate
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
+#         ./scripts/local_ci.sh --text     # --fast, the user pages and two tests that read README; gate_hook.sh
+#                                          # chooses it for a push that changes only text
 #         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
 # The full gate counts every test, so it also needs each test module to import: cvxpy, today. It runs the user pages,
 # and docs/user/mesh_domains.md generates a mesh: gmsh.
 set -uo pipefail
 
 FAST=0
+TEXT=0
 RELEASE=0
 [[ "${1:-}" == "--fast" ]] && FAST=1
+[[ "${1:-}" == "--text" ]] && FAST=1 && TEXT=1
 [[ "${1:-}" == "--release" ]] && RELEASE=1
 cd "$(dirname "$0")/.."
 
@@ -101,7 +105,7 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
 # lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
 probe_modules() {
-  if [[ $FAST -eq 1 ]]; then printf 'yaml'; else printf 'yaml, numpy, pytest, xdist'; fi
+  if [[ $FAST -eq 1 && $TEXT -eq 0 ]]; then printf 'yaml'; else printf 'yaml, numpy, pytest, xdist'; fi
 }
 
 # Usage: resolved_python <candidate> [with_package]
@@ -329,27 +333,15 @@ that you are in the repository root and that the package directory is present.
 fixed text shared by every caller.)"
 fi
 
-# A discrimination sweep mutates production source in place and restores it in a `finally`.
-# That survives an exception and SIGINT; it does not survive SIGKILL or a harness timeout, and
-# what a killed sweep leaves behind is a silently wrong solver -- `bc_type_to_geometric_operation`
-# answering "clamp" for no_flux, or `hjb_residual_norm` with its grid scaling deleted.
-# Both observed (#1849, and again 2026-08-13 in the MAIN checkout).
-#
-# The script's own `_assert_clean_tree()` runs at ITS startup, so it protects the next SWEEP and
-# nothing else. This is the guard at the point of CONSUMPTION: whatever killed the sweep, the gate
-# refuses to report on a mutated tree. Verified complete rather than assumed -- EVERY mutation in
-# scripts/test_discrimination.py carries the marker, which
-# test_every_mutation_carries_the_marker_the_guard_greps_for asserts by requiring zero mutations
-# without one, so grepping for it cannot miss any. That test owns this soundness claim; the COUNT is
-# a different property, owned by test_the_mutation_list_matches_the_parametrisation. No count in this
-# comment on purpose: the list grows, and a number here would be evidence that goes stale with
-# nothing to notice (#2349).
+# `# MUTATED` marks a line that was made wrong on purpose. Such a line in the package was left there by hand, or by a
+# gate run killed while its mypy control was on disk, and every verdict below would be about code nobody wrote (#1849).
+# `scripts/test_discrimination.py` writes its mutations only into a scratch copy.
 #
 # GATE CANNOT RUN, not FAIL: nothing was measured about the code you meant to test, and a red
 # gate here would read as a defect in the working tree's content rather than in its state.
 if MUTATED_LEFTOVER=$(grep -rn '# MUTATED' mfgarchon/ 2>/dev/null) && [[ -n "$MUTATED_LEFTOVER" ]]; then
-  cannot_run "a mutation marker is still in the source tree -- a discrimination sweep was killed
-before it could restore. Recover with \`git checkout -- mfgarchon/\` and re-run.
+  cannot_run "a mutation marker is still in the source tree. Restore the file, or delete it if git
+does not track it, and re-run.
 
 $MUTATED_LEFTOVER"
 fi
@@ -469,7 +461,7 @@ step "MyPy type gate (config subpackage -- mirrors the blocking job in ci.yml)"
 # the gate proceeds as though the instrument were verified -- a silent-instrument failure inside
 # the instrument-verification code. It was also outside both traps and its `rm` sat after the `fi`,
 # so the `cannot_run` path leaked it. The file records that lesson 200 lines up and this broke it.
-printf '# MUTATED -- local_ci.sh mypy control. A leftover means a gate run was killed; DELETE THIS\n# FILE (rm -f mfgarchon/config/_gate_probe.py). The guard above prescribes `git checkout --`,\n# which cannot touch this one: it is untracked AND gitignored, so `git clean -n` will not even\n# list it, and following that instruction loops.\ndef _gate_probe() -> int:\n    x: int = "not an int"\n    return x\n' > "$MYPY_PROBE"
+printf '# MUTATED -- local_ci.sh mypy control. A leftover means a gate run was killed; DELETE THIS\n# FILE (rm -f mfgarchon/config/_gate_probe.py): it is untracked and gitignored, so git neither restores\n# nor lists it.\ndef _gate_probe() -> int:\n    x: int = "not an int"\n    return x\n' > "$MYPY_PROBE"
 # The write must be CONFIRMED, not assumed. Two concurrent runs on one checkout -- the pre-push
 # hook and a manual invocation is the realistic pair -- share this fixed path, and the loser can
 # have its probe deleted between the write and the check: the `if` is then false, no `cannot_run`
@@ -591,9 +583,9 @@ step "Fail-fast ratchet"
 "${PYS[@]}" scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 check $? "no new silent fallbacks vs baseline"
 
-# CLAUDE.md names three quantities that must have exactly one owner (diffusion_from_volatility,
-# fp_drift_coefficient, hjb_residual_norm) and nothing measured whether the restatements were
-# growing. Bidirectional, like the capability matrix: a consolidation fails until the baseline
+# Three quantities must have exactly one owner (diffusion_from_volatility, fp_drift_coefficient,
+# hjb_residual_norm), and nothing measured whether the restatements were growing. Bidirectional,
+# like the capability matrix: a consolidation fails until the baseline
 # records it. Exit 2 is distinct from exit 1 on purpose -- a search pattern that stops matching
 # returns 0 hits, which reads exactly like clean code, so the checker refuses to report a verdict
 # when its own sentinels do not fire.
@@ -633,8 +625,8 @@ check $? "no new site restating a single-owner quantity"
 # claims are drifted, not only how many: counts alone are satisfied by a compensating pair, and
 # review shipped exactly that -- two rows hidden, two fresh ones added, gate green. 0.4 s.
 #
-# EXPECT THIS TO GO RED ON A VERSION BUMP. AGENTS.md step 2 collates `changelog.d/` into the exempt
-# `CHANGELOG.md`; step 3 is re-recording the baseline. Also measured before shipping: replaying the
+# EXPECT THIS TO GO RED ON A VERSION BUMP. Step 2 of .github/PULL_REQUESTS.md's checklist collates `changelog.d/` into
+# the exempt `CHANGELOG.md`; step 3 is re-recording the baseline. Also measured before shipping: replaying the
 # last 40 commits on main, 5 would have gone red, and 3 of those on prose the author never opened.
 # That is the cost this buys the coverage with, and it is why the failure names the citations and
 # prints the command rather than only moving a number.
@@ -667,7 +659,7 @@ step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
 
-if [[ $FAST -eq 0 ]]; then
+if [[ $FAST -eq 0 || $TEXT -eq 1 ]]; then
   # A page's python blocks run in page order, as a reader would run them (#3024). Most docstring examples are still run
   # by nothing: test_tensor_grid_docstring_examples.py (#1638) and test_docstring_examples_2346.py (#2346) run some, and
   # the docstring-keyword ratchet above sees a keyword an example passes that its callee does not accept.
@@ -682,7 +674,18 @@ if [[ $FAST -eq 0 ]]; then
     "${PYS[@]}" scripts/check_doc_pages.py --examples
     check $? "every script and notebook under examples/ runs to its end"
   fi
+fi
 
+if [[ $TEXT -eq 1 ]]; then
+  # Of the suite, the two tests that read a page and run nothing: README's install commands, and its list of packages.
+  step "The tests that read README"
+  PYTHONSAFEPATH=1 "$PY" -P -m pytest -q --disable-warnings \
+    tests/unit/test_install_commands_name_real_extras_2167.py \
+    tests/unit/test_required_packages_are_imported_plainly_2930.py
+  check $? "every install command names a real extra, and README lists what pyproject requires"
+fi
+
+if [[ $FAST -eq 0 ]]; then
   # ~40 s. Not in --fast: every cell is a real coupled solve, so this check
   # measures the product rather than the source. Counts of tests, issues or
   # fail-fast violations all move for reasons unrelated to whether anything solves;
@@ -696,8 +699,8 @@ if [[ $FAST -eq 0 ]]; then
   "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
   check $? "no capability change vs baseline"
 
-  # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Before 1.0 a
-  # test is committed only in AGENTS.md § Admission's four classes. A PR that adds more tests than it
+  # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Which tests
+  # are committed is tests/ADMISSION.md. A PR that adds more tests than it
   # deletes fails here until its diff raises the baseline; one that swaps a test for another leaves
   # the count equal, so the review reads the tests the diff adds, not this number. Bidirectional:
   # a deletion that left the baseline high would let a later addition through without touching it.
@@ -774,15 +777,11 @@ $(printf '%s\n' "$count_out" | grep -E '^  tests/')"
   "$PY" scripts/check_oracle_pins.py "${PIN_ARGS[@]}"
   check $? "every oracle cell, row, convention and pin #2512 pins passed in this suite run"
 else
-  printf '\n\033[33mSKIPPED\033[0m test suite (--fast)\n'
+  printf '\n\033[33mSKIPPED\033[0m test suite (%s)\n' "$1"
 fi
 
-# Printed beside the suite result on purpose. "N passed" has never been the quantity worth
-# growing, and printing it alone invites growing it; this is the one that says whether green
-# means anything. Reports, does not gate -- measuring it costs a full suite run per mutation,
-# so the gating lives in the weekly `test_discrimination.py --check-baseline` tier. (#1901)
+# A report, not a check: how many tests assert only what a wrong answer of the right shape would pass.
 if [[ $FAST -eq 0 ]]; then
-  "${PYS[@]}" scripts/report_discrimination.py || true
   "${PYS[@]}" scripts/check_assertion_strength.py || true
 fi
 
@@ -796,6 +795,7 @@ printf 'gate package     : %s\n' "$GATE_PKG"
 if [[ -n "$RUFF_PIN" && -n "$RUFF_HAVE" && "$RUFF_PIN" != "$RUFF_HAVE" ]]; then
   printf '\033[33mWARN\033[0m ruff %s ran, but .pre-commit-config.yaml pins %s\n' "$RUFF_HAVE" "$RUFF_PIN"
 fi
+[[ $TEXT -eq 1 ]] && printf 'gate mode        : text only, no test suite ran\n'
 [[ $RELEASE -eq 1 ]] && printf 'gate mode        : --release; a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
 if [[ $RELEASE -eq 1 ]]; then
   GATE_COMMIT_END="$(gate_commit)"

@@ -1,0 +1,1 @@
+- **For contributors: a push that changes only text runs no test suite** (#3088). The rules on committed tests (`tests/ADMISSION.md`) and on pull requests (`.github/PULL_REQUESTS.md`) are rewritten, and the record of which test notices which mutation is removed with its weekly run.

@@ -1,26 +1,16 @@
 <!--
-The full test suite does NOT run on GitHub for PRs (see CLAUDE.md, "CI shape").
-A green checks list here means lint + imports + a smoke subset -- not your tests.
+What a PR says is `.github/PULL_REQUESTS.md`, "What a PR says": the three parts below and nothing else.
+GitHub's checks are lint, imports and a smoke subset. The tests run in the pre-push hook (AGENTS.md, "CI shape").
 -->
-
-## Local gate
-
-<!-- Paste the last lines of ./scripts/local_ci.sh. Required. -->
-
-```
-```
-
-- [ ] `./scripts/local_ci.sh` is **GATE GREEN** on this branch's head
-- [ ] Any new pinning test was **mutation-checked** (break what it pins, confirm it goes red, restore)
 
 ## What changed
 
+<!-- And what a user sees that they did not see before. -->
+
 ## Why
 
-## Evidence
+<!-- The issue. For a defect: the fact, its owner now, and any place left. -->
 
-<!-- Measurements, before/after numbers, the failure this would have caught. -->
+## How it was checked
 
-## Not done
-
-<!-- What you deliberately left, and why. Adjacent defects noticed but not fixed go here. -->
+<!-- For a change to code: the command that would fail if the change were wrong, and its result. -->

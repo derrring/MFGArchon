@@ -6,11 +6,10 @@ tests #1715 named that way turned out to be a genuine cross-path pin. This selec
 a test asserting only `is not None` / `isfinite` / `.shape` / `len` / `isinstance` cannot separate
 a right answer from a wrong one of the right shape, for ANY input.
 
-Reports; does not gate. The count is a review queue, not a delete list -- measured 2026-08-12, the
-flagged set contains capability cells ("can this configuration run at all", a close-out `CLAUDE.md`
-explicitly allows) and negative controls for fail-loud guards ("this input must NOT raise", without
-which the guard could reject everything and its `pytest.raises` siblings would still pass). Both
-are assertion-free by nature and both are worth keeping.
+Reports; does not gate. The count is a review queue, not a delete list: the flagged set contains
+negative controls for fail-loud guards ("this input must NOT raise", without which the guard could
+reject everything and its `pytest.raises` siblings would still pass). Which of them stay is decided
+by `tests/ADMISSION.md`.
 """
 
 from __future__ import annotations

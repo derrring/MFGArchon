@@ -836,7 +836,7 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             f"shrank, so fewer citations are being judged than before. Three causes, in the order "
             f"you should check them:\n"
             f"      1. A VERSION BUMP collated `changelog.d/` into `CHANGELOG.md`, which is exempt "
-            f"(AGENTS.md's checklist). Mechanical and expected -- re-record and move on.\n"
+            f"(.github/PULL_REQUESTS.md's checklist). Mechanical and expected -- re-record and move on.\n"
             f"      2. Prose carrying citations was deleted.\n"
             f"      3. A symbol name was removed from beside a citation, which moves the row to "
             f"`unadjudicable` where nothing judges it. This is the one the pin exists for."

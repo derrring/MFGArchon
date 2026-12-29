@@ -882,7 +882,7 @@ def _regime_switching_cell():
                 "all_finite": all(r["all_finite"] for r in per_regime),
                 #: EXTERNAL ORACLE, recorded not gated: integrating the FP system over a no-flux
                 #: domain leaves dM/dt = M Q, hence M(t) = M(0) expm(Q t), computed here without
-                #: reference to the scheme. AGENTS.md names this oracle by name.
+                #: reference to the scheme.
                 "max_rel_vs_expm_oracle": float(np.abs(mass_t - oracle).max() / np.abs(m0).max()),
                 #: the quantity that IS conserved, since Q's rows sum to zero.
                 "max_rel_total_mass_drift": float(np.abs(total - total[0]).max() / abs(total[0])),
