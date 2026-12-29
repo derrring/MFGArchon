@@ -23,17 +23,12 @@ from __future__ import annotations
 
 import re
 import warnings
-from pathlib import Path
 
 import pytest
 
 import numpy as np
 
-import mfgarchon
 from mfgarchon.utils.validation import ValidationError
-
-PACKAGE = Path(mfgarchon.__file__).resolve().parent
-SOLVERS = sorted(str(p.relative_to(PACKAGE)) for p in (PACKAGE / "alg/numerical/network_solvers").glob("*.py"))
 
 
 def _network_problem():

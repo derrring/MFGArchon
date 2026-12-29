@@ -1163,3 +1163,30 @@ def test_a_family_method_declared_x_before_t_is_refused_at_class_creation():
 
         def __call__(self, t, x, p, m):
             return float(np.sum(np.asarray(p) ** 2)) / 2
+
+
+def test_a_family_method_reads_by_position_what_it_reads_by_keyword():
+    """A user may call the library's own methods by position, in the order (t, x, p, m) or (t, x, alpha, m) of
+    docs/user/CONVENTIONS.md section 6. The library calls them by keyword, so another order would return another number to
+    the user alone, without an error. H and L here depend on x and not on t."""
+    from mfgarchon.core.hamiltonian import DualLagrangian, HamiltonianBase, LagrangianBase
+
+    class _H(HamiltonianBase):
+        def __call__(self, t, x, p, m):
+            return 0.5 * (1.0 + x[0]) * float(np.sum(np.asarray(p) ** 2)) + m * x[0] ** 2
+
+    class _L(LagrangianBase):
+        convex_in_alpha = True
+
+        def __call__(self, t, x, alpha, m):
+            return 0.5 * (1.0 + x[0]) * float(np.sum(np.asarray(alpha) ** 2))
+
+    t, x, p, m = np.array([0.25]), np.array([0.8]), np.array([1.0]), 0.5
+    for owner, slot, names in (
+        (_H(), "p", ("dp", "dm", "dx", "optimal_control")),
+        (_L(), "p", ("conjugate_argmax", "optimal_control", "evaluate_hamiltonian")),
+        (DualLagrangian(_H()), "alpha", ("d_alpha", "dm")),
+    ):
+        for name in names:
+            method = getattr(owner, name)
+            np.testing.assert_array_equal(method(t, x, p, m), method(t=t, x=x, m=m, **{slot: p}), err_msg=name)

@@ -712,7 +712,7 @@ def _overridden_arguments(member: object, declared: object) -> list[str]:
 
 def _out_of_ruling8_order(names: Iterable[str]) -> bool:
     """Whether the ranked names among ``names`` are out of `_ARGUMENT_RANK`'s order, or two share a rank. The
-    class-creation check and the library-wide test both read it.
+    class-creation check reads it.
     """
     ranks = [_ARGUMENT_RANK[p] for p in names if p in _ARGUMENT_RANK]
     return ranks != sorted(ranks) or len(set(ranks)) != len(ranks)

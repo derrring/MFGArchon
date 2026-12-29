@@ -12,23 +12,6 @@ for a problem nobody posed.
 
 Three lines below, the same function already raised for exactly this situation with
 ``source_term`` (#1424). Two adjacent branches of one function, opposite policies.
-
-ADMISSION (#2257). Class 1, not class 3: the gate is a permanent contract, not a defect awaiting
-repair, so there is no state of the world in which it retires and a retirement condition would be a
-fiction. Restored on measured kills instead. Each mutation below was applied to the source, this
-file run alone, and the source restored; the unmutated control is 8 passed / 0 failed.
-
-=========================================================  =====
-mutation                                                   kills
-=========================================================  =====
-``VAR_KEYWORD`` counted as accepting the parameter             5
-sigma-match tested BEFORE the name check                       1
-the sigma-match exemption dropped (raise on every solve)       2
-``mfg_residual`` HJB site forwards ``None``                    1
-``mfg_residual`` FP site forwards ``None``                     1
-"**kwargs does not count" cut from the refusal message         1
-the HJB site's owner call replaced by an inline copy           2
-=========================================================  =====
 """
 
 from __future__ import annotations

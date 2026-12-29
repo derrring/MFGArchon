@@ -50,7 +50,7 @@ def test_the_owner_names_the_first_non_finite_value_whatever_it_is(bad):
         refuse_a_non_finite_read("S", "w", {"a": [1.0, bad, NAN]})
 
 
-# --- Site 6: what every concrete door reads at its door, read from source. ---
+# --- Site 6: what a door reads at its door. ---
 
 
 def test_the_weak_form_door_reads_the_deprecated_alias_only_where_it_is_the_row():

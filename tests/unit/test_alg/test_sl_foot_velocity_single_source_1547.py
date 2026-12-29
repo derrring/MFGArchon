@@ -149,6 +149,3 @@ def test_congestion_error_actually_decreases_under_refinement():
     assert errors[1] < errors[0], f"error did not fall on the first refinement: {errors}"
     assert errors[2] < errors[1], f"error did not fall on the second refinement: {errors}"
     assert errors[2] < errors[0] / 2, f"error did not halve over two refinements: {errors}"
-
-
-# --- the owner is shared, not re-forked ------------------------------------------------

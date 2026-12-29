@@ -292,12 +292,13 @@ def test_a_bool_is_not_a_budget_on_any_route(budget):
         PicardConfig(max_iterations=np.bool_(budget))
 
 
-def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
+@pytest.mark.parametrize("route", list(ROUTES))
+def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver, route):
     """`MFGSolverConfig()` sets no field, so the arguments apply; and the caller's config is not written into (#3032).
     At ba5186a8 `problem.solve` wrote the caller's config from (7, 1e-14) to (2, 1e-3)."""
     config = _config(tolerance=1e-14)
     before = (config.model_dump(), set(config.picard.model_fields_set))
-    _run(lambda: _problem().solve(config=config, max_iterations=2, verbose=False))
+    _run(lambda: ROUTES[route](config, max_iterations=2, verbose=False))
     assert (driver["budget"], driver["tolerance"]) == (2, 1e-14)
     assert (config.model_dump(), set(config.picard.model_fields_set)) == before
     _run(lambda: FixedPointIterator((p := _problem()), *_pair(p), config=MFGSolverConfig()).solve(max_iterations=2))

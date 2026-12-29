@@ -639,6 +639,8 @@ row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_dirichlet_ti
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py
 # Row B3: RegimeSwitchingIterator's fallback reads the FP solver's owner path (#2529).
+row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py
+row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_refuses_a_shared_robin_2512.py
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_regime_guard_reads_what_the_fp_imposes_2529.py
 row grid/B4_cell_vs_node            -
 row grid/B5_wall_stencil            -

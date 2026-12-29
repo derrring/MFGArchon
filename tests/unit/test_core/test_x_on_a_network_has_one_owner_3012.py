@@ -11,21 +11,13 @@ each other form in the cases below.
 from __future__ import annotations
 
 import warnings
-from pathlib import Path
 
 import pytest
 
 import numpy as np
 
-import mfgarchon
 from mfgarchon.extensions.topology import NetworkHamiltonian
 from tests.conftest import network_model_form
-
-PACKAGE = Path(mfgarchon.__file__).resolve().parent
-FILES = [
-    *sorted(str(p.relative_to(PACKAGE)) for p in (PACKAGE / "alg/numerical/network_solvers").glob("*.py")),
-    "extensions/topology.py",
-]
 
 
 def _network():
