@@ -128,6 +128,9 @@ ROUTES = {
     "FictitiousPlayIterator, passed": lambda config, **kw: FictitiousPlayIterator((p := _problem()), *_pair(p)).solve(
         config=config, **kw
     ),
+    "FictitiousPlayIterator, held": lambda config, **kw: FictitiousPlayIterator(
+        (p := _problem()), *_pair(p), config=config
+    ).solve(**kw),
 }
 
 

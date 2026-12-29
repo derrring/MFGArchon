@@ -523,9 +523,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     def _hold(self, name: str, value: Any) -> None:
         """Write ``name``, a name of a constructor table, as its constructor does: the one writer of a table name, a
         deliberate write that ``__setattr__`` does not judge. The constructors call it, and the functions that
-        MFGProblem.__init__ calls. A class that defines the name as a data descriptor,
-        a property among them, is refused: its getter would stand in for what was written. Refused once the build has
-        marked the problem."""
+        MFGProblem.__init__ calls. A class that defines the name as a data descriptor, a property among them, is refused:
+        its getter would stand in for what was written. Refused once the build has marked the problem."""
         if writes_refused(self):
             raise NotImplementedError(
                 f"{type(self).__name__}.{name} written after MFGProblem.__init__ returned: the build has marked the "
