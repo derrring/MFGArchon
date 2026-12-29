@@ -1305,7 +1305,7 @@ def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
     and step caps on those paths read the same measure, so a merit decreases the quantity the stop reads. The measure
     weighs a wall node with its half cell, and it needs no spacing.
     """
-    return float(measure.l2(residual))
+    return float(measure.l2_norm(residual))
 
 
 def hjb_step_threshold(
@@ -1322,8 +1322,8 @@ def hjb_step_threshold(
         dt.
 
     ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE,
-    the complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and
-    ``osc_P`` are ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's.
+    the complement of those the path's boundary writer replaces (None for every row). The norm is ``measure``'s
+    `l2_norm`, and ``osc`` its `l2_deviation`, ``osc_P`` in the measure restricted to P. dt and T are the problem's.
 
     The first term scales with U and no constant added to U changes it; the second is the arithmetic's floor, F's
     terms including U^n / dt, with eps double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves
@@ -1333,8 +1333,8 @@ def hjb_step_threshold(
     dt, horizon = float(problem.dt), float(problem.T)
     u = np.asarray(u_next, dtype=float)
     f = np.asarray(residual_at_u_next, dtype=float)
-    relative = rtol * (measure.osc(u) + dt * measure.osc(f, rows=pde_rows)) / horizon
-    floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2(u) + dt * measure.l2(f)) / dt
+    relative = rtol * (measure.l2_deviation(u) + dt * measure.l2_deviation(f, rows=pde_rows)) / horizon
+    floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2_norm(u) + dt * measure.l2_norm(f)) / dt
     return float(relative + floor)
 
 
@@ -1450,7 +1450,7 @@ def newton_hjb_step(
         if np.any(np.isnan(delta_U)) or np.any(np.isinf(delta_U)):
             delta_U = np.zeros_like(U_n_current_newton_iterate)
         else:
-            l2_error_of_step = float(measure.l2(delta_U))
+            l2_error_of_step = float(measure.l2_norm(delta_U))
 
     except (ValueError, RuntimeError) as e:
         # The solve can fail on a singular matrix or a shape mismatch. The step is then zero and its norm stays
@@ -1463,14 +1463,14 @@ def newton_hjb_step(
         )
 
     max_delta_u_norm = 1e2
-    current_delta_u_norm = float(measure.l2(delta_U))
+    current_delta_u_norm = float(measure.l2_norm(delta_U))
     if not np.isfinite(current_delta_u_norm):
         # A finite step whose norm overflows. Clipping would scale it to zero and report a step of norm zero, and the
         # caller would measure the same iterate until its budget ran out.
         return U_n_current_newton_iterate, np.inf, residual_norm
     if current_delta_u_norm > max_delta_u_norm and current_delta_u_norm > 1e-9:
         delta_U = delta_U * (max_delta_u_norm / current_delta_u_norm)
-        l2_error_of_step = float(measure.l2(delta_U))
+        l2_error_of_step = float(measure.l2_norm(delta_U))
 
     U_n_next_newton_iterate = U_n_current_newton_iterate + delta_U
 

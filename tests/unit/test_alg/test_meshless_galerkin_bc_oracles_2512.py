@@ -296,7 +296,7 @@ def hjb(name: str, n: int, route: str | None = None, default_delta: bool = False
             source_term=lambda t, x: cell.source(t, np.stack(x, axis=-1)),
         )
     )
-    l2 = problem.spatial_measure().l2
+    l2 = problem.spatial_measure().l2_norm
     shape = (cell.nt + 1, *([n] * cell.dim))
     readings = {
         "field array": float(l2((U - exact).reshape(shape))[0]),
@@ -338,7 +338,7 @@ def fp(name: str, n: int, route: str | None = None, default_delta: bool = False)
             source_term=lambda t, x: cell.source(t, np.stack(x, axis=-1)),
         )
     )
-    l1 = problem.spatial_measure().l1
+    l1 = problem.spatial_measure().l1_norm
     exact = cell.m(ff.T, X)
     shape = (1, *([n] * cell.dim))
     later = M[1:]

@@ -22,7 +22,7 @@ Usage:
     # General-purpose convergence checking
     from mfgarchon.utils.convergence import RollingConvergenceMonitor, sweep_change
 
-    change = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2)
+    change = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2_norm)
     monitor = RollingConvergenceMonitor(window_size=10)
 
     # MFG-specific monitoring

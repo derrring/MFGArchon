@@ -79,7 +79,7 @@ def _reference(m0: np.ndarray, u_terminal: np.ndarray, hybrid: bool) -> dict[str
     """The averaged best response from the loop's cold start: the final belief and the map residuals."""
     problem = _problem()
     hjb, fp = HJBFDMSolver(problem), FPFDMSolver(problem)
-    l2, dt = problem.spatial_measure().l2, problem.dt
+    l2, dt = problem.spatial_measure().l2_norm, problem.dt
     M = np.tile(m0, (problem.Nt + 1, 1))
     U = np.tile(u_terminal, (problem.Nt + 1, 1))
     residual_M, residual_U = [], []

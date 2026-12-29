@@ -417,7 +417,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         reason = BUDGET_SPENT
         measures = [p.spatial_measure() for p in self._problems]
         # The FP-output rule every coupled route reads, on the mass this route conserves
-        fp_output_rule = FPOutputRule([measure.l1 for measure in measures], self.MASS_INVARIANT)
+        fp_output_rule = FPOutputRule([measure.l1_norm for measure in measures], self.MASS_INVARIANT)
         dts = [p.dt for p in self._problems]
 
         for iteration in range(self._max_iter):
@@ -514,7 +514,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
             # the damping factor would buy the verdict. Both fields are judged, each regime's by its relative L2 change
             # in its own problem's measure, and the criterion takes the largest.
             per_regime = [
-                sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms[k], dts[k], l2=measures[k].l2) for k in range(K)
+                sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms[k], dts[k], l2=measures[k].l2_norm) for k in range(K)
             ]
             worst = worst_sweep_change(per_regime, "regime")
             met, criteria_reason = check_convergence_criteria(

@@ -7,7 +7,7 @@ takes the ``potential_field=U`` arm, as the pair hands it.
 
 The exact densities, drifts and sources, the per-face reading and the level factor are FP-FDM's
 (``test_fp_fdm_bc_oracles_2512.py``, imported by basename). Each level's error is the density's at T, in L1 under the
-problem's measure, ``problem.spatial_measure().l1`` (#2566).
+problem's measure, ``problem.spatial_measure().l1_norm`` (#2566).
 
 **Ladders: dt ~ h.** FP-FDM's file holds Nt fixed, because implicit Euler is exact on its fixtures, which are linear in
 t. FVM's explicit advection, its Strang splitting and SL's step are not exact on them. At Nt = 10 FVM's L1 error stops
@@ -270,7 +270,7 @@ def solve(family: str, name: str, level: int, bc: object = _CELLS_OWN) -> tuple[
         )
     )[-1]
     error = m - cell.m(T, axes, cell.d)
-    l1 = float(problem.spatial_measure().l1(error[None])[0])
+    l1 = float(problem.spatial_measure().l1_norm(error[None])[0])
     return l1, _faces(np.abs(error), name.startswith("periodic")), m
 
 

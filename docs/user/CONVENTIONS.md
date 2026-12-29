@@ -1020,7 +1020,8 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     `1/m` below 0, is not caught, and only the warning covers it.
 - **The measure has one owner.** A bare `np.sum(m) * dx` is another functional: it gives an end node a full cell and
   over-counts by $\tfrac{dx}{2}(m_0 + m_N)$.
-  - `MFGProblem.spatial_measure()` returns the problem's, as `weights` per node with `integrate`, `l1`, `l2` and `linf`:
+  - `MFGProblem.spatial_measure()` returns the problem's, as `weights` per node with `integrate`, `l1_norm`, `l2_norm` and
+    `linf_norm`:
 
     | domain | name | a node's weight |
     |---|---|---|
@@ -1071,9 +1072,10 @@ So a start whose first sweep meets the criterion comes back as it was given:
   includes their difference, but over all time levels, so at that one level it can be larger than the tolerance;
 - `mass_conservation_error` is then `None`, since no FP step of that solve produced the density.
 
-**The norm of a convergence quantity has one owner**, the measure's `l1`, `l2` and `linf`. Code below `core` takes the norm from
-its caller. Three criteria read it: the outer tolerance above; the stop on a density that blows up, where the largest $L^1$ norm
-of $m$ at one level passes $10^4$ times that of the solve's first FP output (`FPOutputRule`); and the inner HJB stop below.
+**The norm of a convergence quantity has one owner**, the measure's `l1_norm`, `l2_norm` and `linf_norm`. Code below `core`
+takes the norm from its caller. Three criteria read it: the outer tolerance above; the stop on a density that blows up, where the
+largest $L^1$ norm of $m$ at one level passes $10^4$ times that of the solve's first FP output (`FPOutputRule`); and the inner
+HJB stop below.
 
 **The inner Newton tolerance bounds the stop's share of $u$'s error relative to $u$'s oscillation.** The step from $U^{n+1}$
 to $U^n$ stops at the first iterate $u$ with

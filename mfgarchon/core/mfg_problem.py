@@ -173,10 +173,11 @@ class SpatialMeasure(NamedTuple):
     so a ``(time, *spatial)`` history integrates to one value per time row. A consumer that needs the weights
     themselves reads ``weights`` rather than rebuilding them. Returned by :meth:`MFGProblem.spatial_measure`.
 
-    The norms of a field under this measure have one owner, these methods: :meth:`l1`, :meth:`l2` and :meth:`linf`.
-    Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the measure, so it
-    takes the norm as a capability from its caller, as `sweep_change` takes ``l2``. :meth:`mean` and :meth:`osc` take
-    ``rows``, a boolean mask of the weights' shape, and are then the measure restricted to those rows.
+    The norms of a field under this measure have one owner, these methods: :meth:`l1_norm`, :meth:`l2_norm` and
+    :meth:`linf_norm`. Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the
+    measure, so it takes the norm as a capability from its caller, as `sweep_change` takes ``l2``. :meth:`mean` and
+    :meth:`l2_deviation` take ``rows``, a boolean mask of the weights' shape, and are then the measure restricted to
+    those rows.
     """
 
     weights: NDArray
@@ -191,15 +192,15 @@ class SpatialMeasure(NamedTuple):
     def integrate(self, field: NDArray) -> Any:
         return integrate_on_weights(field, self.weights, f"the {self.name} measure's weights")
 
-    def l1(self, field: NDArray) -> Any:
+    def l1_norm(self, field: NDArray) -> Any:
         """The L1 norm under this measure: ``integrate(|f|)``."""
         return self.integrate(np.abs(np.asarray(field, dtype=float)))
 
-    def l2(self, field: NDArray) -> Any:
+    def l2_norm(self, field: NDArray) -> Any:
         """The L2 norm under this measure: ``sqrt(integrate(f**2))``."""
         return np.sqrt(self.integrate(np.square(np.asarray(field, dtype=float))))
 
-    def linf(self, field: NDArray) -> Any:
+    def linf_norm(self, field: NDArray) -> Any:
         """The L-infinity norm on this measure's nodes: ``max |f|`` over the trailing axes."""
         arr = np.asarray(field, dtype=float)
         return np.max(np.abs(arr), axis=trailing_axes(arr, self.weights, f"the {self.name} measure's weights"))
@@ -213,9 +214,10 @@ class SpatialMeasure(NamedTuple):
         what = f"the {self.name} measure's weights"
         return integrate_on_weights(field, weights, what) / float(np.sum(weights))
 
-    def osc(self, field: NDArray, rows: NDArray | None = None) -> Any:
-        """The oscillation under this measure, ``l2(f - mean(f))``, which no constant changes; with ``rows``, in the
-        measure restricted to them. Over an empty ``rows`` it is 0, the norm in the zero measure."""
+    def l2_deviation(self, field: NDArray, rows: NDArray | None = None) -> Any:
+        """The L2 distance of a field from its mean under this measure, ``l2_norm(f - mean(f))``, which no constant
+        changes; with ``rows``, in the measure restricted to them. Over an empty ``rows`` it is 0, the norm in the zero
+        measure."""
         weights = self._restricted_weights(rows)
         arr = np.asarray(field, dtype=float)
         what = f"the {self.name} measure's weights"
