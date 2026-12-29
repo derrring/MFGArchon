@@ -21,7 +21,6 @@ else:
     pass
 
 if HAS_JAX:
-    import jax
     import jax.numpy as jnp
     from jax import grad, jacfwd, jacrev, jit
     from jax.lax import cond, scan
@@ -33,7 +32,6 @@ if HAS_JAX:
 
 else:
     # Dummy implementations for graceful fallback
-    jax = None
     jnp = np  # type: ignore[misc]
 
     def grad(f: Any) -> Any:  # type: ignore[misc]

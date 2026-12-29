@@ -125,7 +125,6 @@ __all__ = [
     "reflection_kde",
     "renormalization_kde",
     "beta_kde",
-    # One dimension, or d
     # CIC density estimation
     "GridCIC",
     "cic_deposit_2d",
