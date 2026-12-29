@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -10,9 +11,11 @@ import numpy as np
 from mfgarchon.geometry.base import UnstructuredMesh
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from numpy.typing import NDArray
+
+    from mfgarchon.geometry.meshes.mesh_data import MeshData
 
 
 def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
@@ -30,7 +33,6 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
     types = gmsh.model.mesh.getElementTypes(element_nodes.shape[1] - 1)
     if len(types) > 1:
         names = [gmsh.model.mesh.getElementProperties(kind)[0] for kind in types]
-        gmsh.finalize()  # an open session keeps this model's options for the next mesh
         raise ValueError(
             f"The gmsh model mixes element types ({', '.join(names)}). Mesh2D keeps triangles only and Mesh3D "
             f"tetrahedra only, so the mesh would leave out part of the model. Mesh the geometry without recombination."
@@ -51,6 +53,21 @@ def faces_of_one_element(elements: NDArray) -> NDArray:
     return sides[np.sort(first[count == 1])]
 
 
+@contextmanager
+def _the_session_ends_on_an_error() -> Iterator[None]:
+    """End the gmsh session unless the body gets to its end: an open session keeps the failed model and its options, and
+    every later mesh of the process is built in it."""
+    import gmsh
+
+    done = False
+    try:
+        yield
+        done = True
+    finally:
+        if not done and gmsh.isInitialized():  # a geometry_func may have ended it
+            gmsh.finalize()
+
+
 class _MeshGeneratorBase(UnstructuredMesh):
     """Base class of the gmsh meshes. ``create_gmsh_geometry`` runs the steps: draw the shape, cut the holes, set the
     options.
@@ -62,7 +79,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
         _get_model_name           - Gmsh model name string
         _HOLES                    - the hole types, and each one's keys with the names of their entries
         _create_hole_gmsh         - the gmsh body of one hole
-        generate_mesh             - element extraction (triangles vs tetrahedra)
+        _call_geometry_func       - call the user's drawing function with this class's argument
+        _mesh_the_model           - mesh the open gmsh model and extract its elements (triangles vs tetrahedra)
         export_mesh               - format-specific export
 
     Subclasses **may** override::
@@ -73,6 +91,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
 
     _HOLES: ClassVar[dict[str, dict[str, tuple[str, ...]]]]
     _HOLE_DEFAULTS: ClassVar[dict[str, Any]] = {}
+    _drawn_by: frozenset[str] = frozenset()  # the attributes that draw the mesh: those `__init__` sets
+    _generated: MeshData | None = None  # the mesh `generate_mesh` built; another in ``mesh_data`` was put there
 
     def __init__(
         self,
@@ -96,8 +116,9 @@ class _MeshGeneratorBase(UnstructuredMesh):
             **kwargs: The domain shape's own keywords; any other is refused
         """
         super().__init__(dimension=dimension)
+        inherited = frozenset(vars(self))
         self.domain_type = domain_type
-        self.holes = [] if holes is None else list(holes)
+        self.holes = () if holes is None else tuple(holes)
         self.mesh_size = mesh_size
 
         if bounds is not None:
@@ -105,6 +126,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         self._setup_domain_parameters(kwargs)
         if kwargs:
             raise TypeError(f"{type(self).__name__}(domain_type={domain_type!r}) does not read: {', '.join(kwargs)}")
+        self._drawn_by = frozenset(vars(self)) - inherited
 
     # ------------------------------------------------------------------
     # What a subclass supplies
@@ -130,6 +152,16 @@ class _MeshGeneratorBase(UnstructuredMesh):
         """The gmsh body of one hole that `_refuse_an_unknown_hole` let through."""
         ...
 
+    @abstractmethod
+    def _call_geometry_func(self) -> None:
+        """Call the function that draws a "custom" domain with the argument this class hands it."""
+        ...
+
+    @abstractmethod
+    def _mesh_the_model(self) -> MeshData:
+        """Mesh the model that `create_gmsh_geometry` built, in its open session."""
+        ...
+
     def _post_gmsh_options(self) -> None:
         """More gmsh options, set after the element size."""
 
@@ -137,20 +169,53 @@ class _MeshGeneratorBase(UnstructuredMesh):
     # Shared
     # ------------------------------------------------------------------
 
-    def set_mesh_parameters(
-        self,
-        mesh_size: float | None = None,
-        algorithm: str = "delaunay",
-        **kwargs: Any,
-    ) -> None:
-        """Set ``mesh_size``, before the mesh is generated: a mesh that exists is kept (#3114).
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Write the attribute, and where it is one that draws the mesh, drop the mesh that `generate_mesh` built with the
+        value before. A mesh that was put into ``mesh_data`` came from none of them, and the write is refused."""
+        redraws = name in self._drawn_by and self.mesh_data is not None
+        if redraws and self.mesh_data is not self._generated:
+            cls = type(self).__name__
+            raise ValueError(
+                f"{name} did not make the mesh that was put into this {cls}'s mesh_data and does not change it: build a "
+                f"new {cls} with the {name} you want."
+            )
+        super().__setattr__(name, value)
+        if redraws:
+            self.mesh_data = self._generated = None
 
-        ``algorithm`` and the other keywords are stored, and change nothing.
-        """
+    def set_mesh_parameters(self, mesh_size: float | None = None) -> None:
+        """Set ``mesh_size``. As with any attribute that draws the mesh, the next `generate_mesh` builds a new one."""
         if mesh_size is not None:
             self.mesh_size = mesh_size
-        self.mesh_algorithm = algorithm
-        self.mesh_kwargs = kwargs
+
+    def generate_mesh(self) -> MeshData:
+        """The mesh, of triangles in 2-D and tetrahedra in 3-D. It is built once, and again after an assignment to
+        ``mesh_size`` or to an attribute of the shape. A mesh that is in ``mesh_data`` is returned as it is. A change
+        inside a value, such as a hole's bounds or a vertex, is not seen, nor is one in what a ``geometry_func`` or a CAD
+        file reads: assign the value again.
+
+        So a mesh made elsewhere can be put there, without gmsh, for example one of quadrilaterals or hexahedra, which
+        these classes do not build: ``skfem.MeshQuad.init_tensor`` or ``skfem.MeshHex.init_tensor``, and
+        ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``."""
+        if self.mesh_data is not None:
+            return self.mesh_data
+        try:
+            import gmsh
+            import meshio  # noqa: F401
+        except ImportError:
+            raise ImportError("gmsh and meshio are required for mesh generation") from None
+
+        self.create_gmsh_geometry()
+        with _the_session_ends_on_an_error():
+            mesh_data = self._mesh_the_model()
+        gmsh.finalize()
+        self.mesh_data = self._generated = mesh_data
+        return mesh_data
+
+    def _create_custom_gmsh(self) -> None:
+        """Let the user's function draw the domain, and refuse bodies that touch without sharing a side."""
+        self._call_geometry_func()
+        self._refuse_unjoined_bodies()
 
     def _refuse_unjoined_bodies(self) -> None:
         """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh.
@@ -176,7 +241,6 @@ class _MeshGeneratorBase(UnstructuredMesh):
         # Not only `joined`: fragment can leave a loose point, which a later synchronize would add to the model
         occ.remove(sorted(set(occ.getEntities()) - before, reverse=True))
         if unjoined:
-            gmsh.finalize()  # an open session keeps this model's options for the next mesh
             raise ValueError(
                 "The geometry has bodies that touch or overlap but share no side there, so the mesh would not connect them. "
                 "In geometry_func, call gmsh.model.occ.fragment on the bodies and then gmsh.model.occ.synchronize(), before "
@@ -253,18 +317,18 @@ class _MeshGeneratorBase(UnstructuredMesh):
             return
         model, occ, top = gmsh.model, gmsh.model.occ, self.dimension
 
-        def refuse(why: str) -> None:
-            gmsh.finalize()  # an open session keeps this model's options for the next mesh
-            raise ValueError(why)
-
         bodies = model.getEntities(top)
         if not set(bodies) <= set(occ.getEntities(top)):
-            refuse("Holes are cut from a geometry built with gmsh.model.occ, and geometry_func built another kind.")
+            raise ValueError(
+                "Holes are cut from a geometry built with gmsh.model.occ, and geometry_func built another kind."
+            )
         tools = []
         for number, hole in enumerate(self.holes):
             tool = self._create_hole_gmsh(hole)
             if not self._overlaps(bodies, tool):
-                refuse(f"holes[{number}] = {hole!r} removes nothing from the domain. {self._the_known_holes()}")
+                raise ValueError(
+                    f"holes[{number}] = {hole!r} removes nothing from the domain. {self._the_known_holes()}"
+                )
             tools.append(tool)
 
         box = np.array(model.getBoundingBox(-1, -1))
@@ -281,10 +345,9 @@ class _MeshGeneratorBase(UnstructuredMesh):
         occ.synchronize()
         left = {tag for _, tag in model.getEntities(top)}
         if not left:
-            refuse("The holes remove the whole domain.")
+            raise ValueError("The holes remove the whole domain.")
         became = {(top, body): [tag for _, tag in of] for (_, body), of in zip(bodies, pieces, strict=False)}
         if left != {tag for of in became.values() for tag in of}:
-            gmsh.finalize()
             raise RuntimeError("gmsh does not say which body each body was before the holes were cut.")
         new_walls = np.array([wall for _, wall in model.getEntities(top - 1)])
         centers, sizes = (np.array(of) for of in zip(*(place(wall) for wall in new_walls.tolist()), strict=True))
@@ -317,7 +380,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
 
     def create_gmsh_geometry(self) -> Any:
         """Build the domain in a new gmsh model and return the model: draw the shape, cut the holes, set the element
-        size and the subclass's options. The gmsh session stays open.
+        size and the subclass's options. The gmsh session stays open for the caller, who ends it; where this raises, it
+        has ended it.
         """
         try:
             import gmsh
@@ -325,20 +389,17 @@ class _MeshGeneratorBase(UnstructuredMesh):
             raise ImportError("gmsh is required for mesh generation") from None
 
         self._refuse_an_unknown_hole()
-        gmsh.initialize()
-        gmsh.clear()
-        gmsh.model.add(self._get_model_name())
-
-        dispatch = self._get_domain_type_dispatch()
-        creator = dispatch.get(self.domain_type)
+        creator = self._get_domain_type_dispatch().get(self.domain_type)
         if creator is None:
             raise ValueError(f"Unknown domain type: {self.domain_type}")
-        creator()
 
-        self._add_holes_gmsh()
-
-        gmsh.option.setNumber("Mesh.CharacteristicLengthMax", self.mesh_size)
-        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", self.mesh_size / 10)
-        self._post_gmsh_options()
-
+        with _the_session_ends_on_an_error():
+            gmsh.initialize()
+            gmsh.clear()
+            gmsh.model.add(self._get_model_name())
+            creator()
+            self._add_holes_gmsh()
+            gmsh.option.setNumber("Mesh.CharacteristicLengthMax", self.mesh_size)
+            gmsh.option.setNumber("Mesh.CharacteristicLengthMin", self.mesh_size / 10)
+            self._post_gmsh_options()
         return gmsh.model

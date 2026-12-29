@@ -831,6 +831,9 @@ EXCLUDED = {
             ),
         ),
     },
+    "mfgarchon/geometry/meshes/mesh_2d.py": {
+        "Mesh2D._create_polygon_gmsh": (INPUT, ("max-abs",)),
+    },
     "mfgarchon/geometry/meshes/mesh_3d.py": {
         "Mesh3D._compute_circumradius": (GEOMETRY, ("norm",)),
         "Mesh3D._compute_inradius": (GEOMETRY, ("norm",)),

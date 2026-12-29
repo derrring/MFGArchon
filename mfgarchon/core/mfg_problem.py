@@ -1302,10 +1302,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         elif geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
             # An unstructured mesh. One another problem holds is read, not generated again, so it is not written; its
-            # parameters cannot change, so its mesh data is theirs. Any other mesh's `generate_mesh()` runs now: a
-            # `Mesh1D` generates from its parameters, so a parameter set after an earlier `generate_mesh()` is the one
-            # built on, while a `Mesh2D` or `Mesh3D` returns the mesh data it holds (#3114). Its element volumes are
-            # filled here, where `MeshData`'s table has a formula, so no read after the build writes them
+            # parameters cannot change, so its mesh data is theirs. Any other mesh's `generate_mesh()` runs now, and
+            # gives the mesh of its parameters as last assigned. Its element volumes are filled here, where `MeshData`'s
+            # table has a formula, so no read after the build writes them
             mesh = cast("UnstructuredMesh", geometry)
             mesh_data = mesh.mesh_data if writes_refused(mesh) and mesh.mesh_data is not None else mesh.generate_mesh()
             if mesh_data.element_volumes is None and mesh_data.has_a_volume_formula():

@@ -33,7 +33,11 @@ assert data.vertices.shape == (N, 2)  # one row per vertex: its coordinates
 assert data.elements.shape[1] == 3  # one row per triangle: the indices of its three vertices
 ```
 
-- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused.
+- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused. An assignment
+  to the size or the shape, such as `mesh.mesh_size = 0.05`, drops the mesh: generate it again. A change inside a value,
+  such as `mesh.holes[0]["radius"] = 0.1`, is not seen: assign `mesh.holes` again.
+- **A `geometry_func` synchronizes after its last drawing call**, with `gmsh.model.occ.synchronize()` or
+  `gmsh.model.geo.synchronize()`. What it draws, cuts or moves after that is left out of the mesh, without an error (#3279).
 - **`bounds` is `(xmin, xmax, ymin, ymax)`**, not the grid's list of one `(min, max)` per axis.
 - **A hole** is `{"type": "circle", "center": (x, y), "radius": r}` or
   `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. It may cross a wall or another hole. One that is written
@@ -41,7 +45,7 @@ assert data.elements.shape[1] == 3  # one row per triangle: the indices of its t
 - **A disc** is `Mesh2D(domain_type="circle", center=(x, y), radius=r, mesh_size=h)`. The mesh is a polygon inscribed
   in the circle, so its area is below $\pi r^2$ and tends to it as `mesh_size` falls.
 - **A polygon**, convex or not, is `Mesh2D(domain_type="polygon", vertices=[(x0, y0), (x1, y1), ...], mesh_size=h)`, its
-  corners in order around the boundary. It takes no holes: draw it with them in a `geometry_func`
+  corners in order around the boundary, each once. It takes no holes: draw it with them in a `geometry_func`
   (`domain_type="custom"`), with `gmsh.model.occ.cut` and then `gmsh.model.occ.synchronize()`.
 - **In three dimensions** `Mesh3D(domain_type="box", bounds=(xmin, xmax, ymin, ymax, zmin, zmax), mesh_size=h)` is used
   the same way, with `no_flux_bc(dimension=3)`.
