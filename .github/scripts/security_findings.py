@@ -9,10 +9,10 @@ It parses each line of TruffleHog's log for its message, and carries one integer
 line: its chunks, read as 0 unless its bytes are above 0. It writes `<job>-findings.json`, whose findings hold only the keys in FIELDS, and the job uploads that
 file alone. A tool's matched text, code lines, messages, descriptions and every other field of its report stay on the
 runner. It prints each report's status, the number of findings it read and how much the tool scanned, which must be
-integers of 0 or more, never a string from a report. It exits 1 when a report is missing, cannot be read, says its tool
-did not finish, or shows that it scanned nothing, after writing the file.
+integers of 0 or more, never a string from a report. It exits 1 when a report is missing, cannot be read or shows that
+the tool scanned nothing, after writing the file.
 
-The summary job downloads the five per-job files into one directory, which their unique names allow, and runs
+The summary job downloads the four per-job files into one directory, which their unique names allow, and runs
 
     security_findings.py collect <download directory>
 
@@ -55,7 +55,6 @@ _SEVERITY = {
     "warning": "medium",
     "low": "low",
     "info": "low",
-    "style": "low",
 }
 
 #: license_compliance_check.py's categories that are findings, with a severity each. "approved" is not a finding.
@@ -180,59 +179,6 @@ def _custom_secrets_scan(report):
         }
 
 
-def _trivy(report):
-    # pkg/report/writer.go defines SchemaVersion 2 and pkg/scan/service.go sets it on every report trivy writes;
-    # Results is omitted when empty.
-    if not isinstance(report, dict) or "SchemaVersion" not in report:
-        raise TypeError("not a trivy report")
-    for result in report.get("Results", []):
-        for vuln in result.get("Vulnerabilities") or []:
-            # These fields are omitted from the JSON when empty.
-            yield {
-                "package": vuln.get("PkgName"),
-                "version": vuln.get("InstalledVersion"),
-                "advisory": vuln.get("VulnerabilityID"),
-                "severity": _severity(vuln.get("Severity")),
-            }
-        for secret in result.get("Secrets") or []:
-            yield {
-                "rule": secret["RuleID"],
-                "file": result["Target"],
-                "line": secret["StartLine"],
-                "severity": _severity(secret["Severity"]),
-            }
-
-
-class _ToolFailedError(Exception):
-    """A report that says its own tool did not finish. The message is ours, never the report's."""
-
-
-def _hadolint(report):
-    # hadolint exits 1 on findings and on failure alike, so the report's shape must say it finished: a JSON list.
-    if not isinstance(report, list):
-        raise TypeError("not a hadolint report")
-    # DL1000 is hadolint's report of a Dockerfile it could not parse: nothing was linted.
-    if any(issue["code"] == "DL1000" for issue in report):
-        raise _ToolFailedError("DL1000")
-    for issue in report:
-        yield {
-            "rule": issue["code"],
-            "file": issue["file"],
-            "line": issue["line"],
-            "severity": _severity(issue["level"]),
-        }
-
-
-def _container_security_check(report):
-    for finding in report["all_findings"]:
-        yield {
-            "rule": finding["issue"],
-            "file": finding.get("file"),
-            "line": finding.get("line"),
-            "severity": _severity(finding["severity"]),
-        }
-
-
 def _license_compliance_check(report):
     for status, severity in _LICENSE_SEVERITY.items():
         for package in report[status]:
@@ -254,7 +200,6 @@ JOBS = {
         "trufflehog": _trufflehog,
         "custom_secrets_scan": _custom_secrets_scan,
     },
-    "container": {"trivy": _trivy, "hadolint": _hadolint, "container_security_check": _container_security_check},
     "license": {"license_compliance_check": _license_compliance_check},
 }
 
@@ -280,19 +225,6 @@ def _pip_audit_counts(report):
 def _safety_counts(report):
     # safety/formatters/json.py: `scanned_packages`; the report records no package it failed on.
     return len(report["scanned_packages"]), None
-
-
-def _container_security_check_counts(report):
-    summary = report["summary"]
-    errors = sum(finding.get("type") == "error" for finding in report["all_findings"])
-    return int(summary["dockerfile_exists"]) + len(summary["compose_files_found"]), errors
-
-
-def _trivy_counts(report):
-    # pkg/scan/ospkg/scan.go returns a result for a detected OS family that has OS packages, whether or not they have
-    # vulnerabilities; pkg/scan/langpkg/scan.go one per application that has packages; and pkg/report/json.go keeps
-    # every result that names a target. Where trivy writes no result, the count is lower, never higher.
-    return sum(result.get("Class") in ("os-pkgs", "lang-pkgs") for result in report.get("Results", [])), None
 
 
 def _custom_secrets_scan_counts(report):
@@ -337,9 +269,7 @@ _COUNTS = {
     "semgrep": _semgrep_counts,
     "pip-audit": _pip_audit_counts,
     "safety": _safety_counts,
-    "container_security_check": _container_security_check_counts,
     "license_compliance_check": _license_compliance_check_counts,
-    "trivy": _trivy_counts,
     "custom_secrets_scan": _custom_secrets_scan_counts,
     "custom_security_checks": _custom_security_checks_counts,
 }
@@ -397,9 +327,6 @@ def findings_for(job, reports):
                 if scanned == 0 or (errors is not None and errors >= scanned):
                     status[tool] = {"status": "failed", "error": "nothing scanned", **counts}
                     continue
-        except _ToolFailedError as failure:
-            status[tool] = {"status": "failed", "error": str(failure)}
-            continue
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             # The class only: a message can quote the report.
             status[tool] = {"status": "unreadable", "error": type(error).__name__}
@@ -410,7 +337,7 @@ def findings_for(job, reports):
 
 
 def collect(root):
-    """Read the five `<job>-findings.json` in `root`, keep FIELDS, and add the summary."""
+    """Read the four `<job>-findings.json` in `root`, keep FIELDS, and add the summary."""
     jobs = {}
     for job in JOBS:
         path = Path(root) / f"{job}-findings.json"

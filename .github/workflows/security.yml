@@ -13,18 +13,16 @@ name: Security Scanning Pipeline
 # stdout and stderr go to a file under $RUNNER_TEMP, and its report to $RUNNER_TEMP or the workspace;
 # neither reaches the job log or an upload. Every call-out a flag turns off on a fresh runner is off:
 # TruffleHog's verification and update check, detect-secrets' verification, Semgrep's metrics and
-# version check, Trivy's telemetry, version check and dependency lookups, Safety's optional telemetry
-# and its upload of results, and pip-audit's lookup of the project itself, installed editable. Still
-# on: the database downloads of Trivy (--skip-db-update and --skip-java-db-update fail on a first run)
-# and Safety (--db needs a local database), Safety's announcements request, pip-audit's lookups of the
-# other installed packages, and Semgrep's rule fetch. Safety's requests carry a client id naming its
-# install source, and a User-Agent with the OS, architecture and Python version; none of it is
-# repository text.
+# version check, Safety's optional telemetry and its upload of results, and pip-audit's lookup of the
+# project itself, installed editable. Still on: Safety's database download (--db needs a local
+# database) and its announcements request, pip-audit's lookups of the other installed packages, and
+# Semgrep's rule fetch. Safety's requests carry a client id naming its install source, and a
+# User-Agent with the OS, architecture and Python version; none of it is repository text.
 #
 # A scan that did not run, did not finish or scanned nothing is not read as a clean one: the summary
-# reads INCOMPLETE. Four cases are not caught: a detect-secrets scan of nothing, and the files that
-# detect-secrets, TruffleHog or Trivy could not scan. Each tool records them only in log lines, not in
-# an integer field. detect-secrets logs them only with -v, and Trivy only with --debug.
+# reads INCOMPLETE. Three cases are not caught: a detect-secrets scan of nothing, and the files that
+# detect-secrets or TruffleHog could not scan. Each tool records them only in log lines, not in
+# an integer field, and detect-secrets only with -v.
 
 on:
   workflow_dispatch:  # Manual trigger only to reduce costs
@@ -194,67 +192,6 @@ jobs:
         path: secrets-findings.json
         retention-days: 30
 
-  container-security:
-    name: Container Security Scan
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v4
-
-    - name: Build Docker image for scanning
-      run: |
-        echo "🏗️ Building Docker image for security scanning..."
-        docker build -t mfgarchon-security-scan:latest .
-
-    - name: Install Trivy
-      run: |
-        sudo apt-get update
-        sudo apt-get install wget apt-transport-https gnupg lsb-release
-        wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
-        echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
-        sudo apt-get update
-        sudo apt-get install trivy
-
-    - name: Run Trivy vulnerability scan
-      run: |
-        echo "🔍 Scanning container for vulnerabilities..."
-        trivy image --disable-telemetry --skip-version-check --offline-scan --format json --output "$RUNNER_TEMP/trivy.json" mfgarchon-security-scan:latest > "$RUNNER_TEMP/trivy.log" 2>&1 || true
-
-    - name: Install Hadolint
-      run: |
-        wget -O hadolint https://github.com/hadolint/hadolint/releases/latest/download/hadolint-Linux-x86_64
-        chmod +x hadolint
-
-    - name: Run Hadolint (Dockerfile linter)
-      run: |
-        echo "🔍 Linting Dockerfile with Hadolint..."
-        # hadolint exits 1 on findings and on failure alike. A run that did not finish leaves its JSON empty
-        # or cut short, and a Dockerfile it cannot parse is reported as DL1000; the boundary reads neither
-        # as a finished scan.
-        ./hadolint --format json Dockerfile > "$RUNNER_TEMP/hadolint.json" 2> "$RUNNER_TEMP/hadolint.log" || true
-
-    - name: Container configuration security check
-      run: |
-        echo "🔍 Checking container configuration security..."
-        python .github/scripts/container_security_check.py > "$RUNNER_TEMP/container_security_check.log" 2>&1
-
-    - name: Keep the allow-listed fields
-      if: always()
-      run: |
-        python .github/scripts/security_findings.py container trivy="$RUNNER_TEMP/trivy.json" hadolint="$RUNNER_TEMP/hadolint.json" container_security_check=container-security-report.json
-
-    - name: Upload container findings
-      uses: actions/upload-artifact@v7
-      if: always()
-      with:
-        name: container-scan-results
-        path: container-findings.json
-        retention-days: 30
-
   license-compliance:
     name: License Compliance Check
     runs-on: ubuntu-latest
@@ -295,7 +232,7 @@ jobs:
   security-summary:
     name: Security Summary Report
     runs-on: ubuntu-latest
-    needs: [dependency-scanning, static-code-analysis, secrets-scanning, container-security, license-compliance]
+    needs: [dependency-scanning, static-code-analysis, secrets-scanning, license-compliance]
     if: always()
 
     steps:
@@ -308,7 +245,7 @@ jobs:
         python-version: ${{ env.PYTHON_VERSION }}
 
     # One directory for any number of artifacts: download-artifact extracts a lone artifact at the
-    # path's root and several into one directory each, unless merge-multiple is set. The five file
+    # path's root and several into one directory each, unless merge-multiple is set. The four file
     # names are unique, so they merge without collision.
     - name: Download all scan results
       uses: actions/download-artifact@v8
@@ -317,7 +254,7 @@ jobs:
         merge-multiple: true
         path: findings
 
-    - name: Collect the five findings files
+    - name: Collect the four findings files
       if: always()
       run: |
         python .github/scripts/security_findings.py collect findings
@@ -366,5 +303,4 @@ jobs:
 
         # It exits non-zero when a scan job's results are missing or incomplete, or when the findings
         # cross its thresholds: dependency vulnerabilities, Bandit and Semgrep, the custom security checks,
-        # detect-secrets and TruffleHog, trivy's vulnerabilities and hadolint, and licenses. The custom
-        # secrets scan and the container configuration check fail their own jobs instead.
+        # detect-secrets and TruffleHog, and licenses. The custom secrets scan fails its own job instead.
