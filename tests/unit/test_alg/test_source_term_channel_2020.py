@@ -3,15 +3,10 @@
 WHY THIS IS NOT A SIGNATURE AUDIT
 ---------------------------------
 `inspect.signature` answers "does this callable name the parameter", which is a coarser question
-than "does a source reach the discretisation". Two ways it diverges, both live in this repo:
-
-- `HJBWENOSolver` named `source_term` and refused it in multi-D until #3174. A signature census counted it as
-  reachable.
-- Four solvers declare `**kwargs` and swallow the parameter whole. A census keyed on "does not
-  raise TypeError" counts THOSE as reachable too.
+than "does a source reach the discretisation": a solver that declares `**kwargs` swallows the parameter
+whole, and a census keyed on "does not raise TypeError" counts it as reachable.
 
 So the population predicate has to be behavioural: pass a source, and see whether the answer moves.
-That is the shape `test_weno_mms_order_1991.py` already uses for the solvers that do thread it.
 
 WHAT IS AND IS NOT AT RISK
 --------------------------
@@ -39,8 +34,8 @@ part of the gap that is still real.
 
 The hazard is the DIRECT call, which bypasses that gate. Surveyed at the time of writing, no test in
 the suite drives a manufactured solution through a swallowing solver -- the six direct
-`source_term=` call sites are all on `HJBFDMSolver`, `FPFDMSolver`, `HJBGFDMSolver`,
-`HJBWENOSolver` and `PenaltyHJBSolver`. This file exists so that stays true by failure rather than
+`source_term=` call sites are all on `HJBFDMSolver`, `FPFDMSolver`, `HJBGFDMSolver`
+and `PenaltyHJBSolver`. This file exists so that stays true by failure rather than
 by nobody having tried.
 
 STATUS: `_SWALLOWERS` is empty -- nothing silently discards a source any more, which is what #2020
@@ -66,9 +61,8 @@ so the gap between the two cannot reopen quietly. The solvers that still have no
 moves whenever a solver is added or removed — as it did when #2343 removed `FPSLAdjointSolver`.
 
 What the file does that the class-definition gate cannot is check BEHAVIOUR: the gate reads a
-signature, and this repository has twice now had a solver whose signature and behaviour disagreed -- `HJBWENOSolver` names
-`source_term` and refuses it in multi-D, and six solvers named nothing and swallowed it. A signature
-gate cannot tell those apart; passing a real source and watching the answer can.
+signature, and six solvers here named nothing and swallowed it. A signature
+gate cannot see that; passing a real source and watching the answer can.
 """
 
 from __future__ import annotations
@@ -221,17 +215,6 @@ def _hjb_gfdm():
     return lambda f: s.solve_hjb_system(m, np.zeros(_N), u, **({"source_term": f} if f else {}))
 
 
-def _hjb_weno():
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_weno import HJBWENOSolver
-
-    p = _grid_problem()
-    m = np.tile(np.ones(_N) / _N, (p.Nt + 1, 1))
-    u = np.zeros((p.Nt + 1, _N))
-    s = HJBWENOSolver(p)
-    # 1-D; `test_weno_mms_order_1991.py` holds the source in 2-D (#3062).
-    return lambda f: s.solve_hjb_system(m, np.zeros(_N), u, **({"source_term": f} if f else {}))
-
-
 def _hjb_howard():
     from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
@@ -293,7 +276,6 @@ _CASES = [
     # Added 2026-08-21. These eight were in the population and outside _CASES, so the file's
     # headline covered 6 of 21 concrete solvers while reading as though it covered the channel.
     ("HJBGFDMSolver", _hjb_gfdm, "honours"),
-    ("HJBWENOSolver", _hjb_weno, "honours"),
     ("FPFVMSolver", _fp_fvm, "honours"),
     # 2026-09-01 (#2198): was "refuses". HJBSemiLagrangianSolver now honours a source on its
     # operator-splitting path -- the default diffusion_method="adi", which this driver exercises.
@@ -406,25 +388,19 @@ def test_every_concrete_solver_is_covered_or_named():
 
     Without this the file reads as "the source_term channel is tested" while covering whichever
     solvers someone thought of. It covered 6 of 21 until 2026-08-21 -- every FDM, FEM and meshless
-    path, and none of GFDM, WENO, FVM, semi-Lagrangian or particle -- and nothing said so.
+    path, and none of GFDM, FVM, semi-Lagrangian or particle -- and nothing said so.
     """
     population = set(_solver_classes())
     covered = {c[0] for c in _CASES}
 
-    # The informative assertion FIRST. The population assertion below fires on the commonest real event --
-    # someone adds a solver -- and its message is a bare count, which blames the wrong thing.
     unaccounted = population - covered - set(_UNCOVERED)
     assert unaccounted == set(), (
         f"concrete solvers with neither a row nor an entry in _UNCOVERED: {sorted(unaccounted)}. "
         f"Add a row if the fixture can drive it, or name the reason it cannot."
     )
 
-    # 18 since the removal before 1.0 deleted `FPGFDMSolver` and `PenaltyHJBSolver` (20 since #1756
-    # removed `FPSLJacobianSolver`, 21 since #2343 removed the `FPSLAdjointSolver` alias, which was a
-    # concrete subclass and so counted here). The number is a function of the
-    # package, not of this file: it moves whenever a concrete solver is added or removed, and the
-    # assertion above says which.
-    assert len(population) == 18, sorted(population)
+    # A name accounted for that is no solver is stale, and an empty population accounts for none.
+    assert covered | set(_UNCOVERED) <= population
     assert covered - population == set(), f"rows for classes that are not in the population: {covered - population}"
 
     stale = set(_UNCOVERED) - population

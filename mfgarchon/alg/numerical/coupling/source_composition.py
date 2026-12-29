@@ -86,7 +86,7 @@ def coupling_binding_for(
         "problem binds none, since a coupling cost is bound where it is put to use, by the HJB solver that evaluates "
         "it, on its own points and weights, and a solver binds the cost of the problem it was built from (#1642). "
         "HJB-FEM P1 on a mesh binds it, built from this problem, through a coupler that passes its binding: "
-        "problem.solve(), FixedPointIterator, a BlockIterator, or MultiPopulationIterator with one population. On a "
+        "problem.solve(), FixedPointIterator, or MultiPopulationIterator with one population. On a "
         "point cloud or an implicit domain, HJB-GFDM's binding at its collocation points is #2761."
     )
 
@@ -113,8 +113,7 @@ def _problem_hjb_source_terms(
 
     ``m`` is the density that HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever time the solver
     evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: t_n in HJB-FDM,
-    HJB-GFDM and the weak form, the later end of each substep in HJB-SL, t_{n+1} where there is one, and the stage time
-    in HJB-WENO.
+    HJB-GFDM and the weak form, and the later end of each substep in HJB-SL, t_{n+1} where there is one.
 
     ``dt`` is an argument because `GraphMFGSolver` carries its own. ``binding`` is the coupling cost's, from the
     HJB solver the source is for, and ``reader`` the name a refusal gives (`coupling_binding_for`).
@@ -206,11 +205,6 @@ class ComposedHJBSource:
         )
         terms = list(parts.values())
         return sum(terms) if terms else np.zeros(x.shape[0])
-
-
-def fp_source_is_active(problem: MFGProblem) -> bool:
-    """Whether this problem declares an FP source, without composing one."""
-    return problem.source_term_fp is not None
 
 
 def compose_fp_source(

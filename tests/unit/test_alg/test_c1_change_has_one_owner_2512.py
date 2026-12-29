@@ -56,13 +56,9 @@ names the shapes it covers and does not claim more.
 `NewtonMFGSolver` stops on the Picard residual Phi(x) - x, the quantity this convention governs, and since
 #2565 it decides through the owners like the other iterators, so it carries no exclusion.
 
-**Not C1 by definition.** These are separate algorithms with their own parameters, not exemptions; both
-are entries in ledger #2573:
-- `HomotopyContinuation._corrector` stops on its own `corr_tol`.
-- `PrimalDualMFGSolver` stops on an optimisation residual and its own density change.
-
-Neither module is in the population, and both are rivals by shape, which the whole-`alg/` control below
-shows.
+**Not C1 by definition.** `PrimalDualMFGSolver` is a separate algorithm with its own parameters, not an
+exemption, and an entry in ledger #2573: it stops on an optimisation residual and its own density change. Its
+module is not in the population and is a rival by shape, which the whole-`alg/` control below shows.
 """
 
 from __future__ import annotations
@@ -322,13 +318,12 @@ def test_no_module_in_c1s_population_measures_a_change_itself():
     population, sites = scan(REPO)
     iterators = {
         "fixed_point_iterator.py",
-        "block_iterators.py",
         "fictitious_play.py",
         "multi_population_iterator.py",
         "graph_mfg_solver.py",
         "regime_switching_iterator.py",
     }
-    assert iterators <= {Path(p).name for p in population}, "the population no longer reaches the six iterators"
+    assert iterators <= {Path(p).name for p in population}, "the population no longer reaches the five iterators"
     assert sites == [], (
         "each site measures a change, or decides on one, outside C1's owners. Route it through sweep_change, "
         "worst_sweep_change and check_convergence_criteria (C1, #2555, #2578); if it is not the outer loop's "
@@ -343,7 +338,6 @@ def test_the_rules_fire_on_real_code_outside_the_population():
     for path in sorted((REPO / ALG).rglob("*.py")):
         for _, scope in scopes(ast.parse(path.read_text())):
             sites.update(f"{path.relative_to(REPO).as_posix()}:{line}" for line, _ in scope.rivals())
-    assert any(s.startswith("mfgarchon/alg/numerical/continuation/homotopy.py:") for s in sites)
     assert any(s.startswith("mfgarchon/alg/optimization/variational_solvers/primal_dual_solver.py:") for s in sites)
 
 

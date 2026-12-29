@@ -60,8 +60,8 @@ class DualityStatus(Enum):
     Values:
         DISCRETE_DUAL: Both solvers are of one Type A family (FDM, SL, FVM, FEM, meshless Galerkin), a family
             designed for discrete duality. Read from ``_scheme_family``; the operators are not compared, so whether
-            this pair is an exact transpose (L_FP = L_HJB^T) is not checked (#2671). FDM's default pairing is not
-            one: exactness there is opt-in via ``adjoint_mode="jacobian_transpose"``.
+            this pair is an exact transpose (L_FP = L_HJB^T) is not checked (#2671). FDM's default schemes give one
+            between interior nodes, and nothing is stated about the rows of the boundary nodes.
         CONTINUOUS_DUAL: Both solvers are of one Type B family (GFDM, PINN), whose transposes are asymptotic
             (L_FP = L_HJB^T + O(h)). Read from ``_scheme_family`` too.
         NOT_DUAL: Different scheme families, or an SL pair whose halves do not sub-step alike (duality broken)
@@ -288,16 +288,16 @@ def check_solver_duality(
 
     if hjb_family in discrete_families:
         # FDM: the default upwind pairing (gradient_upwind HJB + divergence_upwind FP) is structure-preserving (both
-        # mass-conservative, consistent) but the FP operator is assembled independently and is NOT a bit-exact transpose
-        # in general; the exact L_FP = L_HJB^T is opt-in via the iterator's adjoint_mode="jacobian_transpose". SL
-        # (splatting = transpose of interpolation) and MESHLESS_GALERKIN (Galerkin MLS) are exact transposes by
-        # construction. NOTE: apart from the SL sub-step switch (Case 3b) and the meshless Galerkin pair's built
-        # operators (Case 3c), this check matches only the _scheme_family enum, not the actual scheme pairing, so it
-        # does not detect a mismatched same-family pair -- a different interpolation_method, for one (#1812).
+        # mass-conservative, consistent) but the FP operator is assembled independently: with the default schemes it is
+        # the transpose between interior nodes, and in general it is not. SL (splatting = transpose of interpolation)
+        # and MESHLESS_GALERKIN (Galerkin MLS) are exact transposes by construction. NOTE: apart from the SL sub-step
+        # switch (Case 3b) and the meshless Galerkin pair's built operators (Case 3c), this check matches only the
+        # _scheme_family enum, not the actual scheme pairing, so it does not detect a mismatched same-family pair -- a
+        # different interpolation_method, for one (#1812).
         if hjb_family == SchemeFamily.FDM:
             message = (
-                "Valid discrete dual pair: FDM schemes (structure-preserving; exact "
-                "L_FP = L_HJB^T is opt-in via adjoint_mode='jacobian_transpose')"
+                "Valid discrete dual pair: FDM schemes (structure-preserving; with the default schemes, "
+                "L_FP = L_HJB^T between interior nodes)"
             )
         else:
             message = f"Valid discrete dual pair: {hjb_family.value} schemes (L_FP = L_HJB^T)"

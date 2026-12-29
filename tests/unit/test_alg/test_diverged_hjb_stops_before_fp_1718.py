@@ -45,7 +45,6 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
@@ -176,10 +175,9 @@ def test_the_diverged_iterate_is_published_with_its_terminal_row_restored():
 # --- the call sites -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("IterCls", [BlockIterator, FictitiousPlayIterator])
-def test_single_pair_iterators_stop_and_attribute(IterCls):
+def test_fictitious_play_stops_and_attributes():
     problem = _make_problem()
-    it = IterCls(problem, _DivergingHJB(problem), FPFDMSolver(problem))
+    it = FictitiousPlayIterator(problem, _DivergingHJB(problem), FPFDMSolver(problem))
     result = _run_to_completion(lambda: it.solve(max_iterations=3, tolerance=1e-8))
     U = result[0] if isinstance(result, tuple) else result.U
     assert not np.all(np.isfinite(U)), (

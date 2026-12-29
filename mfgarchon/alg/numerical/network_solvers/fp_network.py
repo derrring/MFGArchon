@@ -88,9 +88,7 @@ def network_diffusion(
 def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, sources: tuple[str, ...]) -> None:
     """Refuse by name, at construction, an input of ``problem`` that ``solver`` does not read: one of the problem's
     ``sources`` that it was given; a `NetworkHamiltonian`'s ``hamiltonian_dm_func``, which no network solver reads;
-    and a ``population_index`` other than 0, since a network solver hands one population's density. A second
-    population and common noise are refused where every route refuses them, by the problem's own declaration
-    (`refuse_what_this_route_does_not_read`)."""
+    and a ``population_index`` other than 0, since a network solver hands one population's density."""
     unread = [f"{name}=" for name in sources if getattr(problem, name) is not None]
     hamiltonian = problem.hamiltonian_class
     if hamiltonian.has_custom_dm:

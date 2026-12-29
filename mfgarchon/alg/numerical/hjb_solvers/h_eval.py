@@ -1,7 +1,7 @@
 """The Hamiltonian's value and gradient over a batch of points, and the implicit HJB residual and Newton matrix built
 from them.
 
-``H`` and ``∂H/∂p`` are the Hamiltonian's own ``evaluate_H`` and ``evaluate_dp``. The n-D HJB-FDM, HJB-GFDM, HJB-WENO
+``H`` and ``∂H/∂p`` are the Hamiltonian's own ``evaluate_H`` and ``evaluate_dp``. The n-D HJB-FDM, HJB-GFDM
 and the semi-Lagrangian solver call them here; the 1-D FDM residual (`base_hjb`) and the weak forms build the state
 themselves. The callers keep their own reshapes and signs (``α* = -∂H/∂p``) and their own discrete gradient and
 Laplacian.

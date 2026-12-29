@@ -7,12 +7,12 @@
 # requires every test pytest collects from that file to pass. A target of `-` declares a part nothing
 # pins yet: it counts in the denominator and keeps its label unmet. A label is met only when it has at
 # least one target, no `-` part, and every one of its targets passed. Kinds:
-#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 98 cells: for each family counted so far, each BC
+#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 92 cells: for each family counted so far, each BC
 #               it declares in `_SUPPORTED_BC_TYPES`, and a domain periodic on every axis where the family accepts one,
 #               x dimension 1 and 2, on its default configuration, and HJB-GFDM's
 #               cells for each distinct discrete equation it ships. (a) covers every shipped family (comment
 #               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family gains its cells when
-#               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, HJB-WENO, FP-FVM and FP-SL have
+#               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, FP-FVM and FP-SL have
 #               (#3057). FP-GFDM is withdrawn (#2583) and declares no type, so it has no cells until its rebuild
 #               (#2584). The network solvers declare none either (`_SUPPORTED_BC_TYPES` is None); whether their
 #               node-level BCs form cells, a separate type system in 6014400413, is ruled when their batch comes. An FP
@@ -106,23 +106,6 @@ oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::
 oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_every_declared_bc_type_is_covered_in_both_dimensions
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
-
-# HJB-WENO, #3057: 6 cells. Its 2-D cells are source-free Cole-Hopf solutions; `test_weno_mms_order_1991.py` holds the
-# source in 2-D (#3062). periodic_1d and every 2-D cell are marked slow, so their targets carry `slow:`: the
-# regular gate reports them NOT RUN (slow) and leaves them unmet, and `scripts/local_ci.sh --release` meets them. The
-# whole-file pin carries `slow:` for the same reason.
-oracle hjb_weno/neumann_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
-oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
-oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
-oracle hjb_weno/no_flux_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_weno/periodic_1d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
-pin    hjb_weno/coverage      tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    hjb_weno/source_enters_once tests/unit/test_alg/test_weno_mms_order_1991.py::test_a_2d_solution_varying_in_both_axes_and_time_is_reproduced[sum over axes-source]
-pin    hjb_weno/source_enters_once tests/unit/test_alg/test_weno_mms_order_1991.py::test_a_2d_solution_varying_in_both_axes_and_time_is_reproduced[cross term-source]
-pin    hjb_weno/whole_file    slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
 # density (an explicit FP BC, m = g). Each cell's oracle compares the returned density with an exact one and asserts
@@ -808,66 +791,23 @@ pin    measure/graphon_first_order_2724      tests/unit/test_operators/test_inte
 pin    measure/cell_centred_grid             tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::test_the_measure_covers_the_box_wherever_the_nodes_stop_2769
 
 # The (b) rows
-# Row B1 (plan: #2512 comment 6124387645): the guard over every module of the library, with its planted rivals in the
-# same file, and the particle applicator's corner pins, its last reader to name a face before asking the owner (stage
-# B1d). One listed exception (audit session ruling, 2026-10-25, as row B2 was met with #2612's five):
-# `BaseOptimizationSolver.get_domain_constraints`, which had no library caller; it was removed before 1.0.
-row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_segment_placement_has_one_owner_2512.py
+# Row B1 (plan: #2512 comment 6124387645): the particle applicator's corner pins, its last reader to name a face before
+# asking the owner (stage B1d).
 row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_particle_corner_is_read_by_the_owner_2512.py
-# Row B2 is not met by its first half (B2a): one evaluation of a segment's value is its target, and a decoder is
-# still allowlisted (FP-FDM's `_get_dirichlet_value_at_point`, D8). B2b-2a translates GFDM's dict channel into a
-# BoundaryConditions (#2597), removing D25/D26, and extends the guard to the census's second predicate.
-# B2a lands the guard as a ratchet and the family pins. B2b fills the row when
-#   (a) the guard's allowlist holds no decoder, under a guard that covers both of the census's predicates: today's
-#       `.value` reads, and a value passed into a helper that tests `callable(v)` and calls it (D5, D16, D22-D26).
-#       The guard covers both since B2b-2a. B2b-2b-i routed D8 and B2b-2b-ii routes D6, so neither allowlist holds a
-#       decoder: met by B2b-2b-ii;
-#   (b) #2535 and #2538, which the row closes (#2512 comment 6054006841), #2605 and #2543's time half are closed,
-#       and no library reader reads a time it was not given: an owner call's t comes from the caller; a signature
-#       default forwarded to the owner is None; and an operator cached across steps reads the step's time, not its
-#       construction time (#2543) (audit session rulings, 2026-10-12). D1 reads no time it is not given (`None`,
-#       refused for a value that declares t), and a g(t) oracle reaches every reader handed a time:
-#       - B2b-2b-i: FP-FDM's D8 and D9 read the level's time and the node, under
-#         `test_fp_fdm_dirichlet_time_2535.py`'s exact oracle and time recorder. It closes #2535.
-#       - B2b-2b-ii: HJB-SL's D6 reads through the accessor, with no probe and no fallback, under
-#         `test_hjb_sl_boundary_time_2453.py`'s per-step time counter. FEM's Dirichlet DOFs, HJB and FP, read the
-#         level's time, and HJB-GFDM's rows are pinned at theirs, under `test_dirichlet_value_at_its_level_2512.py`'s
-#         exact oracle. Meshless Nitsche reads each level's data load at its time: the same file checks that the
-#         wall holds g(t_n) at each level.
-#         It closes #2538.
-#       - Three readers have no time to pass and refuse a value that declares t: the FDM calculator route
-#         (`bc_to_topology_calculator`), `MeshfreeApplicator.apply_field_bc`, and FEM's Robin and Neumann load
-#         (`assemble_robin_terms`), one constant per segment (#1237).
-#       - B2b-2b-iii: the six readers whose `time=0.0` default reached the owner default to None, under the guard's
-#         default check. HJB-WENO's ghost fill reads each RK stage at its time, under
-#         `test_hjb_weno_boundary_time_2605.py`'s order oracle and split-path clock; it closes #2605. n-D HJB-FDM's
-#         cached Laplacian reads the step's time, under `test_hjb_fdm_laplacian_time_2543.py`; it closes #2543.
-#         A reader that takes a time but was given none names it in its refusal of a value that declares t
-#         (`boundary_value`'s `time_keyword`), the owner's one wording for D1, `get_value`, FEM, Nitsche and the six.
-#       - B2b-2b-iv: a time default that reaches the owner through any chain of calls, or that an operator stores and
-#         later hands on, is None (31 definitions: 24 functions and the 7 operators that store it) or required (12
-#         private functions, every production caller passing the time). This holds under the guard's transitive default
-#         check, which counts 43 such functions and 7 storers at 375122e5, and 5 now. `laplacian_with_bc`, and an
-#         operator built with no time, refuse a value that declares t and say to pass `time=`, under
-#         `test_boundary_value_owner_2512.py`. Met by B2b-2b-iv, with one listed exception: five public HJB functions
-#         whose time is also H's keep a numeric default, which #2612 deprecates (`compute_hjb_residual`,
-#         `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton`,
-#         `HJBFDMSolver.build_linearized_operator`; audit session ruling, 2026-10-12).
-#       The guard cannot see construction-time binding, so only #2543's oracle covers it. #2543's other half, a
-#       replaced BC object solved stale, is #2475's class, a BC captured at construction, not value form or time,
-#       and is not this row's: it is row B9's (user ruling, 2026-10-12);
-#   (c) a Robin segment's alpha and beta are read through the owner's constant contract, a callable one refused
-#       naming #1237, and the readers' own float() and getattr defaults removed. Met by B2b-1: one reader,
-#       `segment_robin_coefficients`, and the guard's coefficient check.
-# (Audit session rulings, 2026-10-11, correcting the plan's section 5 in #2512 comment 6104689754.)
-row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_value_has_one_owner_2512.py
+# Row B2 (#2512 comment 6104689754): one owner evaluates a segment's value and refuses one that declares t where its
+# reader was given no time, and each reader hands it the time of the level it solves. The targets are the owner's pins and
+# the readers' exact oracles. Outside the row:
+# - three readers have no time to pass and refuse a value that declares t: `bc_to_topology_calculator`,
+#   `MeshfreeApplicator.apply_field_bc` and FEM's Robin and Neumann load, `assemble_robin_terms` (#1237);
+# - five public HJB functions whose time is also H's take 0 where none is given: `compute_hjb_residual`,
+#   `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `HJBFDMSolver.build_linearized_operator`;
+# - a BC object replaced after construction is row B9's.
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py
-row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py
-# Row B3's guard covers the coupling layer too: BlockIterator's "auto" adjoint mode, one of the two readers
-# it awaited, is removed, and RegimeSwitchingIterator's fallback reads the FP solver's owner path (#2529).
+# Row B3's guard covers the coupling layer too: RegimeSwitchingIterator's fallback reads the FP solver's owner path
+# (#2529).
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_reads_the_shared_bc_through_its_owner_2512.py
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_regime_guard_reads_what_the_fp_imposes_2529.py
 row grid/B4_cell_vs_node            -
@@ -901,11 +841,8 @@ row network/N1_graph_bc_alphabet    tests/unit/test_geometry/boundary/test_graph
 #   through `callable_protocols.bind_by_name`, the strict by-name rule a grid boundary value is bound by too, the value
 #   to (t, node) and the rule, a field of its own, to (t, node, field), time first, and read through
 #   `applicator_graph._graph_value_at`; the order before #2378 phase 5, (node, t), is refused.
-#   B2's guard holds it: `applicator_graph.py` is in its population and `_graph_value_at` among its owners. Its readers
-#   `GraphApplicator.apply`, `apply_hjb`, `apply_fp` and `apply_direct`, which before A2 read a callable node value at
-#   t = 0 when given no t, take None for no time, so the time-default scan finds any that goes back to a number.
+#   Its readers, `GraphApplicator.apply`, `apply_hjb`, `apply_fp` and `apply_direct`, take None for no time.
 #   `apply_edge_direct` is refused since #2292's acceptance gate (#2493).
-row network/N2_node_bc_arity        tests/unit/test_geometry/boundary/test_value_has_one_owner_2512.py
 row network/N2_node_bc_arity        tests/unit/test_geometry/boundary/test_graph_value_binding_2296.py
 
 # Conventions

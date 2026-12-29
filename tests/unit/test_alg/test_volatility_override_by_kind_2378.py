@@ -237,7 +237,6 @@ def test_fvm_refuses_an_all_equal_tensor_override_and_reads_a_constant_field_as_
 
 
 def _loops():
-    from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
     from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
     from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
     from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
@@ -245,7 +244,6 @@ def _loops():
     return {
         "FixedPointIterator": FixedPointIterator,
         "FictitiousPlayIterator": FictitiousPlayIterator,
-        "BlockIterator": BlockIterator,
         "NewtonMFGSolver": NewtonMFGSolver,
     }
 
@@ -268,7 +266,7 @@ def test_expert_mode_refuses_a_pair_built_for_another_volatility():
         solved.solve(hjb_solver=HJBFDMSolver(built_for), fp_solver=FPFDMSolver(built_for), max_iterations=1)
 
 
-@pytest.mark.parametrize("loop", ["FixedPointIterator", "FictitiousPlayIterator", "BlockIterator", "NewtonMFGSolver"])
+@pytest.mark.parametrize("loop", ["FixedPointIterator", "FictitiousPlayIterator", "NewtonMFGSolver"])
 def test_every_coupling_loop_refuses_a_pair_built_for_another_volatility(loop):
     """The same guard in each loop that takes an override, which an override still satisfies.
 

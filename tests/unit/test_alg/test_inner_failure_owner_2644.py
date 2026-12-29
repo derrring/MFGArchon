@@ -4,8 +4,8 @@ The HJB wrapper, `base_hjb.report_inner_solve_failure`, hands the failure to the
 `mfgarchon.utils.exceptions.report_inner_failure`, which raises a `ConvergenceError` by default; under
 `on_inner_failure="record"` it keeps the iterate, records the step for `inner_solve_failures()`, and warns. A coupled
 solve records for its sweeps and reads the record at its verdict (#1878). Before, the members said nothing, or wrote a
-log line no caller could see, and the record had one producer and one reader, so a `BlockIterator` over failed inner
-steps reported `converged=True`.
+log line no caller could see, and the record had one producer and one reader, so a coupled route that was not that
+reader reported `converged=True` over failed inner steps.
 
 Each test is an oracle: a verdict, an identity, or a residual recomputed outside the solver.
 """
@@ -20,12 +20,10 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
-from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
@@ -50,23 +48,15 @@ def _problem(n=41, nt=40, dimension=1):
         return MFGProblem(model=model, domain=grid, conditions=cond, Nt=nt)
 
 
-@pytest.mark.parametrize("coupler", ["fixed point", "block gauss-seidel"])
 @pytest.mark.parametrize("budget", [1, 30])
-def test_a_coupled_solve_is_not_converged_over_a_failed_inner_step(coupler, budget):
-    """At a one-step Newton budget every step of the last sweep fails; at the default budget none does. Measured at
-    ee0879d0, the fixed point reported converged=False over the failed steps and BlockIterator converged=True: only the
-    fixed point read the record. The solver's own policy is restored after the solve."""
+def test_a_coupled_solve_is_not_converged_over_a_failed_inner_step(budget):
+    """At a one-step Newton budget every step of the last sweep fails; at the default budget none does. The solver's own
+    policy is restored after the solve."""
     p = _problem()
     hjb = HJBFDMSolver(p, max_newton_iterations=budget)
-    build = {
-        "fixed point": lambda: FixedPointIterator(p, hjb, FPFDMSolver(p)),
-        "block gauss-seidel": lambda: BlockIterator(
-            p, hjb, FPFDMSolver(p), method="gauss_seidel", damping=DampingPolicy.constant(0.5)
-        ),
-    }[coupler]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        result = build().solve(max_iterations=60, tolerance=1e-4, verbose=False)
+        result = FixedPointIterator(p, hjb, FPFDMSolver(p)).solve(max_iterations=60, tolerance=1e-4, verbose=False)
     failed = hjb.inner_solve_failures()
     assert result.converged == (not failed), (result.converged, len(failed))
     assert bool(failed) == (budget == 1), len(failed)
@@ -207,23 +197,6 @@ def test_one_hjb_solver_in_two_slots_is_refused(coupler):
         build([hjb, hjb]).solve()
     assert hjb.inner_solve_failures() is None  # refused before the solve, so it never solved
     assert hjb.on_inner_failure == "raise"
-
-
-def test_a_solver_in_one_slot_is_read_by_its_report():
-    """A solver's ``inner_solve_failures()`` is its report, and the coupler reads it, as at 658d143f: the repo's own
-    double reports a failure on every solve, and a BlockIterator over it is not reported converged (#2644 review 2,
-    F2)."""
-    from tests.unit.test_alg.test_picard_reports_failed_inner_solves_1878 import _ReportsOnSomeSolves, _smoke_problem
-
-    problem = _smoke_problem()
-    hjb = _ReportsOnSomeSolves(problem, lambda call: True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = BlockIterator(
-            problem, hjb, FPFDMSolver(problem), method="gauss_seidel", damping=DampingPolicy.constant(0.5)
-        ).solve(max_iterations=150, tolerance=1e-3, verbose=False)
-    assert not result.converged
-    assert "inner_hjb_not_converged" in result.metadata["convergence_reason"], result.metadata["convergence_reason"]
 
 
 def test_a_failure_with_no_record_begun_is_refused_under_record():

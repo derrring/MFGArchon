@@ -592,7 +592,7 @@ def test_a_reader_that_passes_no_binding_refuses_by_its_name(reader):
 
 def _VT(x):
     """A fifth of ``_V``: the terminal term the G pins use, under which every route's solve stays bounded (at ``_V``
-    itself the density reaches 1.9e4 through ``problem.solve()`` and 8.3e19 through a ``BlockIterator``)."""
+    itself the density reaches 1.9e4 through ``problem.solve()``)."""
     return 0.2 * _V(x)
 
 
@@ -622,24 +622,17 @@ def _g_problem(where=None, g=None, nt=8, **mesh):
         )
 
 
-@pytest.mark.parametrize("route", ["problem.solve()", "BlockIterator"])
-def test_a_linear_terminal_coupling_solves_as_the_same_terminal_cost_on_hjb_fem(route):
+def test_a_linear_terminal_coupling_solves_as_the_same_terminal_cost_on_hjb_fem():
     """G = int V m(T) has ``delta G / delta m = V``, so ``PotentialCost(V)`` as G and V added to ``u_terminal`` pose one
     game. On HJB-FEM P1 the binding gives V at the dofs, the points ``u_terminal`` is read at, so u(T) is g + V either
-    way, and a solve through any route that hands the solver's binding to ``terminal_value`` on a mesh is bitwise the
-    same. One row per such route: ``FixedPointIterator`` (``problem.solve()`` builds one with HJB-FEM and FP-FEM here)
-    and ``BlockIterator``. ``FictitiousPlayIterator`` hands it over too and runs on no mesh, taking a ``CartesianGrid``
+    way, and a solve through a route that hands the solver's binding to ``terminal_value`` on a mesh is bitwise the
+    same: here ``FixedPointIterator``, which ``problem.solve()`` builds with HJB-FEM and FP-FEM.
+    ``FictitiousPlayIterator`` hands it over too and runs on no mesh, taking a ``CartesianGrid``
     only. ``BaseHJBSolver.solve`` hands it over on its Newton branch, which HJB-FEM reaches only through the private
     ``_use_newton_default``: its public ``solve()`` refuses a standalone Picard solve first (#2642)."""
-    from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 
     def solve(where):
-        problem = _g_problem(where)
-        if route == "problem.solve()":
-            return np.asarray(problem.solve(config=_PICARD).U)
-        loop = BlockIterator(problem, HJBFEMSolver(problem), FPFEMSolver(problem))
-        result = loop.solve(max_iterations=5, tolerance=1e-12, verbose=False)
-        return np.asarray(result.U)
+        return np.asarray(_g_problem(where).solve(config=_PICARD).U)
 
     logging.disable(logging.WARNING)  # the FP's report of a negative is not this pin's subject
     try:
@@ -647,7 +640,7 @@ def test_a_linear_terminal_coupling_solves_as_the_same_terminal_cost_on_hjb_fem(
         dropped = np.max(np.abs(solve("u") - solve(None)))
     finally:
         logging.disable(logging.NOTSET)
-    assert gap == 0.0, f"{route}: PotentialCost(V) as G and V in u_terminal differ by {gap:.3e} on HJB-FEM P1"
+    assert gap == 0.0, f"PotentialCost(V) as G and V in u_terminal differ by {gap:.3e} on HJB-FEM P1"
     assert dropped > 0.1, f"the fixture does not see V: dropping it moves U by {dropped:.3e}"
 
 

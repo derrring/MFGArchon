@@ -5,13 +5,9 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.adjoint import (
-    build_advection_matrix_from_geometry,
-    build_diffusion_matrix_from_geometry,
-)
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import Hyperrectangle, Mesh2D, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -108,7 +104,6 @@ READS_ONE_SPACING = {
     for solver in (
         HJBFDMSolver,
         HJBSemiLagrangianSolver,
-        HJBWENOSolver,
         FPFDMSolver,
         FPFVMSolver,
         FPSLSolver,
@@ -117,12 +112,6 @@ READS_ONE_SPACING = {
 } | {
     "compute_fp_velocity_field": lambda problem: compute_fp_velocity_field(
         problem, np.zeros((3, 11)), np.ones((3, 11)), problem.hamiltonian_class
-    ),
-    "build_diffusion_matrix_from_geometry": lambda problem: build_diffusion_matrix_from_geometry(
-        problem.geometry, volatility=0.3, dt=0.1
-    ),
-    "build_advection_matrix_from_geometry": lambda problem: build_advection_matrix_from_geometry(
-        problem.geometry, np.ones(11), dt=0.1
     ),
 }
 

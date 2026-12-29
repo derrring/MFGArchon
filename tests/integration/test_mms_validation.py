@@ -727,8 +727,7 @@ class TestMMSHJB1D:
         The Hamiltonian carries no density term, because S cancels |p|^2/2 and nothing else
         (#1991). This test used the module's default components until then, whose
         `coupling = m` with M = 1/Nx adds a constant S never cancelled: an error of T/Nx,
-        first order in its own right. On HJBWENOSolver the same fixture reads as first order
-        for that reason alone, and as second order without the coupling.
+        first order in its own right.
 
         The ladder starts at Nx = 81 because below it the error is not monotone in Nx: at
         Nt = 400 FDM gives 5.26e-02 at Nx = 31 and 7.34e-02 at Nx = 41 (measured at 7c9f120b).

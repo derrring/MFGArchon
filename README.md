@@ -101,8 +101,8 @@ pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what th
 the docstring of a class does so for a method that is not on that page.
 
 - **Schemes for both equations**: finite volumes (upwind, MUSCL), centred differences, semi-Lagrangian
-- **Single solvers**: GFDM and WENO for the value function, particles for the density, a meshless Galerkin pair
-- **Couplings**: fictitious play, block iterations, Newton on the coupled system, regime switching, games on a graph, homotopy continuation
+- **Single solvers**: GFDM for the value function, particles for the density, a meshless Galerkin pair
+- **Couplings**: fictitious play, Newton on the coupled system, regime switching, games on a graph
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
 

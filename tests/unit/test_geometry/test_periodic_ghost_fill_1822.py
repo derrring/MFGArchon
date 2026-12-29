@@ -6,10 +6,6 @@ one and the mixed one, each with its own copy of the arithmetic -- read the last
 entries instead, which is the halo convention (N distinct DOFs over a period of `L + dx`). That
 puts the duplicated node in the ghost and shifts the stencil by one cell.
 
-Measured before the fix, against `sin(2 pi x)` on `Nx=21`: the ghost was wrong by **3.09e-01 at
-g = 1, 2 and 3**, and `HJBWENOSolver` turned exactly periodic data (seam 2.4e-16) into a field with
-a seam of 2.63e-01. After: ghost error ~5e-16 and the solver's seam is exactly 0.
-
 The oracle is EXTERNAL -- `sin(2 pi x)` evaluated off-grid at the ghost coordinates -- not a second
 implementation of the fill, so it cannot go tautological if the fill is later rewritten. It is also
 what a same-side pin would have missed: `slice(-2g, -g)` and the correct `slice(-2g-1, -g-1)` agree
@@ -55,7 +51,6 @@ def _inclusive_buffer(uniform: bool, ghost_depth: int) -> PreallocatedGhostBuffe
         boundary_conditions=_walls_on_y(uniform),
         domain_bounds=np.array([list(BOUNDS), [0.0, 1.0]]),
         ghost_depth=ghost_depth,
-        order=2,
         spacing=(dx, 1.0 / (NY - 1)),
         periods={0: BOUNDS[1] - BOUNDS[0]},
     )
@@ -104,9 +99,7 @@ def test_the_exclusive_convention_wraps_without_skipping_a_node(ghost_depth):
 
     ``np.linspace(lo, hi, N, endpoint=False)`` -- what the operator layer builds -- has N distinct
     nodes, so the node one step left of ``x[0]`` is ``x[-1]`` and nothing is stepped over. This
-    case and the inclusive one above differ by exactly one node, and each is the other's defect:
-    filling an inclusive grid this way gave `HJBWENOSolver` a seam of 2.63e-01, and filling an
-    exclusive grid the inclusive way put 0.5 of error into the operator layer's Laplacian.
+    case and the inclusive one above differ by exactly one node, and each is the other's defect.
     """
     n = NX
     x = np.linspace(*BOUNDS, n, endpoint=False)
@@ -118,7 +111,6 @@ def test_the_exclusive_convention_wraps_without_skipping_a_node(ghost_depth):
         boundary_conditions=None,
         domain_bounds=np.array([list(BOUNDS)]),
         ghost_depth=ghost_depth,
-        order=2,
         spacing=dx,
         periods={0: BOUNDS[1] - BOUNDS[0]},  # = n dx: the exclusive layout
     )

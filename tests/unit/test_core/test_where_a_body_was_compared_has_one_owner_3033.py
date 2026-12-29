@@ -252,7 +252,7 @@ def test_a_binding_pickled_before_the_record_existed_is_compared_at_its_next_bat
     from tests.unit.test_core import test_a_problems_derived_state_has_one_owner_3028 as fixture
 
     problem = pickle.loads(fixture.PICKLED_AT_8BE0C154.read_bytes())
-    binding = problem._components_inputs["components"].hamiltonian._potential_binding
+    binding = problem.components.hamiltonian._potential_binding
     assert binding.state.compared == ()
     binding(t=0.0, x=(np.linspace(0.0, 1.0, 7),))
     (kept,) = binding.state.compared

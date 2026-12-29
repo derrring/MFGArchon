@@ -1,9 +1,6 @@
 """
-Tests for True Adjoint Mode (Issue #707).
-
-Verifies that the linearized HJB operator (Jacobian) transpose matches
-the independently-constructed FP divergence_upwind operator. This is the
-core mathematical claim of the true adjoint approach:
+The transpose of HJB-FDM's linearised operator is FP-FDM's divergence_upwind advection operator, which is built
+independently of it (Issue #707):
 
     A_FP_advection = (A_HJB_Jacobian)^T
 
@@ -118,14 +115,8 @@ class TestBuildLinearizedOperator1D:
 
 
 @pytest.mark.unit
-class TestJacobianTransposeEqualsAdvection:
-    """Core verification: A_Jac^T should match the velocity-based advection matrix
-    for quadratic Hamiltonians H = (c/2)|p|^2.
-
-    For LQ problems, dH/dp = c*p, and the Jacobian approach reduces to
-    v = c*p with upwind stencil coefficients. This should match
-    build_advection_matrix() which computes v = -coupling * grad(U).
-    """
+class TestLinearizedOperatorEntries:
+    """The entries and the row sums of `build_linearized_operator` for H = |p|^2 / 2, where dH/dp = p."""
 
     def test_jacobian_coefficients_match_analytical_dh_dp(self):
         """Verify that A_Jac encodes dH/dp correctly by checking against analytical values.
@@ -166,35 +157,6 @@ class TestJacobianTransposeEqualsAdvection:
                 atol=1e-10,
                 err_msg=f"Lower at i={i}: expected -dH_dp/dx={expected_lower}",
             )
-
-    def test_jacobian_and_advection_use_different_upwind(self):
-        """Verify that A_Jac and A_adv have different sparsity patterns.
-
-        For v = -coupling*grad(U), HJB upwinds on sign(grad) while FP upwinds
-        on sign(v) = sign(-grad). They wind in opposite directions.
-        """
-        Nx = 21
-        problem = _create_lq_problem_1d(Nx=Nx)
-        from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-
-        solver = HJBFDMSolver(problem)
-
-        x = np.linspace(0, 1, Nx)
-        U = -0.5 * (x - 0.5) ** 2  # grad > 0 for x < 0.5, grad < 0 for x > 0.5
-        M = np.ones(Nx) / Nx
-
-        A_jac = solver.build_linearized_operator(U, M, time=0.0)
-        A_adv = solver.build_advection_matrix(U, time=0.0)
-
-        # At interior points where grad != 0, they should differ in structure
-        # because they upwind in opposite directions
-        jac_dense = A_jac.toarray()
-        adv_dense = A_adv.toarray()
-
-        # Check a point with positive gradient (e.g., index 3)
-        # A_jac should use backward stencil (lower diagonal), A_adv should use forward (upper)
-        assert jac_dense[3, 2] != 0.0, "A_jac should have lower entry (backward stencil)"
-        assert adv_dense[3, 4] != 0.0, "A_adv should have upper entry (forward stencil)"
 
     def test_transpose_column_sum_property(self):
         """A_Jac^T should have zero column sums (mass conservation) for interior nodes."""
@@ -244,31 +206,3 @@ class TestRequiresHamiltonianClass:
 
         with pytest.raises(ValueError, match="Hamiltonian class"):
             solver.build_linearized_operator(U, M)
-
-
-if __name__ == "__main__":
-    """Quick smoke test."""
-    print("Testing True Adjoint Mode (Issue #707)...")
-
-    problem = _create_lq_problem_1d(Nx=31)
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-
-    solver = HJBFDMSolver(problem)
-
-    x = np.linspace(0, 1, 31)
-    U = -0.5 * (x - 0.5) ** 2
-    M = np.ones(31) / 31
-
-    A_jac = solver.build_linearized_operator(U, M, time=0.0)
-    A_adv = solver.build_advection_matrix(U, time=0.0)
-
-    print(f"A_jac shape: {A_jac.shape}, nnz: {A_jac.nnz}")
-    print(f"A_adv shape: {A_adv.shape}, nnz: {A_adv.nnz}")
-
-    diff = np.abs(A_jac.toarray()[1:-1, 1:-1] - A_adv.toarray()[1:-1, 1:-1]).max()
-    print(f"Max interior difference (LQ): {diff:.2e}")
-
-    row_sums = np.array(A_jac.sum(axis=1)).ravel()
-    print(f"Max interior row sum: {np.abs(row_sums[2:-2]).max():.2e}")
-
-    print("Smoke test passed.")

@@ -65,20 +65,6 @@ def test_a_measure_field_reads_x_as_a_tuple_from_a_query_of_points():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("callable_", "expected"),
-    [
-        (lambda t, x, p, m, theta: (t, theta), (0.5, 0.9)),  # the new order, by name
-        (lambda x, p, m, theta: theta, 0.9),  # no time, by name: the form every caller used
-    ],
-)
-def test_a_conditional_hamiltonian_may_leave_out_time(callable_, expected):
-    from mfgarchon.types.callable_protocols import CONDITIONAL_HAMILTONIAN_SLOTS
-
-    bound = bind_user_callable(callable_, CONDITIONAL_HAMILTONIAN_SLOTS, role="conditional_hamiltonian")
-    assert bound(t=0.5, x=(0.1,), p=0.2, m=0.3, theta=0.9) == expected
-
-
 # ---------------------------------------------------------------------------
 # Part 3b: the network callables (node for x, its adjacency beside it; ruling 2026-09-25)
 # ---------------------------------------------------------------------------

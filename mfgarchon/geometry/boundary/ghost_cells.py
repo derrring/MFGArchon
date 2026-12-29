@@ -469,7 +469,6 @@ __all__ = [
     "ghost_cell_dirichlet",
     "ghost_cell_neumann",
     "ghost_cell_robin",
-    # High-order ghost cell extrapolation (4th/5th order for WENO)
     # Physics-aware ghost cell (for advection-diffusion/FP)
     "ghost_cell_fp_no_flux",
     "normal_frame_coefficients",

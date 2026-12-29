@@ -3,7 +3,7 @@
 
 Previously the scalar/array branches of `_diffusion_coefficient` (FP) and the HJB D
 computation returned the input directly as D, skipping the conversion that the `None`
-branch, `solve_fp_step_adjoint_mode`, and every other solver (FDM, particle, GFDM) apply
+branch and every other solver (FDM, particle, GFDM) apply
 -- so a passed volatility was used with the wrong (squared-too-large) diffusion.
 """
 

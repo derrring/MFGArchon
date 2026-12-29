@@ -369,7 +369,6 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         type_mapping = {
             "HJBFDMSolver": "fdm",
             "HJBSemiLagrangianSolver": "semi_lagrangian",
-            "HJBWENOSolver": "semi_lagrangian",
             "HJBGFDMSolver": "gfdm",
             "HJBNetworkSolver": "network_solver",
             "HJBDGMSolver": "dgm",

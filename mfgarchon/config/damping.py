@@ -133,7 +133,7 @@ class DampingPolicy:
 
     @classmethod
     def constant(cls, theta: float = 0.5, theta_M: float | None = None) -> DampingPolicy:
-        """``theta`` on U, and ``theta_M`` (``theta`` when None) on M, every sweep. At 0.5 it is the default of the block,
+        """``theta`` on U, and ``theta_M`` (``theta`` when None) on M, every sweep. At 0.5 it is the default of the
         graph, regime-switching and multi-population iterators, and of Newton's warm-up."""
         return cls(U=FieldDamping(theta=theta), M=FieldDamping(theta=theta if theta_M is None else theta_M))
 

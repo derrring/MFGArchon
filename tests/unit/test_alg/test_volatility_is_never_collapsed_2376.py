@@ -69,13 +69,11 @@ CALLABLE = {"volatility": lambda t, x, m: 0.05}
 
 
 @pytest.mark.parametrize("volatility", [FIELD, CALLABLE], ids=["field", "callable"])
-def test_scalar_only_hjb_solvers_refuse_by_name(volatility):
-    """WENO and SL each read one constant volatility; a field or callable is refused, naming the solver."""
-    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver, HJBWENOSolver
+def test_the_scalar_only_hjb_solver_refuses_by_name(volatility):
+    """SL reads one constant volatility; a field or callable is refused, naming the solver."""
+    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
 
     problem = _problem(**volatility)
-    with pytest.raises(NotImplementedError, match="HJBWENOSolver uses one scalar volatility"):
-        HJBWENOSolver(problem)
     with pytest.raises(NotImplementedError, match="HJBSemiLagrangianSolver reads one constant volatility"):
         HJBSemiLagrangianSolver(problem)
 
@@ -87,18 +85,6 @@ def test_the_hjb_residual_refuses_a_callable_it_cannot_evaluate():
     with pytest.raises(NotImplementedError, match="evaluated at t_n"):
         _volatility_at_n(_problem(**CALLABLE), None)
     np.testing.assert_array_equal(_volatility_at_n(_problem(**FIELD), None), RAMP)
-
-
-def test_the_strict_adjoint_fp_step_refuses_a_callable():
-    """Before #2376 the step took problem.sigma, the literal 1.0 for any callable."""
-    from scipy import sparse
-
-    from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-
-    problem = _problem(**CALLABLE)
-    solver = FPFDMSolver(problem)
-    with pytest.raises(NotImplementedError, match="adjoint_mode='off'"):
-        solver.solve_fp_step_adjoint_mode(np.ones(N) / N, sparse.csr_matrix((N, N)))
 
 
 def test_gfdm_falls_back_to_the_field_not_to_one():
@@ -153,7 +139,7 @@ def test_the_pairing_guard_compares_arrays_by_content():
 
 
 def _hjb_fdm_2d(problem, **override):
-    """A standalone nD HJB-FDM solve, the route FixedPointIterator and BlockIterator take with None.
+    """A standalone nD HJB-FDM solve, the route FixedPointIterator takes with None.
 
     The terminal cost is asymmetric in the two axes, so a transposed or swapped diffusion shows.
     """
@@ -188,8 +174,8 @@ def _hjb_fdm_reads_the_diagonal_tensor(route):
     """The problem's own volatility is dispatched by its declared kind, on either route.
 
     Before, the (d, d) tensor dispatch looked only at an explicit override: with None the problem's
-    tensor went to the field reader and raised a grid-shape error, so FixedPointIterator,
-    BlockIterator and a standalone solve failed where MFGProblem.solve, which forwarded the object,
+    tensor went to the field reader and raised a grid-shape error, so FixedPointIterator
+    and a standalone solve failed where MFGProblem.solve, which forwarded the object,
     ran. The reference is a fresh tensor override: not the problem's object, so on the same-object
     route this pins that identity with problem.volatility plays no part in the dispatch (#2378).
     """
@@ -419,17 +405,6 @@ def test_the_particle_callable_drift_path_reads_a_declared_field_on_a_d_by_d_gri
 
     assert abs(np.corrcoef(step[:, 0], step[:, 1])[0, 1]) < 0.2
     np.testing.assert_allclose(step.std(axis=0), 0.3 * np.sqrt(problem.dt), rtol=0.1)
-
-
-def test_the_strict_adjoint_fp_step_refuses_the_problems_tensor():
-    """The step assembles sigma^2/2 per point; a (d, d) tensor would be read as a 2 x 2 field."""
-    from scipy import sparse
-
-    from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-
-    problem = _problem_2d(volatility=np.diag([0.3, 0.2]), volatility_kind="tensor")
-    with pytest.raises(NotImplementedError, match=r"assembles an isotropic diffusion.*volatility_kind='tensor'"):
-        FPFDMSolver(problem).solve_fp_step_adjoint_mode(np.ones((6, 5)), sparse.csr_matrix((30, 30)))
 
 
 def test_the_particle_grid_drift_path_refuses_the_problems_field():

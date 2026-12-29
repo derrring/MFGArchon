@@ -307,38 +307,6 @@ def test_the_build_refuses_to_hold_what_cannot_refuse_writes(what):
         _built_on(grid)
 
 
-def test_a_held_cox_ingersoll_ross_process_refuses_a_write_to_its_volatility():
-    """A write to the volatility of a Cox-Ingersoll-Ross process a built problem holds is refused, naming the class and
-    the attribute, and the noise path the problem samples at seed 3 is unchanged. Without the refusal the write is
-    accepted and moves that path, by 0.7009 at ``b5538810c`` (#3109 review 2, B-1)."""
-    from mfgarchon.core.stochastic import CoxIngersollRossProcess
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    components = MFGComponents(
-        hamiltonian=hm.SeparableHamiltonian(_quadratic()),
-        m_initial=lambda x: np.exp(-((x[0] - 0.5) ** 2) / 0.02),
-        u_terminal=lambda x: 0.0 * x[0],
-    )
-    process = CoxIngersollRossProcess(kappa=1.5, mu=0.05, sigma=0.1)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        problem = StochasticMFGProblem(
-            xmin=0.0,
-            xmax=1.0,
-            Nx=20,
-            T=0.2,
-            Nt=5,
-            volatility=0.3,
-            noise_process=process,
-            conditional_hamiltonian=lambda x, p, m, theta: 0.5 * p**2,
-            components=components,
-        )
-    before = problem.sample_noise_path(seed=3)
-    with pytest.raises(TypeError, match=r"CoxIngersollRossProcess\b.*\bsigma\b"):
-        process.sigma = 5.0
-    np.testing.assert_array_equal(problem.sample_noise_path(seed=3), before)
-
-
 def test_a_point_cloud_a_built_problem_holds_refuses_a_write():
     """An assignment to a held point cloud's positions is refused, and the problem's grid stays as built. Without the
     refusal it is accepted, and the problem's spatial grid moves with it, by 2.0 here (#3109 plan v5)."""

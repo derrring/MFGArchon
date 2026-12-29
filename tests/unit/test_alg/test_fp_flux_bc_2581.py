@@ -705,14 +705,6 @@ def test_fp_fdm_refuses_a_flux_off_its_implicit_step():
     solver = FPFDMSolver(_problem(grid), boundary_conditions=_segments(1, {"x_max": Q}))
     with pytest.raises(NotImplementedError, match=r"explicit step for a callable drift"):
         solver.solve_fp_system(np.ones(11), drift_field=lambda t, x, m: np.zeros_like(x[0]), show_progress=False)
-    with pytest.raises(NotImplementedError, match=r"solve_fp_step_adjoint_mode"):
-        solver.solve_fp_step_adjoint_mode(np.ones(11), np.zeros((11, 11)))
-
-
-def test_fp_fem_refuses_a_flux_on_its_adjoint_step():
-    solver = FPFEMSolver(_problem(_mesh(1, 8)), boundary_conditions=_segments(1, {"x_max": Q}))
-    with pytest.raises(NotImplementedError, match=r"builds no prescribed-flux load"):
-        solver.solve_fp_step_adjoint_mode(np.ones(solver.n_dof), np.zeros((solver.n_dof, solver.n_dof)))
 
 
 def test_the_fdm_readers_that_cannot_impose_a_flux_refuse_it():

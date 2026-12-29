@@ -122,10 +122,6 @@ class WeakFormFPSolver(BaseFPSolver):
     def _is_pure_neumann(self) -> bool:
         raise NotImplementedError
 
-    def _imposes_dirichlet(self) -> bool:
-        """Does the BC impose a Dirichlet wall anywhere (by condensation, or by Nitsche terms)?"""
-        raise NotImplementedError
-
     def _dirichlet_dofs_and_values(self, t: float | None = None) -> tuple[NDArray, NDArray]:
         """The Dirichlet dofs and their values, read at ``t``, the time of the level solved for."""
         raise NotImplementedError
@@ -487,55 +483,3 @@ class WeakFormFPSolver(BaseFPSolver):
         self.last_negative_density = self.negative_density_of(M)
         if self.on_negative_density == "warn":
             self.warn_negative_density(self.last_negative_density)
-
-    def solve_fp_step_adjoint_mode(
-        self,
-        M_current: NDArray,
-        A_advection_T: sparse.csr_matrix,
-        volatility: float | NDArray | None = None,
-        time: float = 0.0,
-        volatility_kind: str | None = None,
-    ) -> NDArray:
-        """Single FP timestep with an externally provided (transposed) advection matrix.
-
-        Used by BlockIterator's adjoint_mode="jacobian_transpose": the FP operator is supplied directly, as the
-        transpose of the HJB's linearised operator. ``volatility`` is read by its declared ``volatility_kind``; this
-        solver assembles one scalar D, so an array is refused.
-        """
-        volatility, _ = resolve_volatility_override(
-            volatility,
-            volatility_kind,
-            problem=self.problem,
-            consumer=f"{type(self).__name__}.solve_fp_step_adjoint_mode",
-        )
-        dt = self.problem.dt
-        D = self._diffusion_coefficient(volatility)
-        # The forward step imposes a Dirichlet wall by Nitsche terms (meshless Galerkin) or by condensing the DOFs the
-        # owner gives a DIRICHLET segment (FEM, `bc_adapter.has_dirichlet_dofs`). This step does neither, so it refuses
-        # the wall, as FP-FDM's does. The test reads no boundary value; `time` is passed to nothing.
-        if self._declares_flux():
-            raise NotImplementedError(
-                f"{type(self).__name__}.solve_fp_step_adjoint_mode builds no prescribed-flux load, so a FLUX facet would "
-                "be solved as a no-flux wall (#2581). With BlockIterator, adjoint_mode='off' solves the FP side through "
-                "solve_fp_system, which does."
-            )
-        if self._imposes_dirichlet():
-            raise NotImplementedError(
-                f"{type(self).__name__}.solve_fp_step_adjoint_mode imposes no Dirichlet wall, so an absorbing exit "
-                "or a prescribed density would not hold its value (#2608, as #2531 for FP-FDM). With BlockIterator, "
-                "adjoint_mode='off' solves the FP side through solve_fp_system, which does."
-            )
-
-        A_system = self._M_time / dt + A_advection_T + D * self._K
-        rhs = (self._M_time / dt) @ M_current.ravel()
-        # Robin operator augmentation: the same symmetric boundary mass + load as the forward FP path, so the adjoint
-        # timestep carries the Robin BC consistently. No-op otherwise.
-        A_robin, rhs_robin = self._robin_operator_terms(D)
-        if A_robin is not None:
-            A_system = A_system + A_robin
-        if rhs_robin is not None:
-            rhs = rhs + rhs_robin
-        M_next = spsolve(A_system, rhs)
-        self._entered = np.zeros(1)
-        self._report_negative_density(M_next)
-        return M_next.reshape(M_current.shape)

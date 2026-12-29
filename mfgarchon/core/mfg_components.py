@@ -116,7 +116,7 @@ class MFGComponents(_RefusesWritesOnceBuilt):
     def __setattr__(self, name: str, value: Any) -> None:
         """Assign ``name``, refused once a built problem holds these components, private names included: the build
         marks what the problem holds. The boundary conditions are not judged here: the routes that do not read them
-        refuse them (`MFGProblem._inputs_read_by_one_route`)."""
+        refuse them (`MFGProblem._inputs_some_route_refuses`)."""
         if name != "boundary_conditions" and writes_refused(self):
             advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
             raise NotImplementedError(

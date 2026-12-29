@@ -55,7 +55,7 @@ class SchemeFamily(Enum):
     **FDM** (Finite Difference Methods):
         - Structured grid discretization
         - Discrete adjoint: div and grad are matrix transposes
-        - Examples: Upwind, centered differences, WENO
+        - Examples: Upwind, centered differences
         - Duality: Type A (exact discrete transpose)
 
     **SL** (Semi-Lagrangian):
@@ -107,7 +107,6 @@ class SchemeFamily(Enum):
     GFDM = "gfdm"  # Meshfree GFDM (strong-form, Type B)
     # Meshfree Galerkin / MLS (weak-form). Experimental (#3057).
     MESHLESS_GALERKIN = "meshless_galerkin"
-    FEEC = "feec"  # Finite Element Exterior Calculus (mixed H(div)/L2, structure-preserving; scaffold)
     PINN = "pinn"  # Physics-Informed Neural Network; no solver of the library has it
     GENERIC = "generic"  # Unknown/custom solvers
 

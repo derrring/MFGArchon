@@ -8,8 +8,7 @@ comment 6073690080).
 
 **Population.** Every module under `mfgarchon/alg/` that defines a class deriving, transitively, from
 `BaseFPSolver`; and every module under `mfgarchon/alg/numerical/coupling/`, whose iterators read BCs on an FP
-solver's behalf (`BlockIterator`'s removed "auto" adjoint mode and `RegimeSwitchingIterator`'s FP-data guard
-did, #2529).
+solver's behalf (`RegimeSwitchingIterator`'s FP-data guard did, #2529).
 
 **A shared read** is `<x>.boundary_conditions` loaded from anything but `self`, `getattr(<x>,
 "boundary_conditions", ...)` on anything but `self`, `<x>.get_boundary_conditions()` called on anything but
@@ -212,8 +211,9 @@ def test_every_fp_solver_reads_the_shared_bc_through_its_owner():
         "fp_network.py",
     }
     assert solvers <= {Path(p).name for p in population}, "the population no longer reaches the FP solvers"
-    readers = {"block_iterators.py", "regime_switching_iterator.py"}
-    assert readers <= {Path(p).name for p in population}, "the population no longer reaches the coupling readers"
+    assert "regime_switching_iterator.py" in {Path(p).name for p in population}, (
+        "the population no longer reaches the coupling reader"
+    )
     assert sites == [], (
         "each site reads the shared BC and uses it raw. Pass it to self._fp_view_of_shared, or to "
         "bc_utils.fp_view_of_shared_bc where no solver is held, or read it through self.get_boundary_conditions() "

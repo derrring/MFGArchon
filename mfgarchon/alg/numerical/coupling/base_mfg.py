@@ -281,8 +281,7 @@ def resolve_volatility_kwarg(
     """The ``volatility`` and ``volatility_kind`` keywords for ``method``, or ``{}`` when there is nothing to hand
     over.
 
-    The coupled routes that take an override ask here, except for `BlockIterator`'s strict-adjoint FP step, which
-    assembles its own operator:
+    The coupled routes that take an override ask here:
 
     - **The solver names the parameter:** hand it over with its kind, also when it equals the problem's own. A
       solver that names ``volatility`` and not ``volatility_kind`` is refused an override with a kind, rather than
@@ -653,5 +652,5 @@ class BaseCouplingIterator(ABC):
 
     @property
     def is_solved(self) -> bool:
-        """Whether a solve has ended, on `BlockIterator` and `NewtonMFGSolver`; the other iterators do not record it."""
+        """Whether a solve has ended, on `NewtonMFGSolver`; the other iterators do not record it."""
         return self._solution_computed

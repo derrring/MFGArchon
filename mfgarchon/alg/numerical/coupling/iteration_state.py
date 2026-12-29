@@ -92,8 +92,8 @@ class IterationState:
     The state reads the problem's boundary conditions from their one owner, ``problem.get_boundary_conditions()``,
     whatever boundary conditions the pair carries, so the owner's refusals answer on every coupled route: two
     declarations that differ, and a FLUX on the shared BC. It reads them when it is built and at each `start`.
-    `MFGResidual` builds its state when it is built, and Newton when it builds its residual; FixedPoint,
-    FictitiousPlay and the Block iterators build theirs at the first solve or the first warm-start accessor called,
+    `MFGResidual` builds its state when it is built, and Newton when it builds its residual; FixedPoint and
+    FictitiousPlay build theirs at the first solve or the first warm-start accessor called,
     and Graph, RegimeSwitching and MultiPopulation at each solve. Every coupled route calls `start` at each solve, so
     a BC changed between two solves of one iterator is read too, and `read_owner` before every step of every phase,
     so a BC changed during one solve is read at the next step.

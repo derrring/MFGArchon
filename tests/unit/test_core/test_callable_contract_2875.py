@@ -18,7 +18,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.numerical.pde_solvers.implicit_heat import ImplicitHeatSolver
 from mfgarchon.core.coupling_costs import CombinedCost, PotentialCost
@@ -1340,28 +1340,6 @@ def test_pure_diffusion_of_particles_reads_a_constant_callable_volatility_as_the
     np.testing.assert_allclose(solve(lambda t, x, m: 0.1), solve(np.full(shape, 0.1)), rtol=0, atol=1e-12)
 
 
-def test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names():
-    """A subclass's ``terminal_cost`` was read before the components' ``u_terminal``, by the names it declares past
-    ``self`` (review 1). #3018 retired it (the user's ruling of 2026-11-30): every route refuses it by name, advising the
-    components' ``u_terminal``, which ``g_conditional`` reads by the names it declares, on a batch of points."""
-    from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    class Quadratic(StochasticMFGProblem):
-        def terminal_cost(self, x):
-            return 0.5 * x[0] ** 2
-
-    components = MFGComponents(hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0)
-    problem = Quadratic(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
-    with pytest.raises(NotImplementedError, match=re.escape("terminal_cost")):
-        problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
-    components = MFGComponents(
-        hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.5 * x[0] ** 2, m_initial=lambda x: 1.0
-    )
-    problem = StochasticMFGProblem(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
-    np.testing.assert_allclose(problem.g_conditional(np.array([[0.2], [0.6]]), 0.0), [0.02, 0.18], rtol=0, atol=1e-15)
-
-
 # --------------------------------------------------------------------- one point, handed as a tuple of scalars at d = 1
 
 
@@ -1401,13 +1379,8 @@ class _RawH(HamiltonianBase):
         return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + 0.3 * np.asarray(m) + 0.5 * np.asarray(x[0])
 
 
-@pytest.mark.parametrize(
-    "solver",
-    [HJBSemiLagrangianSolver, HJBWENOSolver],
-    ids=["semi-Lagrangian", "WENO"],
-)
-def test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin(solver):
-    """The per-point paths hand H one point; at d = 1 they handed x an array of one, and each raised (review 1)."""
+def test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin():
+    """HJB-SL's per-point path hands H one point, whose x at d = 1 is a tuple of one scalar."""
     twin = SeparableHamiltonian(
         QuadraticControlCost(control_cost=1.0),
         potential=lambda t, x: -0.5 * x[0],
@@ -1425,7 +1398,8 @@ def test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin(solver):
             conditions=Conditions(u_terminal=lambda x: np.cos(np.pi * x[0]), m_initial=lambda x: 1.0, T=0.5),
             Nt=5,
         )
-        return np.asarray(solver(problem).solve_hjb_system(density, u_terminal, np.tile(u_terminal, (6, 1))))
+        solver = HJBSemiLagrangianSolver(problem)
+        return np.asarray(solver.solve_hjb_system(density, u_terminal, np.tile(u_terminal, (6, 1))))
 
     np.testing.assert_allclose(solve(_RawH()), solve(twin), rtol=0, atol=1e-10)
 
@@ -1529,7 +1503,7 @@ def test_a_solvers_coordinates_on_a_square_grid_are_its_axes_in_order():
 @pytest.mark.parametrize("dimension", [1, 2])
 def test_the_check_reads_a_hamiltonian_at_a_node_alone_as_the_per_point_paths_do(dimension):
     """The per-point solve paths hand H one point: ``x`` a tuple of scalars, ``p`` of shape ``(d,)``, ``m`` a scalar,
-    measured on FDM per point, semi-Lagrangian and WENO at d = 1 and 2. The check read a node alone as a batch of one
+    measured on FDM per point and semi-Lagrangian at d = 1 and 2. The check read a node alone as a batch of one
     instead, a form no solve uses."""
     seen = []
 

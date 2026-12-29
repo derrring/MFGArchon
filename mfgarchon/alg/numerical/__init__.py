@@ -31,7 +31,6 @@ from .hjb_solvers import (
     HJBFDMSolver,
     HJBGFDMSolver,
     HJBSemiLagrangianSolver,
-    HJBWENOSolver,
 )
 
 # Import Network solvers (graph-based MFG problems)
@@ -54,7 +53,6 @@ __all__ = [
     "HJBFDMSolver",
     "HJBGFDMSolver",
     "HJBSemiLagrangianSolver",
-    "HJBWENOSolver",
     # Network Solvers (graph-based)
     "FPNetworkSolver",  # also in fp_solvers
     "HJBNetworkSolver",  # Alias for NetworkHJBSolver

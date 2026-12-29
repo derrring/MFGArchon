@@ -755,7 +755,7 @@ class TestGhostBuffer:
 
 
 class TestLinearReflectionNeumannFlux:
-    """Nonzero Neumann flux in the order<=2 linear-reflection ghost path (Issue #1186 sibling).
+    """Nonzero Neumann flux in the linear-reflection ghost path (Issue #1186 sibling).
 
     The FDM/SL ghost path (``_apply_linear_reflection``) used a pure mirror for
     Neumann/no-flux, silently dropping a nonzero ``neumann_bc(value=g)`` (it always encoded
@@ -771,7 +771,6 @@ class TestLinearReflectionNeumannFlux:
             interior_shape=(len(u),),
             boundary_conditions=bc,
             domain_bounds=np.array([[0.0, (len(u) - 1) * dx]]),
-            order=2,  # order<=2 -> linear reflection path
             ghost_depth=g,
         )
         buf.interior[:] = u

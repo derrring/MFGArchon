@@ -56,8 +56,8 @@ class FPFEMSolver(WeakFormFPSolver):
     _negative_density_note = (
         "A negative source, load, boundary value or initial density can do it on any element, and so can a Robin wall with "
         "alpha/beta < 0 at a large time step. Without them, solve_fp_system on a P1 simplex mesh keeps the density at or "
-        "above 0. A step on P2 or Q1, or of adjoint_mode='jacobian_transpose', can go negative at a high cell Peclet "
-        "number |v|h/(2D), and on rough data or a coarse mesh at a lower one."
+        "above 0. A step on P2 or Q1 can go negative at a high cell Peclet number |v|h/(2D), and on rough data or a "
+        "coarse mesh at a lower one."
     )
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,
@@ -108,11 +108,6 @@ class FPFEMSolver(WeakFormFPSolver):
         from .bc_adapter import is_pure_neumann
 
         return is_pure_neumann(self._skfem_mesh, self._bc)
-
-    def _imposes_dirichlet(self) -> bool:
-        from .bc_adapter import has_dirichlet_dofs
-
-        return has_dirichlet_dofs(self._basis, self._bc)
 
     def _dirichlet_dofs_and_values(self, t: float | None = None) -> tuple[NDArray, NDArray]:
         from .bc_adapter import get_dirichlet_dofs_and_values

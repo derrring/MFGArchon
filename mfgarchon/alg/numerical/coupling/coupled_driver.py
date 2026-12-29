@@ -1,6 +1,6 @@
 """One driver loop for the coupled routes.
 
-FixedPointIterator, FictitiousPlayIterator, the Block iterators and NewtonMFGSolver each run their solve here. A
+FixedPointIterator, FictitiousPlayIterator and NewtonMFGSolver each run their solve here. A
 route is a configuration of the driver: its phases, the map each phase evaluates, its share of the budget, and a
 damping policy.
 
@@ -20,7 +20,7 @@ owner is read before each Newton step, so its probes and trials are evaluated un
 of an exhausted budget.
 
 - **The fixed-point step** (`FixedPointStep`): T through the iterator's hand-off (`hjb_solve_kwargs`,
-  `fp_solve_kwargs`, `resolve_fp_drift_kwargs`), Gauss-Seidel or Jacobi between the fields, then
+  `fp_solve_kwargs`, `resolve_fp_drift_kwargs`), Gauss-Seidel between the fields, then
   `DampingRun.update`.
 - **Newton's residual map** (`ResidualMap`): `MFGResidual.compute_hjb_output` then `compute_fp_output`, Jacobi, as
   `MFGResidual.compute_residual` runs them; the Newton step is `NewtonRun.step`, the step `NewtonSolver.solve` is
@@ -90,11 +90,10 @@ class FixedPointStep:
 
     ``iterator`` is the route: a `BaseCouplingIterator` that holds its pair (``hjb_solver``, ``fp_solver``), its
     overrides (``volatility``, ``volatility_kind``, ``drift_field``) and its solvers' signatures
-    (``_init_solver_signatures``). ``order`` is ``"gauss_seidel"`` or ``"jacobi"``. ``site`` names the route in the
-    guards' warnings. ``fp_solve``, when given, replaces the FP half's hand-off: Block's ``adjoint_mode`` solves the
-    FP with the transposed HJB operator. It is handed m(0), the U the FP half reads, and the density this
-    evaluation's HJB half was handed.
+    (``_init_solver_signatures``). ``site`` names the route in the guards' warnings.
     """
+
+    order = "gauss_seidel"
 
     def __init__(
         self,
@@ -102,18 +101,12 @@ class FixedPointStep:
         state: IterationState,
         run: DampingRun,
         *,
-        order: str,
         site: str,
-        fp_solve: Callable[[NDArray, NDArray, NDArray], NDArray] | None = None,
     ) -> None:
-        if order not in ("gauss_seidel", "jacobi"):
-            raise ValueError(f"FixedPointStep: order is 'gauss_seidel' or 'jacobi', not {order!r}")
         self.iterator = iterator
         self.state = state
         self.run = run
-        self.order = order
         self.site = site
-        self.fp_solve = fp_solve
         self.measure = iterator.problem.spatial_measure()
         self.time_step = iterator.problem.dt
 
@@ -133,8 +126,6 @@ class FixedPointStep:
         solver's signature was read when the route was built, which refuses one it cannot read or that names neither
         ``potential_field`` nor ``drift_field`` (`solver_signature`)."""
         M_initial = self.state.m0
-        if self.fp_solve is not None:
-            return call_handed(self.fp_solve, M_initial, U_for_fp, M_in)
         it = self.iterator
         kwargs = it._build_fp_kwargs(M=M_in, U=U_for_fp, volatility=it.volatility, volatility_kind=it.volatility_kind)
         drift_kwargs = resolve_fp_drift_kwargs(

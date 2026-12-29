@@ -4,8 +4,8 @@
 `return_tuple` stood, is refused. Neither takes `**kwargs` since #2997, so a deleted keyword is Python's own
 `TypeError` as well; that is not pinned here.
 
-The two methods whose `coupling_coefficient` parameter #2977 deleted take every later parameter by keyword, so a
-positional value meant for it is Python's own `TypeError` rather than the next parameter's value.
+`compute_boundary_flux`, whose `coupling_coefficient` parameter #2977 deleted, takes every later parameter by keyword, so
+a positional value meant for it is Python's own `TypeError` rather than the next parameter's value.
 """
 
 from __future__ import annotations
@@ -44,11 +44,7 @@ def test_a_fourth_positional_argument_is_refused(cls):
 
 
 def test_a_positional_value_cannot_slide_past_a_deleted_coupling_coefficient():
-    """#2977: `build_advection_matrix(U, 2.0)` bound 2.0 to the deleted coefficient, and `compute_boundary_flux(m,
-    None, u)` read u as the deleted field's; neither may now land in `time` or `diffusion`."""
-    problem = _iterator(FixedPointIterator).problem
+    """#2977: `compute_boundary_flux(m, None, u)` read u as the deleted field's; it may not land in `diffusion`."""
     grid = np.linspace(0.0, 1.0, 11)
-    with pytest.raises(TypeError, match=r"takes 2 positional arguments but 3 were given"):
-        HJBFDMSolver(problem).build_advection_matrix(grid**2, 2.0)
     with pytest.raises(TypeError, match=r"takes from 2 to 3 positional arguments but 4 were given"):
         FluxDiagnostics(dimension=1, spacing=(0.1,)).compute_boundary_flux(1.0 + grid, None, grid)

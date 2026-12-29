@@ -22,10 +22,8 @@ from __future__ import annotations
 import pytest
 
 import numpy as np
-from scipy import sparse
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockGaussSeidelIterator, BlockJacobiIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -349,11 +347,6 @@ def _coupled_set_after() -> None:
     iterator.solve(**ONE_ITERATION)
 
 
-def _adjoint_step(bc: BoundaryConditions) -> None:
-    problem, _ = _problem(1, 11, 4, 0.1)
-    FPFDMSolver(problem, boundary_conditions=bc).solve_fp_step_adjoint_mode(np.ones(11), sparse.csr_matrix((11, 11)))
-
-
 REFUSALS = {
     "centered": (
         lambda: _solve(_bc(1, CAP), scheme="divergence_centered"),
@@ -417,11 +410,6 @@ REFUSALS = {
         NotImplementedError,
         r"runs no capped-exit switch",
     ),
-    "the adjoint step": (
-        lambda: _adjoint_step(_bc(1, CAP)),
-        NotImplementedError,
-        r"solve_fp_step_adjoint_mode runs no capped-exit switch",
-    ),
 }
 
 
@@ -459,10 +447,6 @@ COUPLED = {
     "fixed point": lambda: _single(
         lambda p, h, f: FixedPointIterator(p, hjb_solver=h, fp_solver=f).solve(**ONE_ITERATION)
     ),
-    "block gauss-seidel": lambda: _single(
-        lambda p, h, f: BlockGaussSeidelIterator(p, hjb_solver=h, fp_solver=f).solve(**ONE_ITERATION)
-    ),
-    "block jacobi": lambda: _single(lambda p, h, f: BlockJacobiIterator(p, h, f).solve(**ONE_ITERATION)),
     "fictitious play": lambda: _single(
         lambda p, h, f: FictitiousPlayIterator(p, hjb_solver=h, fp_solver=f).solve(**ONE_ITERATION)
     ),

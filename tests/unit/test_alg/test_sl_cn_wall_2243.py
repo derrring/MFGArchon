@@ -23,13 +23,12 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.adjoint.operators import build_diffusion_matrix, build_diffusion_matrix_2d
 from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import adi_diffusion_step, solve_implicit_diffusion_1d
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d, quadrature_weights_nd
+from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 SIGMA = 0.4
 T_END = 0.05
@@ -157,45 +156,6 @@ def test_the_fp_solver_conserves_the_grid_measure_and_not_the_rectangle_rule():
     )
 
 
-def test_build_diffusion_matrix_answers_the_same_at_one_and_two_dimensions():
-    """The seventh site. `build_diffusion_matrix` routes 1-D to `build_diffusion_matrix_1d` and
-    nD to a Kronecker path over `_build_1d_laplacian`, which held its own copy of the wall -- and
-    #2237's census could not see it, because it looks for `dt/dx^2` beside a tridiagonal assembly
-    and this one applies `alpha` at the caller.
-
-    Comparing the two nD assemblies is what caught it: they agreed to 0.000e+00 while both were on
-    the half wall, and switching only the named call sites made them disagree by 6.4e-03 -- a 2-D
-    wall row with a doubled diagonal against a single-weight neighbour, which is no stencil at all.
-    """
-    args = ((5, 5), 0.25, 0.4, 0.01, 0.5, "neumann")
-    kron = build_diffusion_matrix(*args).toarray()
-    direct = build_diffusion_matrix_2d(*args).toarray()
-    assert np.abs(kron - direct).max() == 0.0, (
-        f"the two nD diffusion assemblies disagree by {np.abs(kron - direct).max():.3e}; one of "
-        f"them is on a different wall, and `build_diffusion_matrix` then answers by dimension"
-    )
-
-
-def test_the_diffusion_matrix_is_self_adjoint_in_the_grid_measure():
-    """Self-adjointness MOVED inner product with the wall; it was not lost.
-
-    `div(D grad .)` under no-flux is self-adjoint in the continuum, and the discrete statement has
-    to be taken in the measure the grid carries. Bare symmetry is that statement under UNIFORM
-    weights, which this grid does not have -- the same substitution #2145 found behind `1^T L = 0`.
-    """
-    n = 7
-    a = build_diffusion_matrix(n, 1.0 / (n - 1), SIGMA, 0.01, 0.5, "neumann").toarray()
-    weighted = np.diag(quadrature_weights_1d(np.linspace(0.0, 1.0, n))) @ a
-    assert np.abs(weighted - weighted.T).max() < 1e-14, (
-        f"not self-adjoint in the grid measure: {np.abs(weighted - weighted.T).max():.3e}"
-    )
-    # The other half: bare symmetry must now FAIL, or the wall did not move. `half_wall` has these
-    # two the other way round -- exactly symmetric, and 7.2e-03 asymmetric in the grid measure.
-    assert np.abs(a - a.T).max() > 1e-6, (
-        "the matrix is symmetric in the UNIFORM inner product, which is the half wall's signature"
-    )
-
-
 @pytest.mark.parametrize("dims", [1, 2])
 def test_the_transport_and_diffusion_half_steps_conserve_the_same_measure(dims):
     """The pairing, which is the half of #2243 that a zero-drift fixture cannot see.
@@ -256,33 +216,3 @@ def test_the_transport_and_diffusion_half_steps_conserve_the_same_measure(dims):
         f"and that the diffusion wall is still `mirror`. Fixing only one of the two is worse than "
         f"fixing neither."
     )
-
-
-def test_the_nd_diffusion_matrix_conserves_the_grid_measure():
-    """An ORACLE for the nD wall, because the agreement check above cannot supply one.
-
-    `test_build_diffusion_matrix_answers_the_same_at_one_and_two_dimensions` compares two
-    implementations, so it is silent when both move together -- measured: reverting BOTH
-    `adjoint/operators.py` sites to `half_wall` at once leaves the entire gate suite green. An
-    external oracle is what closes that, and `w^T A = w^T` is one: it is a statement about the
-    operator against the measure the grid carries (#2145), computed without reference to any other
-    implementation.
-
-    `A` here is the IMPLICIT matrix, so the invariant is on its inverse -- `w^T A^{-1} = w^T`,
-    equivalently `A^T w = w`. Asserting it on `A` directly would be asserting the wrong identity
-    and would fail on a correct operator.
-    """
-    shape, dx = (5, 5), (0.25, 1.0 / 6.0)
-    a = build_diffusion_matrix(shape, dx, SIGMA, 0.01, 0.5, "neumann").toarray()
-    w = quadrature_weights_nd([np.arange(n) * h for n, h in zip(shape, dx, strict=True)]).ravel()
-
-    kept = np.abs(a.T @ w - w).max() / np.abs(w).max()
-    assert kept < 1e-12, (
-        f"the nD diffusion operator does not preserve the grid measure ({kept:.3e}); its wall is "
-        f"not `mirror`. `half_wall` gives 1.040e-02 here -- and conserves the UNIFORM sum instead."
-    )
-    # The other half: it must NOT conserve the uniform sum, or the wall did not move. Neither wall
-    # conserves both, so without this the check passes on `half_wall` under a different weighting.
-    uniform = np.ones(a.shape[0])
-    lost = np.abs(a.T @ uniform - uniform).max()
-    assert lost > 1e-6, f"the uniform sum was also preserved ({lost:.3e}), which is the `half_wall` signature"

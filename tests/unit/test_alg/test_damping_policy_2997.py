@@ -9,7 +9,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import (
-    BlockGaussSeidelIterator,
     FictitiousPlayIterator,
     FixedPointIterator,
 )
@@ -167,13 +166,13 @@ def _ten_sweeps(route, damping):
 
 
 def test_each_route_adapts_as_fixed_point_does():
-    """Aitken relaxation from 1 gives the four routes that share a sweep map one path: each route's first ten changes are
+    """Aitken relaxation from 1 gives the three routes that share a sweep map one path: each route's first ten changes are
     FixedPoint's, bit for bit. The control: FixedPoint's own changes are not those of the undamped iteration. A
     mutation-verified convention pin: a route that hands the damping another input than its sweep's fails it."""
     policy = DampingPolicy.aitken(1.0)
     reference = _ten_sweeps(FixedPointIterator, policy)
     assert not np.array_equal(reference, _ten_sweeps(FixedPointIterator, DampingPolicy.constant(1.0)))
-    for route in (BlockGaussSeidelIterator, FictitiousPlayIterator, NewtonMFGSolver):
+    for route in (FictitiousPlayIterator, NewtonMFGSolver):
         assert np.array_equal(_ten_sweeps(route, policy), reference), f"{route.__name__} damps unlike FixedPoint"
 
 

@@ -99,7 +99,6 @@ def _M(x):
 # modules as a side effect.
 _SEARCHED = (
     "mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian",
-    "mfgarchon.alg.numerical.hjb_solvers.hjb_weno",
     "mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm",
     "mfgarchon.alg.numerical.hjb_solvers.hjb_fdm",
     "mfgarchon.alg.numerical.fp_solvers.fp_fdm",
@@ -113,7 +112,7 @@ _SEARCHED = (
 # differently, is caught rather than xfailing identically to one that merely returns a bad seam.
 #
 #   HJBFDMSolver    7.42e-01 (#1834, fixed)  FPParticleSolver  4.95e-01 (seed=1822, repeatable; floor ~2.7e-01)
-#   HJBWENOSolver   2.64e-01     FPSLJacobianSolver  1.58e+00 (retired in #1756)
+#   FPSLJacobianSolver  1.58e+00 (retired in #1756)
 #   FPFVMSolver     1.79e-01     FPFDMSolver         1.29e-01
 #   HJBGFDMSolver   raises NotImplementedError for PERIODIC
 #   FPGFDMSolver    raised ValueError (density goes invalid mid-solve); withdrawn in #2583
@@ -121,13 +120,7 @@ _SEARCHED = (
 # Passing: HJBSemiLagrangianSolver (0.0) and FPSLSolver / FPSLAdjointSolver (4.4e-16) -- the three
 # repaired in #1824, and the only genuine positive controls this file has ever had.
 KNOWN_NOT_HONOURED = {
-    # HJBWENOSolver is GONE from this roster, not silenced: its ghost buffer read the last g
-    # interior entries, which on an endpoint-inclusive grid includes the node that IS x[0], so
-    # every periodic stencil sat one cell off. Fixed in applicator_fdm._periodic_ghost_slices;
-    # seam 2.63e-01 -> exactly 0. The ghost fill itself is pinned against the analytic continuation
-    # in tests/unit/test_geometry/test_periodic_ghost_fill_1822.py.
-    # FPFDMSolver and FPFVMSolver are GONE from this roster for one shared reason, the same one
-    # that removed HJBWENOSolver: both wrapped cell N-1 to cell 0, which on an endpoint-inclusive
+    # FPFDMSolver and FPFVMSolver are GONE from this roster for one shared reason: both wrapped cell N-1 to cell 0, which on an endpoint-inclusive
     # grid treats the repeated endpoint as its own cell and solves on a torus one cell too long.
     # The seam was the visible half; the invisible half was worse. Against the analytic heat
     # kernel at Nx=21 they were 8.7e-02 of relative error and are now 9.3e-03, converging
@@ -454,7 +447,7 @@ def test_the_known_broken_list_names_only_solvers_that_exist():
 #               (FPParticleSolver: 4.94e-01 at Nx=21, 3.27e-06 at Nx=41), so convergence to zero
 #               is accepted and exactness is recorded rather than required.
 #   NEUMANN /   HJB: the one-sided du/dn at each wall goes to zero. HJBFDMSolver is exact; SL,
-#   NO_FLUX     WENO and GFDM converge at ratio ~1.55 over 21->41.
+#   NO_FLUX     GFDM converge at ratio ~1.55 over 21->41.
 #               FP: mass is conserved. Convergent, NOT exact -- see the periodic mass note above
 #               for why an absolute tolerance here measures the grid instead of the solver.
 #
@@ -477,7 +470,6 @@ BC_FACTORIES = {
 #   converge:   ~~HJBFDMSolver 7.42e-01 6.51e-01 4.72e-01~~ [SUPERSEDED 2026-09-15 by #1878 and #1834:
 #               a guarded Newton on an FD-fallback Jacobian missing its wrap entries; now exact at Nx=21]
 #   exact:      HJBFDMSolver (#1834), HJBSemiLagrangianSolver 0, FPSLSolver / FPSLAdjointSolver 4.4e-16,
-#               HJBWENOSolver (was 2.63e-01 2.08e-01 1.34e-01 before its ghost fill was fixed),
 #               FPFVMSolver and FPFDMSolver (were 1.79e-01 9.00e-02 4.25e-02 and the same shape,
 #               before the wrap was put on the right torus -- #1822)
 #   NOT:        FPParticleSolver 5.64e-01 2.08e-01 2.63e-01 (up at 81)

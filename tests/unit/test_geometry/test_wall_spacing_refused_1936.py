@@ -15,7 +15,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, dirichlet_bc, neumann_bc, no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, neumann_bc, no_flux_bc
 from mfgarchon.geometry.boundary.applicator_fdm import (
     FDMApplicator,
     GhostBuffer,
@@ -85,15 +85,6 @@ def test_an_array_condition_refuses_unless_every_point_is_spacing_free():
         _write_wall_ghosts(buf, 0, "min", 1, None, 0.0, 1.0, np.array([0.0, 1.0]))
     # Control: with both points at beta = 0 nothing reads h.
     _write_wall_ghosts(buf, 0, "min", 1, None, 0.0, 1.0, np.array([0.0, 0.0]))
-
-
-@pytest.mark.parametrize("flux", [2.0, -2.0])
-def test_extrapolation_refuses_a_flux_and_keeps_dirichlet_scale_free(flux):
-    with pytest.raises(ValueError, match=REFUSAL):
-        _ghosts(neumann_bc(value=flux, dimension=1), order=3)
-    # Dirichlet data fixes the fitted polynomial in x/h, so the ghosts cannot depend on h.
-    without = _ghosts(dirichlet_bc(value=1.0, dimension=1), order=3)
-    np.testing.assert_allclose(without, _ghosts(dirichlet_bc(value=1.0, dimension=1), order=3, spacing=0.37))
 
 
 @pytest.mark.parametrize("spacing", [(0.2,), (0.2, 0.2, 0.2)], ids=["short", "long"])

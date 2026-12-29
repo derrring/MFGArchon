@@ -170,11 +170,6 @@ assert result.converged
   quadratic control cost. Beyond one dimension it takes one-sided differences where Newton's method takes centred ones, so
   its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).
 
-**WENO**, `HJBWENOSolver` for the value function beside `FPFDMSolver`: fifth-order reconstruction, explicit in time with
-sub-steps of its own. It takes walls, a box periodic on every axis and a scalar volatility, and refuses a Dirichlet
-exit. It is not monotone, so convergence to the viscosity solution is not guaranteed, and the density step beside it
-stays first order.
-
 **Meshless Galerkin** runs in one dimension only. Its limits are in [Conventions](CONVENTIONS.md), § *The meshless
 Galerkin pair is experimental*.
 
@@ -218,8 +213,6 @@ They are experimental too:
 
 - **`FictitiousPlayIterator`** averages with the weight $1/(k+1)$ at sweep $k$, so its change per sweep dies out slowly
   and may stay above the default tolerance for the whole default budget.
-- **`BlockJacobiIterator`, `BlockGaussSeidelIterator`** damp by a constant, 0.5, where the default adapts. Expect more
-  sweeps.
 - **`NewtonMFGSolver`** differentiates the whole coupled solve by finite differences: each step costs a number of
   solves proportional to the number of unknowns (#2996).
 - **`RegimeSwitchingIterator`** creates mass when the switching rate times the time step is not small (#3110).

@@ -141,11 +141,6 @@ def get_dirichlet_dofs_and_values(
     return np.concatenate(dirichlet_dofs).astype(int), np.array(dirichlet_values, dtype=float)
 
 
-def has_dirichlet_dofs(basis: skfem.Basis, bc: BoundaryConditions | None) -> bool:
-    """Does the BC condense any DOF (`get_dirichlet_dofs_and_values`)? Reads no value."""
-    return bc is not None and bool(_dirichlet_segments_at_dofs(basis, bc))
-
-
 def is_pure_neumann(mesh: skfem.Mesh, bc: BoundaryConditions | None) -> bool:
     """Is every boundary facet governed by a natural condition (Neumann, no-flux, reflecting)? The owner's answer
     per facet, ``default_bc`` included (`BoundaryConditions.segments_for_facets`)."""

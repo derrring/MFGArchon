@@ -538,22 +538,6 @@ def test_a_second_problem_on_another_network_reads_its_own_graph(handed):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# M4: the components-form record
-# ---------------------------------------------------------------------------------------------------------------------
-
-
-def test_the_record_a_rebuild_replays_holds_the_problems_own_components():
-    """M4: a rebuild replays the problem's own copy, so a change the caller makes to their object afterwards does not
-    reach it. At 8be0c154 the record held the caller's object: the rebuilt initial density differed by 9.4387e-01."""
-    given = _components(hamiltonian=_H(V))
-    problem = _problem(given)
-    assert problem._components_inputs["components"] is problem.components
-    given.m_initial = lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float)
-    rebuilt = _quiet(lambda: problem._rebuilt(Nt=12))
-    np.testing.assert_array_equal(rebuilt.get_m_initial(), problem.get_m_initial())
-
-
-# ---------------------------------------------------------------------------------------------------------------------
 # M6: whether a binding is this problem's
 # ---------------------------------------------------------------------------------------------------------------------
 
@@ -902,9 +886,8 @@ def test_a_problem_pickled_before_this_change_holds_its_derived_operators():
         t.PICKLED_AT_8BE0C154.write_bytes(pickle.dumps(problem))
     """
     problem = pickle.loads(PICKLED_AT_8BE0C154.read_bytes())
-    for components in (problem.components, problem._components_inputs["components"]):
-        assert "_hamiltonian_class" not in vars(components)
-        assert "_lagrangian_class" not in vars(components)
+    assert "_hamiltonian_class" not in vars(problem.components)
+    assert "_lagrangian_class" not in vars(problem.components)
     assert problem.hamiltonian_class is problem.components.hamiltonian
     assert isinstance(problem.lagrangian_class, hm.SeparableLagrangian)
     np.testing.assert_array_equal(_U(problem), _U(_problem(_components(hamiltonian=_H(V)))))

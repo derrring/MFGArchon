@@ -13,7 +13,6 @@ import skfem
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -144,20 +143,6 @@ def test_a_forward_step_keeps_its_negative_and_adds_nothing_to_the_mass(build):
     assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, mass
 
 
-@pytest.mark.parametrize("build", [_fem_row, _meshless_row], ids=["FP-FEM", "meshless"])
-def test_an_adjoint_step_keeps_its_negative_as_the_forward_step_does(build):
-    solver = build()
-    x = _points(solver)
-    v = 3.2 if isinstance(solver, FPFEMSolver) else 30.0
-    # The library's control reads neither t nor m (#2903).
-    advection = solver._build_advection(-v * x[:, 0], 0.01, t=0.0, m_n=np.ones(len(x)))
-    m0 = _gaussian(x)
-    stepped = solver.solve_fp_step_adjoint_mode(m0, advection, volatility=np.sqrt(0.02), time=0.25)
-    assert stepped.min() < -1e-8
-    assert solver.last_negative_density["lowest"] == stepped.min()
-    assert solver.last_negative_density["levels"] == 1
-
-
 def _coupled(refine, sigma=0.2, coupling=None, coupling_dm=None, **model):
     """On quadrilaterals: Q1's step is the Galerkin one, which goes negative on these rows. P1's is corrected (#2888)."""
     mesh = _on_square(skfem.MeshQuad().refined(refine + 1))
@@ -248,7 +233,7 @@ def test_the_result_reports_the_density_it_returns_not_the_last_sweeps_step():
     """A coupler damps, so the array it returns is not the last FP solve's. The last solve's own record is the control."""
     problem = _coupled(2, coupling=lambda m: m, coupling_dm=lambda m: 1.0)
     fp = FPFEMSolver(problem)
-    result = BlockIterator(problem, HJBFEMSolver(problem), fp, damping=DampingPolicy.constant(0.5)).solve(
+    result = FixedPointIterator(problem, HJBFEMSolver(problem), fp, damping=DampingPolicy.constant(0.5)).solve(
         max_iterations=4, tolerance=1e-12, verbose=False
     )
     report = result.metadata["fp_negative_density"]
@@ -327,12 +312,6 @@ def _fixed_point(f, df):
     ), [fp]
 
 
-def _block(f, df):
-    problem = _coupled(2, coupling=f, coupling_dm=df)
-    hjb, fp = _fem_pair(problem)
-    return BlockIterator(problem, hjb, fp).solve(max_iterations=12, tolerance=1e-6, verbose=False), [fp]
-
-
 def _fictitious(f, df):
     problem = _on_meshless(f, df)
     hjb, fp = _meshless_pair(problem)
@@ -375,7 +354,6 @@ def _graph(f, df):
 
 _COUPLERS = {
     "FixedPointIterator": _fixed_point,
-    "BlockIterator": _block,
     "FictitiousPlayIterator": _fictitious,
     "NewtonMFGSolver": _newton,
     "MultiPopulationIterator": _multi_population,

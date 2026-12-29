@@ -2,8 +2,7 @@
 Ghost cells and wall values of a boundary condition, for finite differences on a grid whose walls are grid nodes.
 
 - `pad_array_with_ghosts`: one padded copy of an array. The finite-difference operators use it.
-- `PreallocatedGhostBuffer`: the same ghosts in a buffer that is kept between calls, and the high-order fill of
-  HJB-WENO.
+- `PreallocatedGhostBuffer`: the same ghosts in a buffer that is kept between calls.
 - `FDMApplicator`: `pad_array_with_ghosts`, with one ghost layer, behind the applicators' common interface, and the
   values a condition prescribes on the wall nodes.
 - `GhostBuffer`: ghosts from a topology and a calculator. On this grid most differ from those above (see its docstring).
@@ -870,12 +869,9 @@ class PreallocatedGhostBuffer:
     A padded buffer whose ghosts a boundary condition gives, kept between calls and updated in place.
 
     The layout is [ghosts | nodes | ghosts] along each axis, and `interior` is a view of the nodes.
-    At ``order`` 1 and 2 `pad_array_with_ghosts` gives the same ghosts for one array.
+    `pad_array_with_ghosts` gives the same ghosts for one array.
 
-    **Limits.** ``order`` above 2 acts on a condition that `BoundaryConditions.uniform_segment` finds the same on every
-    face: it is extrapolated by a polynomial, and a Robin or extrapolation type is refused. Any other condition still
-    takes the reflection of order 2 (#3063). With two or more ghost layers, an extrapolation type gives every layer one
-    value (#1966).
+    **Limit.** With two or more ghost layers, an extrapolation type gives every layer one value (#1966).
 
     Usage:
         buffer = PreallocatedGhostBuffer(interior_shape=(100, 100), boundary_conditions=bc, spacing=(dx, dy))
@@ -892,7 +888,6 @@ class PreallocatedGhostBuffer:
         domain_bounds: NDArray[np.floating] | None = None,
         dtype: np.dtype = np.float64,
         ghost_depth: int = 1,
-        order: int = 2,
         geometry: object | None = None,
         spacing: float | Sequence[float] | None = None,
         periods: dict[int, float] | None = None,
@@ -904,8 +899,6 @@ class PreallocatedGhostBuffer:
             domain_bounds: Gives the spacing when ``spacing`` is not given, with nodes on both walls
             dtype: The buffer's data type
             ghost_depth: The number of ghost layers on each side
-            order: 1 and 2 take the reflection about the wall node. Above 2, a polynomial through ``order`` nodes and
-                the condition, for a high-order scheme such as WENO
             geometry: The grid, needed when a segment names a region. Its periodic axes are wrapped, with its spacing
                 when ``spacing`` is not given
             spacing: The grid spacing, a scalar or one value per axis
@@ -916,19 +909,15 @@ class PreallocatedGhostBuffer:
                 what None and ``{}`` mean.
 
         Raises:
-            ValueError: If order < 1, if a periodic axis is out of range, if an axis wraps and no ``spacing`` is
+            ValueError: If a periodic axis is out of range, if an axis wraps and no ``spacing`` is
                 known, if a periodic axis's L, node count and spacing fit neither layout, or if
                 ``boundary_conditions`` is None and an axis has no period; from `wrapped_axes`, if
                 ``boundary_conditions`` names a face of a wrapped axis, or carries any condition where every axis
                 wraps
         """
-        if order < 1:
-            raise ValueError(f"order must be >= 1, got {order}")
-
         self._interior_shape = interior_shape
         self._dimension = len(interior_shape)
         self._ghost_depth = ghost_depth
-        self._order = order
         self._domain_bounds = domain_bounds
         self._geometry = geometry  # resolves a segment's region_name
         periods = wrapped_axes(boundary_conditions, geometry, periods, dimension=self._dimension)
@@ -1046,37 +1035,16 @@ class PreallocatedGhostBuffer:
             # A Robin segment's alpha and beta go with its value; without them it would be the Neumann condition.
             where = "the FDM ghost layer of every face"
             value = segment_value(seg, t=time, time_keyword="time", x=None, where=where)
-            # Only a Robin segment's coefficients are read: `_update_ghosts_uniform` uses them in its Robin arm alone.
+            # Only a Robin segment's coefficients are read: `_apply_linear_reflection` uses them in its Robin arm alone.
             alpha, beta = segment_robin_coefficients(seg, where=where) if seg.bc_type == BCType.ROBIN else (1.0, 0.0)
-            self._update_ghosts_uniform(seg.bc_type, value, time, alpha, beta)
+            self._apply_linear_reflection(seg.bc_type, value, alpha, beta)
         else:
             self._update_ghosts_mixed(bc, time)
-
-    def _update_ghosts_uniform(
-        self,
-        bc_type: BCType,
-        value: float | None,
-        time: float | None,
-        alpha: float = 0.0,
-        beta: float = 1.0,
-    ) -> None:
-        """
-        Write the ghosts of one condition on every wall: the reflection for ``order`` up to 2, the polynomial above.
-
-        Args:
-            alpha: The Robin coefficient of u, in alpha*u + beta*du/dn = value
-            beta: The Robin coefficient of du/dn
-        """
-        if self._order <= 2:
-            self._apply_linear_reflection(bc_type, value, time, alpha, beta)
-        else:
-            self._apply_poly_extrapolation(bc_type, value, time)
 
     def _apply_linear_reflection(
         self,
         bc_type: BCType,
         value: float | None,
-        time: float | None,
         alpha: float = 0.0,
         beta: float = 1.0,
     ) -> None:
@@ -1149,165 +1117,6 @@ class PreallocatedGhostBuffer:
 
         else:
             _refuse_a_type_with_no_ghost(bc_type)
-
-    def _apply_poly_extrapolation(
-        self,
-        bc_type: BCType,
-        value: float | None,
-        time: float | None,
-    ) -> None:
-        """
-        The ghosts of ``order`` above 2, by a polynomial of degree ``order`` along the axis.
-
-        It passes through the ``order`` nodes nearest the wall, without the wall node itself, whose value is not read,
-        and satisfies the condition at the wall: p'(0) = the prescribed slope, or p(0) = the Dirichlet value.
-
-        Args:
-            bc_type: The condition's type
-            value: The condition's value
-            time: Not read; `update_ghosts` evaluated ``value`` at its time
-
-        Raises:
-            NotImplementedError: For a type other than NEUMANN, NO_FLUX, REFLECTING and DIRICHLET
-        """
-        buf = self._buffer
-
-        v = value  # read by `segment_value` in `update_ghosts`
-
-        if bc_type not in [BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.DIRICHLET]:
-            raise NotImplementedError(
-                f"Polynomial extrapolation for {bc_type.value} BC not yet implemented. "
-                f"Currently supports: NEUMANN, NO_FLUX, REFLECTING, DIRICHLET."
-            )
-
-        # ``order`` nodes and the condition: order + 1 equations for a polynomial of degree ``order``
-        n_stencil = self._order
-
-        for axis in self._wall_axes():
-            self._extrapolate_boundary_1d(buf, axis, is_low=True, bc_type=bc_type, bc_value=v, n_stencil=n_stencil)
-
-            self._extrapolate_boundary_1d(buf, axis, is_low=False, bc_type=bc_type, bc_value=v, n_stencil=n_stencil)
-
-    def _extrapolate_boundary_1d(
-        self,
-        buf: np.ndarray,
-        axis: int,
-        is_low: bool,
-        bc_type: BCType,
-        bc_value: float,
-        n_stencil: int,
-    ) -> None:
-        """
-        Extrapolate the ghosts beyond one wall by a polynomial, one line of nodes at a time.
-
-        Args:
-            buf: The padded buffer, written in place
-            axis: The axis
-            is_low: True for the low wall, False for the high one
-            bc_type: The condition's type
-            bc_value: The condition's value
-            n_stencil: The number of nodes the polynomial passes through
-        """
-        g = self._ghost_depth
-        d = self._dimension
-
-        if self._grid_spacing is not None:
-            dx = self._grid_spacing[axis]
-        elif bc_type == BCType.NEUMANN and bc_value != 0:
-            raise ValueError(
-                f"extrapolating a Neumann value {bc_value} beyond axis {axis} needs the grid spacing, and none "
-                "was given: build the buffer with spacing= or domain_bounds= (#1936)."
-            )
-        else:
-            # Dirichlet data and a zero flux give the same ghosts at every scale of x: the fit in x/dx is one
-            # polynomial. Only a non-zero flux du/dn = g carries a length.
-            dx = 1.0
-
-        shape = list(buf.shape)
-        n_total = shape[axis]
-
-        if is_low:
-            # The wall node is index g, and is not in the stencil
-            ghost_indices = list(range(g))
-            interior_indices = list(range(g + 1, g + 1 + n_stencil))
-        else:
-            # The wall node is index -g-1, and is not in the stencil. Nearest the wall first, the order of
-            # ``x_interior`` below: the two are paired row by row.
-            ghost_indices = list(range(n_total - g, n_total))
-            interior_indices = list(range(n_total - g - n_stencil - 1, n_total - g - 1))[::-1]
-
-        # Positions relative to the wall, x = 0 there
-        if is_low:
-            x_interior = np.arange(1, n_stencil + 1, dtype=np.float64) * dx
-            x_ghost = np.arange(-g, 0, dtype=np.float64) * dx
-        else:
-            x_interior = -np.arange(1, n_stencil + 1, dtype=np.float64) * dx
-            x_ghost = np.arange(1, g + 1, dtype=np.float64) * dx
-
-        # One row per node, p(x_i) = u_i, and one for the condition at x = 0; the columns are the coefficients a_0, ...,
-        # a_{n_stencil}
-        n_poly = n_stencil  # the degree
-        V = np.zeros((n_poly + 1, n_poly + 1))
-        rhs = np.zeros(n_poly + 1)
-
-        for i in range(n_stencil):
-            for j in range(n_poly + 1):
-                V[i, j] = x_interior[i] ** j
-
-        if bc_type in [BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING]:
-            # p'(0) = a_1
-            V[n_stencil, 0] = 0.0
-            V[n_stencil, 1] = 1.0
-            for j in range(2, n_poly + 1):
-                V[n_stencil, j] = 0.0
-            # bc_value is du/dn, outward. x points into the domain at the low wall, so p'(0) = -bc_value there, and out
-            # of it at the high wall, where p'(0) = +bc_value. NO_FLUX and REFLECTING are zero whatever the value given.
-            if bc_type == BCType.NEUMANN:
-                rhs[n_stencil] = -bc_value if is_low else bc_value
-            else:
-                rhs[n_stencil] = 0.0
-
-        elif bc_type == BCType.DIRICHLET:
-            # p(0) = a_0
-            V[n_stencil, 0] = 1.0
-            for j in range(1, n_poly + 1):
-                V[n_stencil, j] = 0.0
-            rhs[n_stencil] = bc_value
-
-        other_axes = [i for i in range(d) if i != axis]
-        if d == 1:
-            slices_to_process = [()]
-        else:
-            from itertools import product
-
-            other_shapes = [buf.shape[i] for i in other_axes]
-            slices_to_process = list(product(*[range(s) for s in other_shapes]))
-
-        for slice_indices in slices_to_process:
-            full_index = [slice(None)] * d
-
-            for other_idx, other_axis in enumerate(other_axes):
-                full_index[other_axis] = slice_indices[other_idx]
-
-            u_interior = np.zeros(n_stencil)
-            for i, int_idx in enumerate(interior_indices):
-                full_index[axis] = int_idx
-                u_interior[i] = buf[tuple(full_index)]
-
-            rhs[:n_stencil] = u_interior
-
-            try:
-                coeffs = np.linalg.solve(V, rhs)
-            except np.linalg.LinAlgError:
-                # Least squares if the matrix is singular
-                coeffs, _, _, _ = np.linalg.lstsq(V, rhs, rcond=None)
-
-            for i, ghost_idx in enumerate(ghost_indices):
-                x = x_ghost[i]
-                ghost_value = np.polyval(coeffs[::-1], x)  # polyval takes the highest degree first
-
-                full_index[axis] = ghost_idx
-                buf[tuple(full_index)] = ghost_value
 
     def _update_ghosts_mixed(self, bc: BoundaryConditions, time: float | None) -> None:
         """
@@ -1479,7 +1288,7 @@ def pad_array_with_ghosts(
     """
     A copy of ``array`` with ghost layers that a boundary condition gives, on a grid whose walls are nodes.
 
-    A time loop can keep a `PreallocatedGhostBuffer` instead, whose default ``order`` gives the same ghosts.
+    A time loop can keep a `PreallocatedGhostBuffer` instead, which gives the same ghosts.
 
     Args:
         array: The values on the grid's nodes, in any dimension

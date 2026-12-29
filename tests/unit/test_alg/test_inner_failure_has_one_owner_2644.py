@@ -58,18 +58,9 @@ ALLOWED = {
     ("numerical/coupling/regime_switching_iterator.py", "RegimeSwitchingIterator.solve"): (1, _OUTER),
     ("optimization/optimal_transport/wasserstein_solver.py", "WassersteinMFGSolver.solve"): (1, _OUTER),
     ("optimization/variational_solvers/primal_dual_solver.py", "PrimalDualMFGSolver.solve"): (1, _OUTER),
-    ("numerical/continuation/homotopy.py", "HomotopyContinuation._corrector"): (
-        1,
-        "returns its converged flag to trace",
-    ),
-    ("numerical/continuation/homotopy.py", "HomotopyContinuation.trace"): (1, "B2 row 14: reads no inner verdict"),
     ("optimization/optimal_transport/sinkhorn_solver.py", "SinkhornMFGSolver.solve"): (1, "B2 row 15: unreachable"),
     ("optimization/optimal_transport/sinkhorn_solver.py", "SinkhornMFGSolver._sinkhorn_standard"): (1, "B2 row 15"),
     ("optimization/optimal_transport/sinkhorn_solver.py", "SinkhornMFGSolver._sinkhorn_log_domain"): (1, "B2 row 15"),
-    ("numerical/hjb_solvers/hjb_weno.py", "HJBWENOSolver._advance_full_interval"): (
-        1,
-        "raises by name when its substep budget is spent",
-    ),
     ("numerical/gfdm_components/joint_socp.py", "PrecomputedJointSocpStencils._solve_with_bisection"): (
         1,
         "returns its status, which _precompute reads",

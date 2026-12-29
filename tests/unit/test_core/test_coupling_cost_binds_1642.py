@@ -27,7 +27,7 @@ from mfgarchon.alg.numerical.coupling import NewtonMFGSolver
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.config import MFGSolverConfig, PicardConfig
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
@@ -303,7 +303,6 @@ class _RecordingCost:
     [
         (HJBFDMSolver, "at t_n"),
         (HJBSemiLagrangianSolver, "at t_{n+1}"),
-        (HJBWENOSolver, "at each stage time of the step"),
     ],
 )
 def test_the_coupling_part_reads_the_density_of_the_step_at_whatever_time_it_is_called(solver, called):
@@ -821,7 +820,6 @@ def _recording(solver, calls, diverge_at=None):
 def _run_loop(name, calls, diverge_at=None):
     """``(published, expected)``: the U(T) row a loop publishes and the u(T) it must equal, or ``(None, None)`` where
     the loop publishes no re-imposed or restored row."""
-    from mfgarchon.alg.numerical.coupling.block_iterators import BlockGaussSeidelIterator, BlockJacobiIterator
     from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
     from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
     from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -832,8 +830,6 @@ def _run_loop(name, calls, diverge_at=None):
     loops = {
         "FixedPointIterator": FixedPointIterator,
         "FictitiousPlayIterator": FictitiousPlayIterator,
-        "BlockGaussSeidelIterator": BlockGaussSeidelIterator,
-        "BlockJacobiIterator": BlockJacobiIterator,
     }
     if name in loops:
         problem = _terminal_coupled()
@@ -902,8 +898,6 @@ def _run_loop(name, calls, diverge_at=None):
 _LOOPS = [
     "FixedPointIterator",
     "FictitiousPlayIterator",
-    "BlockGaussSeidelIterator",
-    "BlockJacobiIterator",
     "NewtonMFGSolver",
     "NewtonMFGSolver warm-up",
     "RegimeSwitchingIterator",

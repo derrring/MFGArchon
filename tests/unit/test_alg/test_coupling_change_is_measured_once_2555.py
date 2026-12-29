@@ -15,7 +15,6 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, Model
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -111,17 +110,12 @@ def _solve(
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)
         try:
-            if kind in ("fixed_point", "block", "fictitious_play"):
+            if kind in ("fixed_point", "fictitious_play"):
                 p = _problem(data)
                 hjb, fp = HJBFDMSolver(p), FPFDMSolver(p)
                 if kind == "fixed_point":
                     it = FixedPointIterator(p, hjb, fp, damping=DampingPolicy.constant(relaxation))
                     r = it.solve(max_iterations=sweeps, tolerance=tolerance, absolute_tolerance=absolute_tolerance)
-                elif kind == "block":
-                    it = BlockIterator(p, hjb, fp, method="gauss_seidel", damping=DampingPolicy.constant(relaxation))
-                    r = it.solve(
-                        max_iterations=sweeps, tolerance=tolerance, absolute_tolerance=absolute_tolerance, verbose=False
-                    )
                 else:
                     r = FictitiousPlayIterator(p, hjb, fp).solve(
                         max_iterations=sweeps, tolerance=tolerance, absolute_tolerance=absolute_tolerance
@@ -192,16 +186,16 @@ def _solve(
             logging.disable(logging.NOTSET)
 
 
-_DAMPED = ["fixed_point", "block", "multi_population", "graph", "regime"]
+_DAMPED = ["fixed_point", "multi_population", "graph", "regime"]
 
 
 @pytest.mark.parametrize("kind", _DAMPED)
 def test_damping_cannot_buy_the_verdict(kind):
     """#1684 item 7, over every iterator that damps. The counterfactual is the relaxation factor.
 
-    The damped step is ``theta * (map - old)``. Measured on this fixture at relaxation 0.01, the block,
-    graph and regime iterators used to report a change of 6.1e-03, 2.2e-02 and 1.2e-02, so a tolerance
-    of 0.1 was met within two sweeps; the map's own relative change stays above 0.69 for all five
+    The damped step is ``theta * (map - old)``. Measured on this fixture at relaxation 0.01, the
+    graph and regime iterators used to report a change of 2.2e-02 and 1.2e-02, so a tolerance
+    of 0.1 was met within two sweeps; the map's own relative change stays above 0.69 for all four
     iterators over the first three sweeps. One pin over the shared owner's callers rather than one per
     iterator: the owner cannot see which pair a caller hands it, so a pin on the owner alone would pass
     a caller that hands it the damped iterate.

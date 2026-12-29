@@ -45,7 +45,6 @@ READERS = {
     OWNER_FILE,
     "tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py",
     "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py",
-    "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py",
 }
 
 

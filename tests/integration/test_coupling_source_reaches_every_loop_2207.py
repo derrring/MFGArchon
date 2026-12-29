@@ -6,9 +6,9 @@ WHAT THIS PINS, AND WHY IT IS NOT A HAPPY-PATH ASSERTION
 The mutation is "the problem field is absent": solve the same problem with and without it and
 compare. A loop that composes and forwards moves; a loop that drops it returns a bit-identical
 answer. Before #2207 that separated the loops here into two groups -- measured, ``FixedPointIterator``
-moved ``max|U|`` by 8.75 having called the source 15 times, while ``FictitiousPlayIterator`` and
-``BlockGaussSeidelIterator`` both returned ``0.000000e+00`` having called it **0 times**. Both were
-solving a different equation than the one posed, with no error and no warning.
+moved ``max|U|`` by 8.75 having called the source 15 times, while ``FictitiousPlayIterator``
+returned ``0.000000e+00`` having called it **0 times**: it solved a different equation than the one
+posed, with no error and no warning.
 
 THREE FIELDS, NOT ONE -- AND WHY
 --------------------------------
@@ -32,11 +32,11 @@ The property is source-term plumbing -- named in AGENTS.md as fully expressed in
 Nothing here is directional: no normal/tangential split, no axis pairing, no corner. A 2-D fixture
 would buy runtime and no discrimination.
 
-THE LOOPS THAT HOLD ONE SOLVER PER POPULATION, REGIME OR NOISE PATH (#2666)
----------------------------------------------------------------------------
-``MultiPopulationIterator``, ``RegimeSwitchingIterator`` and ``CommonNoiseMFGSolver`` dropped the
-problem's source on both halves -- measured, ``Δ = 0`` with the source called 0 times -- because none
-of them reached the owner this file pins. Their rows are below the #2207 rows and assert more than
+THE LOOPS THAT HOLD ONE SOLVER PER POPULATION OR REGIME (#2666)
+---------------------------------------------------------------
+``MultiPopulationIterator`` and ``RegimeSwitchingIterator`` dropped the
+problem's source on both halves -- measured, ``Δ = 0`` with the source called 0 times -- because neither
+reached the owner this file pins. Their rows are below the #2207 rows and assert more than
 ``|Δ| > 0``: each compares against the source's exact effect at convergence. A constant HJB source
 ``c`` shifts ``U`` by ``c (T - t)`` and leaves ``M`` alone (docs/user/CONVENTIONS.md § 2: the source keeps
 its sign); a constant FP source under no-flux grows the trapezoid mass by ``c t`` -- except across
@@ -61,22 +61,18 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.base_mfg import BaseCouplingIterator
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockGaussSeidelIterator, BlockJacobiIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.model import Conditions, Model
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-from mfgarchon.core.stochastic import OrnsteinUhlenbeckProcess, StochasticMFGProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -92,7 +88,7 @@ _MAGNITUDE = 50.0
 #: the outer loop asks for more than the inner one delivers -- true, and not this file's subject.
 _TOLERANCE = 1e-6
 
-_LOOPS = [FixedPointIterator, FictitiousPlayIterator, BlockGaussSeidelIterator, BlockJacobiIterator]
+_LOOPS = [FixedPointIterator, FictitiousPlayIterator]
 
 #: The loop whose row must move for any other row to mean anything. It has composed and forwarded a
 #: source since #1424, so a zero here indicts the fixture, not the library.
@@ -258,62 +254,13 @@ def test_both_iterates_are_required_not_optional(builder, name):
     assert param.kind is inspect.Parameter.KEYWORD_ONLY
 
 
-@pytest.mark.parametrize("loop_cls", [BlockGaussSeidelIterator, BlockJacobiIterator], ids=lambda c: c.__name__)
-def test_the_strict_adjoint_path_refuses_an_fp_source(loop_cls):
-    """#2207: the one path that has no route for a source must refuse it, not drop it.
-
-    `BlockIterator._solve_fp` returns to `_solve_fp_strict_adjoint` BEFORE reaching the builders,
-    so the owner is unreachable from `adjoint_mode != "off"` and the source has nowhere to go --
-    that path assembles and steps its own FP operator instead of calling the FP solver. Dropping it
-    silently is #1424; dropping it HERE while the HJB source still arrives through the builder is
-    worse than either, because the two halves of one problem would then be solved from different
-    equations.
-
-    Three arms, and the last two are the controls without which the first proves nothing about
-    over-firing: an FP source must raise; no source at all must still run; and an HJB source must
-    also still run, because the guard's predicate is `source_term_fp` and nothing else.
-
-    That last reason is stated as the traced fact and not as a story about routing. An earlier draft
-    of this docstring said the HJB source "enters through `build_linearized_operator`, not the FP
-    transport operator" -- invented, and false in both halves: that method's signature is
-    `(self, U, M, time)` and the string `source` does not occur in its body or in either of its
-    dimensional helpers. The HJB source actually travels `_build_hjb_kwargs` -> `compose_hjb_source`
-    -> `solve_hjb_system(source_term=...)` from `_solve_hjb`, the other half of the block step, which
-    never reaches the FP operator this path assembles. What makes THIS arm pass is narrower and is
-    what the mutation proves: point the guard at `source_term_hjb` and both parametrisations raise.
-
-    This test exists because three review rounds passed over the branch's only user-visible
-    behaviour change with no oracle named -- AGENTS.md makes naming one mandatory, and "verified by
-    a probe I ran" corresponds to no committed artifact.
-    """
-    p_src = _problem(source_term_fp=_CountingSource())
-    solver = loop_cls(p_src, HJBFDMSolver(p_src), FPFDMSolver(p_src), adjoint_mode="jacobian_transpose")
-    with pytest.raises(NotImplementedError, match="cannot carry an FP source term"):
-        solver.solve(max_iterations=2, tolerance=_TOLERANCE)
-
-    for label, fields in (("no source", {}), ("hjb source only", {"source_term_hjb": _CountingSource()})):
-        q = _problem(**fields)
-        loop = loop_cls(q, HJBFDMSolver(q), FPFDMSolver(q), adjoint_mode="jacobian_transpose")
-        # try/except, not `assert result is not None`: the solve returns a SolverResult, so that
-        # assertion can never fire and the authored diagnostic below never printed. The arm
-        # discriminates by "did not raise", so the raise is what has to be caught.
-        try:
-            loop.solve(max_iterations=2, tolerance=_TOLERANCE)
-        except NotImplementedError as exc:
-            pytest.fail(
-                f"the guard over-fired on '{label}': this configuration carries no FP source and "
-                f"must still run, but the strict-adjoint path refused it -- {exc}"
-            )
-
-
-# --- #2666: the loops that hold one solver per population, regime or noise path ----------------------
+# --- #2666: the loops that hold one solver per population or regime ----------------------------------
 
 _T, _NT = 0.2, 5  # _problem's horizon
 _TIMES = np.arange(_NT + 1) * (_T / _NT)
 _TRAPEZOID = np.r_[0.5, np.ones(_N - 2), 0.5] / (_N - 1)
 
-#: Solved to convergence, so the exact effect of the source is what the iterate carries. The largest residual
-#: #2666 measured on these rows is 5.494e-12 (the common-noise mean's dM under an HJB source); a dropped source
+#: Solved to convergence, so the exact effect of the source is what the iterate carries. A dropped source
 #: leaves c T = 1 unexplained.
 _CONVERGED = {"max_iterations": 200, "tolerance": 1e-12}
 _EXACT = 1e-9
@@ -440,53 +387,6 @@ class _ConvergedConditionalSolve:
 
     def solve(self):
         return self.loop.solve(**_CONVERGED)
-
-
-@pytest.mark.parametrize("field", ["source_term_hjb", "source_term_fp"])
-def test_every_conditional_problem_carries_the_source(field):
-    """CommonNoiseMFGSolver: each noise path's conditional problem is the parent rebuilt with the noise frozen, so it
-    carries the parent's source. Every conditional solve shifts by the same exact effect, and so does the mean."""
-
-    def solve(**fields):
-        components = MFGComponents(
-            hamiltonian=SeparableHamiltonian(
-                control_cost=QuadraticControlCost(control_cost=1.0),
-                coupling=lambda m: np.asarray(m) * 0.0,
-                coupling_dm=lambda m: np.asarray(m) * 0.0,
-            ),
-            u_terminal=_u_terminal,
-            m_initial=_m_initial,
-        )
-        problem = StochasticMFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[_N], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=_T,
-            Nt=_NT,
-            volatility=0.3,
-            noise_process=OrnsteinUhlenbeckProcess(kappa=1.0, mu=0.0, sigma=0.1),
-            conditional_hamiltonian=lambda x, p, m, theta: 0.5 * np.sum(p**2, axis=-1),
-            components=components,
-            **fields,
-        )
-        result = CommonNoiseMFGSolver(
-            problem,
-            num_noise_samples=2,
-            conditional_solver_factory=_ConvergedConditionalSolve,
-            variance_reduction=False,
-            parallel=False,
-            seed=7,
-        ).solve(verbose=False)
-        return [result.u_mean, *result.u_samples], [result.m_mean, *result.m_samples]
-
-    u0, m0 = solve()
-    source = _CountingSource(5.0)
-    u1, m1 = solve(**{field: source})
-    assert source.calls > 0
-    # The conditional Hamiltonian ignores theta, so each noise path's solve carries the exact effect, not only
-    # their mean: a path that dropped the source would be hidden in a mean only by a path that doubled it.
-    for i, where in enumerate(["the conditional mean", *(f"noise path {k}" for k in range(len(u0) - 1))]):
-        _assert_the_sources_exact_effect(field, source.value, u0[i], u1[i], m0[i], m1[i], where)
 
 
 @pytest.mark.parametrize("field", ["source_term_hjb", "nonlocal_operator"])

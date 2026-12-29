@@ -77,12 +77,11 @@ WHAT THIS STUDY CANNOT SEE
   order assertion below. Any order reported here is an order at that sensitivity, not a
   certificate below it.
 - Only `FDM_UPWIND`. The pair is method-agnostic, but the LIBRARY mostly is not: measured at
-  Nx=21 on this exact fixture, 2 of 8 solver pairings run at all.
+  Nx=21 on this exact fixture, 2 of 7 solver pairings run at all.
 
       HJB x FP                 outcome
       FDM  x FDM               converged, 4 iter, eu = 1.5759e-01
       GFDM x FDM               converged, 4 iter, eu = 1.9699e-02
-      WENO x FDM               NotImplementedError: source_term is 1D-path only, this is 2D
       SemiLagrangian x FDM     NotImplementedError: solve_hjb_system takes no source_term
       FDM  x GFDM/Particle/SL  NotImplementedError: solve_fp_system takes no source_term
       FDM  x FVM               ValueError: cannot broadcast (21,21) against (882,)
