@@ -23,17 +23,12 @@ positional rule sees a clause boundary. So the instrument reports a superset and
 which is the shape `local_ci.sh` already uses for assertion strength: a review queue, not a delete
 list.
 
-That is 12 of the 28 that are JUDGED AT ALL, and the coverage figure belongs beside it: 94
-citations are recorded `unadjudicable`, a large majority. Quoting the 43% bare reads as "43% of
-this repository's citations are wrong" and would be #1918's own failure committed against this
-report.
-
 Every figure here moves when prose is edited anywhere in the repository, this file's prose
 included. Transcribing them by hand from one tree into prose describing another is how three
 separate wrong counts were published. Run the script.
 
-THAT PERCENTAGE IS A FUNCTION OF `WINDOW`, AND THE SWEEP HAS NO PLATEAU
------------------------------------------------------------------------
+THE DRIFTED PERCENTAGE IS A FUNCTION OF `WINDOW`, AND THE SWEEP HAS NO PLATEAU
+------------------------------------------------------------------------------
 It moves about 1 point per unit near 12, and the denominator does not move at all -- only the split
 between anchored and drifted:
 
@@ -41,7 +36,7 @@ between anchored and drifted:
     drifted  56.2%  53.1%  46.9%  40.6%  37.5%  34.4%  25.0%  21.9%
 
 There is no plateau, so quote the number with its window, never bare. The one WINDOW-INDEPENDENT
-statement available is the floor: **7 of the then-32 adjudicable citations survived any window** (NOT re-measured since; the denominator is 28 today -- run the script rather than quoting this), each
+statement available is the floor: **7 of the then-32 adjudicable citations survived any window**, each
 naming a symbol that is not in the target file at all. `WINDOW = 12` is a choice, not a
 measurement, and it is the constant a reader should attack first.
 

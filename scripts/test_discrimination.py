@@ -325,9 +325,11 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="mfgarchon-mutation-") as scratch:
         tree = copy_of_the_tree(Path(scratch))
-        # A path outside the copy runs that checkout's tests, which import that checkout's library.
-        if outside := [p for p in args.paths if not (tree / p.split("::")[0]).resolve().is_relative_to(tree)]:
-            print(f"NOTHING MEASURED: not inside the copy, so give a path relative to the repository root: {outside}")
+        # A path outside the copy, given as itself or in pytest's `@file`, runs that checkout's tests, which import that
+        # checkout's library.
+        files = {p: (tree / p.split("::")[0]).resolve() for p in args.paths}
+        if refused := [p for p, file in files.items() if not (file.is_relative_to(tree) and file.exists())]:
+            print(f"NOTHING MEASURED: not a path of the copy, relative to the repository root: {refused}")
             return 2
         # An editable install resolves `mfgarchon` to its own checkout, and every mutation would then go unnoticed (#1677).
         imported = run(tree, "-c", "import mfgarchon; print(mfgarchon.__file__)", capture=True).stdout.strip()
@@ -354,7 +356,7 @@ def main() -> int:
     if code not in (0, 1):
         print(f"NOTHING MEASURED: with the mutation pytest exits {code}")
         return 2
-    print("NOTICED: a test failed, above" if code else "NOT NOTICED: every test passed")
+    print("NOTICED: a test failed, above" if code else "NOT NOTICED: no test failed")
     return 0 if code else 3
 
 
