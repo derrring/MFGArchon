@@ -17,9 +17,9 @@ MFGArchon solves mean field games: a backward Hamilton–Jacobi–Bellman equati
 ### Install
 
 ```bash
-pip install "git+https://github.com/derrring/MFGArchon"                        # everything the default needs on a grid
-pip install "mfgarchon[nn] @ git+https://github.com/derrring/MFGArchon"        # + PyTorch
-pip install "mfgarchon[all] @ git+https://github.com/derrring/MFGArchon"       # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
+pip install "git+https://github.com/derrring/MFGArchon@v0.22.0"                  # everything the default needs on a grid
+pip install "mfgarchon[nn] @ git+https://github.com/derrring/MFGArchon@v0.22.0"  # + PyTorch
+pip install "mfgarchon[all] @ git+https://github.com/derrring/MFGArchon@v0.22.0" # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
 pip install gmsh                                                               # + Gmsh, which builds the meshes
 ```
 
@@ -55,7 +55,7 @@ conditions = Conditions(u_terminal=lambda x: x[0] ** 2, m_initial=lambda x: 1 + 
 
 - `sigma=` is `volatility=`. An array also needs `volatility_kind="field"`, one value per node, or `"tensor"`.
 - An unknown keyword is refused. So are `gamma=`, `drift=` and `constraints=`, which no solve read.
-- **The initial density is used as given.** v0.21.0 rescaled it to mass 1. Normalise it yourself, on the measure `grid.integrate` uses; a warning says when its mass is not 1. A negative or non-finite value is refused.
+- **The initial density is used as given.** v0.21.0 rescaled it, by a sum over the nodes and not by its integral. Normalise it yourself, on the measure `grid.integrate` uses; a warning says when its mass is not 1. A negative or non-finite value is refused.
 - A periodic axis belongs to the domain: `TensorProductGrid(..., periodic_dims=(0,))`. `periodic_bc` and `BCType.PERIODIC` are gone.
 - A built problem and its inputs are read-only. Give every input to the constructor.
 
@@ -64,7 +64,7 @@ conditions = Conditions(u_terminal=lambda x: x[0] ** 2, m_initial=lambda x: 1 + 
 - Arguments are read by name: `t`, `x`, `p`, `m`. `x` is a tuple of coordinates, `x[0]`, `x[1]`, in one dimension too. The same function is called with one point or with arrays of points. `lambda x, y: ...`, `*args`, a builtin or an interpolant is refused: wrap it in a function of `x`.
 - Give a Hamiltonian or a Lagrangian, not both.
 - `OptimizationSense` and `sense=` are gone: the library minimises. Negate a reward to make it a cost.
-- `create_hamiltonian` is gone:
+- `create_hamiltonian` is gone. Its replacements are in `mfgarchon.core.hamiltonian`:
 
 | It was called with | Write |
 |---|---|
@@ -95,16 +95,16 @@ conditions = Conditions(u_terminal=lambda x: x[0] ** 2, m_initial=lambda x: 1 + 
 **Solvers and operators**
 
 - `volatility_field=`, `tensor_diffusion_field=` and `volatility_matrix=` are `volatility=` with `volatility_kind=`.
-- `PenaltyHJBSolver` is `HJBFDMSolver(constraint=ObstacleConstraint(...))`.
+- `PenaltyHJBSolver` is `HJBFDMSolver(constraint=ObstacleConstraint(...))`, the constraint from `mfgarchon.geometry.boundary`.
 - `FPGFDMSolver` is withdrawn, because it had no walls (#2583): pair `HJBGFDMSolver` with `FPFDMSolver`. `FPSLJacobianSolver` and `FPSLAdjointSolver` are `FPSLSolver`, and `HJBWenoSolver` is `HJBWENOSolver`.
-- `HJBGFDMSolver(stencil=JointSOCP())` or `stencil=PositiveQPFan()` replaces the monotonicity options.
+- `HJBGFDMSolver(stencil=JointSOCP())` or `stencil=PositiveQPFan()` replaces the monotonicity options. Both are in `mfgarchon.alg.numerical.gfdm_components`.
 - `HJBFDMSolver` computes with NumPy, and refuses `backend="torch"` and `backend="jax"`.
 - The grid's operator methods are functions of `mfgarchon.operators`: `gradient_operator`, `divergence_operator`, `laplacian_operator`, `advection_operator`. `mfgarchon.geometry.level_set` is `mfgarchon.operators.level_set`. The signed-distance helpers, `sdf_box`, `sdf_union` and the others, are imported from `mfgarchon.geometry.implicit.sdf_utils`, and no longer from `mfgarchon.utils`.
 
 **Networks and several populations**
 
 - `NetworkMFGProblem` and its helpers are gone. A game on a network is an `MFGProblem` whose domain is a network and whose Hamiltonian is a `NetworkHamiltonian`: see [Mean Field Games on Networks](https://github.com/derrring/MFGArchon/blob/v0.22.0/docs/user/tutorial_network_mfg.md). There is no coupled solver for one yet; each equation has its own.
-- `MultiPopulationMFGProblem` is gone, because every solver read it as one population. `MultiPopulationIterator` solves a `MultiPopulationProblem`.
+- `MultiPopulationMFGProblem` is gone, because every solver read it as one population. `MultiPopulationIterator`, of `mfgarchon.alg.numerical.coupling.multi_population_iterator`, solves a `MultiPopulationProblem`, of `mfgarchon.core.multi_population`.
 
 **Gone, with nothing in their place:** the neural and reinforcement-learning solvers (`alg/neural`, `alg/reinforcement`), the maze environments, `mfgarchon.workflow`, `mfgarchon.hooks`, `mfgarchon.meta`, the plugin system and `ErgodicConditions`, which no solver read.
 
@@ -116,21 +116,21 @@ The wall's position, the measure of mass, the flux of the value equation and the
 
 On the default solve:
 
-- a potential or a coupling written with the sign of a cost: it was solved as a reward;
+- **every solve on a mesh:** the value equation took the whole Hamiltonian with the wrong sign, the cost of the control included;
+- on a grid, a potential or a coupling written with the sign of a cost: it was solved as a reward;
 - a Dirichlet wall with a nonzero value: the density was held at the exit's cost, and mass came in through the exit;
-- an initial density whose mass was not 1;
+- an initial density: it was rescaled by a sum over the nodes, so that even one of mass 1 could change;
 - a volatility that varies in space: the density solved another equation;
 - an input that no solve read: `gamma=`, `drift=`, `constraints=`, `Model(coupling_cost=...)`, `Model(terminal_coupling=...)`;
-- a mesh of a disc, whose triangles joined the wrong points;
-- a mesh of a CAD file or a `custom` geometry whose bodies touch or overlap, which were not joined, and a `Mesh3D` whose holes cut it into several volumes;
-- a solve on a mesh whose mass rises: a negative density was set to 0, or an exit let mass in.
+- the mesh itself, of a disc, of a CAD file or a `custom` geometry whose bodies touch or overlap, and of a `Mesh3D` whose holes cut it into several volumes.
 
 With another method, or a tool:
 
 - `HJBWENOSolver` with a potential or a coupling in two dimensions or more, or with a Hamiltonian that depends on time;
 - `HJBGFDMSolver` with a nonzero Neumann value, a nonzero Dirichlet value given for one wall at a time, or `taylor_order=1`;
 - `FPParticleSolver` with a mass other than 1, an exit or an obstacle;
-- `HJBSemiLagrangianSolver` in two dimensions or more, with `diffusion_method="stochastic"` or `"canonical_cs"`;
+- `HJBFEMSolver` and `MeshlessGalerkinHJBSolver` without `use_newton=True`, for the same wrong sign;
+- `HJBSemiLagrangianSolver` with a `CongestionHamiltonian`, and in two dimensions or more with `diffusion_method="stochastic"` or `"canonical_cs"`;
 - `MultiPopulationMFGProblem`, solved as one population;
 - `ImplicitHeatSolver` with nonzero boundary values, and `reinitialize` in three dimensions;
 - a Hamiltonian from `create_hamiltonian` that was handed a keyword its type does not have.
@@ -148,7 +148,7 @@ With another method, or a tool:
 
 The default is `problem.solve()` with no scheme: upwind finite differences on a grid, order-1 finite elements on a mesh. **Every other scheme and solver is experimental.** It runs, and is not yet held to the checks the default has to pass. `NumericalScheme.is_experimental` tells the schemes apart.
 
-Two of them are known to give another answer than the one asked for, with no error: `HJBGFDMSolver` beside a Dirichlet exit (#3266), and `CommonNoiseMFGSolver`, which solves each path of the noise as if its future were known (#3202).
+Some are known to give another answer than the one asked for, with no error. Among them: `HJBGFDMSolver` beside a Dirichlet exit (#3266); `CommonNoiseMFGSolver`, which solves each path of the noise as if its future were known (#3202); `RegimeSwitchingIterator` with a volatility that reads the density (#3254); and `FPParticleSolver` at a Dirichlet exit. More limits are on [the page on methods](https://github.com/derrring/MFGArchon/blob/v0.22.0/docs/user/numerical_methods.md).
 
 ### Known limits of the default
 
