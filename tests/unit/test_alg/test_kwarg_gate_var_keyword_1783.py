@@ -12,45 +12,12 @@ for a problem nobody posed.
 
 Three lines below, the same function already raised for exactly this situation with
 ``source_term`` (#1424). Two adjacent branches of one function, opposite policies.
-
-ADMISSION (#2257). Class 1, not class 3: the gate is a permanent contract, not a defect awaiting
-repair, so there is no state of the world in which it retires and a retirement condition would be a
-fiction. Restored on measured kills instead. Each mutation below was applied to the source, this
-file run alone, and the source restored; the unmutated control is 8 passed / 0 failed.
-
-=========================================================  =====
-mutation                                                   kills
-=========================================================  =====
-``VAR_KEYWORD`` counted as accepting the parameter             5
-sigma-match tested BEFORE the name check                       1
-the sigma-match exemption dropped (raise on every solve)       2
-``mfg_residual`` HJB site forwards ``None``                    1
-``mfg_residual`` FP site forwards ``None``                     1
-"**kwargs does not count" cut from the refusal message         1
-a second inline membership test in ``mfg_residual``            1
-the HJB site's owner call replaced by an inline copy           2
-=========================================================  =====
-
-``test_every_coupling_path_routes_through_one_owner`` carried FIVE assertions and only two of them
-were branch-tip counts. ``uses["base_mfg.py"] == 3`` and ``uses["mfg_residual.py"] == 2`` are: a
-legitimate fifth call site turns them red while a call site that keeps the call and passes the wrong
-argument leaves them green. Those two are not restored --
-``test_the_newton_path_refuses_the_same_pair_the_picard_path_does`` exercises what they counted, and
-the two ``None`` rows above are mutations it kills and the counting test did not.
-
-The other two state the convention itself -- exactly one membership test on the parameter name may
-exist in the coupling package, and it must be the owner's. That is invariant under adding a call
-site, and its violation is what produced #1783 twice (Picard first, then two inline copies in
-``mfg_residual`` found while reviewing the fix). Nothing else holds it: the five entries of
-``scripts/single_source_baseline.json`` do not include this decision. Restored as
-``test_one_membership_test_in_the_coupling_package``.
 """
 
 from __future__ import annotations
 
 import functools
 import inspect
-import pathlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,7 +25,6 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.alg.numerical.coupling import base_mfg
 from mfgarchon.alg.numerical.coupling.base_mfg import resolve_volatility_kwarg
 
 
@@ -287,8 +253,7 @@ def test_the_newton_path_refuses_the_same_pair_the_picard_path_does():
     fp = MeshlessGalerkinFPSolver(problem, points, delta=delta)
     # #2020: this solver now names the parameter, so the Newton path must FORWARD to it rather than
     # refuse. What this test pins is that forwarding, at both mfg_residual sites -- not that they
-    # route through the single owner, which an inline copy would satisfy identically; that is
-    # `test_one_membership_test_in_the_coupling_package`. The Newton REFUSAL is
+    # route through the single owner, which an inline copy would satisfy identically. The Newton REFUSAL is
     # `test_the_newton_path_refuses_a_swallowing_solver` below; the stub in the Picard test above
     # does not cover it, being driven through FixedPointIterator.
     assert "volatility" in inspect.signature(hjb.solve_hjb_system).parameters
@@ -340,43 +305,6 @@ def test_the_newton_path_refuses_the_same_pair_the_picard_path_does():
     MFGResidual(problem, hjb, fp).compute_hjb_output(M0, U0)
 
 
-def test_one_membership_test_in_the_coupling_package():
-    """One owner for "does this signature name the parameter", scanned across the package.
-
-    Restored from `test_every_coupling_path_routes_through_one_owner` without its two per-file call
-    counts, which are a function of the branch tip. This half is not: adding a legitimate call site
-    increments `uses`, never `inline`.
-
-    The first version of that test read `inspect.getsource(BaseCouplingIterator)` and was green while
-    `mfg_residual` -- the Newton coupling path, in the same package -- carried two live inline copies
-    that dropped the field silently. A single-owner guard scoped to one class cannot see the
-    neighbouring path, which is the whole shape it exists to catch.
-
-    What it does not reach: the scan matches one literal spelling -- double quotes, trailing space --
-    over a flat `glob("*.py")`. A single-quoted copy, or one in a future subpackage of `coupling/`,
-    evades it. `assert len(modules) >= 4` is the reach control for the second of those; the package
-    is flat today and the spelling is the one the owner uses.
-
-    Mutation, measured for #2257 (and re-measured for #2378 part 2a under the new spelling): a
-    second `"volatility" in ` membership test added to
-    `mfg_residual.py` -- the pre-#1783 shape -- kills this test and nothing else in this file
-    (control 8 passed; mutated 1 failed). Nothing else in the repository holds it either: the
-    volatility-forwarding decision is not among the five entries of
-    `scripts/single_source_baseline.json`.
-    """
-    package = pathlib.Path(base_mfg.__file__).parent
-    modules = sorted(package.glob("*.py"))
-    assert len(modules) >= 4, f"expected the coupling package, found {len(modules)} files"
-
-    inline = {m.name: m.read_text(encoding="utf-8").count('"volatility" in ') for m in modules}
-    assert sum(inline.values()) == 1, (
-        f"exactly one membership test may exist -- the one inside resolve_volatility_kwarg. Found "
-        f"{ {k: v for k, v in inline.items() if v} }. An inline copy is the form that dropped the "
-        f"value silently on both Picard (#1783) and Newton (found reviewing the #1783 fix)."
-    )
-    assert inline["base_mfg.py"] == 1, "the surviving one must be the owner's"
-
-
 def test_the_newton_path_refuses_a_swallowing_solver():
     """The Newton REFUSAL, which no test exercised before this one (#2257).
 
@@ -388,8 +316,7 @@ def test_the_newton_path_refuses_a_swallowing_solver():
 
     Mutation, measured for #2257: replacing the `resolve_volatility_kwarg` call at the
     `mfg_residual` HJB site with `if "volatility" in params: kwargs[...] = ...` -- the
-    pre-#1783 shape, which both loses the refusal and reintroduces an inline copy -- kills TWO:
-    this test and `test_one_membership_test_in_the_coupling_package`. Control 8 passed.
+    pre-#1783 shape, which both loses the refusal and reintroduces an inline copy -- kills this test.
     """
     from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
     from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver

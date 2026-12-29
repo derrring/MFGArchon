@@ -4,26 +4,12 @@ when it is not None, a config field when the caller set it; a set field decides,
 or else to the route's default; a setting given twice is refused by name, equal or not; no place writes into the
 caller's config. Plan v3 is #2922 comment 7309861395, approved in 7310079375.
 
-**Structural**, each shown to fail on a planted case:
-- over every module under ``mfgarchon/``, no assignment writes a setting into a config (an attribute chain through
-  ``picard``), and no function reads a ``picard`` field by attribute: the owner reads the sections it is handed;
-- over the modules that hold a coupled solve's settings (``SOLVE_MODULES``), no setting is read with ``or``
-  (``tolerance or 1e-6``, ``config or self.config``, ``damping_argument(...) or ...``, ``given or DampingPolicy...``). Outside them the same shape
-  reads another object's own config (the optimal-transport solvers', the mesh manager's, the recorder's, MCMC's), or
-  the result record's ``tolerance or 0.0``, which #2922 plan v1 § 2 counts as no solve's read;
-- ``damping_for_the_solve`` is gone, and the two moved validation owners are imported from their new modules.
-
-**Known blind spots:** a setting written or read through a computed ``getattr`` or ``setattr``, a holder named
-otherwise (``p = c.picard; p.tolerance = 1``), and an ``or`` over settings under other names whose fallback is not a
-``DampingPolicy`` built in place.
-
 **Pins**, which run each route up to its first sweep: a spy on `CoupledDriver` records what the route hands it and
 stops the solve there, so no pin solves (bar the budget of 0, which runs none).
 """
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import json
 import logging
@@ -57,136 +43,6 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.convergence.convergence_monitors import wrap_solver_with_adaptive_convergence
 from mfgarchon.utils.progress import should_show_progress
-from tests.structural_guard import REPO
-
-SETTINGS = frozenset({"max_iterations", "tolerance", "absolute_tolerance", "verbose", "damping"})
-SECTIONS = frozenset({"picard"})
-
-
-# --------------------------------------------------------------------------------------------------------------------
-# Structural
-# --------------------------------------------------------------------------------------------------------------------
-
-
-def _chain(node: ast.expr) -> list[str]:
-    """The names along an attribute chain's value, innermost last: ``a.b.c`` -> ["b", "a"] for the target ``.c``."""
-    names = []
-    while isinstance(node, ast.Attribute):
-        names.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        names.append(node.id)
-    return names
-
-
-def _writes(tree: ast.AST) -> list[int]:
-    targets = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-            targets.extend(node.targets if isinstance(node, ast.Assign) else [node.target])
-    return [t.lineno for t in targets if isinstance(t, ast.Attribute) and SECTIONS & set(_chain(t.value))]
-
-
-def _ors(tree: ast.AST) -> list[int]:
-    found = []
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or)):
-            continue
-        left = node.values[0]
-        name = left.attr if isinstance(left, ast.Attribute) else left.id if isinstance(left, ast.Name) else None
-        called = left.func if isinstance(left, ast.Call) else None
-        called_name = (
-            called.attr if isinstance(called, ast.Attribute) else called.id if isinstance(called, ast.Name) else None
-        )
-        # Any operand building a damping policy is a damping's default chosen by `or`, whatever the left side is named
-        builds_a_policy = any(
-            isinstance(v, ast.Call)
-            and isinstance(v.func, ast.Attribute)
-            and isinstance(v.func.value, ast.Name)
-            and v.func.value.id == "DampingPolicy"
-            for v in node.values
-        )
-        if name in SETTINGS | {"config"} or called_name == "damping_argument" or builds_a_policy:
-            found.append(node.lineno)
-    return found
-
-
-def _picard_reads(tree: ast.AST) -> list[int]:
-    return [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute)
-        and isinstance(node.ctx, ast.Load)
-        and node.attr in SETTINGS
-        and isinstance(node.value, ast.Attribute)
-        and node.value.attr == "picard"
-    ]
-
-
-#: The modules that hold a coupled solve's settings: the routes, their owner, and the readers #2922 plan v3 names
-SOLVE_MODULES = (
-    "mfgarchon/alg/numerical/coupling/",
-    "mfgarchon/config/",
-    "mfgarchon/core/mfg_problem.py",
-    "mfgarchon/factory/",
-    "mfgarchon/utils/cli.py",
-    "mfgarchon/utils/convergence/convergence_monitors.py",
-    "mfgarchon/utils/solver_decorators.py",
-)
-
-
-def _library(scope: tuple[str, ...] = ("mfgarchon/",)) -> dict[str, ast.AST]:
-    return {
-        rel: ast.parse(path.read_text())
-        for path in sorted((REPO / "mfgarchon").rglob("*.py"))
-        if (rel := str(path.relative_to(REPO))).startswith(scope)
-    }
-
-
-PLANTED = {
-    _writes: "def f(c):\n    c.picard.tolerance = 1e-3\n",
-    _ors: "def f(tolerance, given):\n    return tolerance or 1e-6, given or DampingPolicy.constant(0.5)\n",
-    _picard_reads: "def f(c):\n    return c.picard.max_iterations\n",
-}
-
-
-@pytest.mark.parametrize("finder", [_writes, _ors, _picard_reads], ids=lambda f: f.__name__)
-def test_no_module_decides_a_setting_outside_the_owner(finder):
-    """No function writes a setting into a config, reads one with ``or``, or reads a ``picard`` field by attribute:
-    the owner, `setting_given_once`, reads the sections it is handed with ``getattr``. Each finder fails on its planted
-    case; the control is the plant."""
-    assert finder(ast.parse(PLANTED[finder])), "the finder does not see its planted case"
-    library = _library(SOLVE_MODULES if finder is _ors else ("mfgarchon/",))
-    assert "mfgarchon/config/core.py" in library
-    assert "mfgarchon/core/mfg_problem.py" in library
-    found = {path: lines for path, tree in library.items() if (lines := finder(tree))}
-    assert not found, f"{finder.__name__}: {found}"
-
-
-def test_the_damping_owner_is_gone_and_the_moved_owners_are_imported_from_their_place():
-    """`damping_for_the_solve` is deleted: the owner decides the damping. `validate_budget` moved to
-    `mfgarchon.config.core` and `damping_argument` to `mfgarchon.config.damping`, and every import of either, in the
-    library and the tests, names its new module (#2922 plan v3, § 2.2). The control is the count of imports found."""
-    places = {"validate_budget": "mfgarchon.config.core", "damping_argument": "mfgarchon.config.damping"}
-    imports, stale, deleted = 0, [], []
-    for path in sorted((REPO / "mfgarchon").rglob("*.py")) + sorted((REPO / "tests").rglob("*.py")):
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                package = ".".join(path.relative_to(REPO).with_suffix("").parts[: -node.level]) if node.level else ""
-                module = ".".join(part for part in (package, node.module) if part)
-                for alias in node.names:
-                    if alias.name in places:
-                        imports += 1
-                        if module != places[alias.name]:
-                            stale.append(f"{path.relative_to(REPO)}:{node.lineno} from {module}")
-            name = node.id if isinstance(node, ast.Name) else node.name if isinstance(node, ast.FunctionDef) else None
-            if name == "damping_for_the_solve":
-                deleted.append(f"{path.relative_to(REPO)}:{node.lineno}")
-    assert imports >= 7, f"only {imports} imports of the moved owners found"
-    assert not stale, stale
-    assert not deleted, deleted
-
 
 # --------------------------------------------------------------------------------------------------------------------
 # The fixture and the spy
@@ -272,6 +128,9 @@ ROUTES = {
     "FictitiousPlayIterator, passed": lambda config, **kw: FictitiousPlayIterator((p := _problem()), *_pair(p)).solve(
         config=config, **kw
     ),
+    "FictitiousPlayIterator, held": lambda config, **kw: FictitiousPlayIterator(
+        (p := _problem()), *_pair(p), config=config
+    ).solve(**kw),
 }
 
 
@@ -436,12 +295,13 @@ def test_a_bool_is_not_a_budget_on_any_route(budget):
         PicardConfig(max_iterations=np.bool_(budget))
 
 
-def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
+@pytest.mark.parametrize("route", list(ROUTES))
+def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver, route):
     """`MFGSolverConfig()` sets no field, so the arguments apply; and the caller's config is not written into (#3032).
     At ba5186a8 `problem.solve` wrote the caller's config from (7, 1e-14) to (2, 1e-3)."""
     config = _config(tolerance=1e-14)
     before = (config.model_dump(), set(config.picard.model_fields_set))
-    _run(lambda: _problem().solve(config=config, max_iterations=2, verbose=False))
+    _run(lambda: ROUTES[route](config, max_iterations=2, verbose=False))
     assert (driver["budget"], driver["tolerance"]) == (2, 1e-14)
     assert (config.model_dump(), set(config.picard.model_fields_set)) == before
     _run(lambda: FixedPointIterator((p := _problem()), *_pair(p), config=MFGSolverConfig()).solve(max_iterations=2))

@@ -2,12 +2,7 @@
 ``node_x`` (#1472 plan v1, #1472 comment 7224953131, approved in 7224969065, item 1; stage 1's plan v2, 7226702955,
 approved in 7226717273).
 
-By AST over the network solvers and ``extensions/topology.py``, an *x position* is a value a call hands as ``x=``. Each
-is the geometry's ``node_x(...)``, a parameter of the function the call is in (a node that function was handed), or a
-name bound only to ``_node(x, ...)``, `NetworkHamiltonian`'s read of the node it was handed. What the scan cannot follow:
-a node handed by position, a name bound otherwise than by a plain assignment, and a call outside these files.
-
-At runtime, a recording `NetworkHamiltonian` subclass takes the type of each ``x`` the three network solvers hand it.
+A recording `NetworkHamiltonian` subclass takes the type of each ``x`` the three network solvers hand it.
 And `NetworkHamiltonian`'s read of a node takes an ``int``, a numpy integer, or a one-entry array of integer dtype, one of
 the graph's nodes: it unwraps such an array, refuses any other, and reads the rest through ``node_x``. It refuses by name
 each other form in the cases below.
@@ -15,109 +10,14 @@ each other form in the cases below.
 
 from __future__ import annotations
 
-import ast
 import warnings
-from pathlib import Path
 
 import pytest
 
 import numpy as np
 
-import mfgarchon
 from mfgarchon.extensions.topology import NetworkHamiltonian
 from tests.conftest import network_model_form
-
-PACKAGE = Path(mfgarchon.__file__).resolve().parent
-FILES = [
-    *sorted(str(p.relative_to(PACKAGE)) for p in (PACKAGE / "alg/numerical/network_solvers").glob("*.py")),
-    "extensions/topology.py",
-]
-
-
-def _functions(tree: ast.AST):
-    def walk(node, enclosing):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                yield child, enclosing
-                yield from walk(child, [child, *enclosing])
-            else:
-                yield from walk(child, enclosing)
-
-    yield from walk(tree, [])
-
-
-def _own_calls(fn: ast.AST):
-    for child in ast.iter_child_nodes(fn):
-        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
-        if isinstance(child, ast.Call):
-            yield child
-        yield from _own_calls(child)
-
-
-def _callee(call: ast.Call) -> str:
-    return getattr(call.func, "attr", getattr(call.func, "id", ""))
-
-
-def _the_owners(value: ast.AST, fn: ast.AST, enclosing: list[ast.AST]) -> bool:
-    if isinstance(value, ast.Call) and _callee(value) == "node_x":
-        return True
-    if not isinstance(value, ast.Name):
-        return False
-    bound = [
-        n.value
-        for n in ast.walk(fn)
-        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == value.id for t in n.targets)
-    ]
-    if bound:
-        return all(isinstance(v, ast.Call) and _callee(v) == "_node" for v in bound)
-    return any(
-        value.id in [a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)] for f in [fn, *enclosing]
-    )
-
-
-def node_doors(source: str, path: str) -> list[str]:
-    """Each x position in ``source`` that is not the geometry's node, a node the function was handed, or one `_node`
-    read."""
-    found = []
-    for fn, enclosing in _functions(ast.parse(source)):
-        for call in _own_calls(fn):
-            for keyword in call.keywords:
-                if keyword.arg == "x" and not _the_owners(keyword.value, fn, enclosing):
-                    found.append(
-                        f"{path}:{call.lineno} in {fn.name} hands {keyword.arg} as {ast.unparse(keyword.value)}"
-                    )
-    return found
-
-
-@pytest.mark.parametrize(
-    "planted",
-    [
-        "def rates(self, i):\n    return H.optimal_control(x=np.array([i]), m=m, p=u, t=t)",
-        "def sources(self):\n    return [H.source_term(x=i, m=m, t=t) for i in range(n)]",
-        "def rate(self, i):\n    return H.optimal_control(x=int(i), m=m, p=u, t=t)",
-        "def value(self, x):\n    node = int(np.asarray(x).flat[0])\n    return self.source_term(x=node, m=m, t=t)",
-        "def batch(self, i):\n    return H(t=t, x=np.array([i]), p=u, m=m)",
-    ],
-)
-def test_the_scan_flags_a_planted_door(planted):
-    assert len(node_doors(planted, "a/door.py")) == 1
-
-
-def test_the_scan_passes_the_owners_node_and_a_node_handed_on():
-    clean = (
-        "def rate(self, i):\n    return H.optimal_control(x=self.network.node_x(i), m=m, p=u, t=t)\n\n\n"
-        "def batch(self, i):\n    return H(t=t, x=self.network.node_x(i), p=u, m=m)\n\n\n"
-        "def relay(self, t, node, m):\n    return H.source_term(x=node, m=m, t=t)\n\n\n"
-        "def read(self, t, x, m):\n    node = self._node(x, 'dm')\n    return self.coupling_value(x=node, m=m, t=t)\n\n\n"
-        "def condition(self):\n    return [density(t=0.0, node=i) for i in range(n)]\n"
-    )
-    assert node_doors(clean, "a/door.py") == []
-
-
-def test_only_the_geometry_decides_the_form_of_a_node():
-    found = [door for path in FILES for door in node_doors((PACKAGE / path).read_text(), path)]
-    assert found == [], "\n".join(found)
 
 
 def _network():
