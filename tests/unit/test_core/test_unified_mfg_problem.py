@@ -26,6 +26,7 @@ import numpy as np
 from mfgarchon import MFGProblem
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
+from mfgarchon.factory import get_recommended_scheme
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -253,7 +254,7 @@ class TestSolverCompatibility:
         assert "dimension" in info
         assert "domain_type" in info
         assert "complexity" in info
-        assert "default_solver" in info
+        assert info["default_solver"] == get_recommended_scheme(problem).value
 
         assert info["dimension"] == 2
         assert isinstance(info["compatible"], list)

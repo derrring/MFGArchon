@@ -86,7 +86,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 WORKDIR /app
 
 # Default command - run basic example
-CMD ["python", "-c", "from mfgarchon import MFGProblem; print('MFGarchon container ready')"]
+CMD ["python", "-c", "from mfgarchon import MFGProblem, create_fast_solver; print('MFGarchon container ready')"]
 
 # Expose port for potential web interface (if added later)
 EXPOSE 8080

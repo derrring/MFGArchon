@@ -163,7 +163,7 @@ assert result.converged
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - On a 2-D grid a problem with `source_term_hjb` is refused.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
-  as not converged although it is solved, on about 100 points or more in one dimension.
+  as not converged although it is solved, on a fine set of points.
 - **`inner_solver="howard"`** solves a step by policy iteration, `HJBHowardSolver`, in place of Newton's method. It needs a
   quadratic control cost. Beyond one dimension it takes one-sided differences where Newton's method takes centred ones, so
   its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).

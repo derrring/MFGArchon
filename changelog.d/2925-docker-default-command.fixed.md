@@ -1,1 +1,0 @@
-- **The Docker image's default command runs** (#2925). It imported `create_fast_solver`, which no longer exists.

@@ -26,7 +26,6 @@ satisfy an adjoint relationship. There are two types of duality:
 
     Example: GFDM uses asymmetric neighborhoods, so discrete transpose is not
     exact. However, the continuous operators are adjoints, giving O(h) error.
-    Requires renormalization for Nash gap convergence.
 
 Validation Logic
 ----------------
@@ -319,7 +318,7 @@ def check_solver_duality(
             hjb_family=hjb_family,
             fp_family=fp_family,
             message=f"Valid continuous dual pair: {hjb_family.value} schemes (L_FP = L_HJB^T + O(h))",
-            recommendation="Enable renormalization for Nash gap convergence (automatic in Phase 2 factory)",
+            recommendation=None,
         )
 
     # Fallback: Unknown family (should not reach here if enum is complete)
