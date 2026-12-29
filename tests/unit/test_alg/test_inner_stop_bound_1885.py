@@ -22,8 +22,8 @@ other paths.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. Where a wall
   holds another value than a constant ``U^{n+1}``, rounding is above ``rho_n``, and the step stops at rounding, but not
   short of it when u also holds a large constant (#3259).
-- **The exit over a short horizon** (#3286): an accepted step has the walls' values, on Newton's path and on the fixed
-  point's.
+- **The exit over a short horizon** (#3286): above 1-D an accepted step has the walls' values, on Newton's path and on the
+  fixed point's.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with

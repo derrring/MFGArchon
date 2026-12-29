@@ -210,8 +210,8 @@ class HJBFDMSolver(BaseHJBSolver):
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
             max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
-                once its residual's L2 norm under the problem's measure is at most the bound given there and each Dirichlet
-                wall has its value (`base_hjb.walls_hold`). Default 1e-6.
+                once its residual's L2 norm under the problem's measure is at most the bound given there and, above 1-D, each
+                Dirichlet wall has its value (`base_hjb.walls_hold`). Default 1e-6.
                 Newton also stops where the step is solved to rounding (`base_hjb.solved_to_rounding`), except with a
                 caller's ``jacobian``.
             constraint: The set K of a variational inequality:

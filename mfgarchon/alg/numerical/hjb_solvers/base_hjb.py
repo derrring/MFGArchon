@@ -1638,7 +1638,7 @@ def solve_hjb_timestep_newton(
         )
 
     residual_at_start = residual_at(U_next)
-    wall, g_wall = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
     level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
     U_n_plus_1_from_hjb_step = U_next - level
     U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
@@ -1646,10 +1646,9 @@ def solve_hjb_timestep_newton(
     def matrix_at(shifted: np.ndarray) -> sparse.csr_matrix:
         return matrix_of_a_callable(jacobian, shifted + level, M_density_at_n_plus_1, wall, residual_at, current_time)
 
-    measure = problem.spatial_measure()
     threshold = hjb_step_threshold(
         newton_tolerance,
-        measure,
+        problem.spatial_measure(),
         U_n_plus_1_from_hjb_step,
         residual_at_start,
         ~wall,
@@ -1694,17 +1693,8 @@ def solve_hjb_timestep_newton(
         # with a step of 0, where it is solved to rounding.
         handed_back = U_n_next_newton_iterate is U_n_current_newton_iterate and step_norm == 0.0
         if residual_norm <= threshold or (jacobian is None and handed_back):
-            # Where there is a Dirichlet wall the level is 0, so the iterate is u.
-            held, _ = walls_hold(
-                newton_tolerance, threshold, measure, U_n_current_newton_iterate, wall, g_wall, problem
-            )
-            if held or iiter == max_newton_iterations:
-                converged = True
-                break
-            # The wall takes its value now, not after the loop, so that the nodes beside it are solved with it.
-            U_n_current_newton_iterate = np.where(wall, g_wall, U_n_current_newton_iterate)
-            steps += 1
-            continue
+            converged = True
+            break
 
         # The budget is spent: this pass only measured the iterate being returned, so what the step computed from it,
         # finite or not, is not why the solve stops.
