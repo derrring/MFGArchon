@@ -21,6 +21,8 @@ GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
   (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution.
+- **The unit of time** (#3259): the value function of one problem written in two units of time is the same, on every path,
+  so a step over a short horizon does not stop before its Dirichlet wall holds the wall's value.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
@@ -311,7 +313,9 @@ def test_a_constant_in_the_terminal_cost_only_adds_itself_to_gfdms_answer(monkey
 def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeypatch):
     """The HJB alone with a fixed density, no coupling, a zero terminal cost and a constant source ``c``: H vanishes at
     grad u = 0, F_n is -c on every row at U^{n+1}, and both oscillations vanish, so tau_n is rho_n alone. Each step
-    stops after one Newton step, and U = c (T - t). With rho dropped the bound is 0, which no step reaches."""
+    stops after one Newton step, and U = c (T - t). With rho dropped the bound is 0, which no step reaches.
+
+    The second half is a default solve, whose bound is not rho_n alone: an exit gives its first step the size."""
     # c is not a binary fraction, so the step leaves a rounding residual; dt c is under the 1-D step cap (#3076)
     c, T, Nt = 1e2 / 3, 1.0, 10
     problem = MFGProblem(
@@ -337,7 +341,7 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     monkeypatch.undo()
 
     # u_T = 0 and an exit at x = 1 that costs g: exp(-u / sigma^2) solves the heat equation, with a zero slope at x = 0
-    g, sigma, x = 0.1, 1.0, np.linspace(0.0, 1.0, 101)
+    g, sigma, x = 0.1, 1.0, np.linspace(0.0, 1.0, 401)
     exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=g, boundary="x_max")
     walls = mixed_bc([exit_], dimension=1, domain_bounds=np.array([[0.0, 1.0]]), default_bc=BCType.NO_FLUX)
     problem = MFGProblem(
@@ -354,6 +358,34 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     exact = -(sigma**2) * np.log(np.exp(-g / sigma**2) + (1 - np.exp(-g / sigma**2)) * modes.sum(axis=0))
     assert result.converged, result.metadata["inner_hjb_failures"]
     assert np.abs(result.U[0] - exact).max() < 0.01 * np.ptp(exact), np.abs(result.U[0] - exact).max() / np.ptp(exact)
+
+
+# ------------------------------------------------------------------------------------------------ the unit of time
+
+
+def test_the_value_function_does_not_depend_on_the_unit_of_time():
+    """With T, the control cost and 1 / volatility^2 multiplied by s, the equation in tau = t / s is the same at every s,
+    and so is u. The terminal cost is 0 and the wall x = 0 costs 0.5, so U^{n+1} solves the first step but for the
+    wall."""
+
+    def value(path: str, s: float) -> np.ndarray:
+        dim, n = ORACLE[path]
+        problem = MFGProblem(
+            model=Model(
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=s)),
+                volatility=0.3 / np.sqrt(s),
+            ),
+            domain=TensorProductGrid(
+                bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=_bc("mixed", dim)
+            ),
+            conditions=Conditions(u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=s),
+            Nt=32,
+        )
+        levels = np.zeros((33, n**dim) if path == "gfdm" else (33, *[n] * dim))
+        return np.asarray(_solver(path, problem).solve_hjb_system(levels + 1.0, levels[0], levels))
+
+    for path in ("fdm_1d", "fdm_nd_newton", "fdm_nd_fixed_point", "gfdm"):
+        assert np.abs(value(path, 1e-7) - value(path, 1.0)).max() < 1e-5, path
 
 
 # -------------------------------------------------------------------------------------- the fixed point's walls
@@ -379,7 +411,7 @@ def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
             _solve(path, problem, solver)
     monkeypatch.undo()
     nodes = _nodes(problem).reshape(9, 9, 2)
-    u = grabbed["x0"] + 0.3 * np.sin(2.0 * nodes[..., 0] + nodes[..., 1])  # u - g is not 0 on the walls
+    u = grabbed["x0"] + 0.3 * (2.0 + np.sin(2.0 * nodes[..., 0] + nodes[..., 1]))  # u - g is not 0 on the walls
     wall = np.zeros((9, 9), dtype=bool)
     wall[[0, -1], :] = wall[:, [0, -1]] = True
     assert np.abs(u - 0.5)[wall].min() > 1e-3, "the walls hold g; the case would not discriminate"

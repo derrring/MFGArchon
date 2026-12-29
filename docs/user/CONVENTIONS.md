@@ -1089,9 +1089,12 @@ where
 
 - rtol is `newton_tolerance`, a finite number greater than 0;
 - $F_n(u) = (u - U^{n+1})/\Delta t + H - S - \operatorname{tr}(A D^2 u)$ is the residual on the rows $P$ that hold the PDE. On a
-  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row;
+  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row. On a
+  Dirichlet row, whose residual is a value and not a rate, it is 0 to rounding at every iterate, since the step starts
+  with the wall's value there;
 - $V$ is $U^{n+1}$ with the value that each Dirichlet wall holds at $t_n$ in that wall's place, since a wall's value can be
-  all that gives the step its size;
+  all that gives the step its size. Beside a wall whose value is far above the rest of $u$, the rest is solved relative to
+  that value too, and a smaller rtol tightens it;
 - $\operatorname{osc} v = \lVert v - \bar v\rVert$ with $\bar v$ the mean, and $\operatorname{osc}_P$ the same over $P$;
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
@@ -1111,10 +1114,10 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
 - **GFDM's measure** is the problem's where its points are the grid's nodes in the grid's order, and otherwise the average over
   its points.
 - **The weak-form Newton path** has its last correction $\delta$ over $\Delta t$ in the residual's place,
-  $\lVert \delta/\Delta t\rVert \le \tau_n$, and returns the iterate after it. Its first correction, which linearizes $H$ at
-  $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline diffusion
-  its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
-  the dofs.
+  $\lVert \delta/\Delta t\rVert \le \tau_n$ with $V = U^{n+1}$, and returns the iterate after it. Its first correction, which
+  linearizes $H$ at $p = 0$, stands for $F_n(U^{n+1})$ in $\tau_n$ and ends no step. At order 2 above 1-D and with streamline
+  diffusion its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the
+  average over the dofs.
 
 The owners are `hjb_residual_norm`, `hjb_step_threshold`, `level_of_a_step` and `checked_inner_tolerance` in `base_hjb.py`.
 

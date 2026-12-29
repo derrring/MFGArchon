@@ -1509,7 +1509,7 @@ def solve_hjb_timestep_newton(
     Solve one backward step of the 1-D HJB equation, from u^{n+1} to u^n, by Newton's method.
 
     Args:
-        U_n_plus_1_from_hjb_step: u^{n+1}, which is also Newton's start
+        U_n_plus_1_from_hjb_step: u^{n+1}, which is also Newton's start, but for the Dirichlet walls' values
         U_k_n_from_prev_picard: Not read
         M_density_at_n_plus_1: The density the step reads
         problem: The MFG problem
@@ -1535,14 +1535,11 @@ def solve_hjb_timestep_newton(
         t_idx_n = 0
     bc = bound_to(bc, problem.geometry)  # bound here, so that no residual or Jacobian below binds it again
 
-    # Newton starts at u^{n+1}
     U_n_plus_1_from_hjb_step = np.asarray(U_n_plus_1_from_hjb_step)
-    U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
+    if not np.all(np.isfinite(U_n_plus_1_from_hjb_step)):
+        return U_n_plus_1_from_hjb_step.copy()
 
-    if not np.all(np.isfinite(U_n_current_newton_iterate)):
-        return U_n_current_newton_iterate
-
-    # The stop's bound reads the residual at the start, and the rows its Dirichlet walls do not replace.
+    # The stop's bound reads the residual at u^{n+1}, and the rows its Dirichlet walls do not replace.
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
 
     def residual_at(u: np.ndarray) -> np.ndarray:
@@ -1564,10 +1561,12 @@ def solve_hjb_timestep_newton(
         )
 
     residual_at_start = residual_at(U_next)
-    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    wall, g_wall = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
     level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
     U_n_plus_1_from_hjb_step = U_next - level
-    U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
+    # Newton starts at u^{n+1} with the walls' values in it. A Dirichlet row's residual is a value and the bound a rate,
+    # so the bound cannot judge that row; from this start it is 0 to rounding at every iterate.
+    U_n_current_newton_iterate = np.where(wall, g_wall, U_n_plus_1_from_hjb_step)
 
     def matrix_at(shifted: np.ndarray) -> sparse.csr_matrix:
         return matrix_of_a_callable(jacobian, shifted + level, M_density_at_n_plus_1, wall, residual_at, current_time)

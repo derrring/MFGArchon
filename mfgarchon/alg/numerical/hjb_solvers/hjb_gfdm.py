@@ -2733,9 +2733,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
         level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
         u_n_plus_1 = u_n_plus_1 - level
-        u_current = u_n_plus_1.copy()
-        # The stop's bound, from the residual at U^{n+1}, which is the start, the rows the BC writer does not replace,
-        # and those it replaces by a value of u
+        # The start holds the walls' values, as in `base_hjb.solve_hjb_timestep_newton`
+        u_current = self._apply_boundary_conditions_to_solution(u_n_plus_1.copy(), time_idx)
+        # The stop's bound, from the residual at U^{n+1}, the rows the BC writer does not replace, and those it replaces
+        # by a value of u
         threshold = hjb_step_threshold(
             self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem, reads_u
         )

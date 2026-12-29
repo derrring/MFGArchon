@@ -648,6 +648,8 @@ class HJBFDMSolver(BaseHJBSolver):
         # The rows read the same owner as the ghosts, with the same geometry, so they are the ghosts' faces, and a
         # placement the owner refuses is refused before the solve.
         wall, g_wall = dirichlet_wall_rows(bc, self.shape, time, self.problem.geometry)
+        # The start holds the walls' values, as in `base_hjb.solve_hjb_timestep_newton`
+        U_guess = np.where(wall, g_wall, U_guess)
 
         def name_a_non_finite_read_at_the_start() -> None:
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
