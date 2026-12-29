@@ -1740,7 +1740,7 @@ class HamiltonianBase(MFGOperatorBase):
 
 #: Search box used by the numerical fallbacks when ``control_bounds()`` returns None (A = R^d). It is a solver
 #: convenience, not a modelling statement: a maximizer or minimizer on its edge means that the box truncated the answer,
-#: so ``conjugate_argmax`` and ``proximal`` raise there. HJB-SL's DPP does not check it (#2573).
+#: so ``conjugate_argmax`` and ``proximal`` raise there. HJB-SL's DPP does not check it (#2881).
 _FALLBACK_CONTROL_BOUNDS: tuple[float, float] = (-10.0, 10.0)
 
 
