@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 #: The gap between two values at one point that counts as rounding: relative to the largest value on the grid, some eighty
-#: roundings of single precision, and absolute, for values that are zero up to the rounding of their terms.
+#: roundings of single precision; and relative to the size of the terms, for values that are zero up to their rounding.
 _ROUNDING = 1e-5
 _ROUNDING_OF_ZERO = 1e-12
 
@@ -47,6 +47,7 @@ class RepeatedNodes:
         array = np.asarray(values)
         if array.dtype.kind not in "biuf":
             return None
+        array = array.astype(float)  # numpy subtracts no booleans, such as those of an indicator
         return (array if first else np.moveaxis(array, 0, -1)).reshape(self.count, -1)
 
     def are_handed_in(self, x: tuple[Any, ...]) -> bool:
@@ -60,9 +61,9 @@ class RepeatedNodes:
                     return False
         return True
 
-    def apart(self, rows: NDArray, size: float = 1.0) -> NDArray[np.bool_]:
+    def apart(self, rows: NDArray, size: float) -> NDArray[np.bool_]:
         """Which pairs have two values in ``rows`` (`by_node`), beyond `_ROUNDING` of the largest and `_ROUNDING_OF_ZERO`
-        of ``size``, that of the terms that a value is made of."""
+        of ``size``, that of the terms that a value is made of; 0 where nothing shows it."""
         with np.errstate(invalid="ignore"):  # two infinite values
             gaps = np.abs(rows[self.first] - rows[self.last]).max(axis=1)
         return np.asarray(gaps > max(_ROUNDING * float(np.abs(rows).max()), _ROUNDING_OF_ZERO * size))
@@ -82,19 +83,36 @@ class RepeatedNodes:
 #: What a refusal and a warning advise.
 WRITE_IT_PERIODIC = "They are the two ends of a periodic axis. Write it as a function of x modulo the period."
 
-_COMPARED: ContextVar[RepeatedNodes | None] = ContextVar("_COMPARED", default=None)
+
+def size_of_u(nodes: RepeatedNodes, T: float) -> float:
+    """The larger of 1 and L^2/T, the size that a value of u has on a domain of length L over the time T."""
+    return max(1.0, nodes.extent**2 / T)
 
 
-def repeated_nodes_compared() -> RepeatedNodes | None:
-    """The repeated nodes of the grid that the library now reads on: a solve's, or that on which a problem binds its costs;
-    None elsewhere, or where the grid repeats none."""
+@dataclass(frozen=True)
+class EndsCompared:
+    """What the library compares while it reads on a grid that repeats ``nodes``: the size that a value of the equation's
+    unknown has, u or m, and the size of a term of the equation, which is a value over a time."""
+
+    nodes: RepeatedNodes
+    size: float
+    rate: float
+
+
+_COMPARED: ContextVar[EndsCompared | None] = ContextVar("_COMPARED", default=None)
+
+
+def ends_compared() -> EndsCompared | None:
+    """The comparison of the solve that runs now, or of the problem that binds its costs; None elsewhere, or where the grid
+    repeats no node."""
     return _COMPARED.get()
 
 
 @contextmanager
-def comparing_the_ends(nodes: RepeatedNodes | None) -> Iterator[None]:
-    """Within it, `repeated_nodes_compared` gives ``nodes``."""
-    token = _COMPARED.set(nodes)
+def comparing_the_ends(nodes: RepeatedNodes | None, size: float, T: float) -> Iterator[None]:
+    """Within it, `ends_compared` gives ``nodes`` and the size of an unknown and of its rate over the time ``T``. A solve
+    on a grid that repeats no node enters it too, since a user's function may run it inside another solve."""
+    token = _COMPARED.set(None if nodes is None else EndsCompared(nodes, size, size * max(1.0, 1.0 / T)))
     try:
         yield
     finally:

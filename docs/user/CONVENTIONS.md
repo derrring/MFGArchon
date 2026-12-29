@@ -957,10 +957,11 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
     - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
 
   A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal
-  ones of these. Write each as a function of $x$ modulo the period, and a volatility whose sign differs there as $|\sigma|$.
-  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than the
-  nodes, such as faces and particles; a Lagrangian of your own; and an array of $m$, $u$ or a drift over time that you hand
-  a solver.
+  ones of these; Python's default filter shows it once per session. Write each as a function of $x$ modulo the period, and a
+  volatility whose sign differs there as $|\sigma|$. *Not compared:* a function read at one node at a time, as HJB-SL reads a
+  potential above 1-D, or at points other than the nodes, such as faces and particles; a Lagrangian, a coupling or a terminal
+  cost of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value that you
+  hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

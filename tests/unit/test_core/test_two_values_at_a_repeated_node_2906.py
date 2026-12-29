@@ -47,6 +47,7 @@ def _build(
 INPUTS = [
     ("u_terminal", lambda f: _build(u_terminal=lambda x: f(x[0]))),
     ("m_initial", lambda f: _build(d=2, m_initial=lambda x: 1.0 + 0.5 * f(x[0]))),
+    ("m_initial", lambda f: _build(d=2, m_initial=lambda x: 1e-12 * (1.0 + 0.5 * f(x[0])))),
     ("volatility", lambda f: _build(volatility=0.3 + 0.1 * f(X), kind="field")),
     ("volatility", lambda f: _build(volatility=np.array([0.3 + 0.1 * n * f(X) for n in range(NT + 1)]), kind="field")),
     (
@@ -67,6 +68,10 @@ def _single_precision(x):
 def _zero(x):
     z = 2 * np.pi * np.asarray(x) - 1.6
     return np.sin(z) ** 2 + np.cos(z) ** 2 - 1.0
+
+
+def _indicator(x):
+    return np.abs(np.asarray(x) - 0.5) < 0.2
 
 
 def test_an_array_with_two_values_at_a_repeated_node_is_refused_by_name():
@@ -150,8 +155,8 @@ OF_THE_SOLUTION = [
 @pytest.mark.filterwarnings("error:.*gives two values at one point")
 def test_what_a_solve_reads_with_two_values_at_a_repeated_node_is_named():
     """Refused, or, for a function that also reads the solution, warned of where it reads equal values of it. The control
-    gives each door a wave whose two values differ by rounding, and a value that is zero up to the rounding of its
-    terms."""
+    gives each door a wave whose two values differ by rounding, a value that is zero up to the rounding of its terms, which
+    on a long box are of size L^2/T^2, and an indicator, whose values are booleans."""
     for doors, named in (
         (FUNCTIONS, lambda name: pytest.raises(TwoValuesAtOnePointError, match=rf"\b{name}\b")),
         (HANDED, lambda name: pytest.raises(ValidationError, match=rf"\b{name}\b")),
@@ -159,7 +164,9 @@ def test_what_a_solve_reads_with_two_values_at_a_repeated_node_is_named():
         (OF_THE_SOLUTION, lambda name: pytest.warns(UserWarning, match=f"{name}.*gives two values at one point")),
     ):
         for name, solve in doors:
-            with named(name):
-                solve(lambda x: np.asarray(x) * 1.0)
-            for f in (_wave, _single_precision, _zero):
+            for f in (lambda x: np.asarray(x) * 1.0, lambda x: np.asarray(x) > 0.5):
+                with named(name):
+                    solve(f)
+            for f in (_wave, _single_precision, _zero, _indicator):
                 solve(f)
+    _solve(_build(length=1e3, source_term_hjb=lambda t, x: 1e6 * _zero(x[0] / 1e3)))

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.types.callable_protocols import CallableRefusedError as _CallableRefusedError
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, comparing_the_ends
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, comparing_the_ends, size_of_u
 from mfgarchon.utils.exceptions import MFGSolverError
 from mfgarchon.utils.validation.protocol import ValidationResult
 
@@ -852,9 +852,8 @@ def _refuse_two_values_at_a_repeated_node(
     An axis that holds its first node again one period on has one point there (``nodes``), and a solve would use one of the
     two values or both. `MFGProblem` hands the terminal value, the initial density and the volatility that it holds,
     and a solver (`compares_the_ends_of_a_periodic_axis`) those it is called with. A gap up to 1e-5 of the array's largest
-    value counts as rounding, and one up to 1e-12, since an array can be zero up to the rounding of its terms, and nothing
-    shows their size. For a terminal value it is 1e-12 times the larger of 1 and L^2/T, the size that a value of u has on a
-    domain of length L.
+    value counts as rounding. So does one in a terminal value up to 1e-12 of the size that a value of u has (`size_of_u`),
+    since it can be zero up to the rounding of its terms, and nothing shows their size.
 
     A function that a solve calls, such as a potential, a source or a callable volatility, is compared where the solve
     reads it (`BoundCallable.__call__`), and not here: a call from here is not one that a solve makes (#2336).
@@ -865,13 +864,13 @@ def _refuse_two_values_at_a_repeated_node(
     for name, values in held.items():
         if values is None or callable(values):
             continue
-        size = 1.0
+        size = 0.0
         if name == "volatility":
             values = np.asarray(values, dtype=float)
             if volatility_kind != "tensor" and values.ndim == nodes.x_first.shape[1] + 1:  # one row per t_n
                 values = np.moveaxis(values, 0, -1)
         elif name.lower() == "u_terminal":
-            size = max(1.0, nodes.extent**2 / T)
+            size = size_of_u(nodes, T)
         rows = nodes.by_node(values)
         if rows is not None and (apart := nodes.apart(rows, size)).any():
             result.add_error(
@@ -882,13 +881,17 @@ def _refuse_two_values_at_a_repeated_node(
         raise ValidationError(result)
 
 
-def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R]) -> Callable[P, R]:
+def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R], *, unknown: str) -> Callable[P, R]:
     """Decorate a solver's ``solve_hjb_system`` or ``solve_fp_system``, so that what the user gives it has one value at a
     node that a periodic axis repeats (#2336).
 
     The initial density, the terminal value and the volatility that it is called with are compared before the first step.
     While it runs, `BoundCallable.__call__` compares each function that it reads at the grid's nodes. The other arrays are a
     coupled solve's own iterates. So is a terminal value of a problem with ``Model(terminal_coupling=)``.
+
+    ``unknown`` is what the method solves for, "u" or "m". A function that is zero up to the rounding of its terms passes
+    where the gap is below 1e-12 of the size of a term of that equation: `size_of_u`, or the largest initial density, over
+    the time.
     """
     from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
 
@@ -903,15 +906,19 @@ def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R]) -> Calla
         problem: Any = getattr(args[0], "problem", None)
         geometry = getattr(problem, "geometry", None)
         nodes = None if geometry is None else repeated_nodes(geometry)
-        if nodes is None:
-            return solve(*args, **kwargs)
-        names = ["M_initial", "volatility"]
-        if problem.declared_terminal_coupling is None:
-            names.append("U_terminal")
-        _refuse_two_values_at_a_repeated_node(
-            nodes, {name: handed.get(name) for name in names}, handed.get("volatility_kind"), problem.T
-        )
-        with comparing_the_ends(nodes):
+        size, T = 0.0, 1.0
+        if nodes is not None:
+            names, T = ["M_initial", "volatility"], problem.T
+            if problem.declared_terminal_coupling is None:
+                names.append("U_terminal")
+            _refuse_two_values_at_a_repeated_node(
+                nodes, {name: handed.get(name) for name in names}, handed.get("volatility_kind"), T
+            )
+            if unknown == "u":
+                size = size_of_u(nodes, T)
+            elif (density := nodes.by_node(handed.get("M_initial"))) is not None:
+                size = float(np.abs(density).max())
+        with comparing_the_ends(nodes, size, T):
             return solve(*args, **kwargs)
 
     return wrapper

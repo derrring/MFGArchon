@@ -3,4 +3,4 @@
   it is read on the grid (`TwoValuesAtOnePointError`), an initial density, a terminal value or a volatility where a solver
   is handed it, and an obstacle at the step where it gives them. A function that also takes $m$, $v$ or $p$ warns. Before,
   a solve used one of the two values or both and reported `converged=True`. A function of $x$ modulo the period solves as
-  before.
+  before, unless it jumps at the two ends.

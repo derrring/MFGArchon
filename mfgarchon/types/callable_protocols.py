@@ -22,7 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, fill_cache
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, repeated_nodes_compared
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -745,22 +745,23 @@ def compare_the_ends_of_a_periodic_axis(
     fn: Any, name: str, values: Mapping[str, Any], returned: Any, *, others: Sequence[str]
 ) -> None:
     """Compare the two values that ``returned``, which ``fn`` gave for ``values``, has at each node that a periodic axis of
-    the grid repeats (`repeated_nodes_compared`), and call nothing again (#2336).
+    the grid repeats (`ends_compared`), and call nothing again (#2336).
 
     A body that reads only t and x is refused where they differ beyond rounding. One that also reads ``others``, such as m,
     v or p, warns, where those are equal at the two nodes. A read at other points, such as a face, a particle or one node,
     is not compared, and nor is a closure or a class of the library's own, which reads each user's function through its
     binding."""
-    nodes = repeated_nodes_compared()
-    if nodes is None or _defined_by_the_library(fn):
+    compared = ends_compared()
+    if compared is None or _defined_by_the_library(fn):
         return
+    nodes = compared.nodes
     try:
         if not nodes.are_handed_in(values["x"]) or (rows := nodes.by_node(returned)) is None:
             return
-        apart = nodes.apart(rows)
+        apart = nodes.apart(rows, compared.rate)
         for slot in others:
             if (handed := nodes.by_node(values[slot])) is not None:
-                apart &= ~nodes.apart(handed)
+                apart &= ~nodes.apart(handed, 0.0)
     except TypeError:  # a jax tracer holds no values to compare
         return
     if not apart.any():

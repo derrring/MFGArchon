@@ -12,7 +12,7 @@ import scipy.sparse as sparse
 from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, repeated_nodes_compared
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
@@ -287,7 +287,8 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         own = cls.__dict__.get("solve_hjb_system")
         if own is None:
             return
-        type.__setattr__(cls, "solve_hjb_system", compares_the_ends_of_a_periodic_axis(own))
+        if _inspect.isfunction(own):  # a staticmethod is handed no solver
+            type.__setattr__(cls, "solve_hjb_system", compares_the_ends_of_a_periodic_axis(own, unknown="u"))
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
             # Without **kwargs, a parameter the solver does not name raises TypeError where it is passed.
@@ -1260,10 +1261,11 @@ def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) ->
             f"{where}, first at node {node}",
             {f"the obstacle of {type(constraint).__name__}": entered},
         )
-    nodes = repeated_nodes_compared()
-    if nodes is not None:
+    compared = ends_compared()
+    if compared is not None:
+        nodes = compared.nodes
         rows, given = np.reshape(projected, (nodes.count, -1)), np.reshape(u, (nodes.count, -1))
-        apart = nodes.apart(rows) & ~nodes.apart(given)
+        apart = nodes.apart(rows, compared.size) & ~nodes.apart(given, compared.size)
         if apart.any():
             raise ValueError(
                 f"{type(constraint).__name__} projects one value onto two values at one point ({where}): "

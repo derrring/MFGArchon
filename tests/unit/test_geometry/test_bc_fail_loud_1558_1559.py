@@ -126,7 +126,8 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
     # what makes the comparison below a comparison. Its normalisation is deliberately left as the
     # rectangle: what the assertions check is that each scheme TRANSPORTS this mass on its own
     # measure, and normalising it on either measure would bake one of the two into the fixture.
-    # Narrow enough to be zero at x = 0 to rounding: a periodic solve refuses two values there (#2336).
+    # Narrow enough that its values at x = 0 and x = 1 differ by less than 1e-5 of its peak: a periodic solve refuses a
+    # larger gap (#2336).
     m_initial_shared = np.exp(-((xs - 0.12) ** 2) / (2 * 0.024**2))
     m_initial_shared /= m_initial_shared.sum()
 
