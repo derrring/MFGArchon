@@ -2,8 +2,7 @@
 #3230), and one over its domain's points is for those points (#3235).
 
 Class 1: each case here was taken without an error and read for another problem. A field of 17 levels on 8 steps was
-read as sigma(t/2), and so was one of 9 levels given for T = 1 and rebuilt at T = 2; a noise path of 21 values on 10
-steps was read as theta(t/2), and one of 6 was continued by its last value. A field sampled on [0, 1] and rebuilt on
+read as sigma(t/2), and so was one of 9 levels given for T = 1 and rebuilt at T = 2. A field sampled on [0, 1] and rebuilt on
 [0, 2] was read as sigma(x/2), and a jump operator and a source built from a kernel matrix or an energy at the nodes of
 [0, 1] were applied on [0, 2].
 """
@@ -18,9 +17,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source, create_nonlocal_source
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-from mfgarchon.core import MFGComponents
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.core.stochastic import OrnsteinUhlenbeckProcess, StochasticMFGProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.integro_diff import GaussianJumps, LevyIntegroDiffOperator
@@ -68,22 +65,6 @@ def _override(solver):
     return solver(problem).solve_fp_system(m, potential_field=levels, **kwargs)
 
 
-def _conditional(values):
-    components = MFGComponents(
-        hamiltonian=_hamiltonian(), m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0 * x[0]
-    )
-    problem = StochasticMFGProblem(
-        geometry=_grid(),
-        T=1.0,
-        Nt=10,
-        volatility=0.3,
-        noise_process=OrnsteinUhlenbeckProcess(kappa=1.0, mu=0.0, sigma=0.2),
-        conditional_hamiltonian=lambda x, p, m, theta: 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) - theta * x[0],
-        components=components,
-    )
-    return problem.create_conditional_problem(np.linspace(0.0, 1.0, values))
-
-
 def _moved(**given):
     """A problem on [0, 1] that holds ``given`` at its nodes, rebuilt on [0, 2] with as many."""
     problem = _problem(**given) if "volatility" in given else _problem(held_at_points=given)
@@ -114,8 +95,6 @@ DOORS = {
     ],
     "an HJB override": [(("volatility", 17, 9), lambda: _override(HJBFDMSolver))],
     "an FP override": [(("volatility", 17, 9), lambda: _override(FPFDMSolver))],
-    "a noise path too long": [(("noise_path", 21, 11), lambda: _conditional(21))],
-    "a noise path too short": [(("noise_path", 6, 11), lambda: _conditional(6))],
 }
 
 

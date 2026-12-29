@@ -1,11 +1,6 @@
-"""FP-FDM Dirichlet rows hold their value under a source, and the adjoint step refuses what it cannot hold (#2531).
+"""FP-FDM Dirichlet rows hold their value under a source (#2531).
 
-A Dirichlet row reads m = g, a constraint rather than a balance. The source was added to every row after
-the Dirichlet values, so the wall held g + dt*S: under `problem.solve(scheme="fdm_upwind")` with a shared
-exit (absorbing since #2528) and a problem-level `source_term_fp`, the exit held dt*S -- 0.025 for S = 1 at
-dt = 0.025 -- where it must hold 0. `solve_fp_step_adjoint_mode` solves I/dt + A^T - D with right-hand
-side m/dt and has no Dirichlet row: a uniform Dirichlet absorbed one cell outside the wall and dropped
-any nonzero g, silently. It is refused for a Dirichlet wall.
+A Dirichlet row reads m = g, a constraint rather than a balance, so a source does not enter it.
 
 The fixtures put the Dirichlet wall on x_max only, with no-flux on x_min.
 """
@@ -18,7 +13,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, dirichlet_bc, no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 
 N, NT, T, SIGMA = 21, 10, 0.5, 0.4
 DT = T / NT
@@ -95,37 +90,14 @@ def test_problem_solve_holds_a_shared_exit_at_zero_under_a_problem_source():
     assert np.abs(M[1:, -1]).max() < 1e-6
 
 
-@pytest.mark.parametrize(
-    "bc",
-    [dirichlet_bc(dimension=1, value=0.0), dirichlet_bc(dimension=1, value=0.7), _wall_on_x_max(0.7)],
-    ids=["uniform_absorbing", "uniform_prescribed", "mixed"],
-)
-def test_the_adjoint_step_refuses_a_dirichlet_wall(bc):
-    """It has no Dirichlet row. On main, from cos(pi x / 2), a uniform Dirichlet left the walls at
-    0.5338 / 0.0359 after one step for g = 0 and g = 0.7 alike: the Laplacian's Dirichlet stencil absorbs
-    one cell outside the wall (first order) and the value 0.7 was dropped, silently. A mixed one raised a
-    ValueError from LaplacianOperator."""
-    from scipy import sparse
-
-    solver = FPFDMSolver(_problem(no_flux_bc(dimension=1)), boundary_conditions=bc)
-    with pytest.raises(NotImplementedError, match="#2531"):
-        solver.solve_fp_step_adjoint_mode(np.ones(N), sparse.csr_matrix((N, N)))
-
-
-def test_the_adjoint_step_still_runs_on_no_flux():
-    """And refuses faces declared one by one with no ``default_bc``, which have no common condition (#2924)."""
-    from scipy import sparse
-
-    solver = FPFDMSolver(_problem(no_flux_bc(dimension=1)))
-    M_next = solver.solve_fp_step_adjoint_mode(np.ones(N), sparse.csr_matrix((N, N)))
-    assert np.all(np.isfinite(M_next))
-
+def test_the_callable_drift_step_refuses_walls_with_no_common_condition():
+    """Its Laplacian carries no boundary term, so faces declared one by one, with no ``default_bc``, are refused (#2924)."""
     faces = [BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in ("x_min", "x_max")]
     solver = FPFDMSolver(
         _problem(no_flux_bc(dimension=1)), boundary_conditions=BoundaryConditions(dimension=1, segments=faces)
     )
     with pytest.raises(NotImplementedError, match="no-flux on all walls"):
-        solver.solve_fp_step_adjoint_mode(np.ones(N), sparse.csr_matrix((N, N)))
+        solver.solve_fp_system(np.ones(N), drift_field=lambda t, x, m: np.zeros_like(m), show_progress=False)
 
 
 def _fall_through(g: float) -> BoundaryConditions:

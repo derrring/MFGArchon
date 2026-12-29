@@ -20,7 +20,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -196,7 +196,7 @@ def _solve(problem, mesh, solver):
     return np.asarray(fp.solve_fp_system(m0, drift_field=velocity, show_progress=False))
 
 
-HJB = {"HJB-FDM": HJBFDMSolver, "HJB-WENO": HJBWENOSolver, "HJB-SL": HJBSemiLagrangianSolver}
+HJB = {"HJB-FDM": HJBFDMSolver, "HJB-SL": HJBSemiLagrangianSolver}
 
 #: (dimension, solver) -> what its refusal of the exclusive layout says, where it is refused.
 EXCLUSIVE_LIMITS = {
@@ -214,7 +214,6 @@ EXCLUSIVE_LIMITS = {
         for d in (1, 2)
         for solver in (
             "HJB-FDM",
-            "HJB-WENO",
             "HJB-SL",
             "FP-FVM, value, upwind",
             "FP-FVM, value, muscl",

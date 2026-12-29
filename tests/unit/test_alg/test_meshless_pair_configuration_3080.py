@@ -26,7 +26,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator, MFGResidual
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
@@ -96,7 +95,6 @@ def test_a_pair_mismatched_in_one_member_is_refused_naming_it(key, bc, hjb, fp):
 
 _SINGLE = {
     "FixedPointIterator": lambda p, h, f: FixedPointIterator(p, h, f),
-    "BlockIterator": lambda p, h, f: BlockIterator(p, h, f),
     "MFGResidual": lambda p, h, f: MFGResidual(p, h, f),
 }
 

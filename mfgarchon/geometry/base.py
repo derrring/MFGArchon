@@ -685,7 +685,6 @@ class CartesianGrid(Geometry):
 
     Use Cases:
         - Finite difference methods (FDM)
-        - WENO schemes
         - Spectral methods
         - Any solver requiring structured grid
 

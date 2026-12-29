@@ -272,8 +272,8 @@ class PicardConfig(BaseConfig):
         ``FixedPointIterator`` and ``FictitiousPlayIterator``, and by ``problem.solve()``: unset, it leaves the
         route's own damping, its constructor's ``damping=`` or its default, which is Aitken relaxation for
         ``problem.solve()`` and ``FixedPointIterator`` and the harmonic average for ``FictitiousPlayIterator``; a
-        policy set here decides instead, and a damping given both here and at the constructor refuses the solve. The
-        Block iterators and ``NewtonMFGSolver`` take no config; their damping is the constructor's alone.
+        policy set here decides instead, and a damping given both here and at the constructor refuses the solve.
+        ``NewtonMFGSolver`` takes no config; its damping is the constructor's alone.
     verbose : bool
         Print iteration progress (default: True)
     """

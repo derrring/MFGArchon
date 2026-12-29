@@ -6,7 +6,7 @@ M_initial / U_terminal only inside the cold-start else-branch.  On the
 warm-start path both names were referenced but never defined -> NameError.
 
 The fix hoists _get_initial_and_terminal_conditions() unconditionally before
-the warm/cold branch (mirrors BlockIterator, which was already correct).
+the warm/cold branch.
 """
 
 from __future__ import annotations

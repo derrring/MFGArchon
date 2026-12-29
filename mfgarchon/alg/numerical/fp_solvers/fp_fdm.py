@@ -11,8 +11,6 @@ from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
-from mfgarchon.utils.numerical import clip_nonnegative_or_raise
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from .base_fp import BaseFPSolver
@@ -214,8 +212,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
     def build_advection_operator(self, U: np.ndarray) -> sparse.csr_matrix:
         """This solver's own advection operator at ``U``, for checking it against the HJB linearisation.
 
-        `BlockIterator(adjoint_verify=True)` compares it at runtime with the transpose of
-        `HJBFDMSolver.build_linearized_operator`, which it equals on the interior for the default schemes,
+        It equals the transpose of `HJBFDMSolver.build_linearized_operator` on the interior for the default schemes,
         ``divergence_upwind`` and ``engquist_osher``.
 
         The operator is the advection block alone: the same per-node stencil this solver's `advection_scheme` uses in
@@ -224,7 +221,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
 
         **Rows.** Only the nodes this scheme assembles through its INTERIOR stencil: strictly interior nodes always,
         and a periodic wall, which dispatches the same way. A no-flux or Dirichlet wall is left empty:
-        `build_linearized_operator` zeroes its wall rows, so the caller drops them from the comparison.
+        `build_linearized_operator` zeroes its wall rows, so a comparison drops them.
 
         There is no ``time`` parameter: the interior handlers read no time, while `build_linearized_operator` takes
         one, for a time-dependent boundary.
@@ -576,176 +573,3 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         """A new ``_boundary_outflow`` for the solve about to run, filled by the implicit step."""
         self._boundary_outflow = {}
         return self._boundary_outflow
-
-    # Strict Adjoint Mode
-
-    def solve_fp_step_adjoint_mode(
-        self,
-        M_current: np.ndarray,
-        A_advection_T: sparse.csr_matrix,
-        volatility: float | np.ndarray | None = None,
-        time: float = 0.0,
-        volatility_kind: str | None = None,
-    ) -> np.ndarray:
-        """
-        Solve single FP timestep using externally provided advection matrix.
-
-        ``BlockIterator(adjoint_mode="jacobian_transpose")`` passes the transpose of the HJB's linearised operator,
-        ``HJBFDMSolver.build_linearized_operator(U, M, time).T``, in place of the FP's own advection matrix. Where
-        that linearisation is the FP scheme's own -- the default ``engquist_osher`` Hamiltonian -- this gives L_FP =
-        L_HJB^T on the interior. The wall rows differ: ``build_linearized_operator`` zeroes them.
-
-        Mathematical Formulation:
-            FP equation: dm/dt + ∇·(vm) = Δ(D m), D = σ²/2 per point (Itô)
-
-            Discretized with A_advection_T (the transposed HJB linearisation):
-                (I/dt + A_advection_T + D) m^{k+1} = m^k / dt
-
-            where:
-            - A_advection_T: the HJB's linearised operator, transposed
-            - D: Diffusion matrix (built internally; self-adjoint in the control-volume inner product for a
-              constant diffusion, and the adjoint of the HJB's row-scaled diffusion for a per-point one -- see the Note)
-            - I: Identity matrix
-
-        Args:
-            M_current: Current density at timestep k, shape (*spatial_shape)
-            A_advection_T: The transposed linearised HJB operator.
-                Shape: (N_total, N_total) where N_total = prod(spatial_shape).
-                ``BlockIterator`` passes ``HJBFDMSolver.build_linearized_operator(U, M, time).T``.
-            volatility: The SDE volatility (optional); the diffusion is D = sigma^2/2.
-                - None: Use problem.volatility, with its kind
-                - float: Constant volatility
-                - np.ndarray, volatility_kind="field": Per-point volatility
-                A tensor (volatility_kind="tensor") is refused.
-            volatility_kind: "field" or "tensor" for an array volatility.
-            time: Current time for time-dependent BCs
-
-        Returns:
-            M_next: Density at timestep k+1, shape (*spatial_shape)
-
-        Example:
-            >>> # What BlockIterator(adjoint_mode="jacobian_transpose") does at each step:
-            >>> J = hjb_solver.build_linearized_operator(U_current, M_current, time=t)
-            >>> M_next = fp_solver.solve_fp_step_adjoint_mode(M_current, J.T, volatility=sigma, time=t)
-
-        Note:
-            The unit Laplacian `L` is self-adjoint in the CONTROL-VOLUME inner product, `W L` symmetric with
-            `W = diag(w)`, which is the statement a non-uniform control volume admits: the wall rows carry `2/h²`
-            where their neighbours' columns carry `1/h²`, so plain `L = Lᵀ` would require the equal-volume mesh this
-            grid is not. A constant diffusion is `D L`, self-adjoint the same way. A per-point one is `L diag(D)`
-            (Itô), which is not self-adjoint but is the `L²(w)`-adjoint of the row-scaled `diag(D) L` an HJB's `D Δu`
-            assembles: `W L diag(D) = (diag(D) L)ᵀ W`.
-
-            The advection half is therefore the HJB's transpose, while the diffusion half is adjoint-consistent in
-            `L²(w)` rather than in the unweighted inner product.
-
-        See Also:
-            - HJBFDMSolver.build_linearized_operator(): builds it
-            - BlockIterator: ``adjoint_mode="jacobian_transpose"`` passes it at each step
-        """
-        # Get problem dimensions
-        shape = M_current.shape
-        N_total = int(np.prod(shape))
-        dt = self.problem.dt
-
-        # Validate matrix shape
-        if A_advection_T.shape != (N_total, N_total):
-            raise ValueError(
-                f"A_advection_T shape {A_advection_T.shape} doesn't match expected "
-                f"({N_total}, {N_total}) for density shape {shape}"
-            )
-
-        # A scalar or per-point volatility, read by its declared kind. A callable is refused rather than evaluated at an
-        # arbitrary time.
-        sigma_val, sigma_kind = resolve_volatility_override(
-            volatility, volatility_kind, problem=self.problem, consumer="FPFDMSolver.solve_fp_step_adjoint_mode"
-        )
-        if sigma_kind == "tensor":
-            raise NotImplementedError(
-                "FPFDMSolver.solve_fp_step_adjoint_mode assembles an isotropic diffusion sigma^2/2; "
-                "this volatility is a volatility_kind='tensor' Sigma, whose diffusion "
-                "A = 1/2 Sigma Sigma^T it would misread as a per-point field (#2378). With "
-                "BlockIterator, adjoint_mode='off' solves the FP side through solve_fp_system, which "
-                "assembles the tensor."
-            )
-        if callable(sigma_val):
-            raise NotImplementedError(
-                "FPFDMSolver.solve_fp_step_adjoint_mode takes a scalar or per-point volatility, not a "
-                "callable (#2376). With BlockIterator, adjoint_mode='off' solves the FP side through "
-                "solve_fp_system, which evaluates a callable volatility per time step."
-            )
-
-        bc = self.boundary_conditions
-        # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: it would not hold the wall
-        # at g. So a Dirichlet wall is refused.
-        from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
-        from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
-
-        from .fp_fdm_operators import is_boundary_point, ito_diffusion
-        from .fp_fdm_time_stepping import (
-            _declares_dirichlet,
-            _diffusion_laplacian,
-            _is_dirichlet_at_point,
-            _refuse_cap_off_the_implicit_step,
-            _refuse_flux_off_the_implicit_step,
-        )
-
-        _refuse_flux_off_the_implicit_step(bc, "solve_fp_step_adjoint_mode")
-        _refuse_cap_off_the_implicit_step(bc, "solve_fp_step_adjoint_mode")
-
-        if _declares_dirichlet(bc) and any(
-            is_boundary_point(idx, shape, len(shape)) and _is_dirichlet_at_point(bc, idx, shape, self.problem.geometry)
-            for idx in np.ndindex(*shape)
-        ):
-            raise NotImplementedError(
-                "FPFDMSolver.solve_fp_step_adjoint_mode imposes no Dirichlet row, so a Dirichlet wall -- an "
-                "absorbing exit or a prescribed density -- would not hold its value (#2531). With "
-                "BlockIterator, adjoint_mode='off' solves the FP side through solve_fp_system, which does."
-            )
-
-        sigma_arr = np.asarray(sigma_val)
-        varying_sigma = sigma_arr.ndim > 0 and float(np.ptp(sigma_arr)) > 1e-12
-
-        # Build the diffusion matrix.
-        if varying_sigma:
-            # Per-point sigma, as Ito diffusion Delta(D m): the unit Laplacian acting on D m, the same owner the time
-            # stepping reads.
-            d_field = shared_at_repeated_endpoints(
-                np.asarray(diffusion_from_volatility(sigma_arr, kind="field")),
-                periodic_axis_spans(self.problem.geometry),
-                shape,
-            )
-            unit = _diffusion_laplacian(self.problem.geometry, bc)
-            diffusion_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
-        else:
-            # Scalar (or uniform-array) sigma: scalar D times the Laplacian.
-            scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(sigma_val)
-            D = diffusion_from_volatility(scalar_sigma)
-            L_matrix = _diffusion_laplacian(self.problem.geometry, bc)
-            diffusion_matrix = D * L_matrix
-
-        # Build full system matrix: (I/dt + A_advection_T - diffusion). The Laplacian has a
-        # negative diagonal, so the diffusion matrix is SUBTRACTED.
-        identity = sparse.eye(N_total)
-        A_system = identity / dt + A_advection_T - diffusion_matrix
-
-        # Right-hand side
-        b_rhs = M_current.ravel() / dt
-
-        # Solve linear system
-        M_next_flat = sparse.linalg.spsolve(A_system, b_rhs)
-
-        # Reshape and ensure non-negativity.
-        M_next = M_next_flat.reshape(shape)
-        # A_advection_T, the transposed HJB advection, is not an M-matrix, so at high Péclet the solve can undershoot
-        # below 0. Clipping to 0 adds mass, and renormalizing after it would hide that. The shared gate stops the solve
-        # instead.
-        return clip_nonnegative_or_raise(
-            M_next,
-            context="Strict-adjoint FP step",
-            remedy=(
-                "The transposed HJB advection operator is not an M-matrix, so at high "
-                "Péclet it undershoots negative. Reduce dt (increase Nt), refine the "
-                "grid, or add diffusion (sigma > 0)."
-            ),
-        )

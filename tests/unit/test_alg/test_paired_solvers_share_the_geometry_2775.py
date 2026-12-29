@@ -11,11 +11,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator, MFGResidual, NewtonMFGSolver
-from mfgarchon.alg.numerical.coupling.block_iterators import (
-    BlockGaussSeidelIterator,
-    BlockIterator,
-    BlockJacobiIterator,
-)
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
@@ -40,9 +35,6 @@ from mfgarchon.geometry.meshes.mesh_2d import Mesh2D  # noqa: E402
 # Each coupler, as (the name its refusal carries, how it is built from the problem solved and one HJB / FP pair).
 _COUPLERS = [
     ("FixedPointIterator", lambda p, h, f: FixedPointIterator(p, h, f)),
-    ("BlockIterator", lambda p, h, f: BlockIterator(p, h, f)),
-    ("BlockIterator", lambda p, h, f: BlockGaussSeidelIterator(p, h, f)),
-    ("BlockIterator", lambda p, h, f: BlockJacobiIterator(p, h, f)),
     ("FictitiousPlayIterator", lambda p, h, f: FictitiousPlayIterator(p, h, f)),
     ("NewtonMFGSolver", lambda p, h, f: NewtonMFGSolver(p, h, f)),
     ("MFGResidual", lambda p, h, f: MFGResidual(p, h, f)),
@@ -185,9 +177,9 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         state = np.random.get_state()
         with pytest.raises(
             ValueError,
-            match=rf"^BlockIterator: the {side} solver declares the points its DOFs sit at, .* Hyperrectangle",
+            match=rf"^FixedPointIterator: the {side} solver declares the points its DOFs sit at, .* Hyperrectangle",
         ):
-            BlockGaussSeidelIterator(box, hjb, fp)
+            FixedPointIterator(box, hjb, fp)
         now = np.random.get_state()
         assert np.array_equal(state[1], now[1]), "the refusal read the implicit domain's points"
         assert state[2:] == now[2:], "the refusal read the implicit domain's points"
@@ -309,9 +301,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       its vertices by a rounding error (#3145);
     - HJB-FEM P1 beside a particle FP. It does not solve, at bbf94e5e or here, for a reason outside this check: the
       particle FP cannot sample its initial density on a mesh (#2757);
-    - HJB-GFDM at its own collocation points beside a particle FP on an implicit domain, in the Block Gauss-Seidel loop
-      that solves on one, built from the problem solved or from a rebuild that shares its domain object: compared by
-      identity only;
+    - HJB-GFDM at its own collocation points beside a particle FP on an implicit domain, built from the problem
+      solved or from a rebuild that shares its domain object: compared by identity only;
     - a meshless pair on a PointCloudGeometry of its cloud, which the implicit-domain refusal advises.
     """
     grid, twin = _problem(_grid()), _problem(_grid())
@@ -352,13 +343,13 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     rebuild.components.boundary_conditions = no_flux_bc(dimension=1)
     assert rebuild.geometry is box.geometry
     for built in (box, rebuild):
-        BlockGaussSeidelIterator(
+        FixedPointIterator(
             box,
             HJBGFDMSolver(built, collocation_points=points, delta=0.3),
             FPParticleSolver(box, seed=7),
         )
     cloud = _problem(PointCloudGeometry(points.copy()))
     cloud.components.boundary_conditions = no_flux_bc(dimension=1)
-    BlockGaussSeidelIterator(
+    FixedPointIterator(
         cloud, MeshlessGalerkinHJBSolver(cloud, points, delta=0.05), MeshlessGalerkinFPSolver(cloud, points, delta=0.05)
     )

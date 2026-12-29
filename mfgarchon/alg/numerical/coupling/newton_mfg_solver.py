@@ -252,9 +252,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             # refused over failed inner steps.
             warmup = min(self.picard_warmup, driver.budget)
             if warmup > 0:
-                step = FixedPointStep(
-                    self, state, DampingRun(self.damping), order="gauss_seidel", site="NewtonMFGSolver"
-                )
+                step = FixedPointStep(self, state, DampingRun(self.damping), site="NewtonMFGSolver")
                 outcome = driver.run_fixed_point(step, U, M, warmup, reason_prefix="Picard warm-up: ")
                 U, M = outcome.U, outcome.M
                 self._warmup_sweeps = outcome.sweeps

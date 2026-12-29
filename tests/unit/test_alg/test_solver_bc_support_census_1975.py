@@ -65,7 +65,6 @@ _GATED = {
     "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX"},
     "HJBGFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
     "HJBSemiLagrangianSolver": {"NEUMANN", "NO_FLUX"},
-    "HJBWENOSolver": {"NEUMANN", "NO_FLUX"},
     # #2512 S4, 2026-10-07: the gate runs from WeakForm*Solver.__init__ -> get_boundary_conditions().
     # Behavioural cover: tests/unit/test_alg/test_meshless_galerkin_declares_bcs.py
     "MeshlessGalerkinFPSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING"},
@@ -231,7 +230,6 @@ def test_no_solver_inherits_its_bc_declaration_from_a_sibling():
         "HJBFEMSolver",
         "HJBGFDMSolver",
         "HJBSemiLagrangianSolver",
-        "HJBWENOSolver",
         "MeshlessGalerkinFPSolver",
         "MeshlessGalerkinHJBSolver",
     }, f"the set of solvers declaring their own supported BC types moved: {sorted(own)}"

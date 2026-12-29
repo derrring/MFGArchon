@@ -1,7 +1,7 @@
 {
   "_comment": "Every keyword argument in a docstring example must be a real parameter of the callee it names.",
-  "checked": 988,
-  "blocks": 492,
+  "checked": 948,
+  "blocks": 473,
   "findings": [
     "mfgarchon.operators.reconstruction: compute_weno5_derivative_1d(direction=...)"
   ]

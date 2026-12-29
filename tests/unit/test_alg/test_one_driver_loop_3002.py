@@ -5,12 +5,12 @@ Each test is a mutation-verified convention pin of a fact several routes decided
 
 - **Class line 1, an iterate a solve cannot use** (#2997's folded item): a non-finite FP output stops with
   ``'diverged_nan'``, and one whose largest level mass passes 1e4 times its solve's first FP output's with
-  ``'diverged_mass_blowup'``, on all seven routes and at Newton's post-warm-up check and Newton phase; the stop
+  ``'diverged_mass_blowup'``, on all six routes and at Newton's post-warm-up check and Newton phase; the stop
   publishes the stopped evaluation's HJB and FP outputs. A source that fills the domain is not read as a blow-up. An
   update that leaves a non-finite iterate, a damping's or a Newton step's, stops with ``'diverged_nan'`` and publishes
   it; a non-finite warm start is refused where it is set.
 - **Class line 2, the budget and its report** (ruling 2): ``max_iterations=0`` runs no sweep, a negative one is refused
-  naming the route's class, and a spent budget reads ``"Maximum iterations reached"``, on all seven;
+  naming the route's class, and a spent budget reads ``"Maximum iterations reached"``, on all six;
   ``newton_max_iterations`` bounds Newton's phase within the budget.
 - **Class line 3, the callback's convention** (#2886, ruling 4): False stops, with the verdict read at that iterate;
   True and None continue. FictitiousPlay read the opposite.
@@ -24,8 +24,6 @@ Each test is a mutation-verified convention pin of a fact several routes decided
 - **Class line 7, a solver writing into what it is handed** (#3009): the solve is unchanged, on every route and phase,
   for every method a route calls.
 - **Newton's warm-up sweep** makes one HJB solve and one FP solve (ruling 6: ``picard_residuals`` is removed).
-- **The order between the fields** is the sweep map's option: Block Jacobi's map is Newton's residual's, and differs
-  from the Gauss-Seidel map in M only.
 
 d = 1 expresses every one of these: they are stops, counts, a return convention and a source of BC, none directional.
 """
@@ -42,8 +40,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import (
-    BlockGaussSeidelIterator,
-    BlockJacobiIterator,
     FictitiousPlayIterator,
     FixedPointIterator,
 )
@@ -67,14 +63,12 @@ from mfgarchon.utils.numerical.nonlinear_solvers import NewtonRun, NewtonSolver
 ROUTES = [
     "FixedPoint",
     "FictitiousPlay",
-    "Block GS",
-    "Block Jacobi",
     "Newton",
     "Graph",
     "RegimeSwitching",
     "MultiPopulation",
 ]
-ONE_COMPONENT = ["FixedPoint", "FictitiousPlay", "Block GS", "Block Jacobi", "Newton"]
+ONE_COMPONENT = ["FixedPoint", "FictitiousPlay", "Newton"]
 
 
 def _problem(centre: float = 0.3, *, initial_mass: float = 1.0, fp_source: float | None = None) -> MFGProblem:
@@ -100,9 +94,9 @@ def _problem(centre: float = 0.3, *, initial_mass: float = 1.0, fp_source: float
 
 
 def _solve(route, problems, hjbs, fps, *, sweeps, tol=1e-12, **kw):
-    """One solve of ``route`` on its problems and solvers, ``sweeps`` its budget; ``damping`` and ``adjoint_mode``, when
-    given, go to the route's constructor."""
-    ctor = {key: kw.pop(key) for key in ("damping", "adjoint_mode") if key in kw}
+    """One solve of ``route`` on its problems and solvers, ``sweeps`` its budget; ``damping``, when given,
+    goes to the route's constructor."""
+    ctor = {"damping": kw.pop("damping")} if "damping" in kw else {}
     if route == "FixedPoint":
         # The pins run below HJB-FDM's default Newton tolerance; FixedPoint's warning about it (#1081) is the fixture's
         with warnings.catch_warnings():
@@ -112,11 +106,6 @@ def _solve(route, problems, hjbs, fps, *, sweeps, tol=1e-12, **kw):
             )
     if route == "FictitiousPlay":
         return FictitiousPlayIterator(problems[0], hjbs[0], fps[0], **ctor).solve(
-            max_iterations=sweeps, tolerance=tol, verbose=False, **kw
-        )
-    if route in ("Block GS", "Block Jacobi"):
-        cls = BlockGaussSeidelIterator if route == "Block GS" else BlockJacobiIterator
-        return cls(problems[0], hjbs[0], fps[0], **ctor).solve(
             max_iterations=sweeps, tolerance=tol, verbose=False, **kw
         )
     if route == "Newton":
@@ -148,8 +137,6 @@ def _problems(route, **kw):
 CLASSES = {
     "FixedPoint": "FixedPointIterator",
     "FictitiousPlay": "FictitiousPlayIterator",
-    "Block GS": "BlockGaussSeidelIterator",
-    "Block Jacobi": "BlockJacobiIterator",
     "Newton": "NewtonMFGSolver",
     "Graph": "GraphMFGSolver",
     "RegimeSwitching": "RegimeSwitchingIterator",
@@ -539,7 +526,7 @@ def test_newton_max_iterations_bounds_the_phase_within_the_budget():
 # --- Class line 3 ---------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("route", ["FixedPoint", "FictitiousPlay", "Block GS", "Newton"])
+@pytest.mark.parametrize("route", ["FixedPoint", "FictitiousPlay", "Newton"])
 @pytest.mark.parametrize(("returned", "stops"), [(False, True), (True, False), (None, False)])
 def test_a_callback_returning_false_stops_each_route_that_takes_one(route, returned, stops):
     """Mutant: the driver's reader inverted, as FictitiousPlay read before (True stopped, False continued)."""
@@ -696,27 +683,6 @@ def test_newtons_warm_up_sweep_makes_one_hjb_and_one_fp_solve():
     assert counts == {"hjb": 1, "fp": 1}
 
 
-def test_block_jacobis_map_is_newtons_residual_map_and_differs_from_gauss_seidel_in_m():
-    """One undamped sweep from the cold start. Mutant: Block Jacobi given the Gauss-Seidel
-    order, which makes its M Gauss-Seidel's."""
-    undamped = DampingPolicy.constant(1.0)
-    results = {}
-    for cls in (BlockJacobiIterator, BlockGaussSeidelIterator):
-        p = _problem()
-        results[cls] = cls(p, HJBFDMSolver(p), FPFDMSolver(p), damping=undamped).solve(
-            max_iterations=1, tolerance=1e-12, verbose=False
-        )
-    jacobi, gauss_seidel = results[BlockJacobiIterator], results[BlockGaussSeidelIterator]
-    assert np.array_equal(jacobi.U, gauss_seidel.U)
-    assert np.max(np.abs(jacobi.M - gauss_seidel.M)) > 1e-3
-    p = _problem()
-    newton = NewtonMFGSolver(p, HJBFDMSolver(p), FPFDMSolver(p), picard_warmup=1, damping=undamped)
-    U0, M0 = newton.mfg_residual.state.start()
-    _, F_HJB, F_FP = newton.mfg_residual.compute_residual(U0, M0, return_components=True)
-    assert np.allclose(jacobi.U, U0 + F_HJB, rtol=0, atol=1e-12)
-    assert np.allclose(jacobi.M, M0 + F_FP, rtol=0, atol=1e-12)
-
-
 # --- Plan v1.1: the cases review 1 found ------------------------------------------------------------------------------
 
 
@@ -869,10 +835,8 @@ def test_a_non_finite_warm_start_is_refused_where_it_is_set(route, field):
         solver = FixedPointIterator(p, hjb, fp)
     elif route == "FictitiousPlay":
         solver = FictitiousPlayIterator(p, hjb, fp)
-    elif route == "Newton":
-        solver = NewtonMFGSolver(p, hjb, fp)
     else:
-        solver = (BlockGaussSeidelIterator if route == "Block GS" else BlockJacobiIterator)(p, hjb, fp)
+        solver = NewtonMFGSolver(p, hjb, fp)
     U, M = np.zeros((6, 11)), np.ones((6, 11))
     (U if field == "U" else M)[2, 3] = np.nan
     with pytest.raises(ValueError, match=rf"the warm start's {field} holds 1 non-finite value"):
@@ -1019,27 +983,19 @@ class _Writer:
         setattr(self._inner, name, value)
 
 
-ALIASING_ROWS = (
-    [(route, None, "off") for route in ROUTES if route != "Newton"]
-    + [("Newton", 3, "off"), ("Newton", 0, "off"), ("Newton", 1, "off")]
-    + [("Block GS", None, "jacobian_transpose"), ("Block Jacobi", None, "jacobian_transpose")]
-)
+ALIASING_ROWS = [(route, None) for route in ROUTES if route != "Newton"] + [("Newton", 3), ("Newton", 0), ("Newton", 1)]
 
 
 @pytest.mark.parametrize("half", ["HJB", "FP"])
-@pytest.mark.parametrize(("route", "warmup", "adjoint"), ALIASING_ROWS)
-def test_a_solver_that_writes_into_its_input_leaves_the_solve_unchanged(route, warmup, adjoint, half):
+@pytest.mark.parametrize(("route", "warmup"), ALIASING_ROWS)
+def test_a_solver_that_writes_into_its_input_leaves_the_solve_unchanged(route, warmup, half):
     """Class line 7 (the approver's ruling of 2026-11-27): a route reads the arrays it handed a solver after the call,
     so it hands copies (`base_mfg.call_handed`), whatever the method. The oracle is the same solve through a proxy that
     does not write. Newton runs its warm-up only (picard_warmup 3), its post-warm-up check and phase (0), and a warm-up
-    sweep then its phase (1), which reaches the finite-difference probes and the line search; Block runs with
-    ``adjoint_mode`` off and on, which calls `build_linearized_operator` and `solve_fp_step_adjoint_mode`. Mutant: a
-    hand-off passing its own arrays, which at 8598206f changed every route's result or raised, and at 0247587c
-    changed Block's adjoint results (review 2's code N3)."""
+    sweep then its phase (1), which reaches the finite-difference probes and the line search. Mutant: a
+    hand-off passing its own arrays, which at 8598206f changed every route's result or raised."""
     problems = _problems(route)
     kw = {} if warmup is None else {"picard_warmup": warmup}
-    if adjoint != "off":
-        kw["adjoint_mode"] = adjoint
 
     def run(writes):
         hjbs, fps = [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems]

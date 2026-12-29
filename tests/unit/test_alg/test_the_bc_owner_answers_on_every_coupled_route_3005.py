@@ -20,8 +20,6 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling import (
-    BlockGaussSeidelIterator,
-    BlockJacobiIterator,
     FictitiousPlayIterator,
     FixedPointIterator,
 )
@@ -56,8 +54,6 @@ _CASES = {
 _ROUTES = [
     "FixedPoint",
     "FictitiousPlay",
-    "Block GS",
-    "Block Jacobi",
     "Newton",
     "Graph",
     "RegimeSwitching",
@@ -115,8 +111,6 @@ def _build(route, grid_bc, components_bc):
     cls = {
         "FixedPoint": FixedPointIterator,
         "FictitiousPlay": FictitiousPlayIterator,
-        "Block GS": BlockGaussSeidelIterator,
-        "Block Jacobi": BlockJacobiIterator,
         "Newton": NewtonMFGSolver,
     }[route]
     iterator = cls(problems[0], hjb[0], fp[0])
@@ -141,7 +135,7 @@ def test_the_owner_refuses_what_it_refuses_on_every_route(route, case):
 
 @pytest.mark.parametrize("route", _ROUTES)
 def test_a_bc_changed_between_two_solves_is_refused_at_the_next(route):
-    """The owner is read at each solve, not once per iterator: FixedPoint, FictitiousPlay, Block and Newton build their
+    """The owner is read at each solve, not once per iterator: FixedPoint, FictitiousPlay and Newton build their
     state once, and FixedPoint refused this second solve at e14eecd6, reading the owner every sweep."""
     problems, solve = _build(route, no_flux_bc(dimension=1), None)
     solve()

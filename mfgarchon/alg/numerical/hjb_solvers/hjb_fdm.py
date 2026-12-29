@@ -36,7 +36,7 @@ from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical import FixedPointSolver, NewtonSolver
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
-from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
+from mfgarchon.utils.pde_coefficients import resolve_volatility_override
 
 from . import base_hjb
 from .base_hjb import BaseHJBSolver, InnerSolveFailure, _volatility_at_n, density_the_hjb_step_reads
@@ -200,9 +200,10 @@ class HJBFDMSolver(BaseHJBSolver):
                 - 'gradient_centered': central differences, second order. Experimental: not monotone in general, so the
                   solution may oscillate.
             numerical_hamiltonian: Which monotone numerical Hamiltonian 'gradient_upwind' evaluates:
-                - 'engquist_osher' (default): H at sqrt(a+^2 + b-^2) per axis. On the interior its linearisation is
-                  the transpose of the FDM FP 'divergence_upwind' operator, local maxima included; the wall rows are
-                  not, because `build_linearized_operator` zeroes them. C^1 wherever H is.
+                - 'engquist_osher' (default): H at sqrt(a+^2 + b-^2) per axis. For a quadratic control cost its
+                  linearisation is, on the interior, the transpose of the FDM FP 'divergence_upwind' operator, local
+                  maxima included; the wall rows are not, because `build_linearized_operator` zeroes them. C^1 wherever
+                  H is.
                 - 'rouy_tourin': H at max(a+, -b-) per axis, the min/max form. Not C^1 where the branches tie, so its
                   Jacobian there is a Clarke element.
                 The two differ only at a discrete local maximum along an axis.
@@ -235,9 +236,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 - It steers the iteration and does not enter the stop, which reads F: a wrong matrix costs steps, or
                   the step fails. Where F has one root, as for a monotone scheme, the answer is the default's to the
                   tolerance; 'gradient_centered' is not monotone in general.
-                - The time steps of this solver read it, and nothing else does: `build_linearized_operator`, which the
-                  strict-adjoint Fokker-Planck reads, and `NewtonMFGSolver`, whose own Jacobian differentiates whole
-                  sweeps, do not.
+                - The time steps of this solver read it, and nothing else does: `build_linearized_operator` and
+                  `NewtonMFGSolver`, whose own Jacobian differentiates whole sweeps, do not.
                 - It is called with ``(t, u, m)`` and nothing else. The ``volatility=`` and ``cross_density=`` of
                   `solve_hjb_system` do not reach it, and ``m`` is this population's density alone: under either, the
                   terms they change are the caller's to write into the matrix.
@@ -1058,181 +1058,6 @@ class HJBFDMSolver(BaseHJBSolver):
 
         return H_values_flat.reshape(self.shape)
 
-    def build_advection_matrix(
-        self,
-        U: NDArray,
-        *,
-        time: float | None = None,
-    ) -> sparse.csr_matrix:
-        """
-        The upwind matrix of v · ∇ for the drift v = -c ∇U, with c the Hamiltonian's (`fp_drift_coefficient`),
-        upwinded on the sign of v.
-
-        Its transpose is not the FP solver's operator. The strict-adjoint coupling uses `build_linearized_operator`.
-
-        Args:
-            U: The value function at one time level, on the grid's shape
-            time: The time a time-dependent boundary value is read at
-
-        Returns:
-            A CSR matrix of shape (N, N), its nodes in C order. An entry whose neighbour is outside the grid is left
-            out.
-
-        Note:
-            The velocity is ``-c p`` with ``p`` the momentum of the solver's ``numerical_hamiltonian``, or, in more than
-            one dimension, the central difference under ``gradient_centered``. The upwind one is the optimal control
-            only where the momentum is a single one-sided difference. At a discrete local maximum ``engquist_osher``
-            takes ``sqrt((a+)^2 + (b-)^2)``, up to ``sqrt(2)`` times either difference, so this matrix depends on the
-            preset and its velocity is not the optimal control there.
-
-        Raises:
-            NotImplementedError: The geometry has a periodic axis; no entry crosses the seam.
-        """
-        periodic = periodic_axes(self.problem.geometry)
-        if periodic:
-            raise NotImplementedError(
-                f"build_advection_matrix: {type(self.problem.geometry).__name__} declares axes {sorted(periodic)} "
-                f"periodic, and this matrix has no entry across the seam, so it would treat them as walls (#2911)."
-            )
-        if self.dimension == 1:
-            return self._build_advection_matrix_1d(U, time=time)
-        else:
-            return self._build_advection_matrix_nd(U, time=time)
-
-    def _build_advection_matrix_1d(
-        self,
-        U: NDArray,
-        *,
-        time: float,
-    ) -> sparse.csr_matrix:
-        """The 1-D matrix of `build_advection_matrix`. At a node with velocity v:
-
-        - v > 0 takes the backward difference: A[i,i] += v/dx, A[i,i-1] -= v/dx
-        - v < 0 takes the forward difference: A[i,i] -= v/dx, A[i,i+1] += v/dx
-        """
-        import scipy.sparse as sparse
-
-        Nx = self.problem.geometry.get_grid_shape()[0]
-        dx = self.problem.geometry.get_grid_spacing()[0]
-
-        coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
-
-        bc = self.get_boundary_conditions()
-        grad_U = base_hjb._compute_gradient_array_1d(
-            U,
-            dx,
-            bc=bc,
-            upwind=True,
-            time=time,
-            numerical_hamiltonian=self.numerical_hamiltonian,
-            periods=wrapped_axes(bc, self.problem.geometry),
-        )
-
-        velocity = -coupling_coefficient * grad_U
-
-        row_indices = []
-        col_indices = []
-        data_values = []
-
-        for i in range(Nx):
-            v_i = velocity[i]
-
-            if abs(v_i) < 1e-14:
-                continue
-
-            if v_i > 0:
-                row_indices.append(i)
-                col_indices.append(i)
-                data_values.append(v_i / dx)
-
-                if i > 0:
-                    row_indices.append(i)
-                    col_indices.append(i - 1)
-                    data_values.append(-v_i / dx)
-                # At i = 0 there is no left neighbour
-            else:
-                row_indices.append(i)
-                col_indices.append(i)
-                data_values.append(-v_i / dx)
-
-                if i < Nx - 1:
-                    row_indices.append(i)
-                    col_indices.append(i + 1)
-                    data_values.append(v_i / dx)
-                # At i = Nx-1 there is no right neighbour
-
-        A = sparse.coo_matrix(
-            (data_values, (row_indices, col_indices)),
-            shape=(Nx, Nx),
-        ).tocsr()
-
-        return A
-
-    def _build_advection_matrix_nd(
-        self,
-        U: NDArray,
-        *,
-        time: float,
-    ) -> sparse.csr_matrix:
-        """The nD matrix of `build_advection_matrix`: the 1-D rule on each axis, summed over the axes."""
-        import scipy.sparse as sparse
-
-        coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
-
-        gradients = self._compute_gradients_nd(U, time=time)
-
-        velocities = {}
-        for d in range(self.dimension):
-            velocities[d] = -coupling_coefficient * gradients[d]
-
-        row_indices = []
-        col_indices = []
-        data_values = []
-
-        N_total = int(np.prod(self.shape))
-
-        for flat_idx in range(N_total):
-            multi_idx = self.grid.get_multi_index(flat_idx)
-
-            for d in range(self.dimension):
-                dx_d = self.spacing[d]
-                v_d = velocities[d][multi_idx]
-
-                if abs(v_d) < 1e-14:
-                    continue
-
-                if v_d > 0:
-                    row_indices.append(flat_idx)
-                    col_indices.append(flat_idx)
-                    data_values.append(v_d / dx_d)
-
-                    if multi_idx[d] > 0:
-                        neighbor_idx = list(multi_idx)
-                        neighbor_idx[d] -= 1
-                        neighbor_flat = np.ravel_multi_index(tuple(neighbor_idx), self.shape)
-                        row_indices.append(flat_idx)
-                        col_indices.append(neighbor_flat)
-                        data_values.append(-v_d / dx_d)
-                else:
-                    row_indices.append(flat_idx)
-                    col_indices.append(flat_idx)
-                    data_values.append(-v_d / dx_d)
-
-                    if multi_idx[d] < self.shape[d] - 1:
-                        neighbor_idx = list(multi_idx)
-                        neighbor_idx[d] += 1
-                        neighbor_flat = np.ravel_multi_index(tuple(neighbor_idx), self.shape)
-                        row_indices.append(flat_idx)
-                        col_indices.append(neighbor_flat)
-                        data_values.append(v_d / dx_d)
-
-        A = sparse.coo_matrix(
-            (data_values, (row_indices, col_indices)),
-            shape=(N_total, N_total),
-        ).tocsr()
-
-        return A
-
     def build_linearized_operator(
         self,
         U: NDArray,
@@ -1245,12 +1070,10 @@ class HJBFDMSolver(BaseHJBSolver):
 
         ∂H/∂p is the Hamiltonian's, for any H, and ∂p/∂U comes from the derivatives of ``numerical_hamiltonian``,
         which weigh both one-sided differences. It reads the upwind momentum under ``gradient_centered`` too, and is not
-        that solver's Jacobian there. The transpose is the advection operator that a strict-adjoint FP step
-        uses (`BlockIterator`'s ``jacobian_transpose``). `build_advection_matrix` is another matrix, built from the
-        velocity.
+        that solver's Jacobian there.
 
-        Under ``engquist_osher`` the transpose is, on the interior, the operator of an FP-FDM with
-        ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
+        Under ``engquist_osher`` and a quadratic control cost the transpose is, on the interior, the operator of an FP-FDM
+        with ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
         ``rouy_tourin`` the interior rows and columns that a local maximum touches differ too.
 
         Args:
@@ -1271,10 +1094,9 @@ class HJBFDMSolver(BaseHJBSolver):
         periodic = periodic_axes(self.problem.geometry)
         if periodic:
             raise NotImplementedError(
-                f"build_linearized_operator (strict-adjoint FP operator, Issue #707) hardcodes no-flux at every "
-                f"boundary, and {type(self.problem.geometry).__name__} declares axes {sorted(periodic)} periodic, "
-                f"which it would treat as walls. Use the standard coupling path (FixedPointIterator) on a periodic "
-                f"geometry (#3125)."
+                f"build_linearized_operator writes every boundary row as a no-flux wall's, and "
+                f"{type(self.problem.geometry).__name__} declares axes {sorted(periodic)} periodic, which it would treat "
+                f"as walls (#3125)."
             )
         bc = self.get_boundary_conditions()
         if bc is not None:
@@ -1287,11 +1109,8 @@ class HJBFDMSolver(BaseHJBSolver):
             if unsupported:
                 names = ", ".join(sorted(str(getattr(t, "value", t)) for t in unsupported))
                 raise NotImplementedError(
-                    f"build_linearized_operator (strict-adjoint FP operator, Issue #707) hardcodes "
-                    f"no-flux at every boundary and does not honor {{{names}}}. The declared BC would "
-                    f"be silently treated as no-flux, leaking no mass where a Dirichlet outflow should. "
-                    f"Use the standard coupling path (FixedPointIterator) for non-Neumann boundaries, "
-                    f"or a Neumann/no-flux BC on the strict-adjoint path (Issue #1564 / RFC #1574)."
+                    f"build_linearized_operator writes every boundary row as a no-flux wall's and has no row for "
+                    f"{{{names}}}: a wall of that type would be treated as no-flux (#1564)."
                 )
         if self.dimension == 1:
             return self._build_linearized_operator_1d(U, M, time=time)

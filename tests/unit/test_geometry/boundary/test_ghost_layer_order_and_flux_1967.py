@@ -11,34 +11,14 @@ Two defects in the same loop, in two copies of it:
    inhomogeneous Neumann offset must scale with it. `dx * v` was applied to every layer — the
    first layer's value used throughout.
 
-**Both were invisible at `ghost_depth = 1`**, where a single layer has no order to reverse and the
-first layer's offset is the only one. Every caller in the library passes 1 or omits it, which is
-why a suite of 6147 was green with both present.
+**Both are invisible at `ghost_depth = 1`**, where a single layer has no order to reverse and the
+first layer's offset is the only one. Every caller in the library passes 1 or omits it.
 
 **The grid is node-centred (#1935).** This file was written against cell centres, where ghost layer
 `k` sits `(k - 1/2) h` outside the wall and `(2k - 1) h` from its mirror. The live ghost mirrors about
 the wall node: layer `k` sits `k h` outside it and `2k h` from its mirror, `h = 1/(N - 1)`. The
 oracles below sample at the nodes; the laws they hold — even continuation, linear continuation, an
 offset growing with the layer — are the ones #1967 pinned.
-
-~~The one production consumer at depth 3 is `hjb_weno.py`, whose `_SUPPORTED_BC_TYPES` is
-`{NEUMANN, NO_FLUX, PERIODIC}` — exactly the family defect 1 hits.~~ [CORRECTED] The supported set
-is right and the depth is right, but the routing is not: at depth 3 a *uniform* BC does not enter
-the repaired loop at all. Instrumented call counts through a real `HJBWENOSolver`, depth 3,
-order 5:
-
-| BC handed to WENO             | poly | linear_reflect | per_face |
-|:------------------------------|-----:|---------------:|---------:|
-| uniform NEUMANN(0)/(2)/NO_FLUX|    1 |              0 |        0 |
-| uniform PERIODIC              |    1 |  1 (PERIODIC branch, untouched) | 0 |
-| per-face NEUMANN(0)/(2)/NO_FLUX|   0 |              0 |    2, at g=3 |
-| per-face ROBIN                |    — |              — | refused at construction |
-
-So the reached path is `_apply_poly_extrapolation`, which `self._order` selects and
-`_update_ghosts_mixed` ignores. The repaired loop is reachable only per-face, and both in-repo
-per-face HJB constructors this was measured against — the two `bc_coupling.py` builders, removed
-since (#2422) — emitted `ROBIN`, which WENO refuses. **Reachable but not currently reached**, which
-is a weaker claim than the struck sentence and is the true one.
 
 **The oracle is an exact continuation, not another code path.** `cos(2πx)` is even about both
 `x = 0` and `x = 1`, so `NEUMANN(0)` is satisfied exactly at both walls and the correct ghost is

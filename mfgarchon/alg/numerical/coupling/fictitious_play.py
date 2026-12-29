@@ -236,7 +236,7 @@ class FictitiousPlayIterator(BaseCouplingIterator):
         ) as driver:
             self._record = driver.record
             driver.snapshot(self.U, self.M)
-            step = FixedPointStep(self, state, run, order="gauss_seidel", site="FictitiousPlayIterator")
+            step = FixedPointStep(self, state, run, site="FictitiousPlayIterator")
             outcome = driver.run_fixed_point(step, self.U, self.M, driver.budget)
         self.U, self.M = outcome.U, outcome.M
         self.iterations_run = driver.sweeps

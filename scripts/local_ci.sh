@@ -764,7 +764,7 @@ $(printf '%s\n' "$count_out" | grep -E '^  tests/')"
     printf '\n\033[33mSKIPPED\033[0m warning ratchet (--release: its baseline is the regular marker set)\n'
   else
     "${PYS[@]}" scripts/check_warnings.py
-    check $? "no warning identity appeared or vanished unrecorded"
+    check $? "no warning identity appeared that the baseline does not hold"
   fi
 
   # The tests #2512's progress counts must pass in this run (#1875). A name rule that marked "large"

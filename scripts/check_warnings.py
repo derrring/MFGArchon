@@ -41,9 +41,11 @@ CALL SITE: one API's warning raised from 153 test files is 153 identities. The 2
 new test reaching for an API that warns should turn this red, and it only can if the caller is part
 of the key.
 
-BIDIRECTIONAL, like the other four baselines. A new identity is a regression. A DISAPPEARED one is
-progress that must be recorded, so a fix cannot land silently and a later regression cannot hide
-behind it.
+ONE DIRECTION FAILS. A new identity is a regression and exits 1. One that disappeared is printed and
+exits 0, because deleting a test or fixing a cause removes warnings and neither is a defect. Limit: a
+disappeared identity stays in the baseline until the next --write-baseline, and a warning that comes
+back in the meantime is not reported as new. Nor does this step see a run that was cut short after
+MIN_TESTS outcomes: its missing warnings are printed as gone, and pytest's own exit code is what fails.
 
 The census itself is written by `tests/conftest.py`'s `pytest_terminal_summary` during the gate's
 own suite run -- no second run, and no per-worker merge, because the controller's
@@ -129,6 +131,7 @@ def _self_test() -> int:
             ["NEW warning identities (6)", "Warning identities GONE (6)"],
             [*many, *sorted(base)[:6]],
         ),
+        ("six gone", base[6:], 0, ["Warning identities GONE (6)"], sorted(base)[:6]),
     ]
     failures = []
     for label, identities, want_rc, want_texts, want_named in cases:
@@ -160,8 +163,6 @@ def _self_test() -> int:
     appeared_out = sink.getvalue()
     if "Fix the cause" not in appeared_out:
         failures.append("a NEW identity must be told to fix the cause, not to re-baseline")
-    if "Re-baseline with" in appeared_out.split("GONE")[0]:
-        failures.append("a NEW identity is carrying the re-baseline instruction, which would record it")
 
     # One case through main(), so census loading and the baseline read are covered too.
     with tempfile.TemporaryDirectory() as tmp:
@@ -187,6 +188,16 @@ def _self_test() -> int:
             sys.argv = argv
         if rc != 1:
             failures.append(f"through main(): an appeared identity must exit 1, got {rc}")
+
+        census.write_text(json.dumps({"identities": sorted(base)[1:], "occurrences": 0, "tests_run": healthy}))
+        try:
+            sys.argv = ["check_warnings.py", "--census", str(census)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = main()
+        finally:
+            sys.argv = argv
+        if rc != 0:
+            failures.append(f"through main(): a disappeared identity must exit 0, got {rc}")
 
         # The floor's LOCATION, not just its sign. `tests_run: 0` against `MIN_TESTS * 2` proves
         # only `0 < MIN_TESTS`, a tautology for any positive floor -- measured, the case survived
@@ -501,7 +512,7 @@ def _self_test() -> int:
             print(f"self-test FAILED: {line}", file=sys.stderr)
         return 1
     print(
-        f"self-test OK: both directions fire with the right message, no-change is silent, "
+        f"self-test OK: an appeared identity exits 1, a disappeared one is named and exits 0, no-change is silent, "
         f"attribution names a move and only a move, main() agrees ({len(base)} identities)"
     )
     return 0
@@ -522,10 +533,10 @@ def _compare(
             print(f"    {identity.replace(chr(9), '  |  ')}")
         print("    Fix the cause, or record it with --write-baseline and say why in the commit.")
     if left:
-        print(f"\nWarning identities GONE ({len(left)}) -- progress, and it must be recorded:")
+        print(f"\nWarning identities GONE ({len(left)}) -- reported, not gated:")
         for identity in left:
             print(f"    {identity.replace(chr(9), '  |  ')}")
-        print("    Re-baseline with --write-baseline so a later regression cannot hide behind this.")
+        print("    The next --write-baseline drops them. Until then one that comes back is not reported as new.")
     # Printed only when the set actually moved. On a run where nothing moved it would be noise;
     # at the moment it moved it is the difference between "pytest did this" and knowing better.
     if drift:
@@ -548,7 +559,7 @@ def _compare(
         print("    It says nothing about whether those packages moved. Re-baselining clears it.")
 
     print(f"\n{len(now)} identities now, {len(was)} in the baseline. Occurrences reported, not gated.")
-    return 1
+    return 1 if appeared else 0
 
 
 def main() -> int:
@@ -559,7 +570,7 @@ def main() -> int:
     ap.add_argument(
         "--self-test",
         action="store_true",
-        help="Positive control: assert the comparison fires on an appeared identity AND on a vanished one, and stays silent on no change.",
+        help="Positive control: assert the comparison fails on an appeared identity, names a disappeared one, and stays silent on no change.",
     )
     args = ap.parse_args()
 
@@ -571,8 +582,8 @@ def main() -> int:
     now = set(census["identities"])
 
     # A census from a collect-only or truncated run looks well-formed and is not a measurement.
-    # Without this the ratchet reports hundreds of identities GONE and instructs the reader to
-    # re-baseline -- which would write that non-measurement into the artifact.
+    # Without this the ratchet passes it with hundreds of identities GONE, and --write-baseline would
+    # write that non-measurement into the artifact.
     if "tests_run" not in census:
         print(
             "CANNOT RUN: this census predates the provenance field, so nothing says whether it\n"
@@ -627,8 +638,8 @@ def main() -> int:
                     "_comment": (
                         "Warning identities the suite emits (#2119). Keyed (file, kind, digits-normalised text[:40]) "
                         "-- NOT line numbers, which move under any edit, and NOT occurrence counts, which jitter run "
-                        "to run. Bidirectional: a new identity is a regression, a removed one is progress that must b"
-                        "e recorded here. `occurrences` is reported, never gated. `toolchain_when_written` is attribu"
+                        "to run. A new identity is a regression; one that disappeared is printed and drops out here a"
+                        "t the next --write-baseline. `occurrences` is reported, never gated. `toolchain_when_written` is attribu"
                         "tion for a later diff (#2158), also never gated; a value of `ambiguous:a|b` or `unreadable` "
                         "cannot be written here, because it would name a broken environment rather than a version. Re"
                         "generate with --write-baseline."

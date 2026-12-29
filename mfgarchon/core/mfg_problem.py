@@ -26,7 +26,7 @@ from mfgarchon.core.route_inputs import (
     LATE_BOUNDARY_CONDITION_ADVICE,
     NOT_READING_A_LATE_BOUNDARY_CONDITION,
     RETIRED_NAMES,
-    ReadBy,
+    Refused,
     advice_for,
     refuse_what_this_route_does_not_read,
 )
@@ -143,7 +143,7 @@ def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: ND
             f"it evaluates only at the {len(nodes)} points it was bound on, in their order; this HJB evaluation "
             f"passes {len(points)} other points, such as HJB-GFDM's collocation points. Give the energy a "
             "flat_derivative_at (PointwiseFlatDerivative, in mfgarchon.operators.interaction.energy_functionals), or "
-            "solve with a solver that evaluates at the grid's nodes -- HJB-FDM, HJB-SL, or HJB-WENO (#1642)."
+            "solve with a solver that evaluates at the grid's nodes -- HJB-FDM or HJB-SL (#1642)."
         )
     values = np.asarray(energy.flat_derivative_at(flat, as_handed(points), t=t), dtype=float)
     if values.shape != (len(points),):
@@ -371,7 +371,6 @@ _DERIVED_ADVICE: dict[str, str] = {
 # The private names MFGProblem.__init__ and the methods it calls assign, each with the input that gives it. The caches
 # `bound_attribute` writes, `_<name>_binding`, are not among them: the library writes them after construction.
 _PRIVATE_ADVICE: dict[str, str] = {
-    "_components_inputs": "It is what the components= form was given: give those inputs to the constructor",
     "_v1_inputs": "It is what the model/domain/conditions form was given beside its three: give those to the constructor",
     "_v1_model": "Give the model as model=",
     "_v1_conditions": "Give the conditions as conditions=",
@@ -569,7 +568,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     is_custom: bool
     solver_compatible: list[str]
     solver_recommendations: dict[str, str]
-    _components_inputs: dict[str, Any]
     _v1_inputs: dict[str, Any]
     _v1_model: Model
     _v1_conditions: Conditions
@@ -789,11 +787,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("_v1_model", None)
             self._hold("_v1_conditions", None)
             self._hold("_v1_inputs", {})
-            # This form's twin of `_v1_inputs`: every input it was given, held by reference before the normalisation
-            # below. `_rebuilt` reads it, so a rebuild of a components-form problem carries its source, its nonlocal
-            # operator and the rest. The components are the problem's own copy: the constructor writes into it and never
-            # into the caller's object, so a replay composes a soft wall once, and a later change to the caller's object
-            # does not reach a rebuild.
             if isinstance(components, _ComponentsBuiltFromAModel):
                 raise ValueError(
                     "MFGProblem(components=...) was given the components a model/domain/conditions problem's construction "
@@ -802,30 +795,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "from them. Build it from the inputs that problem was given: MFGProblem(model=..., domain=..., "
                     "conditions=...) with its Model, domain and Conditions."
                 )
+            # The problem's own copy: the constructor writes into it and never into the caller's object
             components = own_copy_for_a_problem(components)
-            self._hold(
-                "_components_inputs",
-                {
-                    "spatial_bounds": spatial_bounds,
-                    "spatial_discretization": spatial_discretization,
-                    "geometry": geometry,
-                    "hjb_geometry": hjb_geometry,
-                    "fp_geometry": fp_geometry,
-                    "T": T,
-                    "Nt": Nt,
-                    "time_domain": time_domain,
-                    "diffusion": diffusion,
-                    "volatility": volatility,
-                    "volatility_kind": volatility_kind,
-                    "components": components,
-                    "suppress_warnings": suppress_warnings,
-                    "source_term_hjb": source_term_hjb,
-                    "source_term_fp": source_term_fp,
-                    "nonlocal_operator": nonlocal_operator,
-                    "state_penalty": state_penalty,
-                    "state_penalty_scale": state_penalty_scale,
-                },
-            )
 
         if time_domain is not None:
             if T is not None or Nt is not None:
@@ -1094,7 +1065,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         self._detect_solver_compatibility()
 
-        # `_inputs_read_by_one_route` compares the components' boundary conditions with these
+        # `_inputs_some_route_refuses` compares the components' boundary conditions with these
         self._hold(_BOUNDARY_CONDITIONS_AS_BUILT, self._components_boundary_conditions())
         # What the routes read is what the build made: every object the problem holds is held, and marked
         hold_what_it_holds(self)
@@ -1652,16 +1623,16 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # The derived Hamiltonian and Lagrangian are not restored: they are derived again below, from the inputs the
         # pickle holds, by the construction's own steps. An earlier layout held them in the components' private slots,
-        # and in those of the components-form record's components, which are dropped.
+        # which are dropped.
         state.pop("_hamiltonian", None)
         state.pop("_lagrangian", None)
-        for held in (state.get("components"), (state.get("_components_inputs") or {}).get("components")):
-            for slot in ("_hamiltonian_class", "_lagrangian_class"):
-                getattr(held, "__dict__", {}).pop(slot, None)
+        for slot in ("_hamiltonian_class", "_lagrangian_class"):
+            getattr(state.get("components"), "__dict__", {}).pop(slot, None)
 
         # What an earlier layout holds and nothing reads
         state.pop("_init_returned", None)
         state.pop("_graph_generation", None)
+        state.pop("_components_inputs", None)
         self.__dict__.update(state)
         self._derive_what_the_routes_read()
         # An earlier layout does not hold them: its boundary conditions are the ones it was built with
@@ -2279,7 +2250,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "a grid the problem binds none, since a terminal coupling is bound where it is put to use, by the "
                     "HJB solver that evaluates it, on its own points and weights, and a solver binds the G of the "
                     "problem it was built from (#1642). HJB-FEM P1 on a mesh binds it, built from this problem, "
-                    "through a coupler that passes its binding: problem.solve(), FixedPointIterator or a BlockIterator."
+                    "through a coupler that passes its binding: problem.solve() or FixedPointIterator."
                 )
             energy = binding.energy
         if m_terminal is None:
@@ -2436,64 +2407,50 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         """The input the problem's initial density came from, as a message names it."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
-    def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
-        """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads
-        it, or to None where none does, with the advice a route that does not read it gives, from the problem's
-        state now. `refuse_what_this_route_does_not_read` reads it at every route's entry.
+    def _inputs_some_route_refuses(self) -> dict[str, Refused]:
+        """The inputs this problem holds that some route refuses, each with the routes that do and the advice a refusal
+        gives, from the problem's state now. `refuse_what_this_route_does_not_read` reads it at every route's entry.
 
-        An `MFGProblem` declares, each read by no route:
+        An `MFGProblem` declares:
 
         - its own of each name `route_inputs.INPUTS` lists, a subclass's or an instance's (`_holds_its_own`), with
           the input that gives it as advice, and its own of each name `route_inputs.RETIRED_NAMES` lists that is
-          not None, which no route reads;
-        - its components' ``boundary_conditions``, set after construction. A route that reads them is not refused
-          them, and the routes `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names, which do not, refuse
-          them (#2684). Any other assignment of an input, or of a public name after construction, is refused at its
-          own line (`_assignment_refused`).
-
-        A subclass that adds inputs read by one route, or by none, declares them beside these.
+          not None. Every route refuses these;
+        - its components' ``boundary_conditions``, set after construction, which the routes
+          `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names refuse and the others read (#2684). Any other
+          assignment of an input, or of a public name after construction, is refused at its own line
+          (`_assignment_refused`).
         """
-        declared: dict[str, ReadBy] = {}
+        declared: dict[str, Refused] = {}
         for name, kind in INPUTS.items():
             if self._holds_its_own(name):
                 advice = ADVICE_BY_NAME.get(name, INPUT_ADVICE[kind])
-                declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
+                declared[f"its own {name}"] = Refused(advice[0].upper() + advice[1:])
         for name, kind in RETIRED_NAMES.items():
-            # held where not None, as StochasticMFGProblem's terminal sources are
             if getattr(self, name, None) is not None:
                 advice = INPUT_ADVICE[kind]
-                declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
+                declared[f"its own {name}"] = Refused(advice[0].upper() + advice[1:])
         built = self.__dict__.get(_BOUNDARY_CONDITIONS_AS_BUILT, _ABSENT)
         if built is not _ABSENT and self._components_boundary_conditions() is not built:
             # Admitted, and refused by the routes that do not read it
-            declared["components.boundary_conditions set after construction"] = ReadBy(
-                None, LATE_BOUNDARY_CONDITION_ADVICE, NOT_READING_A_LATE_BOUNDARY_CONDITION
+            declared["components.boundary_conditions set after construction"] = Refused(
+                LATE_BOUNDARY_CONDITION_ADVICE, NOT_READING_A_LATE_BOUNDARY_CONDITION
             )
         return declared
 
     def _components_boundary_conditions(self) -> Any:
         """The field ``boundary_conditions`` of this problem's own components, or None where it holds none: what
-        `_inputs_read_by_one_route` compares, by identity, with the field as built. It resolves no boundary
+        `_inputs_some_route_refuses` compares, by identity, with the field as built. It resolves no boundary
         condition; `get_boundary_conditions` does."""
         components = self.__dict__.get("components")
         return components.boundary_conditions if components is not None else None
 
-    def _library_class(self) -> type:
-        """The nearest class of this problem's MRO that is an MFGProblem and that the library defines, decided by its
-        module: what an input resolves to there is the library's own, and anything else is the problem's own. A
-        library mixin or Protocol listed before MFGProblem is not one."""
-        return next(
-            cls
-            for cls in type(self).__mro__
-            if issubclass(cls, MFGProblem) and cls.__module__.split(".")[0] == "mfgarchon"
-        )
-
     def _holds_its_own(self, name: str) -> bool:
-        """Whether this problem holds its own ``name``, a subclass's or an instance's: where the library class
-        (`_library_class`) defines it, whether it resolves on this problem, through its instance or its class, to
-        something else; where no class of the library defines it, whether the problem has it at all, a
-        ``__getattr__`` among the ways, as a route that reads it by getattr finds it."""
-        base = inspect.getattr_static(self._library_class(), name, _ABSENT)
+        """Whether this problem holds its own ``name``, a subclass's or an instance's: where `MFGProblem` defines it,
+        whether it resolves on this problem, through its instance or its class, to something else; where it does not,
+        whether the problem has it at all, a ``__getattr__`` among the ways, as a route that reads it by getattr finds
+        it."""
+        base = inspect.getattr_static(MFGProblem, name, _ABSENT)
         if base is _ABSENT:
             return getattr(self, name, _ABSENT) is not _ABSENT
         return inspect.getattr_static(self, name, _ABSENT) is not base
@@ -2501,7 +2458,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
         Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is
-        that class's: a subclass such as `StochasticMFGProblem` hands its own."""
+        that class's."""
         if self._v1_model is not None:
             return f"set the Model's volatility, which defaults to 0.1, to sqrt(2 * {diffusion})"
         if self._given_diffusion:
@@ -2573,8 +2530,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     # === components.parameters: the names it no longer carries ===
 
     #: Names that ``MFGComponents.parameters`` once carried into this constructor and no longer does, each with what
-    #: replaces it. The dict is free-form -- its readers are ``get_problem_info`` and ``StochasticMFGProblem``'s
-    #: conditional copy -- so it would accept these in silence; they are refused by name instead.
+    #: replaces it. The dict is free-form, and only ``get_problem_info`` reads it, so it would accept these in
+    #: silence; they are refused by name instead.
     _RETIRED_PARAMETER_KEYS: ClassVar[dict[str, str]] = {
         "hamiltonian": "Model(hamiltonian=...), or MFGComponents(hamiltonian=...) in the components= form, a Hamiltonian "
         "object such as SeparableHamiltonian(...). Beside components=, put the one you mean there: that is the one read "
@@ -2665,7 +2622,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             >>> fp = FPFDMSolver(problem)
             >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp)
         """
-        # An input only a dedicated route reads, or none, is refused here, naming that route
         refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig
@@ -2904,7 +2860,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         """Refuse by name what this problem's declaration lists: ``method``, the call as a message names it, builds an
         `MFGProblem`, which holds none of it, so each would be dropped from the problem it returns. The advice is
         each input's own, as a route's refusal gives it."""
-        declared = self._inputs_read_by_one_route()
+        declared = self._inputs_some_route_refuses()
         if declared:
             raise NotImplementedError(
                 f"{method} builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
@@ -2912,17 +2868,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
 
     def _rebuilt(self, **changes: Any) -> MFGProblem:
-        """This problem built again from the inputs it was built from, with ``changes`` in their place.
+        """This problem, of the model/domain/conditions form, built again from the inputs it was built from, with
+        ``changes`` in their place.
 
         The one owner of what a rebuild carries: ``solve(Nt=)``, ``with_model``, ``with_domain`` and
         ``with_conditions`` all read it, so an input the constructor accepted is not dropped by one of them. The
         constructor's own validation runs again on the result. It builds ``MFGProblem``, not ``type(self)``.
-
-        A components-form problem is rebuilt from its own record, which
-        ``StochasticMFGProblem.create_conditional_problem`` reads; ``solve(Nt=)`` and ``with_*`` refuse that form.
         """
-        if self._v1_model is None:
-            return MFGProblem(**{**self._components_inputs, **changes})
         inputs = {"model": self._v1_model, "domain": self.geometry, "conditions": self._v1_conditions, "Nt": self.Nt}
         return MFGProblem(**{**inputs, **self._v1_inputs, **changes})
 

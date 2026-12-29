@@ -813,8 +813,7 @@ def _picklable_problem(bc):
 
 
 def test_a_problem_crosses_a_process_boundary_and_its_grid_binds_its_bc_again():
-    """B-a: a weak reference cannot be pickled, so a problem holding a grid-bound BC could not reach a process pool
-    (`CommonNoiseMFGSolver(parallel=True)`); the suite's thread-pool swap hid it. Pickled for real here. A copy, deep
+    """B-a: a weak reference cannot be pickled, so a problem holding a grid-bound BC could not reach a process pool. A copy, deep
     or shallow, binds its BC to itself, not to the grid it was copied from; a BC queried with a grid pickles too."""
     import copy
     import pickle

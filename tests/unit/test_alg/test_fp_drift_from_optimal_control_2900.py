@@ -24,7 +24,6 @@ import numpy as np
 import mfgarchon.alg.numerical
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.base_mfg import solver_signature
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import resolve_fp_drift_kwargs
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -394,7 +393,6 @@ DIRECT_SITES = {
     "FPSLSolver": lambda problem: FPSLSolver(problem).solve_fp_system(
         problem.get_m_initial(), potential_field=_U, show_progress=False
     ),
-    "HJBFDMSolver.build_advection_matrix": lambda problem: HJBFDMSolver(problem).build_advection_matrix(_U[0]),
 }
 
 
@@ -536,12 +534,6 @@ def test_a_multi_population_solve_routes_each_population_at_its_own_density(cent
 
 
 #: The router's callers not reached by problem.solve(), each on the measured set, own against library.
-def _block(hamiltonian):
-    problem = _problem(hamiltonian)
-    iterator = BlockIterator(problem, HJBFDMSolver(problem), FPFDMSolver(problem))
-    return np.asarray(_quietly(lambda: iterator.solve(max_iterations=6, tolerance=1e-12)).M)
-
-
 def _fictitious_play(hamiltonian):
     problem = _problem(hamiltonian)
     iterator = FictitiousPlayIterator(problem, HJBFDMSolver(problem), FPFDMSolver(problem))
@@ -556,9 +548,7 @@ def _residual(hamiltonian):
     )
 
 
-@pytest.mark.parametrize(
-    "caller", [_block, _fictitious_play, _residual], ids=["BlockIterator", "FictitiousPlayIterator", "MFGResidual"]
-)
+@pytest.mark.parametrize("caller", [_fictitious_play, _residual], ids=["FictitiousPlayIterator", "MFGResidual"])
 def test_each_router_caller_hands_the_solver_so_the_own_control_is_read(caller):
     """Each caller passes its FP solver to the router, which reads the class's attribute from it; without it the own
     control is refused there rather than routed."""

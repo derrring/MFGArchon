@@ -18,10 +18,11 @@ factor will NOT converge. Periodic FEM BC stays fail-loud (deferred per the issu
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 import numpy as np
-from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -29,6 +30,9 @@ from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry.boundary.conditions import BCSegment, BCType, BoundaryConditions
 from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
+
+if TYPE_CHECKING:
+    from scipy import sparse
 
 # scikit-fem is needed only for the FEM solver classes (imported lazily inside tests); the
 # module-level mfgarchon imports above are skfem-independent. importorskip skips the whole file
@@ -271,28 +275,6 @@ class TestRobinSolveLoopWiring:
         M = solver.solve_fp_system(m_steady.copy(), potential_field=None)
         assert np.all(np.isfinite(M))
         assert np.abs(M[-1] - m_steady).max() < 1e-9, "Robin terms not folded into the FP forward loop"
-
-    def test_fp_adjoint_mode_fixed_point(self):
-        """``solve_fp_step_adjoint_mode`` folds A_robin + rhs_robin. With a zero externally supplied
-        advection, the linear discrete steady m* is reproduced (Robin term carried through the
-        adjoint timestep)."""
-        from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
-
-        sigma, D = _sigma_D()
-        ne = 40
-        m_lin = lambda x: 0.5 + 0.3 * x  # noqa: E731
-        g_left = _ALPHA * m_lin(0.0) + _BETA * (-0.3)
-        g_right = _ALPHA * m_lin(1.0) + _BETA * (0.3)
-        problem = _robin_problem_1d(ne, sigma, g_left, g_right)
-        solver = FPFEMSolver(problem, order=1, boundary_conditions=_robin_bc_1d(g_left, g_right))
-        N = solver.n_dof
-        A_robin, rhs_robin = solver._robin_operator_terms(D)
-        m_steady = spsolve((D * solver._K + A_robin).tocsc(), rhs_robin)
-
-        m_next = solver.solve_fp_step_adjoint_mode(
-            m_steady.copy().reshape(-1, 1), sparse.csr_matrix((N, N)), volatility=sigma
-        )
-        assert np.abs(m_next.ravel() - m_steady).max() < 1e-9, "Robin terms not folded into the FP adjoint mode"
 
     def test_pure_robin_no_dirichlet_solves(self):
         """A pure-Robin problem (no Dirichlet segments) must solve: the Dirichlet dof set is empty

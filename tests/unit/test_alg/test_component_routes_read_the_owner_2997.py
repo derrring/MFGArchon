@@ -15,7 +15,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator, NewtonMFGSolver
-from mfgarchon.alg.numerical.coupling.block_iterators import BlockGaussSeidelIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling, LaplacianCoupling
 from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
@@ -437,7 +436,7 @@ def test_components_off_one_grid_are_refused(route, second, refusal):
             _uncoupled(route, problems, None, 2, 1e-12)
 
 
-ALL_ROUTES = ["FixedPointIterator", "FictitiousPlayIterator", "BlockGaussSeidelIterator", "NewtonMFGSolver", *ROUTES]
+ALL_ROUTES = ["FixedPointIterator", "FictitiousPlayIterator", "NewtonMFGSolver", *ROUTES]
 
 
 class _DivergingHJB(HJBFDMSolver):
@@ -458,7 +457,7 @@ class _DivergingHJB(HJBFDMSolver):
 
 
 def _any_route(route, problems, hjbs, sweeps, tolerance, **newton):
-    """One of the seven coupled routes, its HJB solvers given: one problem for the four single-pair routes, all of them
+    """One of the six coupled routes, its HJB solvers given: one problem for the three single-pair routes, all of them
     for the three component routes, with nothing coupling the components."""
     fps = [FPFDMSolver(p) for p in problems]
     p, h, f = problems[0], hjbs[0], fps[0]
@@ -466,8 +465,6 @@ def _any_route(route, problems, hjbs, sweeps, tolerance, **newton):
         return FixedPointIterator(p, h, f).solve(max_iterations=sweeps, tolerance=tolerance, verbose=False)
     if route == "FictitiousPlayIterator":
         return FictitiousPlayIterator(p, h, f).solve(max_iterations=sweeps, tolerance=tolerance, verbose=False)
-    if route == "BlockGaussSeidelIterator":
-        return BlockGaussSeidelIterator(p, h, f).solve(max_iterations=sweeps, tolerance=tolerance, verbose=False)
     if route == "NewtonMFGSolver":
         warmup = newton.get("picard_warmup", sweeps)
         return NewtonMFGSolver(p, h, f, picard_warmup=warmup).solve(
@@ -500,7 +497,7 @@ def test_a_diverged_stop_counts_its_sweep_as_nan_on_every_route(route):
     """Ruling 10 (stage 1c): the sweep that diverged counts, its history entries are NaN, and the reason names the
     divergence, so a diverged solve's final change is not the last finite sweep's (#1672's shape). The first sweep is
     finite; at the second, the first component's HJB returns its output with one NaN. At ba36fa73 FixedPoint and
-    FictitiousPlay published a 1.0 there, the Block iterators and Newton dropped the sweep, Graph and RegimeSwitching
+    FictitiousPlay published a 1.0 there, Newton dropped the sweep, Graph and RegimeSwitching
     counted it with no entry, and MultiPopulation counted it with its last-sweep errors emptied."""
     problems = [_problem(c, terminal_coupled=False) for c in ((0.3,) if route not in ROUTES else (0.3, 0.6))]
     hjbs = [_DivergingHJB(p, 2 if k == 0 else None) for k, p in enumerate(problems)]
@@ -571,10 +568,10 @@ def test_newtons_first_verdict_diverging_measures_no_mass():
     ids=[*ALL_ROUTES, "NewtonMFGSolver, its Newton phase", "NewtonMFGSolver, its warm-up's stop"],
 )
 def test_every_route_measures_the_mass_its_model_conserves(route, picard_warmup, tolerance):
-    """`mass_conservation_error` on all seven routes (stage 1c, rulings 1 and 2): the drift of the geometry's integral of
+    """`mass_conservation_error` on all six routes (stage 1c, rulings 1 and 2): the drift of the geometry's integral of
     M from level 0, per component, and over the components the route conserves. Newton is run to each of its stops
     that holds this solve's density: the Newton phase, with no warm-up, and a warm-up's second sweep, whose change
-    meets the criteria. At ba36fa73 it was None on FictitiousPlay, Block and Newton."""
+    meets the criteria. At ba36fa73 it was None on FictitiousPlay and Newton."""
     problems = [_problem(c, terminal_coupled=False) for c in ((0.3,) if route not in ROUTES else (0.3, 0.6))]
     newton = {} if picard_warmup is None else {"picard_warmup": picard_warmup}
     result = _quiet(lambda: _any_route(route, problems, [HJBFDMSolver(p) for p in problems], 4, tolerance, **newton))
@@ -611,7 +608,7 @@ def test_a_converged_solve_returns_the_pair_it_judged(route):
             assert one[key][0] == pytest.approx(judged[key][-1], rel=1e-9), f"component {k}'s {key}"
 
 
-@pytest.mark.parametrize("route", ["BlockGaussSeidelIterator", *ROUTES])
+@pytest.mark.parametrize("route", ROUTES)
 def test_a_solve_that_runs_no_sweep_reports_so(route):
     """With no sweep run, a route's result counts none, gives FixedPoint's reason for that stop, and measures no mass,
     M being the cold start (#1717). FixedPoint, FictitiousPlay and Newton read 0 as their default budget. At ba36fa73

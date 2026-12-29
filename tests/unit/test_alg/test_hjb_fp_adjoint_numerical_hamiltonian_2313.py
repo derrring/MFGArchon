@@ -1,8 +1,7 @@
 """Under Engquist-Osher the FDM HJB linearisation transposes the FDM FP operator, local maxima included (#2313).
 
 The default FDM pair, `HJBFDMSolver` with `FPFDMSolver(advection_scheme="divergence_upwind")`, is advertised as
-discretely adjoint (#580, #622), and `build_linearized_operator` is what the strict-adjoint coupling hands the FP side
-as ``A_fp = J^T`` (#707). At 6c0610d2 the HJB took the Rouy-Tourin momentum, whose linearisation at a local maximum
+discretely adjoint (#580, #622): ``A_fp = J^T``, with ``J`` from `build_linearized_operator` (#707). At 6c0610d2 the HJB took the Rouy-Tourin momentum, whose linearisation at a local maximum
 uses one one-sided difference while the FP face upwinding pairs with their sum. The discrepancy is confined to the
 entries a maximum touches: at 8debbbbc, over the entries whose row or column is a discrete local maximum (3 of the 39
 interior rows in 1-D, 54 of 195 in 2-D) max|A_fp - J^T| is 18.5 and 32.4, while over the entries that touch none it is
@@ -16,7 +15,7 @@ maxima along every axis, and Rouy-Tourin is the control that shows the fixture r
 **Interior only, and why.** `build_linearized_operator` zeroes its wall rows (it hardcodes no-flux, #1564), while the FP
 has a real flux from the wall cell, so including the wall columns gives max|A_fp - J^T| = 94.6 in 1-D and 60.4 in 2-D
 for BOTH presets -- the same entry either way (row 1, column 0: fp -94.608 against J^T 0.000). Measured at e7aad397.
-That gap is the zeroed wall rows, not the numerical Hamiltonian; it is #2338's territory.
+That gap is the zeroed wall rows, not the numerical Hamiltonian.
 """
 
 from __future__ import annotations
@@ -35,9 +34,8 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _compute_gradient_array
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.operators.stencils.finite_difference import upwind_momentum
-from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,11 +89,7 @@ def _transpose_gap(shape: tuple[int, ...], numerical_hamiltonian: str | None) ->
         ]
 
     interior = indices(1)
-    # The FP side comes from the solver's own operator (#2338), not from a second copy of this assembly here. That
-    # method is this call's owner -- same `_INTERIOR_HANDLERS` stencil, same dt -> infinity and sigma = 0 -- and the
-    # runtime `adjoint_verify` check compares against the same object, so the oracle this test uses and the one a
-    # user's solve uses cannot drift apart. It resolves the coupling coefficient from the problem rather than the
-    # 1.0 hardcoded here before; on these fixtures the two agree, which is why the figures below did not move.
+    # The FP side comes from the solver's own operator (#2338), not from a second copy of its assembly here.
     fp = FPFDMSolver(problem).build_advection_operator(u).toarray()
     solver = (
         HJBFDMSolver(problem)
@@ -344,29 +338,58 @@ def test_the_backward_solve_returns_a_root_of_its_own_presets_residual(numerical
     assert worst_residual(other) > 1.0, "the presets agree on this state; the fixture reaches no local maximum"
 
 
-@pytest.mark.parametrize("numerical_hamiltonian", ["engquist_osher", "rouy_tourin"])
-def test_the_advection_matrix_carries_the_solvers_own_momentum(numerical_hamiltonian):
-    """`build_advection_matrix` is the other public surface that reads the preset, and it was unpinned too (#2313).
+def _operator_problem(grid: TensorProductGrid) -> MFGProblem:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MFGProblem(
+            geometry=grid,
+            Nt=8,
+            T=0.4,
+            volatility=0.05,
+            components=MFGComponents(
+                m_initial=lambda x: np.ones_like(np.asarray(x[0])),
+                u_terminal=lambda x: np.zeros_like(np.asarray(x[0])),
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+            ),
+        )
 
-    `BlockIterator`'s velocity modes and `FPFDMSolver.solve_fp_step_adjoint_mode` consume this matrix, so a preset
-    dropped here moves an FP solve, not just an HJB one.
 
-    Oracle: the operator's own documented form. It upwinds by ``v = -coupling * p``, so its diagonal is ``|v| / dx``
-    with ``p`` the owner's momentum for that preset -- computed here from one-sided differences, with no solver code
-    in the oracle. Interior nodes only: the wall nodes' differences come from the BC padding, which is #1564's
-    subject rather than the preset's. Measured at 54c1d9dc: exact agreement, against 28.58 for the other preset.
-    """
-    problem, x = _public_entry_problem()
-    dx = float(problem.geometry.get_grid_spacing()[0])
+def test_the_fp_operator_is_the_scheme_the_solver_is_configured_with():
+    """`build_advection_operator` reads ``advection_scheme``: a transposition check of another scheme's operator would
+    say nothing of the one that is solved (#2338)."""
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=no_flux_bc(dimension=1))
+    x = grid.coordinates[0]
     u = np.cos(4 * np.pi * x) + 0.1 * x
-    solver = HJBFDMSolver(problem, numerical_hamiltonian=numerical_hamiltonian)
-    diagonal = np.diag(solver.build_advection_matrix(u).toarray())[1:-1]
-    backward, forward = (u[1:-1] - u[:-2]) / dx, (u[2:] - u[1:-1]) / dx
+    upwind, centered = (
+        FPFDMSolver(_operator_problem(grid), advection_scheme=scheme).build_advection_operator(u)
+        for scheme in ("divergence_upwind", "divergence_centered")
+    )
+    assert float(np.abs((upwind - centered).toarray()).max()) > 1.0
 
-    def expected(preset: str) -> np.ndarray:
-        return np.abs(-fp_drift_coefficient(problem) * upwind_momentum(backward, forward, preset)) / dx
 
-    other = "rouy_tourin" if numerical_hamiltonian == "engquist_osher" else "engquist_osher"
-    np.testing.assert_allclose(diagonal, expected(numerical_hamiltonian), rtol=0, atol=1e-12)
-    separation = float(np.abs(diagonal - expected(other)).max())
-    assert separation > 1.0, f"the presets build the same diagonal ({separation:.3e}); nothing is discriminated"
+def test_the_fp_operator_wraps_on_a_periodic_axis_and_leaves_a_no_flux_wall_empty():
+    """The wall rows are the ones the solve assembles (#2338). On a ramp every face flows one way, so on a periodic axis
+    row 0 reaches across the seam to node 9: node 10 repeats node 0. A no-flux wall's row is its handler's."""
+    walled = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
+    circle = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], periodic_dims=(0,))
+    ramp = walled.coordinates[0].copy()
+    on_walls, on_circle = (
+        FPFDMSolver(_operator_problem(grid)).build_advection_operator(ramp).toarray() for grid in (walled, circle)
+    )
+    assert 9 in np.flatnonzero(on_circle[0])
+    assert not np.any(on_walls[[0, -1]])
+
+
+@pytest.mark.parametrize("periodic_dims", [(0, 1), (1,)], ids=["torus", "cylinder"])
+def test_the_linearised_operator_refuses_a_periodic_axis(periodic_dims):
+    """It assembles every boundary row as a no-flux wall's (#1564), so on a periodic axis it would treat the seam as a
+    wall, with no error (#3125)."""
+    walls = [BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in ("x_min", "x_max")]
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2,
+        Nx_points=[21, 11],
+        boundary_conditions=BoundaryConditions(segments=walls, dimension=2) if periodic_dims == (1,) else None,
+        periodic_dims=periodic_dims,
+    )
+    with pytest.raises(NotImplementedError, match="periodic"):
+        HJBFDMSolver(_operator_problem(grid)).build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))

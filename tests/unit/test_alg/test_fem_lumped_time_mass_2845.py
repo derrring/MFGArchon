@@ -16,7 +16,6 @@ import pytest
 import skfem
 
 import numpy as np
-from scipy import sparse
 from scipy.spatial import Delaunay
 
 from mfgarchon import Conditions, MFGProblem, Model
@@ -150,11 +149,7 @@ def test_hjb_fem_and_fp_fem_step_on_one_time_mass(dim: int, wall: str):
     """The pair's time terms share one mass (#2845). With no drift, and H read at U_coupling_prev = 0 where the
     quadratic H is 0, both steps solve (ML/dt + D K) x = (ML/dt) x_prev with a symmetric matrix, so <U^n, ML m^n> is
     the same at every n, to round-off. Setting either solver's time mass back to M moves it by 3.9e-4 (1-D), 1.6e-3
-    (2-D) and 6.7e-3 to 6.8e-3 (3-D). A revert of HJB-FEM's time mass, or of FP-FEM's adjoint step, that keeps each
-    step self-consistent reddened no other test at cf747a70, over the test files review 1 of #2848 listed as reaching
-    FEM; a revert of FP-FEM's forward step also reddens the mass pins above. Three arms: HJB-FEM's Picard step; its
-    Newton step, H made negligible (4.3e-9 to 4.8e-9 at the head); and FP-FEM's adjoint step, with no advection,
-    which must equal its forward step.
+    (2-D) and 6.7e-3 to 6.8e-3 (3-D). Two arms: HJB-FEM's Picard step, and its Newton step with H made negligible.
 
     The 2-D Robin wall adds one boundary mass to both steps, lumped as their time mass is, so the matrix stays symmetric
     and the pairing constant (#2845). Lumping it on one side only moves the pairing; nothing else at d254acb1's test
@@ -178,6 +173,3 @@ def test_hjb_fem_and_fp_fem_step_on_one_time_mass(dim: int, wall: str):
         lumped = np.asarray(fp._M.sum(axis=1)).ravel()
         pairing = np.array([u[n] @ (lumped * m[n]) for n in range(6)])
         assert np.max(np.abs(pairing / pairing[0] - 1.0)) < tolerance, (arm, pairing)
-        if arm == "picard":
-            adjoint = np.asarray(fp.solve_fp_step_adjoint_mode(m0, sparse.csr_matrix((n_dof, n_dof))))
-            assert np.max(np.abs(adjoint - m[1])) < 1e-14

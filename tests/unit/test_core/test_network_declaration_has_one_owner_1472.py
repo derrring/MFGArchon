@@ -616,28 +616,6 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     assert FP(default, diffusion_coefficient=0.005).diffusion_coefficient == pytest.approx(0.005)
     with pytest.raises(ValueError, match=re.escape("diffusion_coefficient=0.05")):
         FP(components_form, diffusion_coefficient=0.05)
-    # M-2 of review 2 of #3017: a subclass hands its own default, 1.0 for StochasticMFGProblem; a coefficient that
-    # disagrees with it is refused, and one that agrees is accepted
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    def stochastic(**kw):
-        return StochasticMFGProblem(
-            geometry=GridNetwork(width=3, height=2),
-            components=MFGComponents(
-                hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1.0 / 6, u_terminal=lambda x: 0.0
-            ),
-            T=0.3,
-            Nt=4,
-            **kw,
-        )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with pytest.raises(ValueError, match=re.escape("diffusion_coefficient=0.05")):
-            FP(stochastic(), diffusion_coefficient=0.05)
-        assert FP(
-            stochastic(volatility=np.sqrt(0.1)), diffusion_coefficient=0.05
-        ).diffusion_coefficient == pytest.approx(0.05)
     # must-fix of review 1 of #3017: a problem given diffusion= refuses a coefficient that disagrees with it, and
     # accepts one that agrees
     with pytest.raises(ValueError, match=re.escape("diffusion_coefficient=0.1")):
@@ -806,49 +784,6 @@ def test_a_read_at_a_node_refuses_an_x_that_is_not_an_int():
     # Lib S3 of review 1 of #3017: a bool is an int to isinstance, and is no node
     with pytest.raises(TypeError, match=r"\bbool\b"):
         bound.at_a_node(x=True)
-
-
-def _a_stochastic_problem_on_a_network(common_noise: bool):
-    from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.core.stochastic.noise_processes import OrnsteinUhlenbeckProcess
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-    from mfgarchon.extensions.topology import NetworkHamiltonian
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
-
-    noise = (
-        {
-            "noise_process": OrnsteinUhlenbeckProcess(kappa=1.0, mu=0.0, sigma=0.5),
-            "conditional_hamiltonian": lambda x, p, m, theta: 0.5 * p**2 + theta * m,
-        }
-        if common_noise
-        else {}
-    )
-    return StochasticMFGProblem(
-        geometry=GridNetwork(width=3, height=3),
-        components=MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=lambda x: 0.0),
-        T=0.3,
-        Nt=6,
-        volatility=0.3,
-        **noise,
-    )
-
-
-@pytest.mark.parametrize("solver", SOLVER_NAMES)
-def test_a_network_solver_refuses_common_noise_by_name(solver):
-    """BL-1 of review 1 of #3017: a network solver samples no noise, so it refuses by name, when it is built, a
-    `StochasticMFGProblem` given common noise; it solved it without noise. Since #3018 the refusal is every route's,
-    reading the problem's declaration (`refuse_what_this_route_does_not_read`), which the network solvers reach through
-    their base; on a network it names no reader of the noise. A `StochasticMFGProblem` without common noise is built,
-    the control. Mutants: #3018's."""
-    pytest.importorskip("igraph")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with pytest.raises(
-            NotImplementedError,
-            match=re.escape("noise_process="),
-        ):
-            _solver(solver)(_a_stochastic_problem_on_a_network(common_noise=True))
-        _solver(solver)(_a_stochastic_problem_on_a_network(common_noise=False))
 
 
 def test_the_explicit_network_fp_bounds_its_step_by_the_diffusion_of_each_solve(capsys):

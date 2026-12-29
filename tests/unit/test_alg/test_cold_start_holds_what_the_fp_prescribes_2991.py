@@ -22,8 +22,6 @@ import numpy as np
 
 from mfgarchon import Conditions, Model
 from mfgarchon.alg.numerical.coupling import (
-    BlockGaussSeidelIterator,
-    BlockJacobiIterator,
     FictitiousPlayIterator,
     FixedPointIterator,
 )
@@ -125,14 +123,12 @@ def _solve(route, arm, iterations):
 
     if route == "problem.solve":
         return np.asarray(problem().solve(max_iterations=iterations, verbose=False).M)
-    if route in ("FixedPoint", "FictitiousPlay", "BlockGaussSeidel", "BlockJacobi"):
+    if route in ("FixedPoint", "FictitiousPlay"):
         q = problem()
         cls, kw = {
             "FixedPoint": (FixedPointIterator, {"damping": DampingPolicy.constant(0.5)}),
             # Its learning rate is alpha_0 / (j + 1): the default alpha_0 = 1 takes the first FP row whole.
             "FictitiousPlay": (FictitiousPlayIterator, {"damping": DampingPolicy.fictitious_play(0.5)}),
-            "BlockGaussSeidel": (BlockGaussSeidelIterator, {"damping": DampingPolicy.constant(0.5)}),
-            "BlockJacobi": (BlockJacobiIterator, {"damping": DampingPolicy.constant(0.5)}),
         }[route]
         return np.asarray(cls(q, hjb_cls(q), fp(q), **kw).solve(max_iterations=iterations, verbose=False).M)
     if route == "MultiPopulation":
@@ -167,13 +163,13 @@ def _solve(route, arm, iterations):
     return np.asarray(solver.solve().M[0])
 
 
-ROUTES = ["FixedPoint", "FictitiousPlay", "BlockGaussSeidel", "BlockJacobi", "MultiPopulation", "Graph", "Regime"]
+ROUTES = ["FixedPoint", "FictitiousPlay", "MultiPopulation", "Graph", "Regime"]
 CASES = [
     *[(route, arm) for arm in list(ARMS)[:1] for route in [*ROUTES, "problem.solve"]],
     # RegimeSwitchingIterator refuses an FP's own BC; problem.solve has no FP-own-BC arm.
     *[(route, list(ARMS)[1]) for route in ROUTES if route != "Regime"],
-    # The coupled FEM routes start from the iterate's owner, `IterationState.start` (#2997).
-    *[(route, list(ARMS)[2]) for route in ("FixedPoint", "BlockGaussSeidel")],
+    # The coupled FEM route starts from the iterate's owner, `IterationState.start` (#2997).
+    ("FixedPoint", list(ARMS)[2]),
 ]
 
 

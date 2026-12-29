@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 import numpy as np
-import scipy.sparse as sparse
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
@@ -101,7 +100,7 @@ def test_the_coupled_solve_conserves_mass_with_a_field_volatility():
     assert abs(mass[-1] / mass[0] - 1) < 1e-12, mass[-1] / mass[0] - 1
 
 
-@pytest.mark.parametrize("path", ["implicit", "implicit_2d", "explicit_callable_drift", "adjoint_mode", "tensor"])
+@pytest.mark.parametrize("path", ["implicit", "implicit_2d", "explicit_callable_drift", "tensor"])
 def test_one_over_d_is_a_fixed_point_of_every_fdm_path(path: str):
     """With no drift, Ito's Delta(D m) takes m = c / D to 0 exactly (the unit stencil takes a constant to 0), so one step
     returns it; D Delta m and div(D grad m) move it. The tensor is sigma(x) I, a field written as a per-point tensor; in
@@ -112,9 +111,7 @@ def test_one_over_d_is_a_fixed_point_of_every_fdm_path(path: str):
     sigma = 0.3 + 0.2 * x[0]
     m0 = 1.0 / (sigma**2 / 2)
     solver = FPFDMSolver(_problem(grid, 1, dt), boundary_conditions=no_flux_bc(dimension=dim))
-    if path == "adjoint_mode":
-        m1 = solver.solve_fp_step_adjoint_mode(m0, sparse.csr_matrix((n, n)), volatility=sigma, volatility_kind="field")
-    elif path == "explicit_callable_drift":
+    if path == "explicit_callable_drift":
         m1 = solver.solve_fp_system(
             m0,
             drift_field=lambda t, x, m: np.zeros_like(m),
@@ -207,12 +204,6 @@ def test_the_boundary_flux_of_a_varying_diffusion_is_its_ito_flux(dim: int):
 
 def _one_solve(grid, path: str, m0: np.ndarray, nt: int, dt: float, bc, **volatility) -> np.ndarray:
     solver = FPFDMSolver(_problem(grid, nt, nt * dt), boundary_conditions=bc)
-    if path == "adjoint_mode":
-        n = m0.size
-        steps = [m0]
-        for _ in range(nt):
-            steps.append(solver.solve_fp_step_adjoint_mode(steps[-1], sparse.csr_matrix((n, n)), **volatility))
-        return np.asarray(steps)
     if path == "explicit_callable_drift":
 
         def drift(t, x, m):
@@ -229,17 +220,14 @@ def _one_solve(grid, path: str, m0: np.ndarray, nt: int, dt: float, bc, **volati
         ("implicit", 1, "no_flux"),
         ("implicit", 2, "no_flux"),
         ("explicit_callable_drift", 1, "no_flux"),
-        ("adjoint_mode", 1, "no_flux"),
         ("implicit", 1, "periodic"),
         ("explicit_callable_drift", 1, "periodic"),
-        ("adjoint_mode", 1, "periodic"),
     ],
 )
 def test_a_nearly_uniform_field_is_the_scalar_step(path: str, dim: int, wall: str):
     """sigma = 0.4 + 1e-11 x goes through the owner and 0.4 through the scalar path, so the two must agree to the
     field's own variation: this pins D's size on each field path, which mass and the fixed point c / D cannot see (both hold
-    for any multiple of D, zero included). On a periodic grid, main's callable-drift step and adjoint mode had read no
-    coefficient there and diffused with D = 1 whatever sigma was."""
+    for any multiple of D, zero included)."""
     n = 9 if dim == 2 else 21
     bc = no_flux_bc(dimension=dim) if wall == "no_flux" else None  # periodic: the grid declares it (#3125)
     grid = TensorProductGrid(
@@ -284,7 +272,6 @@ def test_a_dirichlet_wall_holds_its_value_under_a_field_volatility():
         ("implicit", 1),
         ("explicit_callable_drift", 1),
         ("explicit_callable_drift", 2),
-        ("adjoint_mode", 1),
         ("tensor", 2),
     ],
 )

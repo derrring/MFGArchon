@@ -141,7 +141,6 @@ def test_the_walk_finds_the_doors_known_to_exist():
     known = {
         "HJBFDMSolver.solve_hjb_system",
         "HJBSemiLagrangianSolver.solve_hjb_system",
-        "HJBWENOSolver.solve_hjb_system",
         "HJBGFDMSolver.solve_hjb_system",
         "HJBHowardSolver.solve_hjb_system",
         "NetworkHJBSolver.solve_hjb_system",
@@ -534,7 +533,6 @@ def _door_calls():
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_weno import HJBWENOSolver
     from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
     from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
@@ -572,7 +570,6 @@ def _door_calls():
     return {
         "HJBFDMSolver": (lambda: HJBFDMSolver(_problem()), "solve_hjb_system", hjb),
         "HJBSemiLagrangianSolver": (lambda: HJBSemiLagrangianSolver(_problem()), "solve_hjb_system", hjb),
-        "HJBWENOSolver": (lambda: HJBWENOSolver(_problem()), "solve_hjb_system", hjb),
         "HJBGFDMSolver": (gfdm, "solve_hjb_system", hjb),
         "HJBHowardSolver": (
             howard,
@@ -606,7 +603,6 @@ def _door_calls():
 _CALLED_DOORS = [
     "HJBFDMSolver",
     "HJBSemiLagrangianSolver",
-    "HJBWENOSolver",
     "HJBGFDMSolver",
     "HJBHowardSolver",
     "MeshlessGalerkinHJBSolver",
@@ -967,7 +963,7 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
         )
 
 
-# --- Class 2, a naming does not refuse what main returned (#2981's review 4: B-1, X14, X20, WENO_DOOR_EXTRA). ---
+# --- Class 2, a naming does not refuse what main returned (#2981's review 4: B-1, X14, X20). ---
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
@@ -1051,24 +1047,6 @@ def _x20_solve(nan, boundary):
     return solver.solve_hjb_system(np.ones((6, 6, 6)), terminal, np.tile(terminal, (6, 1, 1)))
 
 
-def _weno(nan):
-    """HJB-WENO's door handed `U_coupling_prev` with a NaN, which WENO does not read."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_weno import HJBWENOSolver
-
-    problem = _problem(
-        {"coupling": lambda m: 0.5 * np.asarray(m, dtype=float)},
-        m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
-        u_terminal=lambda x: 0.1 * np.cos(np.pi * np.asarray(x[0], dtype=float)),
-    )
-    terminal = 0.1 * np.cos(np.pi * _X)
-    previous = np.tile(terminal, (6, 1))
-    if nan:
-        previous[2, 3] = NAN
-    return HJBWENOSolver(problem).solve_hjb_system(
-        M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=previous
-    )
-
-
 @pytest.mark.filterwarnings(
     "ignore:HJB inner Newton did not converge:RuntimeWarning",
     "ignore:HJBFDMSolver did not converge:RuntimeWarning",
@@ -1083,7 +1061,6 @@ def _weno(nan):
         pytest.param(_x14, None, id="X14: 1-D, the start-state residual overflows"),
         pytest.param(_x20("all"), None, id="X20: a Dirichlet wall's potential"),
         pytest.param(_x20("x_min"), None, id="X20: a Dirichlet wall's potential, x_min only"),
-        pytest.param(_weno, None, id="WENO_DOOR_EXTRA: U_coupling_prev"),
         pytest.param(_sl_wall_nan("none", "no-flux", 0.1), "time step 4/4 with", id="SL none, no-flux, whole steps"),
         pytest.param(
             _sl_wall_nan("adi", "no-flux", 2.0), "time step 4/4, substep 1/4 with", id="SL adi, no-flux, sub-steps"
@@ -1104,7 +1081,7 @@ def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
     solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: HJB-SL's per-node
     value update before the sub-step's no-flux boundary write overwrote the wall row (B-1), the 1-D naming
     handed the residual for H's value (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
-    an x_min-only wall tells apart (X20), and a WENO door that reads `U_coupling_prev` (WENO_DOOR_EXTRA). Where the
+    an x_min-only wall tells apart (X20). Where the
     NaN enters HJB-SL's result -- a whole step makes no boundary write, ADI reads both periodic copies through their
     mean, and on a sub-step ADI runs before the no-flux write and carries the wall's NaN inward -- the step's result
     check refuses it, and c20b23e3 returned a finite U that is not its twin's. An infinite potential at the last step

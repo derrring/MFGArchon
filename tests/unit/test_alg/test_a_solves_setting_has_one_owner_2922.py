@@ -36,7 +36,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import (
-    BlockGaussSeidelIterator,
     FictitiousPlayIterator,
     FixedPointIterator,
     coupled_driver,
@@ -561,9 +560,6 @@ TOLERANCE_ROUTES = {
         tolerance=tol, verbose=False
     ),
     "NewtonMFGSolver": lambda tol: NewtonMFGSolver((p := _problem()), *_pair(p)).solve(tolerance=tol, verbose=False),
-    "BlockGaussSeidelIterator": lambda tol: BlockGaussSeidelIterator((p := _problem()), *_pair(p)).solve(
-        tolerance=tol, verbose=False
-    ),
     "GraphMFGSolver": _graph,
     "RegimeSwitchingIterator": _regime,
     "MultiPopulationIterator": _multi,

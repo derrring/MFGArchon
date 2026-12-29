@@ -117,27 +117,6 @@ REPORT = "a reported mass or statistic, not an error"
 
 #: The members later stages remove, by qualified name, each with the issue that holds it.
 ALLOWED = {
-    "mfgarchon/alg/numerical/adjoint/verification.py": {
-        "verify_discrete_adjoint": (
-            STAGES_3_AND_4,
-            (
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-        "verify_duality": (
-            STAGES_3_AND_4,
-            (
-                "max-abs",
-                "sum times a spacing",
-                "sum times a spacing",
-            ),
-        ),
-    },
-    "mfgarchon/alg/numerical/continuation/homotopy.py": {
-        "HomotopyContinuation._corrector": (STAGES_3_AND_4, ("max-abs",)),
-    },
     "mfgarchon/alg/numerical/coupling/mfg_residual.py": {
         "MFGResidual.compute_residual_norm": (
             STAGES_3_AND_4,
@@ -342,30 +321,6 @@ ALLOWED = {
 }
 #: The places that are not a convergence quantity's norm, by qualified name, each with its reason class.
 EXCLUDED = {
-    "mfgarchon/alg/numerical/adjoint/diagnostics.py": {
-        "diagnose_adjoint_error": (
-            OPERATOR,
-            (
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-    },
-    "mfgarchon/alg/numerical/adjoint/operators.py": {
-        "check_operator_adjoint": (
-            OPERATOR,
-            (
-                "norm",
-                "norm",
-            ),
-        ),
-    },
-    "mfgarchon/alg/numerical/adjoint/verification.py": {
-        "compute_adjoint_error_profile": (OPERATOR, ("norm",)),
-    },
     "mfgarchon/alg/numerical/coupling/coupled_result.py": {
         "_drift": (REPORT, ("max-abs",)),
     },
@@ -573,9 +528,6 @@ EXCLUDED = {
                 "max-abs",
             ),
         ),
-    },
-    "mfgarchon/alg/numerical/hjb_solvers/hjb_weno.py": {
-        "HJBWENOSolver._hjb_rhs": (STEP, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/discretization.py": {
         "MeshlessGalerkinDiscretization.streamline_diffusion": (OPERATOR, ("sum of squares",)),

@@ -75,7 +75,7 @@ The FP drift does not move with these signs: $\alpha^* = -D_pH$ depends on the c
 `SeparableHamiltonian.__call__` returns the full combination above, and no solver keeps a sign of its own for a part of
 it: a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in every solver that reads the problem's $H$.
 
-- **FDM, GFDM, WENO, the weak-form family and `NetworkHJBSolver`** add $H$ whole.
+- **FDM, GFDM, the weak-form family and `NetworkHJBSolver`** add $H$ whole.
 - **HJB semi-Lagrangian** adds the running cost at the optimal control, $p \cdot \partial_p H - H$, from the same object.
   `diffusion_method='canonical_cs'` has the quadratic cost written into its objective, so it takes only a
   `SeparableHamiltonian` with a `QuadraticControlCost`.
@@ -170,7 +170,7 @@ written outside the library calls it to be paired with the library's FP solvers.
 - **Every stage of a multi-stage or adaptive step reads the step's $m^{n+1}$.** So the coupling enters at first order in
   time whatever the order of the stages.
 - **The time a source is called at is the solver's:** $t_n$ for FDM, GFDM and the weak-form family, the later end of the
-  step or sub-step for the semi-Lagrangian solver, the stage time for WENO. The $u$ of the other regimes or nodes in a
+  step or sub-step for the semi-Lagrangian solver. The $u$ of the other regimes or nodes in a
   composed source is read at the level that time rounds to, so it differs between solvers by up to one level.
 - **A `source_term` handed straight to an HJB solver** is called with `(t, x)`.
 - **FP-FDM reads a volatility $\sigma(t, x, m)$ at $m^{n+1}$ too:** its step solves for the density that $\sigma$ reads. With a
@@ -506,7 +506,7 @@ there, or leave `dp` out, and the library differences $H$.
 and not named. So is a read that a naming cannot repeat, such as a callable that raises on it.
 
 *Not yet met (#2573, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
-GFDM, Howard, the network HJB solvers, WENO and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
+GFDM, Howard, the network HJB solvers and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
 back in the solution, or the solve raises something else, such as a failed CFL condition.
 
 ### What the Fokker–Planck solver receives
@@ -677,16 +677,10 @@ field with $\sigma = 0.3, 0.1, 0.1, 0.2$ at four points.
 | HJB-GFDM | a scalar, a field constant in time, or a space-only callable $\sigma(x)$; no tensor |
 | Howard (`HJBHowardSolver`) | a scalar or a field, at construction only; a per-solve override is refused |
 | the FP semi-Lagrangian solver, the weak-form family | a scalar only |
-| WENO | a scalar only; a per-solve override only if it equals the problem's |
 | the three network solvers | a scalar only, as $D = \sigma^2/2$ |
 
 **Common noise is not a column of $\Sigma$.** Every column of $\Sigma$ is idiosyncratic. A shared noise source does not
-average out in the mean-field limit and makes $m$ random. It enters through `StochasticMFGProblem`'s `noise_process`:
-`CommonNoiseMFGSolver` samples realisations and solves a conditional MFG for each, with `conditional_hamiltonian=` in place
-of the Hamiltonian and `conditional_terminal_cost=` in place of `u_terminal` where it is given. It is the one route that
-reads these inputs, in the components= form and off a network. Every other route refuses by name a problem that holds them.
-Each conditional problem knows its whole noise path in advance, so the average is over perfect-foresight equilibria, and in
-general it is not the value of the game with common noise (#3202).
+average out in the mean-field limit and makes $m$ random. No solver of the library takes one (#3269).
 
 ### The reverse direction is the symmetric square root
 
@@ -730,7 +724,6 @@ slot.
 | `ControlCostBase.optimal_control` / `.lagrangian` | `(p)` / `(alpha)` |
 | `HJBHowardSolver`'s `control_lagrangian` | `(alpha)` |
 | `HJBFDMSolver`'s `jacobian` | `(t, u, m)` |
-| a conditional Hamiltonian / a conditional terminal cost | `(t, x, p, m, theta)` / `(x, theta)` |
 | a level set's `velocity`, a sampler's `navigable`, Nitsche's `f` / `u_exact` | `(x)` |
 | `ImplicitHeatSolver`'s `forcing` | `(t, x)` |
 | a variational `lagrangian_func` / `terminal_cost_func` | `(t, x, v, m)` / `(x)` |
@@ -784,10 +777,10 @@ or of every point. The library hands either, so write a body that reads both the
 | slot | at | holds | a point read gets |
 |---|---|---|---|
 | `m`, `v` | `source_term_hjb`, `source_term_fp`; `m` at a volatility, diffusion, drift or coefficient | a field over the points `x` holds | the field whole, so `np.max(m)` may read it |
-| `p`, `m` | a raw Hamiltonian, a conditional Hamiltonian, `alpha_star` | one value per point, in step with `x` | that point's |
+| `p`, `m` | a raw Hamiltonian, `alpha_star` | one value per point, in step with `x` | that point's |
 | `v`, `m` | a variational Lagrangian | one value per point, in step with `x` | that point's |
 | `cross_density` | a density term that declares it (§ *Several populations*) | one row per population, each one value per point | that point's column |
-| `t`, `t_idx`, `mu`, `theta` | wherever they appear | one value for the call | that value |
+| `t`, `t_idx`, `mu` | wherever they appear | one value for the call | that value |
 
 **An array you are handed is a read-only copy**, in a callable, in a method of a Hamiltonian or a control cost you write, and
 in an energy. `m *= 0.5` is refused with numpy's `read-only`. Write `0.5 * m`, or into `m = m.copy()`.
@@ -836,7 +829,7 @@ settles it.
 **What this does not catch.**
 
 - A difference at rows that were not among the few compared.
-- A difference that shows only at another value of `m`, `v`, `p`, `mu` or `theta`, at points and a time already compared.
+- A difference that shows only at another value of `m`, `v`, `p` or `mu`, at points and a time already compared.
 - `m[0]` in a body that is handed the field whole: it reads node 0 at every point, as `np.max(m)` reads one number.
 - A table returned by position, `lambda t, x: S`, whose entries are in another order than the nodes, such as one built with
   `indexing="xy"`.
@@ -847,7 +840,7 @@ settles it.
 **For a result that looks wrong, or a callable newly written, set `MFGARCHON_COMPARE_EVERY_READ=1`.** Every batch of a
 callable that you hand over is then compared with every row read alone, which closes the first two gaps. It does nothing for
 a Hamiltonian's methods: call those yourself on a batch and on each row. It costs one read per row, so use it on a small
-grid. The variable takes `1`, or `0` for off, and reaches the worker processes of a common-noise solve.
+grid. The variable takes `1`, or `0` for off.
 
 ### The library refuses the old order on a class
 
@@ -903,8 +896,7 @@ solver's docstring says.
 | route | default |
 |---|---|
 | `problem.solve()`, `FixedPointIterator` | Aitken relaxation |
-| `BlockIterator` | the constant 1, no damping |
-| `BlockJacobiIterator`, `BlockGaussSeidelIterator`, `GraphMFGSolver`, `RegimeSwitchingIterator`, `MultiPopulationIterator`, `NewtonMFGSolver`'s warm-up | the constant 0.5 |
+| `GraphMFGSolver`, `RegimeSwitchingIterator`, `MultiPopulationIterator`, `NewtonMFGSolver`'s warm-up | the constant 0.5 |
 | `FictitiousPlayIterator` | its harmonic average |
 
 Every iterator takes it in its constructor, and `problem.solve()` as
@@ -982,7 +974,7 @@ governs the faces of the other axes only. A segment on a face of a periodic axis
 | `ENDPOINT_INCLUSIVE` | $L/h = n - 1$: the last node is the first again | $n - 1$ |
 | `ENDPOINT_EXCLUSIVE` | $L/h = n$: the last node is one cell short of the period | $n$ |
 
-Anything else is refused. The exclusive layout can be solved only on a grid class of your own. HJB-FDM, HJB-WENO, FP-FDM and
+Anything else is refused. The exclusive layout can be solved only on a grid class of your own. HJB-FDM, FP-FDM and
 FP-FVM take it. The semi-Lagrangian solvers refuse it, and so does the FP velocity of § *What the Fokker–Planck solver
 receives* in 1-D, which a quadratic control cost does not need.
 
@@ -1060,8 +1052,8 @@ takes the largest over them. There is no absolute criterion unless `absolute_tol
 output whose norm is almost 0, such as $u \equiv 0$, is compared absolutely.
 
 All coupling iterators, and `NewtonMFGSolver` on its Picard residual, read the same owners: `MFGProblem.spatial_measure()`,
-`sweep_change`, `worst_sweep_change` and `check_convergence_criteria`. `HomotopyContinuation` and `PrimalDualMFGSolver` have
-tolerances of their own.
+`sweep_change`, `worst_sweep_change` and `check_convergence_criteria`. `PrimalDualMFGSolver` has
+tolerances of its own.
 
 **A converged solve returns the pair the tolerance judged.** A sweep measures the change of the pair it starts from. A change
 that meets the criterion ends the solve at that pair; the damped update of it, whose own change no sweep has measured, is taken
@@ -1376,7 +1368,7 @@ changes nothing.
 | `MFGProblem(gamma=)` | the Hamiltonian's `coupling=` (with `coupling_dm=`) |
 | `problem.f_potential`, `problem.gamma` | nothing |
 | `damping_factor`, `damping_factor_M`, and a number as `damping=` | `damping=`, a `DampingPolicy` |
-| `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M` (FixedPointIterator); `relaxation`, `relaxation_M` (the Block iterators); `learning_rate_schedule`, `initial_learning_rate`, `min_learning_rate`, `damp_value_function` (FictitiousPlayIterator); `picard_damping` (NewtonMFGSolver); `relaxation` (MultiPopulationIterator) | that route's constructor `damping=`, a `DampingPolicy` |
+| `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M` (FixedPointIterator); `learning_rate_schedule`, `initial_learning_rate`, `min_learning_rate`, `damp_value_function` (FictitiousPlayIterator); `picard_damping` (NewtonMFGSolver); `relaxation` (MultiPopulationIterator) | that route's constructor `damping=`, a `DampingPolicy` |
 | `PicardConfig`'s `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M` | `PicardConfig.damping` |
 | `adaptive_relaxation`, `adaptive_relaxation_decay`, `adaptive_relaxation_min`, `use_anderson`, `anderson_depth`, `anderson_beta` (FixedPointIterator); `PicardConfig`'s `adaptive_relaxation`, `anderson_memory`; `AndersonAccelerator` | nothing: Aitken relaxation is the default |
 | `MFGComponents(u_final=)` | `u_terminal=` |
@@ -1390,8 +1382,7 @@ changes nothing.
 | `AdjointConsistentProvider`, `NormalDriftProvider` | nothing |
 | `BCValueProvider`, `BaseBCValueProvider`, `ConstantProvider`, `is_provider`, `resolve_provider`, `BCProviderState`; `BoundaryConditions.has_providers` and `with_resolved_providers`; `MFGProblem.using_resolved_bc`; the `state=` argument of `BCSegment.get_value`, `segment_value`, `boundary_value` and `segment_robin_coefficients` | nothing: a boundary value is a constant or a callable g(t, x) |
 
-`sigma` stays the parameter of another distribution or kernel: `OrnsteinUhlenbeckProcess(sigma=...)` and its siblings, the jump
-width of `GaussianJumps`, a blur's width. Some names still say `sigma` and hold the diffusion or a covariance (#2426).
+`sigma` stays the parameter of another distribution or kernel: the jump width of `GaussianJumps`, a blur's width. Some names still say `sigma` and hold the diffusion or a covariance (#2426).
 
 ---
 

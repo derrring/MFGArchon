@@ -11,12 +11,10 @@ red under a simulated `Nx` removal. That file is one class; this one is a list.
 **Why this is an allowlist and not `--doctest-modules`.** Measured at 408415d4: 2439 examples across 182 modules,
 **1348 of them fail**, and **1153 of those failures are `NameError`** — examples written as narrative fragments that
 use names defined in a neighbouring docstring. `doctest`'s unit of isolation is the docstring, so those can never pass
-under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The 21 modules
+under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The modules
 below are the ones whose examples already pass.
 
-**So this covers 21 of 160 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
-so that it cannot quietly be read as "the package's examples are checked". The complement is covered differently and
-statically, by `scripts/check_docstring_kwargs.py`, which needs no executability and analyses every docstring
+**So this covers the modules it lists, and nothing else.** The complement is covered differently and statically, by `scripts/check_docstring_kwargs.py`, which needs no executability and analyses every docstring
 block that parses as Python; running it prints how many.
 
 What reddens this file: any change that breaks an example in a listed module — a renamed parameter, a moved import,
@@ -26,8 +24,8 @@ What it does NOT redden on, measured rather than assumed: the removal batches. A
 and #2331, the listed modules' examples touch two (`Nx` in `types.pde_coefficients`, `num_points` in
 `geometry.graph.maze_hybrid`), and under a simulated `Nx` removal this file stayed GREEN while
 `scripts/check_docstring_kwargs.py` produced 30 findings (review of #2351). The static checker is what protects the
-removal programme; this file's value is that 172 examples in 22 modules now break loudly on a repr, import or
-signature change, where before nothing ran them at all.
+removal programme; this file's value is that the listed modules' examples break loudly on a repr, import or
+signature change.
 
 Growing the list is deliberate: make a module's examples self-contained, confirm they pass, add it here.
 """
@@ -122,7 +120,6 @@ EXECUTABLE = [
     "mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper",  # 7
     "mfgarchon.backends",  # 2
     "mfgarchon.core.regime_switching",  # 4
-    "mfgarchon.core.stochastic.noise_processes",  # 8
     "mfgarchon.geometry.boundary.bc_utils",  # 6
     "mfgarchon.geometry.boundary.corner.position",  # 3
     "mfgarchon.geometry.boundary.corner.velocity",  # 10
@@ -167,38 +164,3 @@ def test_every_example_in_this_module_still_runs(module_name):
             if result.failed:
                 failures.append(f"{test.name}: {result.failed} of {result.attempted}\n{''.join(report)}")
     assert not failures, "\n".join(failures)[:4000]
-
-
-def test_the_allowlist_states_its_own_coverage():
-    """A list of 21 modules must not read as a claim about the package's 160.
-
-    This is the positive control on the file's honesty rather than on the code: it fails if the package grows modules
-    with examples and the list stays put without the docstring above being updated to say so. The ratio is the thing a
-    reader needs; `scripts/check_docstring_kwargs.py` is what covers the rest, statically.
-    """
-    import io
-    import pkgutil
-    from contextlib import redirect_stderr, redirect_stdout
-
-    import mfgarchon
-
-    with_examples = 0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        for info in pkgutil.walk_packages(mfgarchon.__path__, prefix="mfgarchon."):
-            try:
-                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    module = importlib.import_module(info.name)
-            except BaseException:  # an unimportable module is not this test's subject
-                continue
-            if any(t.examples for t in doctest.DocTestFinder().find(module)):
-                with_examples += 1
-
-    # `len(EXECUTABLE) <= with_examples` was the first version of this and is vacuous -- 21 <= 163 holds
-    # however few of the listed modules carry examples, and the property it names is actually tested above by
-    # `assert tests` per module (review of #2351). The ratio is what this test is for, and it is asserted
-    # EXACTLY: a docstring that states the ratio stops being true at any other count, so any other count fires.
-    assert with_examples == 160, (
-        f"modules carrying examples moved {160} -> {with_examples}. This file's docstring states the ratio "
-        f"21 of 160; update it and this number together, or the coverage claim overstates itself silently."
-    )

@@ -66,8 +66,6 @@ COEFFICIENT_SLOTS = Slots(("t", "x", "m"), fields=("m",))
 # A volatility or a diffusion may return one noise matrix for every point, read under `volatility_kind`.
 VOLATILITY_SLOTS = Slots(("t", "x", "m"), fields=("m",), fixed_return=True)
 HAMILTONIAN_SLOTS = Slots(("t", "x", "p", "m"), required=("p",), per_point=("p", "m"))
-CONDITIONAL_HAMILTONIAN_SLOTS = Slots(("t", "x", "p", "m", "theta"), per_point=("p", "m"))
-CONDITIONAL_TERMINAL_SLOTS = Slots(("x", "theta"))
 # Howard's policy update reads the time index, not a time: its own slot.
 ALPHA_STAR_SLOTS = Slots(("t_idx", "x", "p", "m"), per_point=("p", "m"))
 HOWARD_RUNNING_COST_SLOTS = Slots(("t_idx",))
@@ -423,9 +421,7 @@ _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeErro
 class CallableRefusedError(Exception):
     """A refusal the library makes of a callable it was handed. It derives from neither ``ValueError`` nor any error a
     guard for a value that could not be computed takes, so no such guard takes it. A clause that names it or a
-    subtype, or takes ``Exception``, still can:
-    ``tests/unit/test_core/test_a_refusal_of_a_callable_has_one_owner_3052.py`` lists the one that may, and those
-    still to be removed."""
+    subtype, or takes ``Exception``, still can (#3052)."""
 
 
 class ReadsDisagreeError(CallableRefusedError):

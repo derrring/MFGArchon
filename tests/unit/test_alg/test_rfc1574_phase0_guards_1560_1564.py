@@ -1,7 +1,7 @@
 """RFC #1574 Phase 0 capability-honesty guards: fail loud where a declared/dispatched surface is
 broader than the code that honors it.
 
-- #1564: HJBFDMSolver.build_linearized_operator (the strict-adjoint FP operator, #707) hardcodes
+- #1564: HJBFDMSolver.build_linearized_operator (the transposed FP operator, #707) hardcodes
   no-flux at every boundary while HJBFDMSolver declares DIRICHLET supported for the normal solve.
 - #1560: HJBSemiLagrangianSolver collapsed a mixed per-axis BC to one operation on every axis. Its
   refusal pin retired when per-axis handling landed, as the pin's own message asked; the law it stood
@@ -68,7 +68,7 @@ def test_sl_uniform_bc_still_constructs_1560():
 
 
 def test_build_linearized_operator_fails_loud_on_dirichlet_1564(still_refused):
-    """The strict-adjoint FP operator hardcodes no-flux; a Dirichlet BC must raise, not be silently
+    """The linearised operator hardcodes no-flux; a Dirichlet BC must raise, not be silently
     treated as mass-conserving no-flux."""
     solver = HJBFDMSolver(problem=_problem(dirichlet_bc(dimension=1), [(0.0, 1.0)], [11]))
     U, M = np.zeros(11), np.ones(11) / 11

@@ -8,8 +8,6 @@ Hamiltonian itself: with p = 0 and no coupling, H = -V, so one wall reads 5.
 
 - **One components given to two walled problems carries one wall in each** (a mutation-verified pin). Before, the
   second construction composed a second wall into the object both held, and the first problem read it too.
-- **A rebuild carries one wall and leaves the problem it rebuilt** (a mutation-verified pin). `_rebuilt` replays the
-  inputs, which hold the problem's own copy of the components (#3028).
 - **A copy of a walled problem's components carries the Hamiltonian as given** (a mutation-verified pin), into a problem
   with the same wall and into one with none. Before, an H-defined copy carried the composed Hamiltonian in its public
   field.
@@ -88,14 +86,6 @@ def test_one_components_given_to_two_walled_problems_carries_one_wall_in_each(ki
     second = _problem(shared)
     assert _potential_in_the_wall(second) == pytest.approx(5.0)
     assert _potential_in_the_wall(first) == pytest.approx(5.0)
-
-
-@pytest.mark.parametrize("kind", list(_KINDS))
-def test_a_rebuild_carries_one_wall_and_leaves_the_problem_it_rebuilt(kind):
-    problem = _problem(_components(kind))
-    rebuilt = problem._rebuilt()
-    assert _potential_in_the_wall(rebuilt) == pytest.approx(5.0)
-    assert _potential_in_the_wall(problem) == pytest.approx(5.0)
 
 
 @pytest.mark.parametrize(("walled", "expected"), [(True, 5.0), (False, 0.0)], ids=["the same wall", "no wall"])

@@ -21,10 +21,6 @@ import mfgarchon
 #: Every function in the package still taking a `sigma` parameter, and what that `sigma` is. None of
 #: them is the agents' SDE volatility.
 _NOT_THE_VOLATILITY = {
-    "mfgarchon.core.stochastic.noise_processes:OrnsteinUhlenbeckProcess.__init__": "the common-noise process's own volatility",
-    "mfgarchon.core.stochastic.noise_processes:GeometricBrownianMotion.__init__": "the common-noise process's own volatility",
-    "mfgarchon.core.stochastic.noise_processes:CoxIngersollRossProcess.__init__": "the common-noise process's own volatility",
-    "mfgarchon.core.stochastic.noise_processes:JumpDiffusionProcess.__init__": "the common-noise process's own volatility",
     "mfgarchon.operators.integro_diff.levy_measures:GaussianJumps.__init__": "the Levy jump-size standard deviation",
     "mfgarchon.geometry.graph.maze_postprocessing:smooth_walls_gaussian": "a Gaussian blur width",
     "mfgarchon.geometry.graph.maze_utils:smooth_walls_gaussian": "a Gaussian blur width",
@@ -58,10 +54,9 @@ def test_no_function_takes_sigma_for_the_volatility():
     quantities or be named `volatility`.
 
     Outside it: nested functions, `@jit`-compiled ones (a jax `PjitFunction` is not a function), and
-    pydantic fields. At da768800 an AST scan, which sees the first two, found the same seven; the one
-    pydantic field that carried the volatility has its own test below."""
+    pydantic fields. The one pydantic field that carried the volatility has its own test below."""
     found = _functions_taking_sigma()
-    assert "mfgarchon.core.stochastic.noise_processes:OrnsteinUhlenbeckProcess.__init__" in found, (
+    assert "mfgarchon.operators.integro_diff.levy_measures:GaussianJumps.__init__" in found, (
         "reach control: the walk no longer finds a known `sigma` parameter"
     )
     assert found == set(_NOT_THE_VOLATILITY), (
@@ -71,9 +66,6 @@ def test_no_function_takes_sigma_for_the_volatility():
 
 
 def _renamed_public_api():
-    from mfgarchon.alg.numerical.adjoint import operators as adjoint_ops
-    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-    from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
     from mfgarchon.alg.optimization import variational_problem as vp
     from mfgarchon.operators.differential.diffusion import DiffusionOperator
     from mfgarchon.utils import manufactured as mms
@@ -81,10 +73,6 @@ def _renamed_public_api():
     from mfgarchon.utils.numerical import volatility
 
     unbound = [
-        adjoint_ops.build_diffusion_matrix,
-        adjoint_ops.build_diffusion_matrix_1d,
-        adjoint_ops.build_diffusion_matrix_2d,
-        adjoint_ops.build_diffusion_matrix_from_geometry,
         vp.create_quadratic_variational_mfg,
         vp.create_obstacle_variational_mfg,
         volatility.diffusion_from_volatility,
@@ -94,11 +82,7 @@ def _renamed_public_api():
         mms.fp_source,
         DiffusionOperator.from_volatility,
     ]
-    methods = [
-        vp.VariationalMFGProblem.__init__,
-        FPFDMSolver.solve_fp_step_adjoint_mode,
-        WeakFormFPSolver.solve_fp_step_adjoint_mode,
-    ]
+    methods = [vp.VariationalMFGProblem.__init__]
     return [(f, ()) for f in unbound] + [(f, (None,)) for f in methods]
 
 
@@ -164,36 +148,3 @@ def test_the_retired_attributes_are_gone():
     for owner in (values, problem):
         with pytest.raises(AttributeError, match=r"has no attribute 'sigma'"):
             _ = owner.sigma
-
-
-def test_the_strict_adjoint_step_reads_a_tensor_by_its_kind_not_by_identity():
-    """FP-FDM's strict-adjoint step refused the problem's tensor by checking `is problem.volatility`, so
-    an equal tensor passed as an override was read as a per-point field. The kind decides now."""
-    from scipy import sparse
-
-    from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-    from mfgarchon.core.mfg_problem import MFGProblem
-    from mfgarchon.core.model import Conditions, Model
-    from mfgarchon.geometry import TensorProductGrid
-    from mfgarchon.geometry.boundary import no_flux_bc
-
-    tensor = np.array([[0.3, 0.1], [0.1, 0.2]])
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[6, 5], boundary_conditions=no_flux_bc(dimension=2))
-    problem = MFGProblem(
-        model=Model(
-            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
-            volatility=tensor,
-            volatility_kind="tensor",
-        ),
-        domain=grid,
-        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
-        Nt=4,
-    )
-    solver = FPFDMSolver(problem)
-    m = np.ones((6, 5))
-    a_t = sparse.csr_matrix((30, 30))
-    with pytest.raises(NotImplementedError, match=r"volatility_kind='tensor'"):
-        solver.solve_fp_step_adjoint_mode(m, a_t, volatility=tensor.copy(), volatility_kind="tensor")
-    field = np.full((6, 5), 0.25)
-    assert np.all(np.isfinite(solver.solve_fp_step_adjoint_mode(m, a_t, volatility=field, volatility_kind="field")))
