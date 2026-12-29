@@ -171,7 +171,7 @@ def _apply_once(outputs: list):
     recorded, so the test can tell what the map returned from what the step handed back."""
     from mfgarchon.utils.numerical import SolverInfo
 
-    def solve(self, G, U0, *, tolerance):
+    def solve(self, G, U0, *, tolerance, holds):
         outputs.append(np.array(G(U0), copy=True))
         return outputs[-1].copy(), SolverInfo(converged=True, iterations=1, residual=0.0, residual_history=[])
 

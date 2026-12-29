@@ -1373,6 +1373,37 @@ def solved_to_rounding(
     return bool(np.all(np.abs(f) <= ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * terms + np.finfo(float).tiny))
 
 
+def walls_hold(
+    rtol: float,
+    threshold: float,
+    measure: SpatialMeasure,
+    u: np.ndarray,
+    wall: np.ndarray,
+    values: np.ndarray,
+    problem: MFGProblem,
+) -> tuple[bool, str]:
+    """Whether ``u`` has the value g, ``values``, on each Dirichlet row, ``wall``; and where it has not, by how much, for
+    a failure's report. With tau_n the ``threshold`` of `hjb_step_threshold`, and kappa `ARITHMETIC_FLOOR_FACTOR`:
+
+        |u - g| <= T tau_n + rtol osc(u) + kappa eps |g|  on each of these rows.
+
+    tau_n bounds a rate and grows like 1 / T, while a wall's row is a value, so over a short horizon an iterate can be
+    within tau_n whose exit is wrong. T tau_n is the same tolerance in u's unit. It is T and not dt, since a wall's value
+    is set anew at each step, while the error of a PDE row adds up over the steps. From a constant U^{n+1} tau_n is
+    rounding alone, which a damped fixed point takes long to reach on a wall, and the second term is for that. The third is
+    the rounding of u - g.
+    """
+    if not np.any(wall):
+        return True, ""
+    g = values[wall]
+    off = np.abs(u[wall] - g)
+    rounding = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * np.abs(g)
+    missed = off > float(problem.T) * threshold + rtol * measure.l2_deviation(u) + rounding
+    if not missed.any():  # or u is not finite, and then its residual is not either and decides
+        return True, ""
+    return False, f", with u {off[missed].max():.3e} off the value at a Dirichlet wall"
+
+
 def level_of_a_step(
     residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
 ) -> float:
@@ -1605,7 +1636,7 @@ def solve_hjb_timestep_newton(
         )
 
     residual_at_start = residual_at(U_next)
-    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    wall, g_wall = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
     level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
     U_n_plus_1_from_hjb_step = U_next - level
     U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
@@ -1613,9 +1644,10 @@ def solve_hjb_timestep_newton(
     def matrix_at(shifted: np.ndarray) -> sparse.csr_matrix:
         return matrix_of_a_callable(jacobian, shifted + level, M_density_at_n_plus_1, wall, residual_at, current_time)
 
+    measure = problem.spatial_measure()
     threshold = hjb_step_threshold(
         newton_tolerance,
-        problem.spatial_measure(),
+        measure,
         U_n_plus_1_from_hjb_step,
         residual_at_start,
         ~wall,
@@ -1625,11 +1657,18 @@ def solve_hjb_timestep_newton(
     final_residual_norm = np.inf
     converged = False
     stop_reason = "iteration budget exhausted"
+    off_the_walls = ""
     steps = 0
 
     # One pass more than the step budget: the last pass only measures the iterate being returned, so a solve that spends
     # its budget reports that iterate's residual rather than its predecessor's. A caller's matrix is not wanted there.
     for iiter in range(max_newton_iterations + 1):
+        # An iterate off a wall's value is not handed back: a bound of -inf and a tolerance of 0 accept none. Where there
+        # is such a wall the level is 0, so the iterate is u.
+        held, off_the_walls = walls_hold(
+            newton_tolerance, threshold, measure, U_n_current_newton_iterate, wall, g_wall, problem
+        )
+        bound = threshold if held else -np.inf
         U_n_next_newton_iterate, step_norm, residual_norm = newton_hjb_step(
             U_n_current_newton_iterate,
             U_n_plus_1_from_hjb_step,
@@ -1647,8 +1686,8 @@ def solve_hjb_timestep_newton(
             cross_density_at_n=cross_density_at_n,
             numerical_hamiltonian=numerical_hamiltonian,
             matrix_at=None if jacobian is None else matrix_at,
-            threshold=threshold if jacobian is None or iiter < max_newton_iterations else np.inf,
-            rtol=newton_tolerance,
+            threshold=bound if jacobian is None or iiter < max_newton_iterations else np.inf,
+            rtol=newton_tolerance if held else 0.0,
         )
 
         # `residual_norm` is measured at the iterate that enters this pass. That iterate is the one returned whenever
@@ -1659,7 +1698,7 @@ def solve_hjb_timestep_newton(
         # small step far from a root. With the library's matrix, `newton_hjb_step` also hands the iterate itself back,
         # with a step of 0, where it is solved to rounding.
         handed_back = U_n_next_newton_iterate is U_n_current_newton_iterate and step_norm == 0.0
-        if residual_norm <= threshold or (jacobian is None and handed_back):
+        if residual_norm <= bound or (jacobian is None and handed_back):
             converged = True
             break
 
@@ -1717,7 +1756,7 @@ def solve_hjb_timestep_newton(
                 residual=float(final_residual_norm),
                 tolerance=threshold,
                 steps=steps,
-                reason=stop_reason,
+                reason=stop_reason + off_the_walls,
                 measure="the measure's L2 norm of the returned iterate's residual, against the step's bound tau_n",
             ),
             policy=on_failure,

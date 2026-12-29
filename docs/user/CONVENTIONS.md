@@ -1096,8 +1096,18 @@ $$
 
 A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
 in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
-as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. With a
-caller's `jacobian=`, and in the fixed-point path, $\tau_n$ decides alone.
+as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. A
+caller's `jacobian=` and the fixed-point path do not have this second way to stop.
+
+**FDM also asks each Dirichlet wall for its value $g$**, on Newton's path and on the fixed point's:
+
+$$
+|u - g| \;\le\; T\,\tau_n + \mathrm{rtol}\,\operatorname{osc}(u) + 100\,\varepsilon\,|g| .
+$$
+
+$\tau_n$ bounds a rate and grows like $1/T$, so over a short horizon it says nothing about a value. $\tau_n$ and
+$\operatorname{osc}(u)$ are sizes over the whole domain: a value that is large in one place, such as a penalty in the terminal
+cost, loosens this bound at every wall, and the bound on the residual with it.
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales

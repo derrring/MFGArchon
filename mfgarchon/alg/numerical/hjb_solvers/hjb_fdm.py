@@ -210,7 +210,8 @@ class HJBFDMSolver(BaseHJBSolver):
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
             max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
-                once its residual's L2 norm under the problem's measure is at most the bound given there. Default 1e-6.
+                once its residual's L2 norm under the problem's measure is at most the bound given there and each Dirichlet
+                wall has its value (`base_hjb.walls_hold`). Default 1e-6.
                 Newton also stops where the step is solved to rounding (`base_hjb.solved_to_rounding`), except with a
                 caller's ``jacobian``.
             constraint: The set K of a variational inequality:
@@ -699,6 +700,15 @@ class HJBFDMSolver(BaseHJBSolver):
         used_fallback = False
         level = 0.0
         threshold: float | None = None
+        off_the_walls = ""
+
+        def walls_hold(U: NDArray) -> bool:
+            nonlocal off_the_walls
+            held, off_the_walls = base_hjb.walls_hold(
+                self.newton_tolerance, threshold, self.measure, U, wall, g_wall, self.problem
+            )
+            return held
+
         if self.solver_type == "fixed_point":
 
             def G(U: NDArray) -> NDArray:
@@ -713,7 +723,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
             threshold = self._step_threshold(U_next, self._fixed_point_residual(G(U_next) - U_next, wall), wall)
             fixed_point = self._fixed_point_solver(self.max_newton_iterations, wall)
-            U_solution, info = fixed_point.solve(G, U_guess, tolerance=threshold)
+            U_solution, info = fixed_point.solve(G, U_guess, tolerance=threshold, holds=walls_hold)
             if not info.converged:
                 name_a_non_finite_read_at_the_start()
 
@@ -746,6 +756,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 return built[1]
 
             def solved(U: NDArray, F_U: NDArray) -> tuple[bool, str]:
+                if not walls_hold(U):
+                    return False, ""
                 norm = base_hjb.hjb_residual_norm(F_U, self.measure)
                 if norm <= threshold:
                     return True, "within the step's bound"
@@ -814,7 +826,7 @@ class HJBFDMSolver(BaseHJBSolver):
                         stacklevel=2,
                     )
 
-                    U_solution, info = fallback_solver.solve(G_fallback, U_guess, tolerance=threshold)
+                    U_solution, info = fallback_solver.solve(G_fallback, U_guess, tolerance=threshold, holds=walls_hold)
                     used_fallback = True
                 elif newton_error is not None:
                     # Newton raised, so there is no iterate to keep under "record"
@@ -843,7 +855,7 @@ class HJBFDMSolver(BaseHJBSolver):
                     residual=float(info.residual),
                     tolerance=threshold,
                     steps=int(info.iterations),
-                    reason=reason,
+                    reason=reason + off_the_walls,
                     measure=measure,
                 )
             )

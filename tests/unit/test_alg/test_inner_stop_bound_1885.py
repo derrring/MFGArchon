@@ -22,6 +22,8 @@ other paths.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. Where a wall
   holds another value than a constant ``U^{n+1}``, rounding is above ``rho_n``, and the step stops at rounding, but not
   short of it when u also holds a large constant (#3259).
+- **The exit over a short horizon** (#3286): an accepted step has the walls' values, on Newton's path and on the fixed
+  point's.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
@@ -380,6 +382,21 @@ def test_a_step_from_a_constant_to_a_walls_value_is_solved(shape, constant):
         np.testing.assert_allclose(got, np.broadcast_to(-np.log(w)[:, None], got.shape), rtol=0, atol=0.03)
 
 
+@pytest.mark.parametrize("path", ["newton", "fixed_point"])
+def test_over_a_short_horizon_an_accepted_step_has_the_exits_value(path):
+    """The HJB alone, from u_T, which is between -0.2 and 0.2 on walls whose value is 0.5. tau_n bounds a rate and grows
+    like 1 / T, so at this T the start is within it, and a stop that reads tau_n alone hands it back without a failure
+    (#3286)."""
+    problem = _problem(2, 9, dirichlet_bc(value=0.5, dimension=2), T=1e-8, Nt=1)
+    terminal = problem.get_u_terminal()
+    start = np.stack([terminal, terminal])
+    U = HJBFDMSolver(problem, solver_type=path, relaxation=0.8).solve_hjb_system(np.ones_like(start), terminal, start)[
+        0
+    ]
+    walls = np.concatenate([U[0], U[-1], U[:, 0], U[:, -1]])
+    np.testing.assert_allclose(walls, 0.5, rtol=0, atol=1e-5)
+
+
 # -------------------------------------------------------------------------------------- the fixed point's walls
 
 
@@ -391,7 +408,7 @@ def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
         grabbed["F"], grabbed["x0"] = F, np.array(x0, dtype=float)
         raise _Captured()
 
-    def fixed_point(self, G, x0, *, tolerance=None):
+    def fixed_point(self, G, x0, *, tolerance=None, holds=None):
         grabbed["G"], grabbed["norm"] = G, self.norm_of
         raise _Captured()
 
