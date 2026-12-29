@@ -163,13 +163,13 @@ assert leaving > 0  # the mass that has left through the exit by time T
 
 ### What the crowd costs once some have left
 
-`coupling=lambda m: 0.5 * m` reads the density as it is. Its mass falls as agents leave, so the crowd costs those who stay
-less and less. That is congestion as people per unit of area. Where the population is the agents who are still in the room,
-the cost reads their own density $m / \int m$ instead. Which one is meant is part of the model, and the library does not
-choose it.
+`coupling=lambda m: 0.5 * m` reads the density as it is. Its mass falls as agents leave, so a crowd of the same shape costs
+those who stay less. That is congestion as people per unit of area. Where the population is the agents who are still in
+the room, the cost reads their own density $m / \int m$ instead. Which one is meant is part of the model, and the library
+does not choose it.
 
-A `coupling` cannot take the integral, since it is also read at single points. `source_term_hjb` is handed the density at
-every vertex:
+A `coupling` cannot take the integral, since it is also read at single points. `source_term_hjb` can: the solve hands it
+the density at every vertex. It stands in place of the coupling, and with both the crowd is counted twice:
 
 ```python
 of_those_left = MFGProblem(
@@ -177,13 +177,13 @@ of_those_left = MFGProblem(
     domain=room,
     conditions=room_conditions,
     Nt=20,
-    source_term_hjb=lambda t, x, v, m: 0.5 * m / (room_weights @ m),
+    source_term_hjb=lambda t, x, v, m: 0.5 * m / np.sum(room_weights * m),
 )
 result_of_those_left = of_those_left.solve()
 assert result_of_those_left.converged
 ```
 
-- **The solution may not be unique.** A cost that grows with $m$ satisfies the
+- **The solution may not be unique.** A cost that grows with the density at the point, as $0.5\,m$ does, satisfies the
   [Lasry–Lions condition](CONVENTIONS.md#lasrylions-monotonicity-is-a-condition-on-f-never-on-h). $m / \int m$ need not,
   because two densities can have different masses. `result.converged` then says that the solve reached a solution, not
   that it is the only one.
