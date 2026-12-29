@@ -147,21 +147,48 @@ room.boundary_conditions = mixed_bc(
 
 room_weights = room_data.nodal_measure()
 room_mass = room_weights @ bump((room_data.vertices[:, 0], room_data.vertices[:, 1]))
+room_conditions = Conditions(
+    u_terminal=lambda x: (x[0] - 2.0) ** 2,
+    m_initial=lambda x: bump(x) / room_mass,
+    T=1.0,
+)
 with_exit = MFGProblem(
-    model=Model(hamiltonian=H, volatility=0.5),
-    domain=room,
-    conditions=Conditions(
-        u_terminal=lambda x: (x[0] - 2.0) ** 2,
-        m_initial=lambda x: bump(x) / room_mass,
-        T=1.0,
-    ),
-    Nt=20,
+    model=Model(hamiltonian=H, volatility=0.5), domain=room, conditions=room_conditions, Nt=20
 )
 exit_result = with_exit.solve()
 
 leaving = 1.0 - room_weights @ exit_result.M[-1]
 assert leaving > 0  # the mass that has left through the exit by time T
 ```
+
+### What the crowd costs once some have left
+
+`coupling=lambda m: 0.5 * m` reads the density as it is. Its mass falls as agents leave, so the crowd costs those who stay
+less and less. That is congestion as people per unit of area. Where the population is the agents who are still in the room,
+the cost reads their own density $m / \int m$ instead. Which one is meant is part of the model, and the library does not
+choose it.
+
+A `coupling` cannot take the integral, since it is also read at single points. `source_term_hjb` is handed the density at
+every vertex:
+
+```python
+of_those_left = MFGProblem(
+    model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=0.5),
+    domain=room,
+    conditions=room_conditions,
+    Nt=20,
+    source_term_hjb=lambda t, x, v, m: 0.5 * m / (room_weights @ m),
+)
+result_of_those_left = of_those_left.solve()
+assert result_of_those_left.converged
+```
+
+- **The solution may not be unique.** A cost that grows with $m$ satisfies the
+  [Lasry–Lions condition](CONVENTIONS.md#lasrylions-monotonicity-is-a-condition-on-f-never-on-h). $m / \int m$ need not,
+  because two densities can have different masses. `result.converged` then says that the solve reached a solution, not
+  that it is the only one.
+- **Do not rescale $m$ between the sweeps.** The density with an exit is the solution of its equation, and the mass it has
+  lost is the part of the crowd that has left.
 
 ## A small volatility
 
