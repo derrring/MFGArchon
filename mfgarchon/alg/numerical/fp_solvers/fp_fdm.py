@@ -68,7 +68,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         | divergence_upwind  | div(v*m)   | Upwind     | YES (flux)   | Always |
 
         **divergence_centered**: Conservative form with centered flux averaging. Mass-conservative via flux
-            telescoping. Oscillates for Peclet > 2.
+            telescoping. Oscillates for Peclet > 2. Experimental.
 
         **divergence_upwind** [default]: Conservative form with upwind flux selection. Mass-conservative via flux
             telescoping. Stable, first-order.

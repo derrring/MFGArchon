@@ -197,8 +197,8 @@ class HJBFDMSolver(BaseHJBSolver):
             advection_scheme: How the gradient in H is differenced:
                 - 'gradient_upwind' (default): a monotone upwind numerical Hamiltonian, first order. In a coupled
                   solve its pair is FP-FDM's 'divergence_upwind'.
-                - 'gradient_centered': central differences, second order. Not monotone in general, so the solution may
-                  oscillate.
+                - 'gradient_centered': central differences, second order. Experimental: not monotone in general, so the
+                  solution may oscillate.
             numerical_hamiltonian: Which monotone numerical Hamiltonian 'gradient_upwind' evaluates:
                 - 'engquist_osher' (default): H at sqrt(a+^2 + b-^2) per axis. On the interior its linearisation is
                   the transpose of the FDM FP 'divergence_upwind' operator, local maxima included; the wall rows are

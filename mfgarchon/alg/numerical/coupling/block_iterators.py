@@ -70,6 +70,9 @@ class BlockIterator(BaseCouplingIterator):
     """
     Jacobi or Gauss-Seidel sweeps with damping, and the option of the strict adjoint for the FP step.
 
+    Experimental. Undamped, which is its default, the sweeps can fail to converge where
+    ``problem.solve()`` does.
+
     Args:
         problem: The problem, on a `CartesianGrid` or an unstructured mesh
         hjb_solver: The HJB solver
@@ -532,6 +535,8 @@ class BlockJacobiIterator(BlockIterator):
     """
     `BlockIterator` with Jacobi sweeps, damped by ``DampingPolicy.constant(0.5)`` unless told otherwise.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     Example:
         >>> solver = BlockJacobiIterator(problem, hjb_solver, fp_solver)
         >>> result = solver.solve(max_iterations=100)
@@ -559,6 +564,8 @@ class BlockJacobiIterator(BlockIterator):
 class BlockGaussSeidelIterator(BlockIterator):
     """
     `BlockIterator` with Gauss-Seidel sweeps, damped by ``DampingPolicy.constant(0.5)`` unless told otherwise.
+
+    Experimental: docs/user/numerical_methods.md has its known limits.
 
     Example:
         >>> solver = BlockGaussSeidelIterator(problem, hjb_solver, fp_solver)

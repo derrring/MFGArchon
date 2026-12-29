@@ -273,9 +273,6 @@ def test_scheme_registration():
 
     assert NumericalScheme("fvm_upwind") == NumericalScheme.FVM_UPWIND
     assert NumericalScheme("fvm_muscl") == NumericalScheme.FVM_MUSCL
-    # Mass-exact by construction -> no renormalization required.
-    assert not NumericalScheme.FVM_UPWIND.requires_renormalization()
-    assert not NumericalScheme.FVM_MUSCL.requires_renormalization()
 
 
 def test_factory_creates_fvm_pair():

@@ -38,7 +38,7 @@ logger = get_logger(__name__)
 
 
 class FPFEMSolver(WeakFormFPSolver):
-    """FEM (mesh + Lagrange) Fokker-Planck solver.
+    """FEM (mesh + Lagrange) Fokker-Planck solver. ``order=2`` is experimental (docs/user/numerical_methods.md).
 
     Mass conservation holds because the assembled operator has zero column sums: the
     diffusion stiffness already does (``sum_i K[i,j] = integral(grad(sum_i phi_i) . grad phi_j)

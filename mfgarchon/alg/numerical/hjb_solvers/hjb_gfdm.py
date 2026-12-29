@@ -135,6 +135,8 @@ class HJBGFDMSolver(BaseHJBSolver):
     """
     Generalized finite differences for the HJB equation on a cloud of collocation points.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     The derivatives at a point are those of a Taylor polynomial fitted to its neighbours by weighted least squares,
     or, with ``stencil``, of a monotone construction. Each backward time step is a nonlinear system, solved by
     Newton's method or by policy iteration (``inner_solver``). Do not move the points between the iterations of a
@@ -256,8 +258,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             delta: The radius of a point's neighbourhood, and the length of its kernel: the support of the Wendland
                 kernels, and half that of "cubic_spline". Where "hybrid" takes the k nearest points, the length is
                 1.01 times the farthest one's distance.
-            taylor_order: The order of the polynomial fitted at each point. Use 2: a first-order fit has no second
-                derivative, so with 1 the diffusion term is 0.
+            taylor_order: The order of the polynomial fitted at each point, 2 or more: a first-order fit has no second
+                derivative, which the diffusion term reads unless a ``stencil`` gives it.
             weight_function: The kernel of the least-squares fit: "wendland" (default, C4), "wendland_c2",
                 "wendland_c6", "cubic_spline", "gaussian", "uniform", or "phs3" and the like. Where this solver
                 rebuilds a stencil (an enlarged or rotated one, or one with ghosts), the support of "wendland" and of
@@ -346,6 +348,12 @@ class HJBGFDMSolver(BaseHJBSolver):
                 llf_augmentation.
         """
         super().__init__(problem)
+
+        if taylor_order < 2:
+            raise ValueError(
+                f"HJBGFDMSolver: taylor_order is {taylor_order}. A fit of order below 2 has no second derivative, and the "
+                "diffusion term reads the fit's unless a stencil gives it. Use taylor_order=2, the default, or more."
+            )
 
         # The stencils' Laplacian has no cross-derivative column, so an off-diagonal D_ij d^2u/dx_i dx_j is never
         # discretized: a tensor volatility is refused rather than solved as if it were isotropic.

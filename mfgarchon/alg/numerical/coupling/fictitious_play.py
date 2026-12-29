@@ -61,6 +61,8 @@ class FictitiousPlayIterator(BaseCouplingIterator):
     Fictitious play: Picard sweeps whose density is averaged at the rate 1/(k + 1). The module docstring has the
     iteration.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     Args:
         problem: The problem, on a `CartesianGrid`
         hjb_solver: The HJB solver

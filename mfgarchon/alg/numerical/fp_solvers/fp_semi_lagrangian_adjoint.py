@@ -74,6 +74,8 @@ class FPSLSolver(BaseFPSolver):
     """
     Forward Semi-Lagrangian solver for Fokker-Planck equations.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     The FP solver to pair with an HJB Semi-Lagrangian solver: it scatters (splats) mass to the cells it moves to,
     which is the adjoint of the interpolation the Backward SL uses.
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.types import NumericalScheme
+from mfgarchon.types.schemes import GRID_DEFAULT, MESH_DEFAULT
 from mfgarchon.utils.adjoint_validation import DualityStatus, check_solver_duality
 
 if TYPE_CHECKING:
@@ -100,7 +101,7 @@ def create_paired_solvers(
         raise NotImplementedError(
             f"Scheme {scheme.value} is defined but not yet implemented in factory. "
             f"Available schemes: FDM_UPWIND, FDM_CENTERED, SL_LINEAR, SL_CUBIC, "
-            f"FEM_P1, FEM_P2, MESHLESS_GALERKIN (experimental), FVM_UPWIND, FVM_MUSCL"
+            f"FEM_P1, FEM_P2, MESHLESS_GALERKIN, FVM_UPWIND, FVM_MUSCL"
         )
 
     # There is no HJB-FVM, so FVM's FP half is paired with the upwind HJB-FDM solver. The two are of different families,
@@ -339,11 +340,11 @@ def _create_fem_pair(
 
 def get_recommended_scheme(problem: MFGProblem) -> NumericalScheme:
     """
-    The scheme ``problem.solve()`` runs when none is given: FEM_P1 on an unstructured mesh, and FDM_UPWIND on every
-    other geometry.
+    The scheme ``problem.solve()`` runs when none is given: `MESH_DEFAULT` on an unstructured mesh, and `GRID_DEFAULT`
+    on every other geometry.
 
-    It reads the geometry's type and nothing else of the problem. FDM_UPWIND needs a grid: on an implicit domain or a
-    network the pair's own check refuses it.
+    It reads the geometry's type and nothing else of the problem. `GRID_DEFAULT` needs a grid: on an implicit domain or
+    a network the pair's own check refuses it.
 
     Args:
         problem: MFG problem
@@ -353,11 +354,5 @@ def get_recommended_scheme(problem: MFGProblem) -> NumericalScheme:
     """
     from mfgarchon.geometry.protocol import GeometryType
 
-    geo_type = getattr(problem.geometry, "geometry_type", None)
-
-    if geo_type == GeometryType.UNSTRUCTURED_MESH:
-        return NumericalScheme.FEM_P1
-    elif geo_type == GeometryType.CARTESIAN_GRID:
-        return NumericalScheme.FDM_UPWIND
-    else:
-        return NumericalScheme.FDM_UPWIND
+    on_a_mesh = getattr(problem.geometry, "geometry_type", None) == GeometryType.UNSTRUCTURED_MESH
+    return MESH_DEFAULT if on_a_mesh else GRID_DEFAULT

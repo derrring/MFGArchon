@@ -3,8 +3,8 @@
 `problem.solve()` with no scheme takes the default method for the domain it is given. This page says what that method
 is and what it accepts, how to ask for another one, and the known limits of each.
 
-Every method but the default is **experimental**: it can be run, its known limits are listed below, and no release
-yet holds it to the checks the default has to pass.
+Every method but the default is **experimental**: it can be run, and no release yet holds it to the checks the default
+has to pass. Its known limits are listed below, or, for a method this page does not cover, in the docstring of its class.
 
 ## The default
 
@@ -162,6 +162,11 @@ assert result.converged
   not shrink with the points. The library warns when it leaves a point with too few neighbours.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - On a 2-D grid a problem with `source_term_hjb` is refused.
+- At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
+  as not converged although it is solved, on a fine set of points.
+- **`inner_solver="howard"`** solves a step by policy iteration, `HJBHowardSolver`, in place of Newton's method. It needs a
+  quadratic control cost. Beyond one dimension it takes one-sided differences where Newton's method takes centred ones, so
+  its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).
 
 **WENO**, `HJBWENOSolver` for the value function beside `FPFDMSolver`: fifth-order reconstruction, explicit in time with
 sub-steps of its own. It takes walls, a box periodic on every axis and a scalar volatility, and refuses a Dirichlet

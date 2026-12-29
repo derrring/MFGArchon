@@ -54,6 +54,9 @@ class NetworkHJBSolver(BaseHJBSolver):
     """
     HJB solver for Mean Field Games on networks.
 
+    Experimental: docs/user/tutorial_network_mfg.md has what it reads and what it refuses. No coupled solve takes a problem
+    on a network, ``problem.solve()`` included (#2568).
+
     Solves the discrete HJB equation:
     -∂u/∂t - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0
 
@@ -269,6 +272,9 @@ class NetworkHJBSolver(BaseHJBSolver):
 class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     """
     Policy iteration solver for network HJB equations.
+
+    Experimental: docs/user/tutorial_network_mfg.md has what it reads and what it refuses. No coupled solve takes a problem
+    on a network, ``problem.solve()`` included (#2568).
 
     Alternates between:
     1. Policy evaluation: Solve linear system for current policy

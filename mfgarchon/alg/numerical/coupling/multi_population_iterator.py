@@ -111,6 +111,8 @@ def refuse_what_the_doors_cannot_pair(multi_problem: MultiPopulationProblem) -> 
 class MultiPopulationIterator:
     """Picard sweeps over K populations, each with its own problem, HJB solver and FP solver.
 
+    Experimental.
+
     With two or more populations every HJB solver is an ``HJBFDMSolver``, and the populations share one 1-D grid
     and one time grid; the solve refuses anything else. A term of a population's Hamiltonian reads the others'
     densities by declaring ``cross_density``.

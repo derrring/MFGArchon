@@ -127,6 +127,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     """
     Semi-Lagrangian solver for the HJB equation, in any dimension.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     A step evaluates u^{n+1} at the foot of each node's characteristic, by interpolation, and adds the running cost.
     It is first order in time (#3199). The default step takes its foot from the gradient of u^{n+1} at the node, so it
     is explicit in the control and not monotone in general, even with linear interpolation; a step whose foot crosses
