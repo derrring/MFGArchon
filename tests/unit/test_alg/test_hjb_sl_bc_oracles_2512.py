@@ -141,11 +141,13 @@ def test_an_exact_solution_is_reproduced_to_its_order_level_and_wall(name: str):
 
 
 @pytest.mark.parametrize("name", sorted(CELLS))
-def test_the_rival_condition_misses_the_record(name: str):
+def test_the_rival_condition_misses_the_record(name: str, monkeypatch):
     """The fixture under the rival condition, at the cell's coarsest level, gives an error outside the level band around
     the cell's own record there."""
     cell = CELLS[name]
     rival_name, rival_bc = RIVALS[name]
+    # A periodic rival refuses a terminal value with two values at the seam (#2336): the rival is the solve under that.
+    monkeypatch.setattr(SL, "solve_hjb_system", SL.solve_hjb_system.__wrapped__)
     got = solve_level(replace(cell, bc=rival_bc), cell.levels[0], cell.nts[0], SL).error
     want = MEASURED[name][0]
     assert not (want / LEVEL_BAND <= got <= want * LEVEL_BAND), (

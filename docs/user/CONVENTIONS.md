@@ -950,11 +950,17 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
-- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. If
-  `u_terminal`, `m_initial` or a volatility array has two values there, beyond rounding, the problem refuses it when it is
-  built and does not average them: write it as a function of $x$ modulo the period, and a volatility whose sign differs
-  there as $|\sigma|$. A function that a solve calls, such as a potential, a source or a callable volatility, is not checked,
-  nor is what you hand a solver directly. One value at that point is yours to give there.
+- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
+  what you give has one value there. Two values, beyond rounding, are refused by name and not averaged:
+    - `u_terminal`, `m_initial` and a volatility array, where the problem is built or a solver is handed one;
+    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, where it is read on the grid;
+    - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
+
+  A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal
+  ones of these. Write each as a function of $x$ modulo the period, and a volatility whose sign differs there as $|\sigma|$.
+  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than the
+  nodes, such as faces and particles; a Lagrangian of your own; and an array of $m$, $u$ or a drift over time that you hand
+  a solver.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

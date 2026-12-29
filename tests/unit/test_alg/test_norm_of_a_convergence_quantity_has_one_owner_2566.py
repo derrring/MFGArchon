@@ -873,6 +873,9 @@ EXCLUDED = {
     "mfgarchon/operators/interpolation/projection.py": {
         "GeometryProjector._project_particles_to_grid_kde": (DENSITY, ("sum times a spacing",)),
     },
+    "mfgarchon/types/repeated_nodes.py": {
+        "RepeatedNodes.apart": (INPUT, ("max-abs", "max-abs")),
+    },
     "mfgarchon/utils/data/polars_integration.py": {
         "MFGTimeSeriesAnalyzer.analyze_convergence_rate": (
             REPORT,
@@ -974,7 +977,6 @@ EXCLUDED = {
                 "sum of squares",
             ),
         ),
-        "_refuse_two_values_at_a_repeated_node": (INPUT, ("max-abs",)),
         "_report_control": (INPUT, ("max-abs",)),
         "validate_composed_wall": (INPUT, ("max-abs",)),
     },

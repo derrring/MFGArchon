@@ -103,6 +103,10 @@ def _terminal(X, Y):
     return np.cos(np.pi * X) + 0.5 * np.sin(np.pi * Y) + 0.2 * X * Y
 
 
+def _periodic_terminal(X, Y):
+    return np.cos(2 * np.pi * X) + 0.5 * np.sin(2 * np.pi * Y)
+
+
 def _solver(bc, n: int = N, solver_type: str = "newton") -> tuple[HJBFDMSolver, np.ndarray, np.ndarray]:
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=bc, periodic_dims=(0, 1) if bc is None else None
@@ -152,7 +156,7 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
     Dirichlet and Neumann arms failed here; no-flux and periodic, which had no overwrite, are the
     controls that the comparison itself holds.
     """
-    U, steps = _solve(ARMS[arm]())
+    U, steps = _solve(ARMS[arm](), terminal=_periodic_terminal if arm == "periodic" else _terminal)
     assert len(steps) == NT
     for k, (root, info) in enumerate(steps):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"

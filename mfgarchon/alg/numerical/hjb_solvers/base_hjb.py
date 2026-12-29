@@ -12,10 +12,12 @@ import scipy.sparse as sparse
 from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, repeated_nodes_compared
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.validation.functions import compares_the_ends_of_a_periodic_axis
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -285,6 +287,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         own = cls.__dict__.get("solve_hjb_system")
         if own is None:
             return
+        type.__setattr__(cls, "solve_hjb_system", compares_the_ends_of_a_periodic_axis(own))
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
             # Without **kwargs, a parameter the solver does not name raises TypeError where it is passed.
@@ -1245,7 +1248,8 @@ def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) ->
     """``u`` projected onto ``constraint``'s set, as HJB-FDM reads the constraint.
 
     A projection that is NaN or infinite at a node where ``u`` is finite read a non-finite obstacle there, and is
-    refused by name. An obstacle that binds nowhere, -inf below or inf above, moves nothing and is not refused."""
+    refused by name. An obstacle that binds nowhere, -inf below or inf above, moves nothing and is not refused. A
+    projection with two values at a node that a periodic axis repeats, where ``u`` has one, is refused too (#2336)."""
     # A copy, since a projection may write into the array it is given, and `u` is read again below and by the caller.
     projected = np.asarray(constraint.project(u.copy()), dtype=float)
     entered = np.where(np.isfinite(u), projected, 0.0)
@@ -1256,6 +1260,15 @@ def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) ->
             f"{where}, first at node {node}",
             {f"the obstacle of {type(constraint).__name__}": entered},
         )
+    nodes = repeated_nodes_compared()
+    if nodes is not None:
+        rows, given = np.reshape(projected, (nodes.count, -1)), np.reshape(u, (nodes.count, -1))
+        apart = nodes.apart(rows) & ~nodes.apart(given)
+        if apart.any():
+            raise ValueError(
+                f"{type(constraint).__name__} projects one value onto two values at one point ({where}): "
+                f"{nodes.two_values(rows, apart)}. {WRITE_IT_PERIODIC}"
+            )
     return projected
 
 

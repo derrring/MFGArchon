@@ -70,7 +70,7 @@ def test_a_users_grid_gives_the_density_of_the_same_nodes(periodic: bool, kde_me
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], **axes)
     x = grid.coordinates[0]
     U = np.tile(np.sin(2 * np.pi * x) if periodic else x, (5, 1))
-    m0 = 3.0 * np.exp(-50.0 * (x - 0.05) ** 2)
+    m0 = 3.0 * np.exp(-5.0 * np.sin(np.pi * (x - 0.05)) ** 2)
     expected, got = (
         FPParticleSolver(_on(domain), num_particles=2000, seed=0, kde_method=kde_method).solve_fp_system(
             m0, potential_field=U, show_progress=False

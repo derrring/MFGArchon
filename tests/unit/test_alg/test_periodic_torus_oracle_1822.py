@@ -50,19 +50,19 @@ D = SIGMA**2 / 2
 SOLVERS = {"FPFDMSolver": FPFDMSolver, "FPFVMSolver": FPFVMSolver}
 
 
-def _datum(z, k=1.0):
+def _datum(z):
     """Exactly 1-periodic and strictly positive, so it is a legal density on the unit torus."""
-    return 1.0 + AMP * np.cos(2 * np.pi * k * np.asarray(z))
+    return 1.0 + AMP * np.cos(2 * np.pi * np.asarray(z))
 
 
-def _problem(nx, sigma, k=1.0):
+def _problem(nx, sigma):
     return MFGProblem(
         geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         T=T_FINAL,
         Nt=NT,
         volatility=sigma,
         components=MFGComponents(
-            m_initial=lambda x: _datum(x[0], k),
+            m_initial=lambda x: _datum(x[0]),
             u_terminal=lambda x: np.zeros_like(np.asarray(x[0])),
             hamiltonian=SeparableHamiltonian(
                 control_cost=QuadraticControlCost(control_cost=1.0),
@@ -73,22 +73,21 @@ def _problem(nx, sigma, k=1.0):
     )
 
 
-def _diffuse(name, nx, sigma=SIGMA, k=1.0, scheme=None):
+def _diffuse(name, nx, sigma=SIGMA, scheme=None):
     """Zero drift: the optimal control vanishes and FP reduces to the heat equation."""
     kwargs = {"advection_scheme": scheme} if scheme else {}
-    # A k that is no integer has two values at the seam: only the solver is handed it, since a problem refuses it.
-    solver = SOLVERS[name](_problem(nx, sigma, k if float(k).is_integer() else 1.0), **kwargs)
+    solver = SOLVERS[name](_problem(nx, sigma), **kwargs)
     x = np.linspace(0.0, 1.0, nx)
-    return np.asarray(solver.solve_fp_system(_datum(x, k), np.zeros((NT + 1, nx)))), x
+    return np.asarray(solver.solve_fp_system(_datum(x), np.zeros((NT + 1, nx)))), x
 
 
-def _mode_amplitude(m, x, k=1.0):
-    """Projection onto ``cos(2 pi k x)``, with the repeated endpoint weighted once.
+def _mode_amplitude(m, x):
+    """Projection onto ``cos(2 pi x)``, with the repeated endpoint weighted once.
 
     ``x[-1]`` IS ``x[0]``; counting it twice biases ``<phi, phi>`` by 1/(N-1) and would show up as
     a solver error of the same size.
     """
-    phi = np.cos(2 * np.pi * k * x)
+    phi = np.cos(2 * np.pi * x)
     w = np.ones_like(x)
     w[-1] = 0.0
     return float(np.sum(w * m * phi) / np.sum(w * phi * phi))
@@ -129,22 +128,6 @@ def test_zero_diffusion_and_zero_drift_do_not_move_the_density(name):
     m, x = _diffuse(name, 21, sigma=0.0)
     assert _mode_amplitude(m[-1], x) == pytest.approx(AMP, abs=1e-12)
     assert np.max(np.abs(m[-1] - m[0])) < 1e-12, f"{name} moved the density with no diffusion and no drift"
-
-
-@pytest.mark.parametrize("name", sorted(SOLVERS))
-def test_the_heat_kernel_oracle_can_fail(name):
-    """Negative control: a datum that is NOT 1-periodic must miss the unit-torus oracle badly.
-
-    An oracle nothing can fail measures nothing. ``k = 1.5`` is discontinuous across the seam, so
-    the solve cannot reproduce a clean modal decay, and the assertion in the first test would fire.
-    """
-    m, x = _diffuse(name, 21, k=1.5)
-    oracle = AMP * np.exp(-D * (2 * np.pi * 1.5) ** 2 * T_FINAL)
-    error = abs(_mode_amplitude(m[-1], x, 1.5) - oracle) / oracle
-    assert error > 0.5, (
-        f"{name}: a datum with a jump at the seam matched the smooth-torus oracle to {error:.3e}. "
-        f"The oracle cannot distinguish anything if this passes"
-    )
 
 
 def _tensor_solve_of_translated_data(cells):

@@ -1052,13 +1052,19 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # The owner's reads that need F and G bound: the costs, and what takes v, at the terminal value the first
         # iteration hands.
         if self.geometry is not None:
+            from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
             from mfgarchon.utils.validation.functions import (
                 _refuse_a_non_finite_source,
                 _refuse_two_values_at_a_repeated_node,
             )
 
             _refuse_a_non_finite_source(self, after_binding=True)
-            _refuse_two_values_at_a_repeated_node(self)  # arrays alone: no function of x, t, m, p or v is called
+            nodes = repeated_nodes(self.geometry)
+            if nodes is not None:  # Arrays alone: no function of x, t, m, p or v is called
+                held = {"u_terminal": self.get_u_terminal(), "m_initial": self.get_m_initial()}
+                _refuse_two_values_at_a_repeated_node(
+                    nodes, held | {"volatility": self.volatility}, self.volatility_kind, self.T
+                )
 
         if self.is_custom:
             self._validate_hamiltonian_components()
@@ -2318,8 +2324,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if not isinstance(self.geometry, TensorProductGrid):
             return None
         from mfgarchon.core.coupling_costs import bound_energy_functional
+        from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
+        from mfgarchon.types.repeated_nodes import comparing_the_ends
 
-        energy = bound_energy_functional(cost, self)
+        with comparing_the_ends(repeated_nodes(self.geometry)):
+            energy = bound_energy_functional(cost, self)
         # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on,
         # and their weights
         nodes = np.asarray(self.geometry.get_spatial_grid(), dtype=float)

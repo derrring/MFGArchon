@@ -642,13 +642,16 @@ GRIDS = {
     ),
     "periodic": lambda: TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], periodic_dims=(0,)),
 }
+
+
+def _wave(x):
+    return 0.5 * np.cos(2 * np.pi * np.asarray(x[0], dtype=float))
+
+
 COSTS = {
-    "PotentialCost": lambda: PotentialCost(lambda x: 0.5 * np.asarray(x[0], dtype=float)),
+    "PotentialCost": lambda: PotentialCost(_wave),
     "InteractionCost": lambda: InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.25)),
-    "their sum": lambda: (
-        PotentialCost(lambda x: 0.5 * np.asarray(x[0], dtype=float))
-        + InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.25))
-    ),
+    "their sum": lambda: PotentialCost(_wave) + InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.25)),
 }
 
 

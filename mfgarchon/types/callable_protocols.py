@@ -12,6 +12,7 @@ import functools
 import inspect
 import os
 import types
+import warnings
 import weakref
 import zlib
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, fill_cache
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, repeated_nodes_compared
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -435,6 +437,10 @@ class NoEntryPerPointError(ReadsDisagreeError):
     batch decides."""
 
 
+class TwoValuesAtOnePointError(CallableRefusedError):
+    """A function of t and x that gave a solve two values at the two ends of a periodic axis, which are one point."""
+
+
 # The diagnostic mode: past `BoundCallable.check_on`'s returns for one point, an empty batch, a jax tracer and a closure
 # the library wrote, a batch is compared at every row, with no samples, no re-reads and the record not consulted. Read
 # from the environment at each call, so a worker process the library starts, which imports this module afresh, reads it
@@ -735,6 +741,44 @@ def _compare_with_others_moved(
         )
 
 
+def compare_the_ends_of_a_periodic_axis(
+    fn: Any, name: str, values: Mapping[str, Any], returned: Any, *, others: Sequence[str]
+) -> None:
+    """Compare the two values that ``returned``, which ``fn`` gave for ``values``, has at each node that a periodic axis of
+    the grid repeats (`repeated_nodes_compared`), and call nothing again (#2336).
+
+    A body that reads only t and x is refused where they differ beyond rounding. One that also reads ``others``, such as m,
+    v or p, warns, where those are equal at the two nodes. A read at other points, such as a face, a particle or one node,
+    is not compared, and nor is a closure or a class of the library's own, which reads each user's function through its
+    binding."""
+    nodes = repeated_nodes_compared()
+    if nodes is None or _defined_by_the_library(fn):
+        return
+    try:
+        if not nodes.are_handed_in(values["x"]) or (rows := nodes.by_node(returned)) is None:
+            return
+        apart = nodes.apart(rows)
+        for slot in others:
+            if (handed := nodes.by_node(values[slot])) is not None:
+                apart &= ~nodes.apart(handed)
+    except TypeError:  # a jax tracer holds no values to compare
+        return
+    if not apart.any():
+        return
+    if not others:
+        time = "" if values.get("t") is None else f", at t = {float(values['t']):g}"
+        raise TwoValuesAtOnePointError(
+            f"{name} gives two values at one point: {nodes.two_values(rows, apart)}{time}. {WRITE_IT_PERIODIC}"
+        )
+    x_first, x_last = nodes.points(int(apart.argmax()))
+    # No value in the text, so Python's default filter shows it once.
+    warnings.warn(
+        f"{name} gives two values at one point, x = {x_first} and x = {x_last}, from equal {', '.join(others)}. "
+        f"{WRITE_IT_PERIODIC}",
+        stacklevel=3,
+    )
+
+
 class BoundCallable(_RefusesWritesOnceBuilt):
     """A user callable and the slots it reads, by name, and where the library has compared its batch and point reads. A
     class, not a closure, so an object holding one still pickles. Its sixth slot holds the mark of a problem that
@@ -827,7 +871,12 @@ class BoundCallable(_RefusesWritesOnceBuilt):
                     f"called it (#2875)."
                 )
             self.check_on(values)
-        return self._read(**values)
+        returned = self._read(**values)
+        if "x" in values:
+            name = f"{self.role} {getattr(self.fn, '__qualname__', self.fn)!r}"
+            others = [slot for slot in self.passes if slot not in ("t", "t_idx", "x")]
+            compare_the_ends_of_a_periodic_axis(self.fn, name, values, returned, others=others)
+        return returned
 
     def at_a_node(self, **values: Any) -> Any:
         """A read on a network, where ``x`` is a node, an `int` that the network geometry's ``node_x`` builds. A node is
