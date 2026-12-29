@@ -389,9 +389,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
             rate = delta / dt
             if k == 0:
-                threshold = hjb_step_threshold(
-                    tolerance, self._stop_measure, U_next, rate, pde_rows, self.problem, None
-                )
+                threshold = hjb_step_threshold(tolerance, self._stop_measure, U_next, rate, pde_rows, self.problem)
             rate_norm = hjb_residual_norm(rate, self._stop_measure)
             if k > 0 and rate_norm <= threshold:
                 logger.debug(f"Newton converged in {k + 1} iterations (norm={rate_norm:.2e})")

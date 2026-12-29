@@ -30,7 +30,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
+from mfgarchon.alg.numerical.hjb_solvers import base_hjb
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -141,11 +141,10 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
     """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the problem's
     components that BC after the solver is built."""
 
-    def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob, dirichlet_rows):
+    def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob):
         raise _Captured(pde_rows, residual_at_u_next)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
-    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
     solver = None if path == "r1prime" else _solver(path, problem)
     if swap_to is not None:
         problem.components.boundary_conditions = swap_to

@@ -45,8 +45,7 @@ from .base_hjb import (
     checked_inner_tolerance,
     density_the_hjb_step_reads,
     hjb_residual_norm,
-    hjb_step_threshold,
-    hjb_stop_norm,
+    inner_stop_of_a_step,
     level_of_a_step,
 )
 
@@ -2735,14 +2734,19 @@ class HJBGFDMSolver(BaseHJBSolver):
         level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
         u_n_plus_1 = u_n_plus_1 - level
         u_current = u_n_plus_1.copy()
-        # The stop's bound, from the residual at U^{n+1}, which is the start, the rows the BC writer does not replace,
-        # and those it replaces by a value of u
-        threshold = hjb_step_threshold(
-            self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem, reads_u
+        threshold, stop_norm = inner_stop_of_a_step(
+            self.newton_tolerance,
+            self._measure,
+            u_n_plus_1,
+            residual_at_start,
+            self._pde_rows(),
+            self.problem,
+            reads_u,
+            lambda u: _residual(u)[2],
         )
         for _newton_iter in range(self.max_newton_iterations):
             derivs, residual, all_rows, r0_norm = _residual(u_current)
-            if hjb_stop_norm(all_rows, self._measure, reads_u, self.problem) <= threshold:
+            if stop_norm(all_rows) <= threshold:
                 break
             if use_hamiltonian_batch:
                 jacobian_sparse = self._compute_hjb_jacobian_hamiltonian(derivs[0], m_n_plus_1, H_class, current_time)
@@ -2780,7 +2784,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             u_current = u_trial
         else:
             # Out of iterations: the iterate is not a root, unless the last step made it one.
-            r0_norm = hjb_stop_norm(_residual(u_current)[2], self._measure, reads_u, self.problem)
+            r0_norm = stop_norm(_residual(u_current)[2])
             if not r0_norm <= threshold:
                 self._inner_solve_failed(
                     InnerSolveFailure(
@@ -2789,7 +2793,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                         tolerance=threshold,
                         steps=self.max_newton_iterations,
                         reason="HJB-GFDM Newton iteration budget exhausted",
-                        measure="the measure's L2 norm of the returned step's residual, its boundary rows included",
+                        measure="the norm of the returned step's residual that it stops on, its boundary rows included",
                     )
                 )
 

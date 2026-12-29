@@ -1082,20 +1082,25 @@ to $U^n$ stops at the first iterate $u$ with
 
 $$
 \lVert F_n(u)\rVert \;\le\; \tau_n
-\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} V + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n ,
+\;=\; \mathrm{rtol}\,\frac{\operatorname{osc} V + \Delta t\,\operatorname{osc}_P F_n(U^{n+1})}{T} \;+\; \rho_n
+\qquad\text{and}\qquad
+\max_{\text{Dirichlet walls}} \lvert u - g\rvert \;\le\; w_n ,
 $$
 
 where
 
 - rtol is `newton_tolerance`, a finite number greater than 0;
 - $F_n(u) = (u - U^{n+1})/\Delta t + H - S - \operatorname{tr}(A D^2 u)$ is the residual on the rows $P$ that hold the PDE. On a
-  row that a boundary condition replaces it is that condition's residual, which at a Dirichlet wall of value $g$ is
-  $(u - g)/\Delta t$, a rate as on $P$. The norm on the left covers every row;
-- $V$ is $U^{n+1}$ with the value that each Dirichlet wall holds at $t_n$ in that wall's place, since a wall's value can be
+  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row but those of
+  the Dirichlet walls;
+- $V$ is $U^{n+1}$ with the value $g$ that each Dirichlet wall holds at $t_n$ in that wall's place, since a wall's value can be
   all that gives the step its size. Beside a wall whose value is far above the rest of $u$, the rest is solved relative to
   that value too, and a smaller rtol tightens it;
+- $w_n = \mathrm{rtol}\,(\max W - \min W) + 100\,\varepsilon \max \lvert W\rvert$, with $W = g$ on the Dirichlet walls and
+  $W = U^{n+1} - \Delta t\,(H(x, 0, m) - S)$ on $P$. By the comparison principle a monotone step whose other walls a constant
+  satisfies has $\min W \le U^n \le \max W$, so $w_n$ is rtol of what the data lets $U^n$ vary by;
 - $\operatorname{osc} v = \lVert v - \bar v\rVert$ with $\bar v$ the mean, and $\operatorname{osc}_P$ the same over $P$;
-- $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
+- $\rho_n = 100\,\varepsilon\,(\lVert V - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
@@ -1118,7 +1123,7 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
   diffusion its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the
   average over the dofs.
 
-The owners are `hjb_residual_norm`, `hjb_stop_norm`, `hjb_step_threshold`, `level_of_a_step` and
+The owners are `hjb_residual_norm`, `hjb_step_threshold`, `inner_stop_of_a_step`, `level_of_a_step` and
 `checked_inner_tolerance` in `base_hjb.py`.
 
 *Not yet met (#3067):* some other iterations' stops, reports and public utilities compute a norm of their own.

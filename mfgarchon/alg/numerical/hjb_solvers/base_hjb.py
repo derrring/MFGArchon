@@ -1301,23 +1301,11 @@ def matrix_of_a_callable(
 def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
     """The size of an HJB residual: the L2 norm of the problem's measure, over every row.
 
-    The line searches of HJB-FDM and HJB-GFDM decrease it. The inner stop compares it with `hjb_step_threshold` in the
-    weak forms, and `hjb_stop_norm` in the other two. The measure weighs a wall node with its half cell, and it needs no
-    spacing.
+    The inner stops of HJB-FDM, HJB-GFDM and the weak forms compare it with `hjb_step_threshold`, except on the rows of a
+    Dirichlet wall (`inner_stop_of_a_step`), and the line searches and step caps on those paths read the same measure. It
+    weighs a wall node with its half cell, and it needs no spacing.
     """
     return float(measure.l2_norm(residual))
-
-
-def hjb_stop_norm(
-    residual: np.ndarray, measure: SpatialMeasure, dirichlet_rows: np.ndarray, problem: MFGProblem
-) -> float:
-    """What the inner stop compares with `hjb_step_threshold`: `hjb_residual_norm`, with u less the wall's value over dt
-    in the ``dirichlet_rows``.
-
-    The bound is a rate, as the PDE's rows are. Read as a value, a wall's row could pass it before the wall holds its
-    value, where rtol / T is near 1. The line searches keep the value: it decides which steps they take, not the stop.
-    """
-    return hjb_residual_norm(np.where(dirichlet_rows, residual / float(problem.dt), residual), measure)
 
 
 def hjb_step_threshold(
@@ -1327,20 +1315,15 @@ def hjb_step_threshold(
     residual_at_u_next: np.ndarray,
     pde_rows: np.ndarray | None,
     problem: MFGProblem,
-    dirichlet_rows: np.ndarray | None,
 ) -> float:
     """The bound tau_n of the inner HJB stop on the step from U^{n+1} to U^n:
 
-        tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) /
+        tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) /
         dt.
 
     ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE,
     the complement of those the path's boundary writer replaces (None for every row). The norm is ``measure``'s
     `l2_norm`, and ``osc`` its `l2_deviation`, ``osc_P`` in the measure restricted to P. dt and T are the problem's.
-
-    V is U^{n+1} with the walls' values at t_n in the ``dirichlet_rows``, whose residual is u less that value (None where
-    the residual has no such row). Where U^{n+1} and the running cost are constant in space, the wall alone gives the
-    step its size.
 
     The first term scales with U and no constant added to U changes it; the second is the arithmetic's floor, F's
     terms including U^n / dt, with eps double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves
@@ -1350,10 +1333,60 @@ def hjb_step_threshold(
     dt, horizon = float(problem.dt), float(problem.T)
     u = np.asarray(u_next, dtype=float)
     f = np.asarray(residual_at_u_next, dtype=float)
-    v = u if dirichlet_rows is None else np.where(dirichlet_rows, u - f, u)
-    relative = rtol * (measure.l2_deviation(v) + dt * measure.l2_deviation(f, rows=pde_rows)) / horizon
+    relative = rtol * (measure.l2_deviation(u) + dt * measure.l2_deviation(f, rows=pde_rows)) / horizon
     floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2_norm(u) + dt * measure.l2_norm(f)) / dt
     return float(relative + floor)
+
+
+def inner_stop_of_a_step(
+    rtol: float,
+    measure: SpatialMeasure,
+    u_next: np.ndarray,
+    residual_at_u_next: np.ndarray,
+    pde_rows: np.ndarray | None,
+    problem: MFGProblem,
+    dirichlet_rows: np.ndarray,
+    residual_at: Callable[[np.ndarray], np.ndarray],
+) -> tuple[float, Callable[[np.ndarray], float]]:
+    """The inner stop of the step from U^{n+1} to U^n, as ``(tau_n, norm)``: the step stops at the first iterate u with
+    norm(F_n(u)) <= tau_n.
+
+    Without a Dirichlet wall they are `hjb_step_threshold`'s bound and `hjb_residual_norm`. ``dirichlet_rows`` are the rows
+    whose residual is u - g, u less the value a wall holds at t_n. Where there are any, tau_n reads U^{n+1} with g on the
+    walls, which can be all that gives the step its size, and the largest |u - g| has a bound of its own,
+
+        w_n = rtol (max W - min W) + kappa eps max |W|,
+
+    W being g on the walls and U^{n+1} - dt (H(x, 0, m) - S) on the PDE's rows, which is -dt F_n(0). Every difference of a
+    constant is 0, so on a monotone scheme whose other walls a constant satisfies, max W is a supersolution of the step
+    and min W a subsolution: min W <= U^n <= max W. So w_n is rtol of what the data lets U^n vary by, in any units. With
+    centred differences, on GFDM, or with a slope at a wall it is a scale and not a bound.
+
+    norm is the larger of `hjb_residual_norm` over the other rows and the largest |u - g| times tau_n / w_n. Where W is 0
+    there is no scale, and the largest |u - g| is read against tau_n itself, a rate, in the unit of time.
+
+    A guess that solves the PDE's rows and is off the walls by less than w_n ends its step where it starts, and is
+    returned. Over a long step, the solution plus a constant is one.
+    """
+    if not np.any(dirichlet_rows):
+        threshold = hjb_step_threshold(rtol, measure, u_next, residual_at_u_next, pde_rows, problem)
+        return threshold, lambda residual: hjb_residual_norm(residual, measure)
+    u = np.asarray(u_next, dtype=float)
+    held = np.where(dirichlet_rows, u - residual_at_u_next, u)
+    threshold = hjb_step_threshold(rtol, measure, held, residual_at_u_next, pde_rows, problem)
+    at_rest = np.asarray(residual_at(np.zeros_like(u)), dtype=float)
+    w = -np.where(dirichlet_rows, at_rest, float(problem.dt) * at_rest)
+    if pde_rows is not None:
+        w = w[pde_rows | dirichlet_rows]
+    bound = rtol * np.ptp(w) + ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * np.max(np.abs(w))
+    # W is 0, or is not finite, on the second branch
+    weight = threshold / bound if 0 < bound < np.inf else 1.0
+
+    def norm(residual: np.ndarray) -> float:
+        others = hjb_residual_norm(np.where(dirichlet_rows, 0.0, residual), measure)
+        return float(np.maximum(others, weight * measure.linf_norm(np.where(dirichlet_rows, residual, 0.0))))
+
+    return threshold, norm
 
 
 def level_of_a_step(
@@ -1406,6 +1439,7 @@ def newton_hjb_step(
     matrix_at: Callable[[np.ndarray], sparse.csr_matrix]
     | None = None,  # the matrix, in place of compute_hjb_jacobian's
     threshold: float = -np.inf,  # an iterate whose residual norm is within it is handed back, and no matrix is built
+    stop_norm: Callable[[np.ndarray], float] | None = None,  # that norm, in place of hjb_residual_norm
 ) -> tuple[np.ndarray, float, float]:
     measure = problem.spatial_measure()
 
@@ -1430,8 +1464,7 @@ def newton_hjb_step(
     )
     # The residual at the iterate handed in says whether it is a root. The norm of the step says only how far the
     # iterate moves.
-    wall, _ = dirichlet_wall_rows(bc, residual_F_U.shape, current_time, problem.geometry)
-    residual_norm = hjb_stop_norm(residual_F_U, measure, wall, problem)
+    residual_norm = hjb_residual_norm(residual_F_U, measure) if stop_norm is None else stop_norm(residual_F_U)
 
     if not np.all(np.isfinite(residual_F_U)):
         return U_n_current_newton_iterate, np.inf, np.inf
@@ -1555,7 +1588,6 @@ def solve_hjb_timestep_newton(
     if not np.all(np.isfinite(U_n_current_newton_iterate)):
         return U_n_current_newton_iterate
 
-    # The stop's bound reads the residual at the start, and the rows its Dirichlet walls do not replace.
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
 
     def residual_at(u: np.ndarray) -> np.ndarray:
@@ -1585,7 +1617,7 @@ def solve_hjb_timestep_newton(
     def matrix_at(shifted: np.ndarray) -> sparse.csr_matrix:
         return matrix_of_a_callable(jacobian, shifted + level, M_density_at_n_plus_1, wall, residual_at, current_time)
 
-    threshold = hjb_step_threshold(
+    threshold, stop_norm = inner_stop_of_a_step(
         newton_tolerance,
         problem.spatial_measure(),
         U_n_plus_1_from_hjb_step,
@@ -1593,6 +1625,7 @@ def solve_hjb_timestep_newton(
         ~wall,
         problem,
         wall,
+        residual_at,
     )
 
     final_residual_norm = np.inf
@@ -1622,6 +1655,7 @@ def solve_hjb_timestep_newton(
             numerical_hamiltonian=numerical_hamiltonian,
             matrix_at=None if jacobian is None else matrix_at,
             threshold=threshold if iiter < max_newton_iterations else np.inf,
+            stop_norm=stop_norm,
         )
 
         # `residual_norm` is measured at the iterate that enters this pass. That iterate is the one returned whenever
@@ -1689,7 +1723,7 @@ def solve_hjb_timestep_newton(
                 tolerance=threshold,
                 steps=steps,
                 reason=stop_reason,
-                measure="the measure's L2 norm of the returned iterate's residual, against the step's bound tau_n",
+                measure="the norm of the returned iterate's residual that its step stops on",
             ),
             policy=on_failure,
             record=failures,

@@ -5,10 +5,11 @@ section 6, names these pins. With ``||.||`` the problem's measure's L2 norm, ``o
 that hold the PDE,
 
     tau_n = rtol (osc V + dt osc_P F_n(U^{n+1})) / T + rho_n,
-    rho_n = 100 eps (||U^{n+1} - c|| + dt ||F_n(U^{n+1})||) / dt,
+    rho_n = 100 eps (||V - c|| + dt ||F_n(U^{n+1})||) / dt,
 
 V being U^{n+1} with the Dirichlet walls' values at t_n, and c the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and
-GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
+GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths. The rows of a Dirichlet wall are read apart, by
+the largest ``|u - g|`` and a bound of their own.
 
 - **The hand oracle** (pin 8, an external oracle): the weights are written by hand, ``h`` inside and ``h/2`` at the two
   walls of the unit interval, ``h^2``, ``h^2/2`` and ``h^2/4`` inside, on an edge and at a corner of the unit square, and
@@ -20,13 +21,15 @@ GFDM's Newton steps, and 0 where a wall is Dirichlet and on the other paths.
   scales by ``s`` under ``(sU, sF)``, as ``rho_n`` does.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. With an exit
-  (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution.
+  (#3259) the wall's value alone gives the step its size, and the solve converges to the Cole-Hopf solution; with an exit
+  of 0 nothing does, and it converges to 0.
 - **The root Newton finds** (#3259): beside an exit, on the schemes that are not monotone, a step ends at the value function
   and not at another root of the step, against the Cole-Hopf solution.
-- **The unit of time** (#3259): the value function of one problem written in two units of time is the same, on FDM and
-  GFDM, so a step over a short horizon does not stop before its Dirichlet wall holds the wall's value.
-- **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is
-  ``||F_n(u)||`` with ``(u - g) / dt`` on the Dirichlet walls, which Newton's stop reads.
+- **The wall's value** (#3259): a step holds it over a short horizon, where u is the same as in another unit of time, and
+  on a long step at a loose tolerance, whatever the unit of length.
+- **The walls' bound by hand** (pin 9): on n-D FDM, Newton's stop and the fixed point's accept a residual on ``P`` just
+  under the hand tau_n and refuse one just above it, and the same on the walls with the hand bound of ``|u - g|``. The
+  step ``G(u) - u`` holds ``F_n(u)``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
   ``delta / dt`` in the residual's place, and a solve in other units of u gives the same answer.
 - **The contracts** (pin 10): the tolerance's refusal of an infinite value on each of its five readers, ``rows``,
@@ -116,9 +119,9 @@ def _nodes(problem: MFGProblem) -> np.ndarray:
     return np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, len(shape))
 
 
-def _solver(path: str, problem: MFGProblem, points=None):
+def _solver(path: str, problem: MFGProblem, points=None, **options):
     if path.startswith("fdm"):
-        return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
+        return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton", **options)
     extra = {"use_ghost_nodes": True} if path == "gfdm_ghost_nodes" else {}
     return HJBGFDMSolver(
         problem,
@@ -219,8 +222,8 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
     events: list[tuple] = []
     bound, norm = base_hjb.hjb_step_threshold, base_hjb.hjb_residual_norm
 
-    def recorded_bound(rtol, measure, u_next, residual, *rows_and_problem):
-        tau = bound(rtol, measure, u_next, residual, *rows_and_problem)
+    def recorded_bound(rtol, measure, u_next, residual, pde_rows, prob):
+        tau = bound(rtol, measure, u_next, residual, pde_rows, prob)
         events.append(("bound", np.array(u_next, dtype=float).ravel(), np.array(residual, dtype=float).ravel(), tau))
         return tau
 
@@ -229,8 +232,8 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
         events.append(("read", np.array(residual, dtype=float).ravel(), value))
         return value
 
+    monkeypatch.setattr(base_hjb, "hjb_step_threshold", recorded_bound)
     for module in (base_hjb, hjb_gfdm):
-        monkeypatch.setattr(module, "hjb_step_threshold", recorded_bound)
         monkeypatch.setattr(module, "hjb_residual_norm", recorded_norm)
     U = np.asarray(_solve(path, problem, _solver(path, problem, points), points), dtype=float).reshape(Nt + 1, -1)
     monkeypatch.undo()
@@ -282,21 +285,19 @@ def test_the_bounds_relative_part_has_the_gauge_and_the_scale_of_u(path, kind, m
     dim, n = (1, 11) if path == "fdm_1d" else (2, 9)
     problem = _problem(dim, n, _bc(kind, dim))
 
-    def spy(rtol, measure, u_next, residual, *rows_and_problem):
-        raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), rows_and_problem)
+    def spy(rtol, measure, u_next, residual, pde_rows, prob):
+        raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), pde_rows, prob)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
-    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
     with pytest.raises(_Captured) as captured:
         _solve(path, problem, _solver(path, problem))
     monkeypatch.undo()
-    measure, u, f, rest = captured.value.values
-    rows = rest[0]
+    measure, u, f, rows, prob = captured.value.values
     on_p = np.ones_like(u, dtype=bool) if rows is None else np.asarray(rows, dtype=bool).reshape(u.shape)
 
     def parts(u_, f_):
-        floor = base_hjb.hjb_step_threshold(0.0, measure, u_, f_, *rest)
-        return base_hjb.hjb_step_threshold(1e-6, measure, u_, f_, *rest) - floor, floor
+        floor = base_hjb.hjb_step_threshold(0.0, measure, u_, f_, rows, prob)
+        return base_hjb.hjb_step_threshold(1e-6, measure, u_, f_, rows, prob) - floor, floor
 
     relative, floor = parts(u, f)
     c, s = 1e4, 0.01
@@ -317,7 +318,7 @@ def test_a_constant_in_the_terminal_cost_only_adds_itself_to_gfdms_answer(monkey
     T, Nt, x = 1.0, 20, np.linspace(0.0, 1.0, 201)
     problem = _problem(1, x.size, no_flux_bc(dimension=1), T=T, Nt=Nt, potential=lambda t, x: 0.0 * np.asarray(x[0]))
     bounds, owner = [], base_hjb.hjb_step_threshold
-    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", lambda *a: bounds.append(owner(*a)) or bounds[-1])
+    monkeypatch.setattr(base_hjb, "hjb_step_threshold", lambda *a: bounds.append(owner(*a)) or bounds[-1])
 
     def answer(c):
         solver = HJBGFDMSolver(problem, collocation_points=x[:, None])
@@ -342,7 +343,9 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     grad u = 0, F_n is -c on every row at U^{n+1}, and both oscillations vanish, so tau_n is rho_n alone. Each step
     stops after one Newton step, and U = c (T - t). With rho dropped the bound is 0, which no step reaches.
 
-    The second half is a default solve, whose bound is not rho_n alone: an exit gives its first step the size."""
+    The second half is a default solve beside an exit, whose value gives its first step the size. With an exit of 0
+    nothing does, and U is 0. Last, u = 1/3 everywhere beside an exit of 1/3: the damped fixed point comes to within
+    rounding of 1/3 and not to 1/3, so the wall's bound has a floor too."""
     # c is not a binary fraction, so the step leaves a rounding residual; dt c is under the 1-D step cap (#3076)
     c, T, Nt = 1e2 / 3, 1.0, 10
     problem = MFGProblem(
@@ -367,10 +370,18 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
     monkeypatch.undo()
 
-    problem, exact = _beside_an_exit(lambda x: 0.0 * x, 0.1, 401, 100)
-    result = problem.solve(verbose=False)
-    assert result.converged, result.metadata["inner_hjb_failures"]
-    assert np.abs(result.U[0] - exact).max() < 0.01 * np.ptp(exact), np.abs(result.U[0] - exact).max() / np.ptp(exact)
+    for g in (0.1, 0.0):
+        problem, exact = _beside_an_exit(lambda x: 0.0 * x, g, 401, 100)
+        result = problem.solve(verbose=False)
+        assert result.converged, (g, result.metadata["inner_hjb_failures"])
+        assert np.abs(result.U[0] - exact).max() <= 0.01 * np.ptp(exact), (g, np.abs(result.U[0] - exact).max())
+
+    problem = _problem(2, 9, dirichlet_bc(value=1 / 3, dimension=2), T=0.4, potential=lambda t, x: 0.0 * x[0])
+    solver = _solver("fdm_nd_fixed_point", problem, relaxation=0.3, max_newton_iterations=200)
+    levels = np.zeros((5, 9, 9))
+    U = solver.solve_hjb_system(levels, levels[0] + 1 / 3, levels)
+    np.testing.assert_allclose(U, 1 / 3, rtol=1e-12, atol=0)
+    assert np.any(U != 1 / 3), "the fixed point ends at 1/3 itself, so a floor of 0 would also stop it"
 
 
 # --------------------------------------------------------------------------------------------- the root Newton finds
@@ -391,68 +402,108 @@ def test_newton_beside_an_exit_finds_the_value_function():
         assert np.abs(u - exact).max() < 1.0, (type(solver).__name__, np.abs(u - exact).max())
 
 
-# ------------------------------------------------------------------------------------------------ the unit of time
+# ------------------------------------------------------------------------------------------ the walls and the units
 
 
-def test_the_value_function_does_not_depend_on_the_unit_of_time():
-    """With T, the control cost and 1 / volatility^2 multiplied by s, the equation in tau = t / s is the same at every s,
-    and so is u. The terminal cost is 0 and the wall x = 0 costs 0.5, so U^{n+1} solves the first step but for the
-    wall. n-D Newton takes a dear control: with one of cost 1 its line search finds no step at s = 1e-7."""
-
-    def value(path: str, control_cost: float, s: float) -> np.ndarray:
-        dim, n = ORACLE[path]
-        problem = MFGProblem(
-            model=Model(
-                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=control_cost * s)),
-                volatility=0.3 / np.sqrt(s),
+def _in_other_units(path, *, s=1.0, length=1.0, cost=1.0, amplitude, g, T, Nt, **options) -> np.ndarray:
+    """u of the HJB alone beside a wall x = 0 of value ``g``, from ``amplitude`` cos(pi x) and a guess of 0, with time in
+    units of 1 / ``s`` and length in units of 1 / ``length``. The equation, and so u, is the same in every unit."""
+    dim, n = ORACLE[path]
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=g, boundary="x_min")
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=cost * s / length**2)),
+            volatility=0.3 * length / np.sqrt(s),
+        ),
+        domain=TensorProductGrid(
+            bounds=[(0.0, length)] * dim,
+            Nx_points=[n] * dim,
+            boundary_conditions=mixed_bc(
+                [exit_], dimension=dim, domain_bounds=np.array([[0.0, length]] * dim), default_bc=BCType.NO_FLUX
             ),
-            domain=TensorProductGrid(
-                bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=_bc("mixed", dim)
-            ),
-            conditions=Conditions(u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=s),
-            Nt=32,
-        )
-        levels = np.zeros((33, n**dim) if path == "gfdm" else (33, *[n] * dim))
-        return np.asarray(_solver(path, problem).solve_hjb_system(levels + 1.0, levels[0], levels))
+        ),
+        conditions=Conditions(
+            u_terminal=lambda x: amplitude * np.cos(np.pi * x[0] / length),
+            m_initial=lambda x: 1.0 / length**dim + 0.0 * x[0],
+            T=s * T,
+        ),
+        Nt=Nt,
+    )
+    shape = (n**dim,) if path == "gfdm" else (n,) * dim
+    terminal = amplitude * np.cos(np.pi * _nodes(problem)[:, 0] / length).reshape(shape)
+    levels = np.zeros((Nt + 1, *shape))
+    return np.asarray(_solver(path, problem, **options).solve_hjb_system(levels + 1.0, terminal, levels))
 
+
+def test_a_wall_holds_its_value_on_a_short_horizon_and_on_a_long_step():
+    """A short horizon: the terminal cost is 0 and the wall costs 0.5, so U^{n+1} solves the first step but for the wall.
+    n-D Newton takes a dear control: with one of cost 1 its line search finds no step at s = 1e-7.
+
+    One long step, dt = 5 at a tolerance of 1e-2, from 10 cos(pi x) to a wall of -10. The guess 0 is far off the wall, and
+    dt times H at the gradient of U^{n+1}, about 2500, is far above what u varies by. w_n is at most 0.2."""
     for path, cost in (("fdm_1d", 1.0), ("fdm_nd_newton", 1e9), ("fdm_nd_fixed_point", 1.0), ("gfdm", 1.0)):
-        assert np.abs(value(path, cost, 1e-7) - value(path, cost, 1.0)).max() < 1e-5, path
+        one, other = (_in_other_units(path, s=s, cost=cost, amplitude=0.0, g=0.5, T=1.0, Nt=32) for s in (1e-7, 1.0))
+        assert np.abs(one - other).max() < 1e-5, path
+    for length in (1.0, 1e3):
+        u = _in_other_units(
+            "fdm_nd_newton",
+            newton_tolerance=1e-2,
+            length=length,
+            amplitude=10.0,
+            g=-10.0,
+            T=5.0,
+            Nt=1,
+        )
+        np.testing.assert_allclose(u[0, 0], -10.0, atol=0.2, err_msg=f"length {length:g}")
 
 
-# -------------------------------------------------------------------------------------- the fixed point's walls
+# -------------------------------------------------------------------------------------- the walls' bound
 
 
-def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
+def test_newton_and_the_fixed_point_accept_by_the_hand_bounds_on_the_walls_and_on_p(monkeypatch):
+    """A residual on P within tau_n, and u off the walls by w_n = rtol (max W - min W) + 100 eps max |W|, W being the
+    walls' 0.5 and U^{n+1} + dt (V + m) inside. V + m is -H(x, 0, m), written by hand here."""
     problem = _problem(2, 9, dirichlet_bc(value=0.5, dimension=2))
     grabbed = {}
 
     def newton(self, F, x0, jacobian=None, converged=None, *, tolerance=None):
-        grabbed["F"], grabbed["x0"] = F, np.array(x0, dtype=float)
+        grabbed["F"], grabbed["met"] = F, converged
         raise _Captured()
 
     def fixed_point(self, G, x0, *, tolerance=None):
-        grabbed["G"], grabbed["norm"] = G, self.norm_of
+        grabbed["G"], grabbed["norm"], grabbed["tau"] = G, self.norm_of, tolerance
         raise _Captured()
 
     monkeypatch.setattr(nls.NewtonSolver, "solve", newton)
     monkeypatch.setattr(nls.FixedPointSolver, "solve", fixed_point)
     for path in ("fdm_nd_newton", "fdm_nd_fixed_point"):
-        solver = _solver(path, problem)
         with pytest.raises(_Captured):
-            _solve(path, problem, solver)
+            _solve(path, problem, _solver(path, problem))
     monkeypatch.undo()
-    nodes = _nodes(problem).reshape(9, 9, 2)
-    u = grabbed["x0"] + 0.3 * np.sin(2.0 * nodes[..., 0] + nodes[..., 1])  # u - g is not 0 on the walls
-    wall = np.zeros((9, 9), dtype=bool)
-    wall[[0, -1], :] = wall[:, [0, -1]] = True
-    assert np.abs(u - 0.5)[wall].min() > 1e-3, "the walls hold g; the case would not discriminate"
-    measure = problem.spatial_measure()
-    residual = grabbed["F"](u)
-    newtons = base_hjb.hjb_residual_norm(np.where(wall, residual / problem.dt, residual), measure)
-    step = grabbed["G"](u) - u
-    assert grabbed["norm"](step) == pytest.approx(newtons, rel=1e-12, abs=0)
-    rival = base_hjb.hjb_residual_norm(residual, measure)  # u - g on the walls
-    assert abs(rival - newtons) > 1e-3 * newtons, "the walls do not separate the rival; the case is void"
+    F, dt, x = grabbed["F"], problem.dt, _nodes(problem)
+    wall = np.any((x == 0.0) | (x == 1.0), axis=1).reshape(9, 9)
+    cosines, tilt = (v.reshape(9, 9) for v in (np.cos(np.pi * x).sum(axis=1), x[:, 0]))
+    u_next = 0.1 * cosines + 0.05 * tilt
+    step_reads = np.where(wall, 0.5, u_next + dt * (cosines + 1.0 + 0.5 * tilt))
+    w = 1e-6 * np.ptp(step_reads) + 100 * EPS * np.abs(step_reads).max()
+    weights = _hand_weights(2, 9)
+    held = np.where(wall, 0.5, u_next)
+    tau = _hand_bound(held.ravel(), F(u_next).ravel(), weights, ~wall.ravel(), rtol=1e-6, dt=dt, T=problem.T, c=0.0)
+
+    def as_a_step(residual):
+        return -np.where(wall, residual, dt * residual)
+
+    u = u_next + 0.3 * np.sin(2.0 * x[:, 0] + x[:, 1]).reshape(9, 9)
+    np.testing.assert_allclose(grabbed["G"](u) - u, as_a_step(F(u)), rtol=0, atol=1e-14)
+    accepts = {
+        "Newton": lambda residual: grabbed["met"](u, residual)[0],
+        "the fixed point": lambda residual: grabbed["norm"](as_a_step(residual)) <= grabbed["tau"],
+    }
+    on_p = tau / _hand_l2(np.where(wall, 0.0, 1.0).ravel(), weights)
+    for name, met in accepts.items():
+        for rows, size in ((wall, w), (~wall, on_p)):
+            assert met(np.where(rows, 0.999 * size, 0.0)), f"{name} refused a residual within its bound"
+            assert not met(np.where(rows, 1.001 * size, 0.0)), f"{name} accepted a residual above its bound"
 
 
 # --------------------------------------------------------------------------------------------------- the weak form
