@@ -1376,9 +1376,9 @@ def inner_stop_of_a_step(
     threshold = hjb_step_threshold(rtol, measure, held, residual_at_u_next, pde_rows, problem)
     at_rest = np.asarray(residual_at(np.zeros_like(u)), dtype=float)
     w = -np.where(dirichlet_rows, at_rest, float(problem.dt) * at_rest)
-    if pde_rows is not None:
-        w = w[pde_rows | dirichlet_rows]
-    bound = rtol * np.ptp(w) + ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * np.max(np.abs(w))
+    held_or_pde = dirichlet_rows | (True if pde_rows is None else pde_rows)
+    largest = measure.linf_norm(np.where(held_or_pde, w, 0.0))
+    bound = rtol * np.ptp(w[held_or_pde]) + ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * largest
     # W is 0, or is not finite, on the second branch
     weight = threshold / bound if 0 < bound < np.inf else 1.0
 
