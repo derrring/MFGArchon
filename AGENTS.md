@@ -274,7 +274,6 @@ gate's `WARN ruff <version> ran, but .pre-commit-config.yaml pins <version>` as 
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`, `@optional_torch`, `@benchmark`, `@experimental` and `@environment`; plus the capability matrix + its self-test | GitHub `nightly.yml` |
-| Release | full suite incl. `@slow`, excluding `@manual`, with coverage | GitHub `ci.yml` on `release` |
 
 **The consequence you must not forget:** a GitHub-green PR has NOT had its tests run. The gate is `scripts/local_ci.sh`, run by the pre-push hook; state its result in the PR. A regression outside `test_core`/`test_backends` will otherwise reach `main` and only surface in nightly.
 

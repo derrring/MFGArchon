@@ -1,1 +1,0 @@
-- **The documentation structure audit is removed** (Issue #3024): `scripts/check_docs_structure.py`, the workflow `.github/workflows/docs_audit.yml` and its pre-commit entry. It judged `docs/` by file names and by the number of files in a directory, and read no page.

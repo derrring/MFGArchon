@@ -1,7 +1,7 @@
 name: CI/CD Pipeline
 #
 # Consolidated workflow combining quality and performance checks
-# Smart triggering: lightweight on PRs, comprehensive on releases
+# Lightweight on PRs; a release adds the integration and build jobs
 # Optimized for cost efficiency with manual fallback options
 #
 
@@ -20,7 +20,7 @@ on:
       - '.pre-commit-config.yaml'
       - 'scripts/update_ruff_version.py'   # decides which ruff this workflow installs
 
-  # Comprehensive checks on releases
+  # A release adds the integration and build jobs. Its full suite is `scripts/local_ci.sh --release`, run before the tag
   release:
     types: [published]
 
@@ -165,13 +165,13 @@ jobs:
         echo "✅ config type-checks clean"
 
   test-suite:
-    # NOT the test suite. On PRs this runs a smoke subset only; the authoritative
+    # NOT the test suite. This runs a smoke subset only; the authoritative
     # full run is scripts/local_ci.sh (see CLAUDE.md, "CI shape"). Naming it
     # "Test Suite" made a green check read as "your tests passed", which is false.
     name: Smoke subset (NOT the full suite)
     runs-on: ubuntu-latest
     needs: import-validation
-    timeout-minutes: 45  # release path runs the full suite; the PR path is a smoke subset
+    timeout-minutes: 20
 
     strategy:
       fail-fast: true  # Stop on first failure
@@ -204,13 +204,12 @@ jobs:
         echo "Testing package imports..."
         python -c "import mfgarchon; print('✅ Package imports successfully')"
 
-    # PR path: a SMOKE subset, not the full suite. The full run is the local gate
+    # A SMOKE subset, not the full suite. The full run is the local gate
     # (scripts/local_ci.sh, ~2.5 min) plus nightly.yml. Measured 2026-07-19: the
     # full suite is ~141 s locally and exceeded the 25-min step budget here --
     # coverage accounts for 1.5x, the runner itself for the rest. Online execution
     # of the full suite was buying latency, not signal.
     - name: Smoke tests (fast subset; the full suite is the local gate + nightly)
-      if: github.event_name != 'release'
       timeout-minutes: 12
       env:
         OMP_NUM_THREADS: 1
@@ -229,31 +228,6 @@ jobs:
           -m "not slow and not optional_torch and not benchmark and not experimental and not environment" \
           --junitxml=junit.xml -o junit_family=legacy --maxfail=10 \
           --durations=10
-
-    - name: Run all tests with coverage (including slow tests, excluding manual, on releases)
-      if: github.event_name == 'release'
-      timeout-minutes: 35
-      env:
-        # xdist saturates the cores; per-process BLAS parallelism would oversubscribe.
-        OMP_NUM_THREADS: 1
-        OPENBLAS_NUM_THREADS: 1
-        MKL_NUM_THREADS: 1
-      run: |
-        # -m "not manual": this is the only job with no marker filter, so it was the last
-        # automatic tier still selecting the manual set. The manual set is ~2h against this
-        # 35-minute budget, and the last five release runs all timed out here.
-        # -n auto as the smoke step and nightly (#2854). Only a release runs this step, so no PR exercises it.
-        pytest tests/ -v -n auto -m "not manual" --cov=mfgarchon --cov-report=xml --cov-report=term --junitxml=junit.xml -o junit_family=legacy --maxfail=50 --durations=20
-
-    - name: Upload coverage reports to Codecov
-      # coverage.xml is produced only by the release step; on PRs this found 0 files and passed
-      if: ${{ !cancelled() && github.event_name == 'release' }}
-      uses: codecov/codecov-action@v7
-      with:
-        token: ${{ secrets.CODECOV_TOKEN }}
-        files: ./coverage.xml
-        fail_ci_if_error: false
-        verbose: true
 
     - name: Upload test results to Codecov
       if: ${{ !cancelled() }}

@@ -546,8 +546,7 @@ oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_ra
 oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-7]
 # joint_socp's solves take minutes, so its pins are marked slow and carry `slow:`: the regular gate reports them NOT RUN
 # (slow) and leaves both cells unmet, and `scripts/local_ci.sh --release`, which first checks that cvxpy imports, meets
-# them (#3057). `.github/workflows/nightly.yml` also runs them daily with cvxpy installed (ci.yml's release run takes
-# @slow too, without cvxpy, so they skip there).
+# them (#3057). `.github/workflows/nightly.yml` also runs them daily with cvxpy installed.
 oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-42]
 oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-3]
 oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-7]

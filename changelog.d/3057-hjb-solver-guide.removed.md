@@ -1,1 +1,0 @@
-- **`docs/user/HJB_SOLVER_SELECTION_GUIDE.md`** (Issues #3057, #3024). 2 of its 17 python blocks ran. It compared two inner solvers of one finite-difference step by timings of one machine, and showed no way to choose a scheme. `docs/user/numerical_methods.md` takes its place, and keeps that step's settings.

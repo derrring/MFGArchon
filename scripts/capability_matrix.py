@@ -327,7 +327,7 @@ def _picard_verdict(result, prefix: str = "") -> dict:
 
     ~~all four verdict lines~~ **five.** The first draft of this correction said four, counting
     only the ``ok = `` lines and dropping ``fvm_vs_fdm/agreement``, whose gate is an inline
-    conditional inside a ``return``. That is the cell ``changelog.d/1891-gate-picard-converged``
+    conditional inside a ``return``. That is the cell #1891's entry in the changelog
     was written about -- *"the fifth coupled cell was left out and is now included"* -- so this
     correction reproduced the exact omission that fragment exists to record.
 

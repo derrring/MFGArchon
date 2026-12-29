@@ -1,7 +1,0 @@
-- **The meshless Galerkin solvers declare the BCs they honour, so the gate refuses the rest** (#2512 S4).
-  - `MeshlessGalerkinHJBSolver` and `MeshlessGalerkinFPSolver` declared nothing, so `_validate_bc_support` returned early and every BC constructed.
-  - Measured at `7eb53144`: the HJB solved `neumann_bc(value=0.7)` identically to 0.0, the FP solved `neumann_bc(value=1.0)` identically to no-flux, and PERIODIC and ROBIN raised only once the solve reached a condensation hook.
-  - Now both declare {NO_FLUX, NEUMANN, REFLECTING, DIRICHLET}, and a nonzero Neumann value is refused on both. Neither assembles a Neumann boundary load.
-  - **A DIRICHLET `default_bc` is imposed on the faces it governs** (since #2512 row B1, stage B1c-2). Nitsche read only segments, so a default-DIRICHLET right wall kept all its mass (ratio 1.0000), where the same wall written as a segment absorbs (0.8326; 11 points, δ = 0.35, σ = 0.3, T = 0.5, m0 = 1, zero drift).
-  - **A shared Dirichlet value is an exit** (#2512, convention row 5). The HJB imposes u = g by Nitsche, and the FP reads the BC through `fp_view_of_shared_bc`, where it is an absorbing wall. An exit cost runs through `create_paired_solvers(MESHLESS_GALERKIN)`: u = g at both walls, mass falling. It did on main too, with identical numbers, and is now pinned. The FP assembles its Nitsche data load from the translated BC, so the translator is what makes it absorb (#2490).
-  - **Behaviour change:** PERIODIC, ROBIN and a nonzero Neumann value now raise at construction.

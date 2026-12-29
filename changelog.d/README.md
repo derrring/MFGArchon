@@ -18,6 +18,3 @@ python scripts/collate_changelog.py --version X.Y.Z --date $(date +%F)   # previ
 then paste under a new `## [X.Y.Z]`, and `git rm changelog.d/*.md` (keep this README).
 
 **CI** may run `python scripts/collate_changelog.py --check` to reject a malformed fragment name.
-
-> The existing `## [Unreleased]` block in `CHANGELOG.md` (pre-#1521 entries) is promoted **once** by hand
-> at the next version bump; from then on fragments own the changelog.
