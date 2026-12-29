@@ -40,38 +40,13 @@ def test_a_changed_parameter_gives_a_new_mesh():
         given.set_mesh_parameters(mesh_size=0.2)
 
 
-def test_a_drawing_that_is_not_synchronized_is_refused():
-    """What the function draws, cuts, moves or removes after its last synchronize() was left out without an error: the
-    first gave area 1 in place of 0.96. Where the function fails, the gmsh session ends, or the next mesh of the process
-    would be built in it."""
+def test_an_error_in_a_geometry_func_ends_the_gmsh_session():
+    """Left open, the session holds what the function had drawn, and the next mesh of the process is built in it."""
     gmsh = pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
-    occ = gmsh.model.occ
-
-    late = [
-        lambda: occ.cut([(2, 1)], [(2, occ.addRectangle(0.4, 0.4, 0, 0.2, 0.2))]),
-        lambda: occ.dilate([(2, 2)], 3, 0, 0, 2, 1, 1),
-        lambda: occ.remove([(2, 2)]),
-        lambda: gmsh.model.removeEntities([(2, 2)]),
-    ]
-
-    def draw(_gmsh):
-        occ.addRectangle(0, 0, 0, 1, 1)
-        occ.addRectangle(3, 0, 0, 1, 1)
-        occ.synchronize()
 
     def fail(_gmsh):
         raise RuntimeError("in geometry_func")
 
-    np.testing.assert_allclose(_area(Mesh2D(domain_type="custom", geometry_func=draw)), 2.0, rtol=1e-12)
-    for change in late:
-
-        def draw_and_change(gmsh_module, change=change):
-            draw(gmsh_module)
-            change()
-
-        with pytest.raises(ValueError, match="synchronize"):
-            Mesh2D(domain_type="custom", geometry_func=draw_and_change).generate_mesh()
     with pytest.raises(RuntimeError, match="in geometry_func"):
         Mesh2D(domain_type="custom", geometry_func=fail).generate_mesh()
     assert not gmsh.isInitialized()

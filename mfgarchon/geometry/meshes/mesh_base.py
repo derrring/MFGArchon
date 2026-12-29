@@ -213,37 +213,9 @@ class _MeshGeneratorBase(UnstructuredMesh):
         return mesh_data
 
     def _create_custom_gmsh(self) -> None:
-        """Let the user's function draw the domain. Refuse a drawing that it did not synchronize, and bodies that touch
-        without sharing a side."""
+        """Let the user's function draw the domain, and refuse bodies that touch without sharing a side."""
         self._call_geometry_func()
-        self._refuse_an_unsynchronized_drawing()
         self._refuse_unjoined_bodies()
-
-    def _refuse_an_unsynchronized_drawing(self) -> None:
-        """Refuse a model that is not what ``gmsh.model.occ`` holds: the function drew, cut, moved or removed something
-        after its last synchronize(), or took it out of the model alone, and gmsh would mesh the model without a word.
-        The two are compared by their tags and by the places of their points.
-
-        Nothing is synchronized here, since that undoes a size or a transfinite curve that the function set in the model.
-        ``gmsh.model.geo`` cannot be asked what it holds, so a drawing with it is not compared."""
-        import gmsh
-
-        occ, model = gmsh.model.occ, gmsh.model
-        drawn, held = set(occ.getEntities()), set(model.getEntities())
-        differ = sorted(drawn - held, reverse=True)
-        if any(dim == self.dimension for dim, _ in drawn):
-            differ += [body for body in held - drawn if body[0] == self.dimension]
-        for dim, tag in drawn & held:
-            if dim == 0:
-                box = np.reshape(occ.getBoundingBox(dim, tag), (2, 3))
-                if not np.allclose(model.getValue(dim, tag, []), box.mean(axis=0), rtol=1e-9, atol=1e-9):
-                    differ.append((dim, tag))
-        if differ:
-            raise ValueError(
-                f"After geometry_func, gmsh.model.occ and the model differ in (dim, tag) = {differ[0]}, and gmsh meshes the "
-                "model. Call gmsh.model.occ.synchronize() after the last drawing call. To leave a body out, take it out "
-                "with gmsh.model.occ.remove before that call, not with gmsh.model.removeEntities after it."
-            )
 
     def _refuse_unjoined_bodies(self) -> None:
         """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh.
