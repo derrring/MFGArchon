@@ -1337,6 +1337,42 @@ def hjb_step_threshold(
     return float(relative + floor)
 
 
+def solved_to_rounding(
+    rtol: float,
+    measure: SpatialMeasure,
+    residual: np.ndarray,
+    residual_norm: float,
+    matrix: sparse.csr_matrix,
+    u: np.ndarray,
+    u_next: np.ndarray,
+    problem: MFGProblem,
+) -> bool:
+    """Whether ``u`` solves the step from U^{n+1}, ``u_next``, although `hjb_step_threshold` refuses it. With F the
+    ``residual`` F_n(u), ||F|| its `hjb_residual_norm`, and J, ``matrix``, the derivative of F_n at u, both must hold:
+
+        |F| <= kappa eps (|J| (|u| + |U^{n+1}|) + |J u - F|)  on every row,  and  ||F|| <= rtol osc(u) / T.
+
+    The bound reads U^{n+1} and not u, so from a constant U^{n+1} to a wall's value it can be below the rounding of
+    u's diffusion, which no iterate gets under (#3259). The first condition says that F is that rounding, with kappa
+    `ARITHMETIC_FLOOR_FACTOR`: each row against the sizes of what it is computed from. The second is the bound's
+    relative term, read on u.
+
+    Neither is enough alone. Under a constant in u large enough, the first takes U^{n+1} for the answer. The second reads
+    all rows in one norm, so it can pass a wall that does not hold, whose row has another unit, and it passes every row
+    beside a value that is large in one place. Where rounding is above the second too, as where u has come to rest on a
+    constant, the step stays reported.
+
+    Read with the library's own matrix only. A caller's need not be F_n's derivative, and a large one would loosen the
+    first condition.
+    """
+    if residual_norm > rtol * measure.l2_deviation(u) / float(problem.T):
+        return False
+    size, f, v = abs(matrix), np.ravel(residual), np.ravel(u)
+    terms = size @ (np.abs(v) + np.abs(np.ravel(u_next))) + np.abs(matrix @ v - f)
+    # The smallest normal number: far from a wall u can be so small that eps times it is 0
+    return bool(np.all(np.abs(f) <= ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * terms + np.finfo(float).tiny))
+
+
 def level_of_a_step(
     residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
 ) -> float:
@@ -1386,7 +1422,8 @@ def newton_hjb_step(
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
     matrix_at: Callable[[np.ndarray], sparse.csr_matrix]
     | None = None,  # the matrix, in place of compute_hjb_jacobian's
-    threshold: float = -np.inf,  # an iterate whose residual norm is within it is handed back, and no matrix is built
+    threshold: float = -np.inf,  # an iterate whose residual norm is within it is handed back, with a step norm of 0
+    rtol: float = 0.0,  # the tolerance `solved_to_rounding` reads
 ) -> tuple[np.ndarray, float, float]:
     measure = problem.spatial_measure()
 
@@ -1436,6 +1473,17 @@ def newton_hjb_step(
         )
     if np.any(np.isnan(jacobian_J_U.data)) or np.any(np.isinf(jacobian_J_U.data)):
         return U_n_current_newton_iterate, np.inf, residual_norm
+    if matrix_at is None and solved_to_rounding(
+        rtol,
+        measure,
+        residual_F_U,
+        residual_norm,
+        jacobian_J_U,
+        U_n_current_newton_iterate,
+        U_n_plus_1_from_hjb_step,
+        problem,
+    ):
+        return U_n_current_newton_iterate, 0.0, residual_norm
 
     delta_U = np.zeros_like(U_n_current_newton_iterate)
     l2_error_of_step = np.inf
@@ -1580,8 +1628,7 @@ def solve_hjb_timestep_newton(
     steps = 0
 
     # One pass more than the step budget: the last pass only measures the iterate being returned, so a solve that spends
-    # its budget reports that iterate's residual rather than its predecessor's. Its threshold is infinite, since no step
-    # follows it and no matrix is wanted.
+    # its budget reports that iterate's residual rather than its predecessor's. A caller's matrix is not wanted there.
     for iiter in range(max_newton_iterations + 1):
         U_n_next_newton_iterate, step_norm, residual_norm = newton_hjb_step(
             U_n_current_newton_iterate,
@@ -1600,7 +1647,8 @@ def solve_hjb_timestep_newton(
             cross_density_at_n=cross_density_at_n,
             numerical_hamiltonian=numerical_hamiltonian,
             matrix_at=None if jacobian is None else matrix_at,
-            threshold=threshold if iiter < max_newton_iterations else np.inf,
+            threshold=threshold if jacobian is None or iiter < max_newton_iterations else np.inf,
+            rtol=newton_tolerance,
         )
 
         # `residual_norm` is measured at the iterate that enters this pass. That iterate is the one returned whenever
@@ -1608,8 +1656,10 @@ def solve_hjb_timestep_newton(
         final_residual_norm = residual_norm
 
         # Convergence is read off the residual and not off the step: a stalled iteration or a large Jacobian gives a
-        # small step far from a root.
-        if residual_norm <= threshold:
+        # small step far from a root. With the library's matrix, `newton_hjb_step` also hands the iterate itself back,
+        # with a step of 0, where it is solved to rounding.
+        handed_back = U_n_next_newton_iterate is U_n_current_newton_iterate and step_norm == 0.0
+        if residual_norm <= threshold or (jacobian is None and handed_back):
             converged = True
             break
 

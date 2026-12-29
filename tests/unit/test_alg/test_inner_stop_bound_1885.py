@@ -19,7 +19,9 @@ other paths.
   bound's relative part is unchanged when a constant is added to ``U^{n+1}`` and its ``-c`` to ``F_n`` on ``P``, and
   scales by ``s`` under ``(sU, sF)``, as ``rho_n`` does.
 - **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
-- **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
+- **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops. Where a wall
+  holds another value than a constant ``U^{n+1}``, rounding is above ``rho_n``, and the step stops at rounding, but not
+  short of it when u also holds a large constant (#3259).
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
 - **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
@@ -332,6 +334,50 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     np.testing.assert_allclose(U, np.broadcast_to((c * (T - t))[:, None], U.shape), rtol=1e-12, atol=0)
     assert len(reads) == 2 * Nt, f"{len(reads)} reads over {Nt} steps; each step is one Newton step"
     assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
+
+
+@pytest.mark.parametrize(
+    ("shape", "constant"),
+    [
+        pytest.param((21,), 0.0, id="1-D"),
+        pytest.param((21, 21), 0.0, id="2-D"),
+        pytest.param(
+            (1001,),
+            1e7,
+            id="1-D, a large constant in u",
+            marks=pytest.mark.filterwarnings("ignore:HJB inner Newton did not converge:RuntimeWarning"),
+        ),
+    ],
+)
+def test_a_step_from_a_constant_to_a_walls_value_is_solved(shape, constant):
+    """The HJB alone, u_T = 0 and an exit that costs 1 at x = 1. The first step's tau_n is rho_n, which no iterate meets
+    over the rounding of u's diffusion, so a solver that reads tau_n alone reports it as failed (#3259). u is exact by
+    Cole and Hopf: w = exp(-u / sigma^2) solves the heat equation, w = 1 at T and exp(-1 / sigma^2) on the exit.
+
+    A constant added to u_T and to the exit's cost only adds itself to u. Its rounding is above the tolerance, so the
+    steps are reported, but u is the same: a stop that reads the rounding alone takes U^{n+1} for the answer."""
+    d, T, Nt = len(shape), 1.0, 20
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=constant + 1.0, boundary="x_max")
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=1.0),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=mixed_bc([exit_], dimension=d)
+        ),
+        conditions=Conditions(u_terminal=lambda x: constant, m_initial=lambda x: 1.0, T=T),
+        Nt=Nt,
+    )
+    solver = HJBFDMSolver(problem, on_inner_failure="record")
+    start = np.full((Nt + 1, *shape), constant)
+    U = solver.solve_hjb_system(np.ones((Nt + 1, *shape)), start[-1], start) - constant
+    assert constant or not solver.inner_solve_failures(), "a step that is solved to rounding is reported as failed"
+    k = np.arange(60)
+    mu = (k + 0.5) * np.pi
+    x = np.linspace(0.0, 1.0, shape[0])
+    for n in (0, Nt // 2):
+        modes = 2 * (-1.0) ** k / mu * np.exp(-(mu**2) / 2 * (T - n * T / Nt))
+        w = np.exp(-1.0) + (1 - np.exp(-1.0)) * np.cos(np.outer(x, mu)) @ modes
+        got = U[n].reshape(shape[0], -1)
+        np.testing.assert_allclose(got, np.broadcast_to(-np.log(w)[:, None], got.shape), rtol=0, atol=0.03)
 
 
 # -------------------------------------------------------------------------------------- the fixed point's walls
