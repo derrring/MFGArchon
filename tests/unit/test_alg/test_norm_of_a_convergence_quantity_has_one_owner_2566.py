@@ -1139,7 +1139,7 @@ def test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded(
     unnamed, stale, rivals, changed = _scan()
     assert not unnamed, f"a norm no entry names; classify it, or read it through the owner: {unnamed}"
     assert not stale, f"an entry whose place has no norm left; delete it: {stale}"
-    assert not rivals, f"only the owner defines l1, l2 or linf: {rivals}"
+    assert not rivals, f"only the owner defines l1_norm, l2_norm or linf_norm: {rivals}"
     assert not changed, (
         f"a named place holds other norms than its entry, (held, found); classify the new one: {changed}"
     )
