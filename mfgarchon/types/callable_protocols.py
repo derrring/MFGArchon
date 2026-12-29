@@ -15,6 +15,8 @@ import types
 import warnings
 import weakref
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
@@ -22,10 +24,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, fill_cache
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
+from mfgarchon.types.repeated_nodes import ROUNDING, WRITE_IT_PERIODIC, size_of_u
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+
+    from mfgarchon.types.repeated_nodes import RepeatedNodes
 
 
 @dataclass(frozen=True)
@@ -741,16 +745,82 @@ def _compare_with_others_moved(
         )
 
 
+@dataclass(eq=False)
+class _SeenAtTheEnds:
+    """What a solve has read of one function at the grid's nodes: its largest value, and the widest gap between the two
+    values at one point, with where and when it read that."""
+
+    fn: Any  # Held, so that its id stays its own
+    name: str
+    others: tuple[str, ...]
+    largest: float = 0.0
+    gap: float = 0.0
+    two_values: str = ""
+    pair: int = 0
+    t: Any = None
+
+
+@dataclass(frozen=True, eq=False)
+class EndsCompared:
+    """The comparison of one solve on a grid that repeats ``nodes``. ``size`` is that of a value of u (`size_of_u`)."""
+
+    nodes: RepeatedNodes
+    size: float
+    seen: dict[tuple[int, str], _SeenAtTheEnds] = field(default_factory=dict)
+
+    def judge(self) -> None:
+        """Refuse a body that reads only t and x, or warn of one that also reads the solution, where its widest gap is
+        beyond rounding of the largest value that the solve read of it. One read cannot tell: a function can be zero up to
+        the rounding of its terms at one time, as the difference of two waves is, and nothing there shows their size."""
+        for seen in self.seen.values():
+            if not seen.gap > ROUNDING * seen.largest:
+                continue
+            if not seen.others:
+                time = "" if seen.t is None else f", at t = {np.ravel(seen.t)[0]:g}"
+                raise TwoValuesAtOnePointError(
+                    f"{seen.name} gives two values at one point: {seen.two_values}{time}. {WRITE_IT_PERIODIC}"
+                )
+            x_first, x_last = self.nodes.points(seen.pair)
+            # No value in the text, so Python's default filter shows it once.
+            warnings.warn(
+                f"{seen.name} gives two values at one point, x = {x_first} and x = {x_last}, from equal "
+                f"{', '.join(seen.others)}. {WRITE_IT_PERIODIC}",
+                stacklevel=5,  # the caller of the solver's method
+            )
+
+
+_COMPARED: ContextVar[EndsCompared | None] = ContextVar("_COMPARED", default=None)
+
+
+def ends_compared() -> EndsCompared | None:
+    """The comparison of the solve that runs now, or of the problem that binds its costs; None elsewhere, or where the grid
+    repeats no node."""
+    return _COMPARED.get()
+
+
+@contextmanager
+def comparing_the_ends(nodes: RepeatedNodes | None, T: float) -> Iterator[None]:
+    """Compare what the body reads on a grid that repeats ``nodes``, and judge it when the body has ended without an error.
+    A solve on a grid that repeats none enters it too, since a user's function may run it inside another solve."""
+    compared = None if nodes is None else EndsCompared(nodes, size_of_u(nodes, T))
+    token = _COMPARED.set(compared)
+    try:
+        yield
+    finally:
+        _COMPARED.reset(token)
+    if compared is not None:
+        compared.judge()
+
+
 def compare_the_ends_of_a_periodic_axis(
     fn: Any, name: str, values: Mapping[str, Any], returned: Any, *, others: Sequence[str]
 ) -> None:
-    """Compare the two values that ``returned``, which ``fn`` gave for ``values``, has at each node that a periodic axis of
-    the grid repeats (`ends_compared`), and call nothing again (#2336).
+    """Note the two values that ``returned``, which ``fn`` gave for ``values``, has at each node that a periodic axis of the
+    grid repeats (`ends_compared`), and call nothing again (#2336). `EndsCompared.judge` decides when the solve ends.
 
-    A body that reads only t and x is refused where they differ beyond rounding. One that also reads ``others``, such as m,
-    v or p, warns, where those are equal at the two nodes. A read at other points, such as a face, a particle or one node,
-    is not compared, and nor is a closure or a class of the library's own, which reads each user's function through its
-    binding."""
+    ``others`` are the slots beside t and x that the body reads, such as m, v or p: a pair of nodes where those differ is
+    not compared. Nor is a read at other points, such as a face, a particle or one node, or a closure or a class of the
+    library's own, which reads each user's function through its binding."""
     compared = ends_compared()
     if compared is None or _defined_by_the_library(fn):
         return
@@ -758,26 +828,18 @@ def compare_the_ends_of_a_periodic_axis(
     try:
         if not nodes.are_handed_in(values["x"]) or (rows := nodes.by_node(returned)) is None:
             return
-        apart = nodes.apart(rows, compared.rate)
+        gaps = nodes.gaps(rows)
         for slot in others:
             if (handed := nodes.by_node(values[slot])) is not None:
-                apart &= ~nodes.apart(handed, 0.0)
+                gaps = np.where(nodes.apart(handed), 0.0, gaps)
     except TypeError:  # a jax tracer holds no values to compare
         return
-    if not apart.any():
-        return
-    if not others:
-        time = "" if values.get("t") is None else f", at t = {float(values['t']):g}"
-        raise TwoValuesAtOnePointError(
-            f"{name} gives two values at one point: {nodes.two_values(rows, apart)}{time}. {WRITE_IT_PERIODIC}"
-        )
-    x_first, x_last = nodes.points(int(apart.argmax()))
-    # No value in the text, so Python's default filter shows it once.
-    warnings.warn(
-        f"{name} gives two values at one point, x = {x_first} and x = {x_last}, from equal {', '.join(others)}. "
-        f"{WRITE_IT_PERIODIC}",
-        stacklevel=3,
-    )
+    seen = compared.seen.setdefault((id(fn), name), _SeenAtTheEnds(fn, name, tuple(others)))
+    seen.largest = max(seen.largest, float(np.abs(rows).max()))
+    pair = int(gaps.argmax())
+    if gaps[pair] > seen.gap:
+        seen.gap, seen.pair, seen.t = float(gaps[pair]), pair, values.get("t")
+        seen.two_values = nodes.two_values(rows, gaps > 0.0)
 
 
 class BoundCallable(_RefusesWritesOnceBuilt):

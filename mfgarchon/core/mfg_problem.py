@@ -2323,10 +2323,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             return None
         from mfgarchon.core.coupling_costs import bound_energy_functional
         from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
-        from mfgarchon.types.repeated_nodes import comparing_the_ends, size_of_u
+        from mfgarchon.types.callable_protocols import comparing_the_ends
 
-        ends = repeated_nodes(self.geometry)
-        with comparing_the_ends(ends, 0.0 if ends is None else size_of_u(ends, self.T), self.T):
+        with comparing_the_ends(repeated_nodes(self.geometry), self.T):
             energy = bound_energy_functional(cost, self)
         # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on,
         # and their weights

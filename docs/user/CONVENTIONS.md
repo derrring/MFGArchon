@@ -953,7 +953,9 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
   what you give has one value there. Two values, beyond rounding, are refused by name and not averaged:
     - `u_terminal`, `m_initial` and a volatility array, where the problem is built or a solver is handed one;
-    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, where it is read on the grid;
+    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, when the solver that read it on the
+      grid ends. Its widest gap is compared with the largest value read, so one that is zero only up to rounding at every
+      time is refused too: write 0;
     - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
 
   A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal

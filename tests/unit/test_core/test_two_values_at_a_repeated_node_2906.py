@@ -93,6 +93,11 @@ def test_an_array_with_two_values_at_a_repeated_node_is_refused_by_name():
 STILL, FLAT = np.zeros((NT + 1, N)), np.ones((NT + 1, N))
 
 
+def _two_waves(t, x):
+    """Their difference is zero at t = 0.2 and 0.4 up to rounding, and of size 1 between."""
+    return np.cos(2 * np.pi * (np.asarray(x) - 5.0 * t) + 0.7) - np.cos(2 * np.pi * np.asarray(x) + 0.7)
+
+
 def _solve(problem):
     problem.solve(max_iterations=1)
 
@@ -155,8 +160,8 @@ OF_THE_SOLUTION = [
 @pytest.mark.filterwarnings("error:.*gives two values at one point")
 def test_what_a_solve_reads_with_two_values_at_a_repeated_node_is_named():
     """Refused, or, for a function that also reads the solution, warned of where it reads equal values of it. The control
-    gives each door a wave whose two values differ by rounding, a value that is zero up to the rounding of its terms, which
-    on a long box are of size L^2/T^2, and an indicator, whose values are booleans."""
+    gives each door a wave whose two values differ by rounding and an indicator, whose values are booleans, and a
+    solve of each equation a function that is zero at one time, up to the rounding of its terms."""
     for doors, named in (
         (FUNCTIONS, lambda name: pytest.raises(TwoValuesAtOnePointError, match=rf"\b{name}\b")),
         (HANDED, lambda name: pytest.raises(ValidationError, match=rf"\b{name}\b")),
@@ -167,6 +172,11 @@ def test_what_a_solve_reads_with_two_values_at_a_repeated_node_is_named():
             for f in (lambda x: np.asarray(x) * 1.0, lambda x: np.asarray(x) > 0.5):
                 with named(name):
                     solve(f)
-            for f in (_wave, _single_precision, _zero, _indicator):
+            for f in (_wave, _single_precision, _indicator):
                 solve(f)
-    _solve(_build(length=1e3, source_term_hjb=lambda t, x: 1e6 * _zero(x[0] / 1e3)))
+    with pytest.raises(TwoValuesAtOnePointError, match="source_term_hjb"):  # At one time only
+        _solve(_build(source_term_hjb=lambda t, x: x[0] * (abs(t - 0.2) < 0.01)))
+    dict(HANDED)["U_terminal"](_zero)
+    assert _two_waves(0.4, 0.0) != _two_waves(0.4, 1.0)
+    _solve(_build(source_term_hjb=lambda t, x: _two_waves(t, x[0])))
+    _solve(_build(source_term_fp=lambda t, x: 0.1 * _two_waves(t, x[0])))

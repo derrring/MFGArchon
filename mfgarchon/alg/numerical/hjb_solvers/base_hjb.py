@@ -11,8 +11,13 @@ import scipy.sparse as sparse
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
-from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
+from mfgarchon.types.callable_protocols import (
+    CallableRefusedError,
+    coordinate_tuple,
+    ends_compared,
+    evaluate_solver_source,
+)
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
@@ -288,7 +293,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         if own is None:
             return
         if _inspect.isfunction(own):  # a staticmethod is handed no solver
-            type.__setattr__(cls, "solve_hjb_system", compares_the_ends_of_a_periodic_axis(own, unknown="u"))
+            type.__setattr__(cls, "solve_hjb_system", compares_the_ends_of_a_periodic_axis(own))
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
             # Without **kwargs, a parameter the solver does not name raises TypeError where it is passed.

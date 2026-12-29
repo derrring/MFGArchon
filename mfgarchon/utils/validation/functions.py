@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.types.callable_protocols import CallableRefusedError as _CallableRefusedError
-from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, comparing_the_ends, size_of_u
+from mfgarchon.types.callable_protocols import comparing_the_ends
+from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, size_of_u
 from mfgarchon.utils.exceptions import MFGSolverError
 from mfgarchon.utils.validation.protocol import ValidationResult
 
@@ -856,7 +857,7 @@ def _refuse_two_values_at_a_repeated_node(
     since it can be zero up to the rounding of its terms, and nothing shows their size.
 
     A function that a solve calls, such as a potential, a source or a callable volatility, is compared where the solve
-    reads it (`BoundCallable.__call__`), and not here: a call from here is not one that a solve makes (#2336).
+    reads it (`comparing_the_ends`), and not here: a call from here is not one that a solve makes (#2336).
     """
     from mfgarchon.utils.validation import ValidationError
 
@@ -881,17 +882,14 @@ def _refuse_two_values_at_a_repeated_node(
         raise ValidationError(result)
 
 
-def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R], *, unknown: str) -> Callable[P, R]:
+def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R]) -> Callable[P, R]:
     """Decorate a solver's ``solve_hjb_system`` or ``solve_fp_system``, so that what the user gives it has one value at a
     node that a periodic axis repeats (#2336).
 
     The initial density, the terminal value and the volatility that it is called with are compared before the first step.
-    While it runs, `BoundCallable.__call__` compares each function that it reads at the grid's nodes. The other arrays are a
-    coupled solve's own iterates. So is a terminal value of a problem with ``Model(terminal_coupling=)``.
-
-    ``unknown`` is what the method solves for, "u" or "m". A function that is zero up to the rounding of its terms passes
-    where the gap is below 1e-12 of the size of a term of that equation: `size_of_u`, or the largest initial density, over
-    the time.
+    Each function that it reads at the grid's nodes is judged when it has run, by the largest value that it read
+    (`comparing_the_ends`). The other arrays are a coupled solve's own iterates. So is a terminal value of a problem with
+    ``Model(terminal_coupling=)``.
     """
     from mfgarchon.geometry.grids.tensor_grid import repeated_nodes
 
@@ -906,7 +904,7 @@ def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R], *, unkno
         problem: Any = getattr(args[0], "problem", None)
         geometry = getattr(problem, "geometry", None)
         nodes = None if geometry is None else repeated_nodes(geometry)
-        size, T = 0.0, 1.0
+        T = 1.0
         if nodes is not None:
             names, T = ["M_initial", "volatility"], problem.T
             if problem.declared_terminal_coupling is None:
@@ -914,11 +912,7 @@ def compares_the_ends_of_a_periodic_axis[**P, R](solve: Callable[P, R], *, unkno
             _refuse_two_values_at_a_repeated_node(
                 nodes, {name: handed.get(name) for name in names}, handed.get("volatility_kind"), T
             )
-            if unknown == "u":
-                size = size_of_u(nodes, T)
-            elif (density := nodes.by_node(handed.get("M_initial"))) is not None:
-                size = float(np.abs(density).max())
-        with comparing_the_ends(nodes, size, T):
+        with comparing_the_ends(nodes, T):
             return solve(*args, **kwargs)
 
     return wrapper

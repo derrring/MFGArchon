@@ -75,7 +75,7 @@ class BaseFPSolver(BaseNumericalSolver):
         if own is None:
             return
         if _inspect.isfunction(own):  # a staticmethod is handed no solver
-            type.__setattr__(cls, "solve_fp_system", compares_the_ends_of_a_periodic_axis(own, unknown="m"))
+            type.__setattr__(cls, "solve_fp_system", compares_the_ends_of_a_periodic_axis(own))
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
             # No **kwargs: an unnamed parameter raises TypeError at the call site.
