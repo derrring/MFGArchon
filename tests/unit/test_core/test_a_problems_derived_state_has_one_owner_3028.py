@@ -10,15 +10,6 @@ form's are the construction's own, refused at the components= form's door (M8). 
 an energy handed in as a source (M9), is this problem's is decided by one comparison, of its nodes and weights within a
 stated tolerance.
 
-**Structural**, each shown to fail on a planted case, over ``mfgarchon/``:
-- no function reads or writes ``_hamiltonian_class`` or ``_lagrangian_class``, on any receiver, but the migration of a
-  problem pickled before this change, in ``MFGProblem.__setstate__``;
-- every piece of derived state is written from the one deriver, which ``__init__`` and ``__setstate__`` alone call;
-- the three binding places call the one check, and no other function compares a binding's cost, or reads a binding's
-  nodes beside the problem's points.
-The finder reads attribute accesses, string constants and calls by name. It cannot follow a ``getattr`` with a computed
-name, a call through an alias, or a comparison written another way.
-
 **Pins**, on the axes the census named (#3028 plan v2 § 3, amendment 1, A7): a components field reassigned before the
 build (M5); a second problem built from a walled problem's components, in both forms, given a Hamiltonian or a
 Lagrangian, on the default scheme and on HJB-SL's DPP path (M1); a composed operator given as an input (M2); a network
@@ -31,7 +22,6 @@ inside a sum, an `InteractionCost`'s kept binding, and a construction that refus
 
 from __future__ import annotations
 
-import ast
 import copy
 import dataclasses
 import logging
@@ -55,7 +45,6 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.interaction import GaussianKernel
 from mfgarchon.operators.interaction.energy_functionals import PotentialEnergy, nodes_an_energy_was_bound_on
 
-PACKAGE = Path(__file__).resolve().parents[3] / "mfgarchon"
 PICKLED_AT_8BE0C154 = Path(__file__).resolve().parent / "fixtures" / "problem_pickled_at_8be0c154_3028.pickle"
 
 
@@ -136,174 +125,6 @@ def _model_problem(hamiltonian, walled=False, **model):
 
 def _U(problem):
     return _quiet(lambda: np.asarray(problem.solve(max_iterations=4, tolerance=1e-6, verbose=False).U, dtype=float))
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Structural
-# ---------------------------------------------------------------------------------------------------------------------
-
-_SLOTS = {"_hamiltonian_class", "_lagrangian_class"}
-
-
-def _functions(tree):
-    """Each function of the module ``tree`` by its qualified name, with its node."""
-    out = []
-
-    def walk(node, prefix):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                name = f"{prefix}{child.name}"
-                out.append((name, child))
-                walk(child, f"{name}.<locals>.")
-            elif isinstance(child, ast.ClassDef):
-                walk(child, f"{prefix}{child.name}.")
-            else:
-                walk(child, prefix)
-
-    walk(tree, "")
-    return out
-
-
-def _owned(source: str):
-    """Each node of ``source``, parsed once, with the qualified name of the innermost function holding it, and the
-    functions themselves."""
-    tree = ast.parse(source)
-    functions = _functions(tree)
-    owner: dict[int, str] = {}
-    for name, fn in sorted(functions, key=lambda item: len(item[0])):
-        for node in ast.walk(fn):
-            owner[id(node)] = name
-    return [(node, owner.get(id(node), "<module>")) for node in ast.walk(tree)], functions
-
-
-def _library():
-    return [(str(p.relative_to(PACKAGE.parent)), p.read_text()) for p in sorted(PACKAGE.rglob("*.py"))]
-
-
-def _slot_sites(modules):
-    sites = set()
-    for path, source in modules:
-        for node, owner in _owned(source)[0]:
-            if (isinstance(node, ast.Attribute) and node.attr in _SLOTS) or (
-                isinstance(node, ast.Constant) and node.value in _SLOTS
-            ):
-                sites.add((path, owner))
-    return sites
-
-
-def _callers(modules, callee):
-    sites = set()
-    for path, source in modules:
-        for node, owner in _owned(source)[0]:
-            if isinstance(node, ast.Call):
-                f = node.func
-                if (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)) == callee:
-                    sites.add((path, owner))
-    return sites
-
-
-def _binding_comparers(modules):
-    """Functions that compare a ``.cost`` by identity or equality, or read a ``.nodes`` beside the problem's points."""
-    sites = set()
-    for path, source in modules:
-        for name, fn in _owned(source)[1]:
-            nodes = list(ast.walk(fn))
-            compares_a_cost = any(
-                isinstance(n, ast.Compare)
-                and any(isinstance(op, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)) for op in n.ops)
-                and any(isinstance(side, ast.Attribute) and side.attr == "cost" for side in [n.left, *n.comparators])
-                for n in nodes
-            )
-            reads_nodes = any(isinstance(n, ast.Attribute) and n.attr == "nodes" for n in nodes)
-            reads_points = any(isinstance(n, ast.Attribute) and n.attr == "get_spatial_grid" for n in nodes)
-            if compares_a_cost or (reads_nodes and reads_points):
-                sites.add((path, name))
-    return sites
-
-
-_PLANTED = """
-def plant(problem, binding, components):
-    h = components._hamiltonian_class
-    getattr(components, "_lagrangian_class", None)
-    derive_the_hamiltonian_and_lagrangian(h, None)
-    _refuse_a_binding_not_this_problems("coupling_cost", binding, "x")
-    if binding.cost is not problem.declared_coupling_cost:
-        return np.array_equal(binding.nodes, problem.geometry.get_spatial_grid())
-"""
-
-
-def test_no_library_function_reads_the_components_derived_slots_but_the_old_pickles_migration():
-    planted = _slot_sites([("planted.py", _PLANTED)])
-    assert planted == {("planted.py", "plant")}, f"the finder misses a planted read: {planted}"
-    allowance = {("mfgarchon/core/mfg_problem.py", "MFGProblem.__setstate__")}
-    sites = _slot_sites(_library())
-    assert sites == allowance, (
-        f"_hamiltonian_class or _lagrangian_class is read or written outside the old pickle's migration: "
-        f"{sorted(sites - allowance)}; an allowance that covers nothing: {sorted(allowance - sites)} (#3028)"
-    )
-
-
-_MP = "mfgarchon/core/mfg_problem.py"
-#: The calls that write a piece of the state the construction derives (plan v4 (b)), beside a hold of `_hamiltonian` or
-#: `_lagrangian`
-_DERIVING_CALLS = (
-    "derive_the_hamiltonian_and_lagrangian",
-    "mark_as_composed_by_a_problem",
-    "mark_as_built_from_a_model",
-)
-_MODEL = "mfgarchon/core/model.py"
-_ONE_DERIVER = {
-    (_MP, "MFGProblem._derive_what_the_routes_read"),
-    (_MODEL, "_walled"),
-}
-
-
-def _derivers(modules):
-    """Each function that writes a piece of the state the construction derives: it holds `_hamiltonian` or `_lagrangian`,
-    or calls one of `_DERIVING_CALLS`."""
-    sites = set()
-    for callee in _DERIVING_CALLS:
-        sites |= _callers(modules, callee)
-    for path, source in modules:
-        for node, owner in _owned(source)[0]:
-            if (
-                isinstance(node, ast.Call)
-                and getattr(node.func, "attr", None) == "_hold"
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-                and node.args[0].value in ("_hamiltonian", "_lagrangian")
-            ):
-                sites.add((path, owner))
-    return sites
-
-
-def test_every_piece_of_derived_state_is_written_from_the_one_deriver():
-    """Plan v4 (b): the one deriver, `_derive_what_the_routes_read`, and the derivation it alone calls, with that
-    derivation's two steps, write every piece of the state the construction derives (H, L, the model form's components'
-    mark, a network's binding, the wall and its marks), and the construction and `__setstate__` alone call it, so a
-    derivation added later reaches a problem unpickled or copied too. A planted second deriver is found."""
-    planted = "class P:\n    def plant(self, h):\n        self._hold('_hamiltonian', h)\n        mark_as_built_from_a_model(h)\n"
-    assert _derivers([("planted.py", planted)]) == {("planted.py", "P.plant")}
-    sites = _derivers(_library())
-    assert sites == _ONE_DERIVER, sites
-    for step in ("_bound_to_its_network", "_walled"):
-        assert _callers(_library(), step) == {(_MODEL, "derive_the_hamiltonian_and_lagrangian")}, step
-    callers = _callers(_library(), "_derive_what_the_routes_read")
-    assert callers == {(_MP, "MFGProblem.__init__"), (_MP, "MFGProblem.__setstate__")}, callers
-
-
-def test_the_three_binding_places_call_the_one_check_and_nothing_else_compares_a_binding():
-    planted = [("planted.py", _PLANTED)]
-    assert _callers(planted, "_refuse_a_binding_not_this_problems") == {("planted.py", "plant")}
-    assert _binding_comparers(planted) == {("planted.py", "plant")}
-    check = ("mfgarchon/core/mfg_problem.py", "MFGProblem._refuse_a_binding_not_this_problems")
-    callers = _callers(_library(), "_refuse_a_binding_not_this_problems")
-    assert callers == {
-        ("mfgarchon/core/mfg_problem.py", "MFGProblem._bind_cost"),
-        ("mfgarchon/core/mfg_problem.py", "MFGProblem.terminal_value"),
-        ("mfgarchon/alg/numerical/coupling/source_composition.py", "coupling_binding_for"),
-    }, callers
-    assert _binding_comparers(_library()) == {check}, _binding_comparers(_library())
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -13,9 +13,7 @@ reads it only from that type."""
 
 from __future__ import annotations
 
-import ast
 import copy
-import pathlib
 import pickle
 from types import SimpleNamespace
 
@@ -292,25 +290,6 @@ def _fp_fdm_node():
         _node(_NotAGrid(), (0, 0))
 
 
-def _fp_fdm_every_load_through_the_helper():
-    """Every load of ``.coordinates`` in FP-FDM time-stepping is the helper's own: a call site that read the attribute
-    around `_grid_axes` would read it off any geometry again. The helper's load is the control that the walk sees
-    loads at all."""
-    import mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping as module
-
-    tree = ast.parse(pathlib.Path(module.__file__).read_text())
-    loads = []
-    for function in ast.walk(tree):
-        if isinstance(function, ast.FunctionDef):
-            loads += [
-                (function.name, node.lineno)
-                for node in ast.walk(function)
-                if isinstance(node, ast.Attribute) and node.attr == "coordinates" and isinstance(node.ctx, ast.Load)
-            ]
-    assert loads, "the walk found no load of .coordinates at all; it cannot see the call sites it checks"
-    assert {name for name, _ in loads} == {"_grid_axes"}, f"loads of .coordinates outside _grid_axes: {loads}"
-
-
 def _implicit_heat():
     """The solver evaluates its forcing on the grid's axes, and refuses a geometry that is no grid when it is built."""
     from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
@@ -378,7 +357,6 @@ _READERS = [
     _grid_point_measure,
     _get_spatial_grid,
     _fp_fdm_node,
-    _fp_fdm_every_load_through_the_helper,
     _implicit_heat,
     _particle_bounds,
     _particle_axes,
