@@ -417,7 +417,7 @@ run time is not supported.
 A return of `optimal_control` or `dp` in any other shape is refused at every read, naming the reader, the method and the
 shapes (`checked_control` in `core/hamiltonian.py`). `__call__` and `dm` are checked when the problem is built, at a few points.
 
-*Not yet met (#2573):* a solver does not check the shape that `__call__` returns, and may broadcast a single value over the
+*Not yet met (#2481):* a solver does not check the shape that `__call__` returns, and may broadcast a single value over the
 whole field.
 
 ### What construction compares
@@ -505,7 +505,7 @@ there, or leave `dp` out, and the library differences $H$.
 **Limits.** A Hamiltonian that is finite at a Newton step's start and not at a later iterate is reported as a failed step
 and not named. So is a read that a naming cannot repeat, such as a callable that raises on it.
 
-*Not yet met (#2573, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
+*Not yet met (#2976, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
 GFDM, Howard, the network HJB solvers and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
 back in the solution, or the solve raises something else, such as a failed CFL condition.
 
@@ -554,7 +554,7 @@ they hold there, in these shapes, with $d$ the dimension and $N$ the points:
 - **The particle solver, FEM and the meshless Galerkin solver** refuse a control cost that is not quadratic.
 - **The meshless HJB solver** with `streamline_diffusion_scale > 0` forms $-c\,\nabla u$ and refuses an $H$ not as shipped.
 
-*Not yet met (#2573): one form for `x`, `p` and `m` across these solvers.* A control written for one solver's shapes can
+*Not yet met (#2429): one form for `x`, `p` and `m` across these solvers.* A control written for one solver's shapes can
 read wrong values on another's, and is refused only where its return has another shape than $p$.
 
 The semi-Lagrangian solver, the network solver and the weak-form family have no `drift_field=`. On the particle solver it is
@@ -994,7 +994,7 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   that do not meet this yet.
   - **FP-FDM, FP-FVM, the semi-Lagrangian FP and the network FP set a step's negative values to 0** where that adds at most
     `MAX_CLIP_MASS_FABRICATION` = $10^{-8}$ of the mass ($10^{-4}$ on a network), and stop the solve with a `ValueError` where it
-    would add more. *Not yet met (#2573):* the semi-Lagrangian FP adds a source after that check, so with a sink it can return
+    would add more. *Not yet met (#3275):* the semi-Lagrangian FP adds a source after that check, so with a sink it can return
     negative values.
   - **FP-FEM of order 1 on triangles, tetrahedra or a line replaces a step with a wrong sign** by a flux-corrected one, which
     keeps the mass balance. A step has a wrong sign where it goes negative, or lets mass in through an exit, a Dirichlet wall of

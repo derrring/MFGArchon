@@ -339,7 +339,7 @@ class VariationalMFGProblem:
         A Hamiltonian for this Lagrangian: |p|²/2, plus the Lagrangian at v = 0 where ``lagrangian_dm_func`` is given.
 
         It is not the Legendre transform max_v [p·v - L(x,v,m)]: the kinetic part is taken as |v|²/2 whatever the
-        Lagrangian's, and the velocity-free part is added where the transform subtracts it (#2573).
+        Lagrangian's, and the velocity-free part is added where the transform subtracts it (#3092).
 
         Returns:
             Dictionary with Hamiltonian functions
