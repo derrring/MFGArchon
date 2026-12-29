@@ -46,6 +46,7 @@ from mfgarchon.types.callable_protocols import (
     coordinate_tuple,
 )
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, writes_refused
+from mfgarchon.types.schemes import GRID_DEFAULT, MESH_DEFAULT
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
 
 if TYPE_CHECKING:
@@ -1670,7 +1671,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     def _detect_solver_compatibility(self) -> None:
         """
         Set ``solver_compatible``, the names `validate_solver_type` admits, and ``solver_recommendations``, from a
-        table by domain type and dimension.
+        table by domain type and dimension. On a grid and on a mesh its ``"default"`` is the scheme that `solve` takes by
+        itself.
 
         The table reads neither the Hamiltonian nor the volatility, so a name in it does not say that the solver can
         solve this problem. It lists ``"dgm"`` and ``"pinn"``, which the library has no solver for.
@@ -1721,10 +1723,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         self._hold("solver_recommendations", recommendations)
 
         if "default" not in recommendations:
-            if is_grid and dim and dim <= 2:
-                recommendations["default"] = "fdm"
-            elif is_grid and dim and dim == 3:
-                recommendations["default"] = "semi_lagrangian"
+            if is_grid:
+                recommendations["default"] = str(GRID_DEFAULT)
+            elif self.domain_type == "mesh":
+                recommendations["default"] = str(MESH_DEFAULT)
             elif is_implicit:
                 recommendations["default"] = "gfdm"
             elif compatible:
@@ -1798,12 +1800,14 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         suggestion = f"Use solver '{default_solver}' (recommended for this problem)"
 
+        # The other entries name solver families, and "fdm" is the one of the grid's default
+        family = "fdm" if default_solver == str(GRID_DEFAULT) else default_solver
         additional_recs = []
         if "obstacles" in self.solver_recommendations:
             additional_recs.append(f"obstacles: {self.solver_recommendations['obstacles']}")
-        if "fast" in self.solver_recommendations and self.solver_recommendations["fast"] != default_solver:
+        if "fast" in self.solver_recommendations and self.solver_recommendations["fast"] != family:
             additional_recs.append(f"fastest: {self.solver_recommendations['fast']}")
-        if "accurate" in self.solver_recommendations and self.solver_recommendations["accurate"] != default_solver:
+        if "accurate" in self.solver_recommendations and self.solver_recommendations["accurate"] != family:
             additional_recs.append(f"most accurate: {self.solver_recommendations['accurate']}")
 
         if additional_recs:
@@ -1818,7 +1822,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         Returns:
             ``compatible``, ``recommendations``, ``dimension``, ``domain_type``, ``complexity`` (the unknown count, as
-            text) and ``default_solver``
+            text) and ``default_solver``: on a grid and on a mesh, the `NumericalScheme` value of what `solve` takes by
+            itself
         """
         # Empty only where __init__ did not complete
         if not self.solver_compatible:

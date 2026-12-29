@@ -90,6 +90,8 @@ def _fp_boundary_conditions(fp_solver: Any) -> Any:
 class RegimeSwitchingIterator(BaseCouplingIterator):
     """Picard sweeps over K regimes, each with its own problem, HJB solver and FP solver, coupled by the generator Q.
 
+    Experimental: docs/user/numerical_methods.md has its known limits.
+
     In `MultiPopulationIterator` the populations are coupled through the densities that their Hamiltonians read.
     Here each HJB has the terms Q[k,j] (v^k - v^j), and each FP moves mass between the regimes.
 

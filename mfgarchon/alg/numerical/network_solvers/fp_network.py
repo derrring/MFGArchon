@@ -105,10 +105,11 @@ def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, source
 
 
 class FPNetworkSolver(BaseFPSolver):
-    # consumes the value function U via `potential_field`
-    _drift_convention = DriftConvention.VALUE_FUNCTION
     """
     Fokker-Planck solver for Mean Field Games on networks.
+
+    Experimental: docs/user/tutorial_network_mfg.md has what it reads and what it refuses. No coupled solve takes a problem
+    on a network, ``problem.solve()`` included (#2568).
 
     Solves the discrete FP equation:
     ∂m/∂t - div_G(m ∇_G H_p) - σ²/2 Δ_G m = 0
@@ -129,6 +130,9 @@ class FPNetworkSolver(BaseFPSolver):
         Trait validation occurs at problem/geometry level.
         Mass conservation enforced through discrete operators.
     """
+
+    # consumes the value function U via `potential_field`
+    _drift_convention = DriftConvention.VALUE_FUNCTION
 
     # Node BCs: the network BC model is the geometry's `GraphBCConfig`, node-level and without `segments`, so the
     # inherited `_validate_bc_support` (which returns when `bc` has no `segments`) checks nothing here. This solver

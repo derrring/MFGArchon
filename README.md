@@ -98,7 +98,8 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 both equations, coupled by a damped fixed-point iteration.
 
 **Everything else is experimental.** It runs, with known limits, and is not yet held to the checks the default has to
-pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what each accepts and its known limits.
+pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what the schemes accept and their known limits;
+the docstring of a class does so for a method that is not on that page.
 
 - **Schemes for both equations**: finite volumes (upwind, MUSCL), centred differences, semi-Lagrangian
 - **Single solvers**: GFDM and WENO for the value function, particles for the density, a meshless Galerkin pair

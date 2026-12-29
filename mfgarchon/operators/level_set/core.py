@@ -16,8 +16,8 @@ Key Components:
 - LevelSetEvolver: Godunov upwind scheme with CFL-adaptive substepping
 
 Numerical Scheme:
-    Godunov upwind for |∇φ| ensures monotonicity and stability
-    CFL condition: max(|V|)·dt/h < 1 (enforced via adaptive substepping)
+    Godunov upwind for |∇φ|, with substeps where max(|V|)·dt/h exceeds the evolver's bound. `LevelSetEvolver` says
+    where that bound is not enough.
 
 References:
 - Osher & Sethian (1988): Fronts propagating with curvature-dependent speed
@@ -382,14 +382,19 @@ class LevelSetEvolver:
     """
     Evolve level set function via ∂φ/∂t + V|∇φ| = 0.
 
+    Experimental, with these limits:
+    - The volume that the zero level set encloses is not conserved, by either scheme.
+    - In d dimensions the first-order scheme needs max(|V|)*dt/h <= 1/sqrt(d) for a front along the diagonal. The
+      default ``cfl_max`` is larger from d = 2 on, and noise at the scale of the grid then grows (#3214).
+    - ``"weno5"`` amplifies such noise in one dimension too (#3214).
+
     Implements Godunov upwind or WENO5 scheme for |∇φ|, paired with
-    explicit Euler or TVD-RK3 time integration. Uses CFL-adaptive
-    substepping to ensure stability.
+    explicit Euler or TVD-RK3 time integration. A step with
+    max(|V|)*dt/h above ``cfl_max`` is cut into substeps.
 
     Numerical Scheme:
         Spatial: Godunov upwind O(dx) or HJ-WENO5 O(dx^5)
         Temporal: Forward Euler O(dt) or TVD-RK3/SSP-RK3 O(dt^3)
-        CFL: max(|V|)*dt/h < 1 (adaptive substeps if violated)
 
     For best accuracy, pair WENO5 with TVD-RK3 to avoid temporal error
     dominating the spatial discretization.
@@ -640,7 +645,7 @@ class LevelSetEvolver:
         """
         Evolve level set one time step: φⁿ⁺¹ = φⁿ - dt·V·|∇φ|.
 
-        Uses CFL-adaptive substepping to ensure stability even for large dt.
+        A step with max(|V|)*dt/h above ``cfl_max`` is cut into substeps.
         Where the last node of a periodic axis repeats the first, phi and the velocity are read at the first
         node, and phi is written to both.
 
