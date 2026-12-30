@@ -192,8 +192,9 @@ def _solve(
 ):
     """The solution at every time level, the exact one, both less ``constant`` and in ``unit``, and the solver.
 
-    - ``given`` is how the solver has ``sigma``: as a function of ``(t, x, m)``, as its values on the grid, or, for one
-      number per axis, as a diagonal matrix; and as the solve's own, in place of the problem's, if it says so.
+    - ``given`` is how the solver has ``sigma``: as a function of ``(t, x, m)``, as its values on the grid, at one time or
+      at every level, or, for one number per axis, as a diagonal matrix, or as a number if they are equal; and as the
+      solve's own, in place of the problem's, if it says so.
     - ``u`` is ``unit (1 + T - t) v + constant``.
     - With ``derivatives``, ``S`` has the derivatives of ``v`` and not the scheme's differences.
     """
@@ -234,7 +235,10 @@ def _solve(
     nodes = _nodes(shape)
     volatility = {"volatility": sigma}
     if "field" in given:
-        volatility = {"volatility": sigma(0.0, nodes, 0.0), "volatility_kind": "field"}
+        levels = [sigma(n * dt, nodes, 0.0) for n in range(steps + 1)]
+        volatility = {"volatility": np.stack(levels) if "fields" in given else levels[0], "volatility_kind": "field"}
+    elif "number" in given:
+        volatility = {"volatility": sigma[0]}
     elif "matrix" in given:
         volatility = {"volatility": np.diag(sigma), "volatility_kind": "tensor"}
     of_problem, of_solve = ({"volatility": 9.0}, volatility) if "solve" in given else (volatility, {})
@@ -279,8 +283,14 @@ def _still(t, x, m):
     return _sigma(0.0, x, 0.0)
 
 
+def _moving(t, x, m):
+    return _sigma(t, x, 0.0)
+
+
 GIVEN = [(d, _sigma, "the solve's function", None) for d in (1, 2)]
+GIVEN += [(d, (0.4, 0.4)[:d], "the solve's number", None) for d in (1, 2)]
 GIVEN += [(d, _still, f"the {whose}'s field", None) for d in (1, 2) for whose in ("problem", "solve")]
+GIVEN += [(d, _moving, "the problem's fields", None) for d in (1, 2)]
 GIVEN += [(d, (0.3, 0.5, 0.4)[:d], f"the {whose}'s matrix", None) for d in (2, 3) for whose in ("problem", "solve")]
 #: As many nodes as a matrix has entries.
 GIVEN += [(2, _still, f"the {whose}'s field", (2, 2)) for whose in ("problem", "solve")]
@@ -337,12 +347,12 @@ def test_a_constant_in_u_only_adds_itself(d, walls):
     np.testing.assert_allclose(solved, exact, rtol=0, atol=5e-9)
 
 
-def _plain(shape, conditions=None, *, final=1.0, steps=2, volatility=0.3, **terms):
+def _plain(shape, conditions=None, *, final=1.0, steps=2, volatility=0.3, volatility_kind=None, **terms):
     """The box with one condition, no flux unless another is given, and ``H = |p|^2 / 2`` unless one is given."""
     d = len(shape)
     hamiltonian = terms.pop("hamiltonian", None) or SeparableHamiltonian(QuadraticControlCost(1.0), **terms)
     return MFGProblem(
-        model=Model(hamiltonian=hamiltonian, volatility=volatility),
+        model=Model(hamiltonian=hamiltonian, volatility=volatility, volatility_kind=volatility_kind),
         domain=TensorProductGrid(
             bounds=list(BOX[:d]), Nx_points=list(shape), boundary_conditions=conditions or no_flux_bc(dimension=d)
         ),
@@ -443,11 +453,15 @@ def test_a_step_from_a_constant_to_a_walls_value_is_solved(shape, constant):
     np.testing.assert_allclose(solved, np.broadcast_to(-np.log(w)[:, None], solved.shape), rtol=0, atol=0.03)
 
 
-@pytest.mark.parametrize("path", ["newton", "fixed_point"])
+@pytest.mark.parametrize("path", ["newton", "fixed_point", "fallback"])
 def test_over_a_short_horizon_a_step_that_is_accepted_has_the_walls_value(path):
-    """The bound is one of a rate and grows like 1 / T, so at this T the start is within it (#3286, which is open in 1-D)."""
+    """The bound is one of a rate and grows like 1 / T, so at this T the start is within it (#3286, which is open in 1-D).
+    A matrix of zeros makes Newton fail."""
     problem = _plain((9, 9), dirichlet_bc(dimension=2, value=0.5), final=1e-8, steps=1)
-    solver = HJBFDMSolver(problem, solver_type=path, relaxation=0.8)
+    how = {"solver_type": path}
+    if path == "fallback":
+        how = {"on_inner_failure": path, "jacobian": lambda t, u, m: np.zeros((81, 81))}
+    solver = HJBFDMSolver(problem, relaxation=0.8, **how)
     solved = _backward(solver, 0.1 * np.cos(np.pi * _nodes((9, 9))[0]))[0]
     walls = np.concatenate([solved[0], solved[-1], solved[:, 0], solved[:, -1]])
     np.testing.assert_allclose(walls, 0.5, rtol=0, atol=1e-5)
@@ -486,7 +500,8 @@ class _NoCost(_Cost):
 @pytest.mark.parametrize("sides", ["below", "above", "both"])
 @pytest.mark.parametrize("d", [1, 2])
 def test_an_obstacle_holds_at_every_step(d, sides):
-    """The source first presses u against the obstacle and then takes it off: projected at the end alone u is another."""
+    """The source first presses u against the obstacle and then takes it off, or, between two, presses it against the other
+    until the last step: projected at the end alone u is another."""
     shape, steps, dt = (9, 7)[:d], 10, 0.1
     x = _nodes(shape)
     low, high = -0.2 - 0.1 * x[0] * x[-1] ** 2, 0.2 + 0.1 * x[0] ** 2 * x[-1]
@@ -496,16 +511,25 @@ def test_an_obstacle_holds_at_every_step(d, sides):
         obstacle = ObstacleConstraint(low if sides == "below" else high, "lower" if sides == "below" else "upper")
 
     def source(t, x):
-        return (3.0 if sides == "above" else -3.0) * np.sin(2 * np.pi * t) * (1.0 + x[0])
+        return (-3.0 if sides == "above" else 3.0) * np.sin(2 * np.pi * (t + dt / 2)) * (1.0 + x[0])
 
     problem = _plain(shape, final=steps * dt, steps=steps, volatility=0.0, hamiltonian=SeparableHamiltonian(_NoCost()))
     solved = _backward(HJBFDMSolver(problem, constraint=obstacle), np.zeros(shape), source_term=source)
-    u = np.zeros(shape)
+    u, held = np.zeros(shape), 0
     for n in reversed(range(steps)):
-        u = u + dt * source(n * dt, x)
+        free = u = u + dt * source(n * dt, x)
         u = u if sides == "above" else np.maximum(u, low)
         u = u if sides == "below" else np.minimum(u, high)
+        held += np.any(u != free)
         np.testing.assert_allclose(solved[n], u, rtol=0, atol=1e-10)
+    assert 0 < held < steps
+
+
+class _Uneven(HamiltonianBase):
+    """A congestion that also varies with t and x."""
+
+    def __call__(self, t, x, p, m):
+        return (1.0 + t + x[0]) * _Cost().evaluate(p) / (1.0 + m)
 
 
 @pytest.mark.parametrize("options", [OSHER, ROUY], ids=_name)
@@ -514,7 +538,7 @@ def test_the_linearised_operator_is_the_derivative_and_the_transport_of_the_dens
     """On the nodes inside, of ``H`` at the scheme's momentum. Under Engquist and Osher's its transpose is the operator that
     `FPFDMSolver` moves the density with, and under Rouy and Tourin's it is not, at a local maximum of u (#2313)."""
     d, rng = len(shape), np.random.default_rng(5)
-    hamiltonian, h = _hamiltonian("congestion", 1.0, coupling=lambda m: m)
+    hamiltonian, x = _Uneven(), _nodes(shape)
     problem = _plain(shape, hamiltonian=hamiltonian)
     u, m, along = rng.normal(size=shape), 1.0 + rng.random(shape), rng.normal(size=shape)
     inside = (slice(1, -1),) * d
@@ -526,9 +550,9 @@ def test_the_linearised_operator_is_the_derivative_and_the_transport_of_the_dens
             a, b = (np.take(step, range(k, n - 2 + k), axis=i) for k in (0, 1))
             others = tuple(slice(None) if j == i else slice(1, -1) for j in range(d))
             momenta.append(_momentum(a[others], b[others], options))
-        return h(np.stack(momenta, axis=-1), m[inside])
+        return hamiltonian(0.3, [y[inside] for y in x], np.stack(momenta, axis=-1), m[inside])
 
-    operator = HJBFDMSolver(problem, **options).build_linearized_operator(u, m)
+    operator = HJBFDMSolver(problem, **options).build_linearized_operator(u, m, time=0.3)
     slope = (scheme(u + 1e-7 * along) - scheme(u - 1e-7 * along)) / 2e-7
     np.testing.assert_allclose((operator @ along.ravel()).reshape(shape)[inside], slope, rtol=1e-5)
     nodes = np.arange(u.size).reshape(shape)
@@ -641,6 +665,7 @@ def _under(obstacle):
 
 
 FLOWS, TENSOR = np.ones((3, 9, 7)), {"volatility_kind": "tensor"}
+SHEARED = np.array([[0.3, 0.1], [0.0, 0.3]])
 REFUSED_BY_THE_SOLVE = {
     "part of a face": (lambda: _backward(HJBFDMSolver(_plain((9, 7), _half_an_exit())), FLOWS[0]), ValueError, "x_max"),
     "a density of another shape": (
@@ -654,9 +679,12 @@ REFUSED_BY_THE_SOLVE = {
         "U_final",
     ),
     "a matrix that is not diagonal": (
-        lambda: _backward(
-            HJBFDMSolver(_plain((9, 7))), FLOWS[0], volatility=np.array([[0.3, 0.1], [0.0, 0.3]]), **TENSOR
-        ),
+        lambda: _backward(HJBFDMSolver(_plain((9, 7))), FLOWS[0], volatility=SHEARED, **TENSOR),
+        NotImplementedError,
+        "non-diagonal",
+    ),
+    "a problem's matrix that is not diagonal": (
+        lambda: _backward(HJBFDMSolver(_plain((9, 7), volatility=SHEARED, **TENSOR)), FLOWS[0]),
         NotImplementedError,
         "non-diagonal",
     ),
@@ -680,7 +708,7 @@ REFUSED_BY_THE_SOLVE = {
         NotImplementedError,
         "cross-density",
     ),
-    "a start outside its obstacle": (lambda: _backward(_under(1.0), np.zeros(9)), ValueError, "U_terminal"),
+    "a start outside its obstacle": (lambda: _backward(_under(1.0), np.full(9, 1.0 - 1e-9)), ValueError, "U_terminal"),
     "a caller's matrix of another size": (
         lambda: _backward(_with_a_matrix(np.eye(8)), np.arange(9.0)),
         CallableRefusedError,

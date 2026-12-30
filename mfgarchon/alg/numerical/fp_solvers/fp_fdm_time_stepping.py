@@ -1245,7 +1245,7 @@ def solve_fp_nd_full_system(
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
             if reads_the_density(tensor_base):
-                tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim, judge=False)
+                tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim)
                 diffusion_at = _DiffusionOfTheDensity(tensor_at, grid, "tensor")
                 d = diffusion_at.of(reads["the volatility tensor"])
                 slope = diffusion_at.slope_of_the_flux(M_current, d)
@@ -1466,13 +1466,9 @@ def _tensor_at_step(
     grid: Any,
     shape: tuple,
     ndim: int,
-    judge: bool = True,
 ) -> Any:
     """The volatility tensor step ``timestep_idx`` reads: a callable Sigma(t, x, m) -> (d, d) evaluated at every node,
-    as ``(*shape, d, d)``, PSD-checked; an array is the step's as handed, and checked by the step. The PSD check
-    judges the finite matrices only, so a non-finite one reaches the step as read, whose failure path names an entry
-    that enters the result, and one the step discards (a periodic repeated endpoint) is not judged. ``judge`` is False
-    for a read at a density that the solve does not hold."""
+    as ``(*shape, d, d)``; an array as handed. The step checks it."""
     if not callable(tensor_field):
         return tensor_field
     t = timestep_idx * dt
@@ -1482,8 +1478,6 @@ def _tensor_at_step(
     for idx in np.ndindex(shape):
         x_coords = point_tuple([axes[d][idx[d]] for d in range(ndim)])
         Sigma[idx] = bound(t=t, x=x_coords, m=M_current[idx])
-    if judge:
-        CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
     return Sigma
 
 

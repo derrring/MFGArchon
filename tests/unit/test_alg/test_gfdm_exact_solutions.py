@@ -20,7 +20,7 @@ from scipy.stats import qmc
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.gfdm_components import JointSOCP, PositiveQPFan
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_operator
-from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, HJBHowardSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
 from mfgarchon.geometry.boundary import (
@@ -107,7 +107,9 @@ SHAPES = {
     "Neumann": {1: _quadratic([0.7], [-0.9]), 2: _quadratic([0.7, -0.4], [-0.9, 0.6], xy=0.5)},
     "one slope": {1: _quadratic([-SLOPE], [SLOPE]), 2: _quadratic([-SLOPE] * 2, [SLOPE] * 2)},
     "each face its own": {1: _quadratic([0.7], [-0.9]), 2: _quadratic([0.7, -1.2], [-0.9, 0.6])},
-    "Dirichlet, linear": {2: _quadratic([0.7, -0.4], [0.0, 0.0])},
+    "Dirichlet, linear": {1: _quadratic([0.7], [0.0]), 2: _quadratic([0.7, -0.4], [0.0, 0.0])},
+    "Dirichlet, along x": {2: _quadratic([0.7, 0.0], [0.0, 0.0])},
+    "Dirichlet, along y": {2: _quadratic([0.0, -0.4], [0.0, 0.0])},
     "Neumann, linear": {2: _quadratic([0.7, -0.4], [0.0, 0.0])},
     "a channel": {2: _quadratic([0.7, 0.0], [0.0, 0.0])},
     "no flux": {1: _waves(HALF_WAVES[0]), 2: _waves(*HALF_WAVES)},
@@ -236,22 +238,57 @@ def _solve(solver, walls, points, **volatility):
     u, source, _ = _exact(walls, points.shape[1])
     x = tuple(points.T)
     density = np.stack([_density(n * DT, x) for n in range(NT + 1)])
+    if isinstance(solver, HJBHowardSolver):
+        solved = solver.solve_hjb_system(density, u(T, x))
+    else:
 
-    def off_the_walls(t, x):
-        # A wall's row holds its condition and not the equation, so what S is there must not matter
-        return source(t, x) + 1.0 * _on_a_wall(walls, x)
+        def off_the_walls(t, x):
+            # A wall's row holds its condition and not the equation, so what S is there must not matter
+            return source(t, x) + 1.0 * _on_a_wall(walls, x)
 
-    solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), source_term=off_the_walls, **volatility)
+        given = {"source_term": off_the_walls, **volatility}
+        solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), **given)
     solved = np.asarray(solved)[0].ravel()
     truth = u(0.0, x)
     error = np.abs(solved - truth) / np.ptp(truth)
     return solved, float(error.max()), float(np.sqrt(np.mean(error**2)))
 
 
+def _howard_on_its_own(provider, walls, how):
+    """`HJBHowardSolver` given by hand what the GFDM solver gives it. The policy is -p / lambda only where the density it
+    reads is that of the next level, at the points."""
+    discretisation, given_walls = ON_ITS_OWN[how]
+    _, source, _ = _exact(walls, provider.dimension)
+    points = tuple(provider.collocation_points.T)
+
+    def policy(t_idx, x, p, m, lam=LAM):
+        return -(p + np.asarray(m - _density((t_idx + 1) * DT, x))[..., None]) / lam
+
+    def the_rest(t_idx, on_a_wall=1.0):
+        # As in `_solve`, a wall's row must not read it
+        t = t_idx * DT
+        return (
+            _potential(t, points) + _density(t + DT, points) + source(t, points) + on_a_wall * _on_a_wall(walls, points)
+        )
+
+    sigma = {} if how == "the problem's sigma" else {"volatility": _sigma(points), "volatility_kind": "field"}
+    return HJBHowardSolver(
+        provider.problem,
+        provider,
+        alpha_star=policy,
+        running_cost=the_rest,
+        control_lagrangian=lambda alpha, lam=LAM: lam / 2 * np.sum(alpha**2, axis=1),
+        discretisation=discretisation,
+        use_provider_bc_rows=given_walls,
+        tol=1e-10,
+        **sigma,
+    )
+
+
 def _solved(d, walls, n, inner="newton", stencil=None):
     if isinstance(stencil, JointSOCP):
         pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
-    on_grid = d == 1 or walls.startswith("periodic")
+    on_grid = d == 1 or walls.startswith("periodic") or inner == "upwind_per_axis"
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
@@ -259,16 +296,28 @@ def _solved(d, walls, n, inner="newton", stencil=None):
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, **conditions)
     scattered = _disc_cloud if walls.startswith("a disc") else _cloud
     points, boundary = (_grid_nodes(d, n), None) if on_grid else scattered(n)
+    alone = inner in ON_ITS_OWN
     solver = HJBGFDMSolver(
-        _problem(grid),
+        _problem(grid, volatility=9.0) if alone and inner != "the problem's sigma" else _problem(grid),
         collocation_points=points,
         boundary_indices=boundary,
         delta=(3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1),
-        inner_solver=inner,
+        inner_solver="newton" if alone else inner,
         stencil=stencil,
         newton_tolerance=1e-10,
     )
-    return _solve(solver, walls, points)
+    return _solve(_howard_on_its_own(solver, walls, inner) if alone else solver, walls, points)
+
+
+#: `HJBHowardSolver` without the GFDM solver around it: how it takes the advection, and whether the walls' rows are the GFDM
+#: solver's. Its own copy the value of the nearest point inside, which closes a wall without flux.
+ON_ITS_OWN = {
+    "central": ("central", True),
+    "upwind_projection": ("upwind_projection", True),
+    "upwind_per_axis": ("upwind_per_axis", True),
+    "its own walls": ("upwind_projection", False),
+    "the problem's sigma": ("central", True),
+}
 
 
 def _name(value):
@@ -280,10 +329,15 @@ QUADRATIC += [(d, "each face its own", "newton", None) for d in (1, 2)]
 QUADRATIC += [(1, walls, "howard", None) for walls in ("Neumann", "one slope", "each face its own")]
 QUADRATIC += [(d, "each face its own", "newton", JointSOCP()) for d in (1, 2)]
 QUADRATIC += [(1, "each face its own", "howard", JointSOCP())]
+QUADRATIC += [(d, walls, "central", None) for d in (1, 2) for walls in ("Dirichlet", "Neumann")]
 #: In 2-D Howard's advection is one-sided.
 LINEAR = [(2, walls, "howard", None) for walls in ("Dirichlet, linear", "Neumann, linear", "a channel")]
 LINEAR += [(2, "a channel", "howard", JointSOCP())]
 LINEAR += [(2, "Dirichlet, linear", "howard", PositiveQPFan())]
+LINEAR += [(2, "Neumann, linear", "upwind_projection", None), (1, "Dirichlet, linear", "upwind_per_axis", None)]
+#: Its half-stencils are balanced only on a grid, and there for a slope along one axis.
+LINEAR += [(2, f"Dirichlet, along {axis}", "upwind_per_axis", None) for axis in "xy"]
+QUADRATIC += [(1, "Dirichlet", "the problem's sigma", None)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)
@@ -296,17 +350,20 @@ SECOND = [(d, walls, "newton", None) for d in (1, 2) for walls in ("no flux", "p
 SECOND += [(2, walls, "newton", None) for walls in ("periodic in x", "a disc", "a disc with an exit")]
 SECOND += [(1, walls, "howard", None) for walls in ("no flux", "periodic")]
 FIRST = [(2, "no flux", "howard", None), (2, "no flux or zero slope", "howard", PositiveQPFan())]
+FIRST += [(2, "Dirichlet", "howard", PositiveQPFan()), (1, "no flux", "its own walls", None)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), SECOND + FIRST, ids=_name)
 def test_the_solution_converges_at_its_stencils_order(d, walls, inner, stencil):
-    """At first order the root-mean-square error alone: on scattered points the largest one follows the widest gap beside
-    a wall."""
+    """At first order the order of the root-mean-square error alone, since on scattered points the largest one follows the
+    widest gap beside a wall; and the largest is small, since a wrong value at the walls' points alone would also fall in
+    the mean."""
     n = (21, 41) if d == 1 or walls.startswith("a disc") else (11, 21)
     coarse, fine = (np.array(_solved(d, walls, k, inner, stencil)[1:]) for k in n)
     observed = np.log2(coarse / fine)
-    if (d, inner) == (2, "howard"):
+    if (d, walls, inner, stencil) in FIRST:
         assert observed[1] > 0.5, (observed, coarse, fine)
+        assert fine[0] < 0.1, (observed, coarse, fine)
     else:
         assert observed.min() > 1.5, (observed, coarse, fine)
 
@@ -431,11 +488,26 @@ def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil, inner)
             assert np.max(np.abs(plain - fitted)) > 1e-5
 
 
+@pytest.mark.parametrize("whose", ["the problem's", "the solver's own"])
+def test_a_boundary_condition_declared_after_the_build(whose):
+    """The problem's is read at the solve, and one given to the solver stays (#1118)."""
+    right = _boundary_conditions("Dirichlet", 1)
+    problem = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
+    problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=5.0)
+    own = {"boundary_conditions": right} if whose == "the solver's own" else {}
+    points = _grid_nodes(1, 7)
+    solver = HJBGFDMSolver(problem, collocation_points=points, delta=0.5, **own)
+    problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=7.0) if own else right
+    assert _solve(solver, "Dirichlet", points)[1] < 1e-5
+
+
 ONE_WALL = BoundaryConditions(dimension=1, segments=[BCSegment(name="a", bc_type=BCType.NO_FLUX, boundary="x_min")])
 
 REFUSED_AT_CONSTRUCTION = {
     "a wall that no segment governs": ({"walls": ONE_WALL}, ValueError, "no segment governs"),
     "a boundary condition of another type": ({"boundary_conditions": {"type": "dirichlet"}}, TypeError, "dict"),
+    "an inner solver of another name": ({"inner_solver": "policy"}, ValueError, "inner_solver"),
+    "stencils by their name": ({"stencil": "joint_socp"}, TypeError, "stencil"),
     "a viscosity with no bound": ({"llf_augmentation": True}, ValueError, "llf_l_H"),
     "a viscosity with a negative bound": ({"llf_augmentation": True, "llf_l_H": -1.0}, ValueError, "llf_l_H"),
 }

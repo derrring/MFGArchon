@@ -207,7 +207,7 @@ def _build_on_shared(family: str, g: float):
     return solver.boundary_conditions if family in ("FVM", "Particle") else solver.get_boundary_conditions()
 
 
-#: FP-GFDM is withdrawn (#2583) and constructs on no problem; its refusal is pinned in its own file.
+#: FP-GFDM is withdrawn (#2583) and constructs on no problem.
 _ALL_FAMILIES = ["FDM", "FEM", "FVM", "SL", "Particle", "Meshless"]
 
 
