@@ -108,6 +108,29 @@ def test_each_level_is_a_root_of_the_system_its_step_solves(terminal):
         assert np.linalg.norm(residual) < solver.newton_tolerance, (n, np.linalg.norm(residual))
 
 
+def test_beside_an_exit_u_stays_between_its_data():
+    """The HJB alone with H = |p|^2 / 2 and no running cost, so constants solve it, and by comparison u lies between the
+    least and the largest of u_T and the exit's value: here -1 and 1. A line search that weighs the exit's row against
+    the PDE's refuses the first full step, and Newton then ends on another root, which goes down to -3.5, with no
+    failure (#3266)."""
+    exit_at_right = BoundaryConditions(
+        dimension=1,
+        segments=[BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=1.0, boundary="x_max")],
+        default_bc=BCType.NO_FLUX,
+    )
+    x = np.linspace(0.0, 1.0, 41)
+    components = MFGComponents(
+        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+        m_initial=lambda x: 1.0,
+        u_terminal=lambda x: np.cos(np.pi * x[0]),
+    )
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=exit_at_right)
+    problem = MFGProblem(geometry=grid, components=components, T=1.0, Nt=NT, volatility=1.0)
+    solver = HJBGFDMSolver(problem, collocation_points=x[:, None])
+    U = np.asarray(solver.solve_hjb_system(np.ones((NT + 1, 41)), np.cos(np.pi * x), np.zeros((NT + 1, 41))))
+    assert np.abs(U).max() < 1.02, (U.min(), U.max())
+
+
 @pytest.mark.parametrize("iterations", [1, None], ids=["one iteration", "the default"])
 def test_newton_says_when_it_runs_out_of_iterations(iterations):
     """It returned its last iterate in silence, which hid #2599, then said so in a log line no caller could see. The
