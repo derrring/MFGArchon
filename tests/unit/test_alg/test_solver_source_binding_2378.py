@@ -11,6 +11,11 @@ import pytest
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 
 _X = np.linspace(0.0, 1.0, 5)
@@ -64,3 +69,22 @@ def test_remembering_a_binding_keeps_no_solve_s_arrays_alive():
         del source
     gc.collect()
     assert [ref() is None for ref in alive] == [True] * 5
+
+
+@pytest.mark.parametrize(
+    "field", [{"source_term_hjb": lambda t, x, v, m: 1.0 + 0.0 * x[0]}, {"nonlocal_operator": np.eye(5)}], ids=list
+)
+def test_an_hjb_solve_on_its_own_refuses_the_source_it_does_not_apply(field):
+    """`HJBFDMSolver.solve()` hands its step no source, so it would solve the problem without the one declared (#2666)."""
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0), coupling=lambda m: m),
+            volatility=0.3,
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[5], boundary_conditions=no_flux_bc(dimension=1)),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: x[0], T=0.2),
+        Nt=4,
+        **field,
+    )
+    with pytest.raises(NotImplementedError, match=next(iter(field))):
+        HJBFDMSolver(problem).solve()

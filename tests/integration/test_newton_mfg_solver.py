@@ -17,16 +17,9 @@ wrong summary of this module. Run them deliberately:
     pytest tests/integration/test_newton_mfg_solver.py
     pytest -m manual
 
-Automatic Newton coverage does NOT depend on this file. `test_newton_picard_agreement.py` is
-unmarked and runs in every automatic tier: 5 Picard warmup iterations plus up to 3 Newton
-iterations WITH line search, asserting agreement with the Picard fixed point to 5%. It is
-strictly stronger than anything here and predates it.
-
-What this file adds automatically is one narrow thing, and the docstring of
-`test_one_newton_step_reduces_the_mfg_residual` states which: a step-LENGTH defect. Measured over
-12 mutations, the agreement test catches sign flips, a transposed FD Jacobian, a wrong FD epsilon
-and a discarded step; a halved Newton step is the one it passes and this one fails. Plus two fast
-tests covering residual construction and packing.
+The automatic tests of Newton are in `tests/unit/test_alg/test_outer_iteration.py`. What this file adds
+to them is `test_one_newton_step_reduces_the_mfg_residual`, for a step of the wrong length, and two fast
+tests of the residual's construction and packing.
 """
 
 import pytest
@@ -238,7 +231,7 @@ class TestNewtonVsPicard:
         # Issue #1233: the warmup must reach the basin of the physical equilibrium —
         # Newton is a local root-finder and a too-short warmup (e.g. 3) converges to a
         # spurious near-trivial fixed point of the discrete MFG map. See the fast guards
-        # in test_newton_picard_agreement.py.
+        # in tests/unit/test_alg/test_outer_iteration.py.
         newton_solver = NewtonMFGSolver(
             comparison_problem,
             hjb_newton,
@@ -302,14 +295,7 @@ class TestNewtonMFGSolverParameters:
 
 @pytest.mark.fast
 def test_one_newton_step_reduces_the_mfg_residual():
-    """Catch a Newton step of the wrong LENGTH -- the one defect class the agreement test misses.
-
-    Not "keep Newton covered": `test_newton_picard_agreement.py` already does that, unmarked, in
-    every automatic tier, with line search on. Measured over 12 mutations of the solver, that test
-    and this one both catch a discarded step, a sign flip, a transposed FD Jacobian, and a wrong FD
-    epsilon. A halved step (`0.5 * alpha * dx`) is the one it passes and this one fails, because
-    agreement-to-5%-of-Picard tolerates a shortened step that still converges while a
-    residual-reduction bound does not.
+    """Catch a Newton step of the wrong length: with one of half the length the solve still converges, only slower.
 
     The 0.25 threshold is not slack: from the cold start (#2997) the measured ratio is 0.019, a halved step leaves
     0.498, and a step-scale sweep passes only for s in roughly [0.75, 1.24] -- it tolerates -25% to +24% of
