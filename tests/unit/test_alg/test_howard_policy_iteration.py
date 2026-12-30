@@ -136,7 +136,7 @@ def _refused_hamiltonians():
     yield pytest.param(SeparableHamiltonian(L1ControlCost()), "L1ControlCost", id="an L1 cost")
 
 
-@pytest.mark.parametrize(("hamiltonian", "named"), _refused_hamiltonians())
+@pytest.mark.parametrize(("hamiltonian", "named"), list(_refused_hamiltonians()))
 def test_a_hamiltonian_with_another_control_cost_is_refused(hamiltonian, named):
     points = _grid_nodes(2, 7)
     problem = _problem(hamiltonian, 2, lambda t, x: SLOPE * x[0])
