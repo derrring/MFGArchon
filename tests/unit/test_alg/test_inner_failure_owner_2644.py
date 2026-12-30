@@ -3,9 +3,7 @@
 The HJB wrapper, `base_hjb.report_inner_solve_failure`, hands the failure to the one owner,
 `mfgarchon.utils.exceptions.report_inner_failure`, which raises a `ConvergenceError` by default; under
 `on_inner_failure="record"` it keeps the iterate, records the step for `inner_solve_failures()`, and warns. A coupled
-solve records for its sweeps and reads the record at its verdict (#1878). Before, the members said nothing, or wrote a
-log line no caller could see, and the record had one producer and one reader, so a coupled route that was not that
-reader reported `converged=True` over failed inner steps.
+solve records for its sweeps and reads the record at its verdict (#1878), which `test_outer_iteration.py` tests.
 
 Each test is an oracle: a verdict, an identity, or a residual recomputed outside the solver.
 """
@@ -20,8 +18,6 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
-from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -46,157 +42,6 @@ def _problem(n=41, nt=40, dimension=1):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return MFGProblem(model=model, domain=grid, conditions=cond, Nt=nt)
-
-
-@pytest.mark.parametrize("budget", [1, 30])
-def test_a_coupled_solve_is_not_converged_over_a_failed_inner_step(budget):
-    """At a one-step Newton budget every step of the last sweep fails; at the default budget none does. The solver's own
-    policy is restored after the solve."""
-    p = _problem()
-    hjb = HJBFDMSolver(p, max_newton_iterations=budget)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        result = FixedPointIterator(p, hjb, FPFDMSolver(p)).solve(max_iterations=60, tolerance=1e-4, verbose=False)
-    failed = hjb.inner_solve_failures()
-    assert result.converged == (not failed), (result.converged, len(failed))
-    assert bool(failed) == (budget == 1), len(failed)
-    assert result.metadata["inner_hjb_failures"] == list(failed)  # on every result, converged or not (#2644)
-    assert hjb.on_inner_failure == "raise"
-
-
-def test_newtons_result_lists_its_inner_failures_as_every_coupler_does():
-    """Newton returns ``(U, M, info)``, and ``info`` carries ``inner_hjb_failures`` in the shape every coupler's
-    metadata does, whatever the verdict: here a one-step budget, whose failed steps it lists (#2644 review 2, F4)."""
-    from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
-
-    p = _problem(n=9, nt=4)
-    hjb = HJBFDMSolver(p, max_newton_iterations=1)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        newton_result = NewtonMFGSolver(p, hjb, FPFDMSolver(p), picard_warmup=1).solve(
-            max_iterations=2, tolerance=1e-4, verbose=False
-        )
-        _, _, info = newton_result.U, newton_result.M, newton_result.metadata
-    assert isinstance(info["inner_hjb_failures"], list), info
-    assert info["inner_hjb_failures"], info["convergence_reason"]
-
-
-@pytest.mark.parametrize(("stop", "max_iterations"), [("a named stop", 20), ("an exhausted budget", 6)])
-def test_newtons_reason_says_how_it_stopped(stop, max_iterations, monkeypatch):
-    """Newton's reason follows its stop (#2644 review 3, M-2). On a named stop, here line_search_failed, NewtonSolver
-    returns the iterate its last verdict judged; when the coupled phase's budget runs out, F is evaluated at its last
-    iterate without a verdict, so that verdict read the iterate before. The stop is read from NewtonSolver's own warning.
-
-    The named stop is made at the line search, which returns its failure value, 0.0, at its third call: the first whose
-    iterate a verdict has judged to meet the criteria and refused for the failed inner solves, at ||F|| near 1e-7.
-    NewtonSolver's own handling of a 0.0 step then stops the solve. Left to itself this fixture fails a line search only
-    at the round-off floor, at ||F|| near 1e-16 with a best Armijo ratio of 1.000000000191: at the 8th search on one
-    stack, at the 6th on another, and within 20 iterations not at all on Linux (#2858). Its budget of 6 runs out after 3
-    searches, every one accepted."""
-    from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
-    from mfgarchon.utils.numerical.nonlinear_solvers import NewtonSolver
-
-    searched = []
-    if stop == "a named stop":
-        real = NewtonSolver._backtracking_line_search
-
-        def fails_at_its_third_call(self, F, x, delta_x, F_x, *args, **kwargs):
-            searched.append(float(np.linalg.norm(F_x)))
-            return 0.0 if len(searched) == 3 else real(self, F, x, delta_x, F_x, *args, **kwargs)
-
-        monkeypatch.setattr(NewtonSolver, "_backtracking_line_search", fails_at_its_third_call)
-    p = _problem(n=5, nt=3)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        newton_result = NewtonMFGSolver(
-            p, HJBFDMSolver(p, max_newton_iterations=1), FPFDMSolver(p), picard_warmup=3
-        ).solve(max_iterations=max_iterations, tolerance=1e-3, verbose=False)
-        _, _, info = newton_result.U, newton_result.M, newton_result.metadata
-    stops = {
-        str(w.message).split(".")[0].removeprefix("Newton stopped: ")
-        for w in caught
-        if str(w.message).startswith("Newton stopped")
-    }
-    reason = info["convergence_reason"]
-    if stop == "a named stop":
-        assert stops == {"line_search_failed"}, stops
-        assert len(searched) == 3, searched  # it stopped at the call that failed
-        assert searched[2] > 1e-10, searched  # far above round-off
-        assert reason.startswith(
-            "Newton stopped: line_search_failed; its last verdict, on the iterate returned: inner_hjb_not_converged"
-        ), reason
-    else:
-        assert not stops, stops
-        # The solve's budget, spent in the Newton phase, reads as on every route (#3002, ruling 2)
-        assert reason.startswith(
-            "Maximum iterations reached; its last verdict, on the iterate before the one returned: "
-            "inner_hjb_not_converged"
-        ), reason
-
-
-def _terminal_problem(terminal):
-    """The 1-D problem of `_problem` with the given terminal: steep (30(x-0.7)^2) fails 1 step at a 3-step budget
-    (2 under the absolute stop #1885 replaced)."""
-    model = Model(
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m),
-        volatility=0.4,
-    )
-    cond = Conditions(
-        m_initial=lambda x: np.exp(-40 * (x[0] - 0.3) ** 2),
-        u_terminal=lambda x: terminal(x[0]),
-        T=0.5,
-    )
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=no_flux_bc(dimension=1))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return MFGProblem(model=model, domain=grid, conditions=cond, Nt=40)
-
-
-@pytest.mark.parametrize("coupler", ["graph", "regime switching", "multi-population"])
-def test_one_hjb_solver_in_two_slots_is_refused(coupler):
-    """The repo built `GraphMFGSolver([p, p], ..., [h, h], ...)`: one HJB solver object for two nodes. A solver's record
-    is its latest solve, so with a steep terminal at node 0 (a failed step at a 3-step budget) and a flat one at node
-    1, reading the solver's record certified the result, converged=True at 658d143f (#2644 review 1, M1). One object in
-    several slots is refused by name before the solve, on every coupler, and its policy is left as it was (#2644).
-    With one solver per slot the same solve is taken, and its result lists what each slot's solver reports."""
-    from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
-    from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
-    from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
-    from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
-    from mfgarchon.core.multi_population import MultiPopulationProblem
-    from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-
-    steep, flat = _terminal_problem(lambda x: 30.0 * (x - 0.7) ** 2), _terminal_problem(lambda x: 0.0 * x)
-
-    def build(hjbs):
-        fps = [FPFDMSolver(steep), FPFDMSolver(flat)]
-        return {
-            "graph": lambda: GraphMFGSolver(
-                [steep, flat], AdjacencyCoupling(0.05 * (np.ones((2, 2)) - np.eye(2))), hjbs, fps
-            ),
-            "regime switching": lambda: RegimeSwitchingIterator(
-                [steep, flat],
-                RegimeSwitchingConfig(transition_matrix=np.array([[-0.1, 0.1], [0.2, -0.2]])),
-                hjbs,
-                fps,
-            ),
-            "multi-population": lambda: MultiPopulationIterator(
-                MultiPopulationProblem(populations=[steep, flat], population_names=["steep", "flat"]), hjbs, fps
-            ),
-        }[coupler]()
-
-    own = [HJBFDMSolver(steep, max_newton_iterations=3), HJBFDMSolver(flat, max_newton_iterations=3)]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = build(own).solve()
-    reported = [failure for hjb in own for failure in hjb.inner_solve_failures()]
-    assert not result.converged
-    assert result.metadata["inner_hjb_failures"] == reported
-    hjb = HJBFDMSolver(steep, max_newton_iterations=3)
-    with pytest.raises(ValueError, match="HJBFDMSolver"):
-        build([hjb, hjb]).solve()
-    assert hjb.inner_solve_failures() is None  # refused before the solve, so it never solved
-    assert hjb.on_inner_failure == "raise"
 
 
 def test_a_failure_with_no_record_begun_is_refused_under_record():
@@ -241,6 +86,37 @@ def test_the_1d_newton_refuses_an_exhausted_budget_by_default():
             base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, bc=bc, **kwargs)
         with pytest.raises(ValueError, match=match):
             base_hjb.solve_hjb_system_backward(np.ones((41, 41)), u, np.zeros((41, 41)), _problem(), bc=bc, **kwargs)
+
+
+def test_the_nd_path_records_its_non_converged_steps_too():
+    """A 2-D value-iteration solve with a one-iteration budget records every time step under "record"; a converging one
+    records none. Under the default "raise" the starved solve is refused (#2644)."""
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[9, 7], boundary_conditions=no_flux_bc(dimension=2))
+    hamiltonian = SeparableHamiltonian(
+        control_cost=QuadraticControlCost(control_cost=1.0),
+        coupling=lambda m: -m,
+        coupling_dm=lambda m: -1.0,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = MFGProblem(
+            model=Model(hamiltonian=hamiltonian, volatility=0.3),
+            domain=grid,
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
+            Nt=4,
+        )
+        recorded = {}
+        starved = {"max_newton_iterations": 1, "newton_tolerance": 1e-300}
+        with pytest.raises(ConvergenceError, match="did not converge at t_idx=3"):
+            HJBFDMSolver(problem, solver_type="fixed_point", **starved).solve_hjb_system(
+                np.ones((5, 9, 7)), np.zeros((9, 7)), np.zeros((5, 9, 7))
+            )
+        for label, options in (("starved", {**starved, "on_inner_failure": "record"}), ("default", {})):
+            solver = HJBFDMSolver(problem, solver_type="fixed_point", **options)
+            solver.solve_hjb_system(np.ones((5, 9, 7)), np.zeros((9, 7)), np.zeros((5, 9, 7)))
+            recorded[label] = solver.inner_solve_failures()
+    assert sorted(failure.t_idx for failure in recorded["starved"]) == [0, 1, 2, 3], recorded["starved"]
+    assert recorded["default"] == (), recorded["default"]
 
 
 def test_an_owner_raise_inside_the_nd_newton_reaches_the_caller_as_itself(monkeypatch):

@@ -340,7 +340,8 @@ def test_the_solution_converges_at_its_stencils_order(d, walls, inner, stencil):
     coarse, fine = (np.array(_solved(d, walls, k, inner, stencil)[1:]) for k in n)
     observed = np.log2(coarse / fine)
     if (d, walls, inner, stencil) in FIRST:
-        assert observed[1] > 0.5 and fine[0] < 0.1, (observed, coarse, fine)
+        assert observed[1] > 0.5, (observed, coarse, fine)
+        assert fine[0] < 0.1, (observed, coarse, fine)
     else:
         assert observed.min() > 1.5, (observed, coarse, fine)
 
