@@ -1671,8 +1671,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
                 supplied, takes precedence over ``self.domain_bounds`` for
                 this call only. Useful when a solver knows the geometry
                 bounds but the BC spec doesn't carry them.
-            geometry: The geometry that says which axes are periodic, which have no face; the one this BC is bound
-                to where it is not given.
+            geometry: The geometry that says which axes are periodic; the one this BC is bound to where it is not
+                given. A periodic axis has no face among those of the bounds. A face found from ``domain_sdf``,
+                without bounds, does not depend on it.
 
         Returns:
             BoundaryFace or None if not on boundary.
