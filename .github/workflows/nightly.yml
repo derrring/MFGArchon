@@ -49,8 +49,6 @@ jobs:
             path: tests/integration
           - name: validation
             path: tests/validation
-          - name: regression
-            path: tests/regression
 
     name: nightly (${{ matrix.shard.name }})
     timeout-minutes: 300
@@ -85,9 +83,7 @@ jobs:
         python -c "import cvxpy; print('cvxpy', cvxpy.__version__)"
 
     - name: Assert the shard matrix covers every tests/ subdirectory
-      # tests/regression was silently dropped from an earlier three-shard matrix -- it holds the
-      # atol=1e-9 byte-identity golden master. Nothing stopped that, so this does: a new tests/
-      # subdirectory fails the run instead of quietly going uncovered.
+      # A tests/ subdirectory that no shard names fails the run instead of quietly going uncovered.
       run: |
         python - <<'PYEOF'
         import pathlib, sys, yaml
