@@ -1652,6 +1652,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         point: np.ndarray,
         tolerance: float = BOUNDARY_TOL,
         domain_bounds: np.ndarray | None = None,
+        geometry: Any = None,
     ) -> BoundaryFace | None:
         """
         Identify which boundary face a point lies on (dimension-agnostic).
@@ -1670,6 +1671,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
                 supplied, takes precedence over ``self.domain_bounds`` for
                 this call only. Useful when a solver knows the geometry
                 bounds but the BC spec doesn't carry them.
+            geometry: The geometry that says which axes are periodic, which have no face; the one this BC is bound
+                to where it is not given.
 
         Returns:
             BoundaryFace or None if not on boundary.
@@ -1695,7 +1698,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         # remaining far below any realistic interior-point distance.
         if bounds is not None:
             bounds = np.asarray(bounds, dtype=float)
-            for axis_idx in range(dimension):
+            periodic = wrapped_axes(self, self._query_geometry(geometry))
+            for axis_idx in (axis for axis in range(dimension) if axis not in periodic):
                 low, high = bounds[axis_idx, 0], bounds[axis_idx, 1]
                 tol_low = tolerance + abs(low) * BOUNDARY_REL_TOL
                 tol_high = tolerance + abs(high) * BOUNDARY_REL_TOL
@@ -1814,7 +1818,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
         return False
 
-    def get_outward_normal(self, point: np.ndarray, epsilon: float = 1e-5) -> np.ndarray | None:
+    def get_outward_normal(self, point: np.ndarray, epsilon: float = 1e-5, geometry: Any = None) -> np.ndarray | None:
         """
         Get the outward normal at a boundary point.
 
@@ -1825,6 +1829,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         Args:
             point: Spatial coordinates on the boundary
             epsilon: Finite difference step for SDF gradient
+            geometry: The geometry that says which axes are periodic (`identify_boundary_face`)
 
         Returns:
             Unit outward normal vector, or None if not available
@@ -1833,16 +1838,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         point = np.asarray(point, dtype=float)
 
         # Outer-box wall: exact face-derived normal (the canonical source). Checked first so an
-        # obstacle SDF cannot override the wall normal on a Difference-style domain. Only an
-        # axis-aligned bound match counts — NOT identify_boundary_face, whose SDF Method-2 also
-        # classifies curved obstacle-surface points (those must keep the SDF gradient below).
+        # obstacle SDF cannot override the wall normal on a Difference-style domain. The bounds are
+        # passed, so that identify_boundary_face does not read the SDF, which also classifies curved
+        # obstacle-surface points (those must keep the SDF gradient below).
         if self.domain_bounds is not None:
-            face = self.identify_boundary_face(point)
+            face = self.identify_boundary_face(point, domain_bounds=self.domain_bounds, geometry=geometry)
             if face is not None:
-                low, high = self.domain_bounds[face.axis]
-                bound = high if face.side == "max" else low
-                if abs(float(point[face.axis]) - bound) <= BOUNDARY_TOL + abs(bound) * BOUNDARY_REL_TOL:
-                    return self.outward_normal_for_face(face, dimension=dimension)
+                return self.outward_normal_for_face(face, dimension=dimension)
 
         # Curved / SDF boundary (e.g. the obstacle surface, or a pure-SDF domain): use gradient.
         if self.domain_sdf is not None:
