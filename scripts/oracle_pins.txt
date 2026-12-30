@@ -86,26 +86,35 @@ pin    hjb_fem/coverage       tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.p
 pin    hjb_fem/whole_file     tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py
 pin    hjb_fem/boundary_tags  tests/unit/test_alg/test_fem_boundary_tags_2540.py
 
-# HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half). It honours only a
-# Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0 solves as no-flux, to the bit), its refusal pin
-# (a nonzero g is refused, naming the solver) and its dimension's no_flux targets, as fp_fdm's neumann cells do. The
-# no_flux cells land here, so no `-` part waits for them.
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[1d]
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[1d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_faced]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_uniform]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_faced]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_uniform]
-oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
-pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_every_declared_bc_type_is_covered_in_both_dimensions
-pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
+# HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half), with a step that is
+# taken whole and one that is cut. It honours only a Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0
+# solves as no-flux; in 1-D where the step is cut, #3304), its refusal pin and its dimension's no_flux targets. `coverage`
+# is the refusal of the types without a cell. The file holds known defects as strict xfails (#2504, #3304), which a target
+# that is a whole file does not allow, so `whole_file` names the tests of it that no cell lists: the two halves' feet and
+# the pair.
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-1-3.0]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, a slope]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-whole-tensor-quadratic-default]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-cut-tensor-quadratic-default]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-2-3.0]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-2-0.02]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, a slope in 2-D]
+oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
+oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-whole-tensor-quadratic-default]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-cut-tensor-quadratic-default]
+oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-periodic in x-whole-0.3-quadratic-default]
+oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-periodic in x-cut-0.3-quadratic-default]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-periodic-whole-tensor-quadratic-default]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-periodic-cut-tensor-quadratic-default]
+pin    hjb_sl/coverage        tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, Dirichlet]
+pin    hjb_sl/coverage        tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, Robin]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[1-walls-0.02-linear]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[2-walls-0.02-linear]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_seeded_asymmetry_decays_over_the_iterations_of_a_pair
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_pair_of_which_one_half_cuts_the_step_is_not_dual
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
 # density (an explicit FP BC, m = g). Each cell's oracle compares the returned density with an exact one and asserts
@@ -242,8 +251,8 @@ oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-no_flux_2d_plus]
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[fvm_upwind-2]
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[fvm_muscl-2]
-oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d[fvm]
-oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d[fvm]
+oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d
+oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d
 # fp_fvm/neumann_2d awaits fp_fvm/no_flux_2d
 oracle fp_fvm/neumann_2d   -
 oracle fp_fvm/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-no_flux_2d_minus]
@@ -267,45 +276,21 @@ oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_2d]
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_2d]
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-periodic_2d]
-# FP-SL, #3057: 6 cells, BC type x dimension, on its default configuration, the FP half of SL_LINEAR and SL_CUBIC. As
-# FP-FVM's cells, but the no-flux wall reading is met: its excess, about K (1 - theta) |alpha| dt/h, is documented in
-# CONVENTIONS (*A density converges in a named norm*).
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[sl-1]
+# FP-SL, #3057: 6 cells, BC type x dimension, on its default configuration, the FP half of SL_LINEAR and SL_CUBIC: the rate
+# in L1 and the mass. The excess of its no-flux wall node, about K (1 - theta) |alpha| dt/h, is documented in CONVENTIONS
+# (*A density converges in a named norm*).
+oracle fp_sl/neumann_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-walls-whole-0.6-default]
+oracle fp_sl/neumann_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[FP-1-3.0]
 oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[SL]
 oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[SL]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_plus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_plus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[sl-2]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d[sl]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d[sl]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_plus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_plus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_plus]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_1d]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_1d]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-periodic_1d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_2d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_2d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-periodic_2d]
+oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-walls-whole-0.6-default]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-walls-whole-0.6-default]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[FP-2-3.0]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[FP, a slope in 2-D]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[FP, a slope of its own in 2-D]
+oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-walls-whole-0.6-default]
+oracle fp_sl/periodic_1d  tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-periodic in x-whole-0.6-default]
+oracle fp_sl/periodic_2d  tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-periodic-whole-0.6-default]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_1d_minus]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_1d_plus]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_2d_minus]

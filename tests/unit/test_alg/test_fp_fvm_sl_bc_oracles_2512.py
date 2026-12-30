@@ -1,41 +1,35 @@
-"""FP-FVM and FP-SL against exact densities, on every boundary condition they declare, in 1-D and 2-D (#3057, #2512 (a)).
+"""FP-FVM against exact densities, on every boundary condition it declares, in 1-D and 2-D (#3057, #2512 (a)). FP-SL's
+exact densities are in ``test_sl_exact_solutions.py``.
 
-The solvers are each family's default configuration, the FP half ``problem.solve()`` builds: ``FPFVMSolver`` under
-``FVM_UPWIND`` (``reconstruction="upwind"``) and ``FVM_MUSCL`` (the class default), and ``FPSLSolver(problem)``, the FP
-half of ``SL_LINEAR`` and ``SL_CUBIC`` alike (linear splatting, Crank-Nicolson diffusion at theta = 0.5). Every solve
-takes the ``potential_field=U`` arm, as the pair hands it.
+The solvers are the FP half ``problem.solve()`` builds: ``FPFVMSolver`` under ``FVM_UPWIND``
+(``reconstruction="upwind"``) and ``FVM_MUSCL`` (the class default). Every solve takes the ``potential_field=U`` arm, as
+the pair hands it.
 
 The exact densities, drifts and sources, the per-face reading and the level factor are FP-FDM's
 (``test_fp_fdm_bc_oracles_2512.py``, imported by basename). Each level's error is the density's at T, in L1 under the
 problem's measure, ``problem.spatial_measure().l1_norm`` (#2566).
 
 **Ladders: dt ~ h.** FP-FDM's file holds Nt fixed, because implicit Euler is exact on its fixtures, which are linear in
-t. FVM's explicit advection, its Strang splitting and SL's step are not exact on them. At Nt = 10 FVM's L1 error stops
-falling with h (ratios 0.92 to 1.01; MUSCL's 2-D periodic solve refuses a negative density), and SL's gives no rate
-(ratios 0.92 to 1.74), measured at 501ac0293. So every
-ladder refines dt with h:
+t. FVM's explicit advection and its Strang splitting are not exact on them. At Nt = 10 its L1 error stops falling with h
+(ratios 0.92 to 1.01; MUSCL's 2-D periodic solve refuses a negative density), measured at 501ac0293. So every ladder
+refines dt with h:
 - 1-D, (21, 41, 81) with Nt (10, 20, 40);
 - 2-D, (21, 41, 81) with Nt (20, 40, 80). At (11, 21) the 2-D no-flux pair is pre-asymptotic: FVM upwind's rate there
   is 0.49 (cf7da4adb).
 
-The expected order is 1:
-- for FVM, as measured here: the finest pairs' ratios in ``MEASURED`` are 1.84 to 2.00, and on the no-flux cells every
-  pair's is 1.73 to 1.94 with the boundary nodes left out (501ac0293), so the rate is not the wall's;
-- for SL, CONVENTIONS' *A density converges in a named norm*: the wall bias is first order in h, and the theta = 0.5
-  excess weighs O(h) in L1.
+The expected order is 1, as measured here: the finest pairs' ratios in ``MEASURED`` are 1.84 to 2.00, and on the no-flux
+cells every pair's is 1.73 to 1.94 with the boundary nodes left out (501ac0293), so the rate is not the wall's.
 
 **The wall and seam reading.** At each level, the error on every face's interior nodes and on the corners (no flux), or on
 the seam (periodic), is FP-FDM's ``_faces``, recorded within ``LEVEL_FACTOR``.
-- **SL.** Along dt ~ h its no-flux wall node carries the excess CONVENTIONS documents, about K (1 - theta) |alpha| dt/h,
-  which does not refine. Its record is that documented reading.
-- **FVM.** Its no-flux wall node carries an excess of about K |alpha| dt/h, with K 0.96 for MUSCL and 0.80 to 0.95 for
-  upwind. No document states it (#3069). So the FVM no-flux wall part is not met. Its recorded excess is a change
+- The no-flux wall node carries an excess of about K |alpha| dt/h, with K 0.96 for MUSCL and 0.80 to 0.95 for
+  upwind. No document states it (#3069). So the no-flux wall part is not met. Its recorded excess is a change
   detector, ``test_fvm_no_flux_wall_carries_the_excess_3069_records``, whose message is the retirement instruction.
   The no-flux cells' L1 level records carry it too: the boundary nodes hold 0.39 to 0.44 of each L1 level under
   upwind and 0.51 to 0.53 under MUSCL, against FP-FDM's 0.03 to 0.18 on the same fixtures (501ac0293).
-  FVM's seam refines, and that part is met.
+- The seam refines, and that part is met.
 
-**Neumann.** Each family declares NEUMANN. A shared NEUMANN(0) is the no-flux wall (#2512 row B3), and a shared nonzero
+**Neumann.** Both schemes declare NEUMANN. A shared NEUMANN(0) is the no-flux wall (#2512 row B3), and a shared nonzero
 value is refused naming both readings. A Neumann cell is therefore made of:
 - the no-flux oracle;
 - a pin that a shared NEUMANN(0) solves to the same density, bit for bit;
@@ -62,7 +56,6 @@ from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 import numpy as np
 
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
-from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
 from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 
 if TYPE_CHECKING:
@@ -74,13 +67,12 @@ if TYPE_CHECKING:
 FAMILIES: dict[str, Callable[[MFGProblem], BaseFPSolver]] = {
     "fvm_upwind": lambda problem: FPFVMSolver(problem, reconstruction="upwind"),
     "fvm_muscl": FPFVMSolver,
-    "sl": FPSLSolver,
 }
 LEVELS = (21, 41, 81)
 NTS = {1: (10, 20, 40), 2: (20, 40, 80)}
 CELLS = {name: replace(cell, levels=LEVELS) for name, cell in FDM_CELLS.items()}
 CASES = [(family, name) for family in FAMILIES for name in sorted(CELLS)]
-FVM_NO_FLUX = [(family, name) for family, name in CASES if family != "sl" and name.startswith("no_flux")]
+FVM_NO_FLUX = [(family, name) for family, name in CASES if name.startswith("no_flux")]
 WALL_MET = [case for case in CASES if case not in FVM_NO_FLUX]
 NEUMANN_DIMS = (1, 2)
 ROUTING = [(family, dim) for family in FAMILIES for dim in NEUMANN_DIMS]
@@ -183,54 +175,6 @@ MEASURED: dict[tuple[str, str], tuple[tuple[float, ...], tuple[dict[str, float],
             {"seam": 3.7030e-02},
         ),
     ),
-    ("sl", "no_flux_1d_minus"): (
-        (2.1829e-02, 1.1790e-02, 6.1018e-03),
-        (
-            {"x_min": 2.6818e-01, "x_max": 2.4527e-02},
-            {"x_min": 2.6043e-01, "x_max": 2.2279e-02},
-            {"x_min": 2.5556e-01, "x_max": 2.1263e-02},
-        ),
-    ),
-    ("sl", "no_flux_1d_plus"): (
-        (1.6091e-01, 7.7442e-02, 3.8276e-02),
-        (
-            {"x_min": 3.8270e-01, "x_max": 1.8076e00},
-            {"x_min": 3.4678e-01, "x_max": 1.5935e00},
-            {"x_min": 3.2944e-01, "x_max": 1.4881e00},
-        ),
-    ),
-    ("sl", "no_flux_2d_minus"): (
-        (8.6762e-03, 4.4090e-03, 2.1942e-03),
-        (
-            {"x_min": 1.9372e-01, "x_max": 1.3766e-02, "y_min": 1.6245e-01, "y_max": 1.4860e-02, "corners": 2.8989e-01},
-            {"x_min": 1.8425e-01, "x_max": 1.1297e-02, "y_min": 1.6070e-01, "y_max": 1.2798e-02, "corners": 2.5330e-01},
-            {"x_min": 1.7679e-01, "x_max": 1.0136e-02, "y_min": 1.5721e-01, "y_max": 1.2034e-02, "corners": 2.3231e-01},
-        ),
-    ),
-    ("sl", "no_flux_2d_plus"): (
-        (4.2389e-01, 2.1541e-01, 1.0720e-01),
-        (
-            {"x_min": 6.7254e-01, "x_max": 9.4644e00, "y_min": 7.2602e-01, "y_max": 7.9369e00, "corners": 1.4163e01},
-            {"x_min": 5.5193e-01, "x_max": 9.0016e00, "y_min": 6.2529e-01, "y_max": 7.8514e00, "corners": 1.2375e01},
-            {"x_min": 4.9523e-01, "x_max": 8.6374e00, "y_min": 5.8794e-01, "y_max": 7.6806e00, "corners": 1.1350e01},
-        ),
-    ),
-    ("sl", "periodic_1d"): (
-        (2.0674e-01, 1.0128e-01, 5.0047e-02),
-        (
-            {"seam": 2.9692e-02},
-            {"seam": 1.1708e-02},
-            {"seam": 5.0946e-03},
-        ),
-    ),
-    ("sl", "periodic_2d"): (
-        (8.4950e-02, 4.0581e-02, 1.9810e-02),
-        (
-            {"seam": 1.4380e-01},
-            {"seam": 7.4322e-02},
-            {"seam": 3.7443e-02},
-        ),
-    ),
 }
 
 
@@ -292,17 +236,14 @@ def _faces_off(family: str, name: str) -> dict:
 
 def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
     """No-flux and periodic by an oracle cell, Neumann by the no-flux cell plus the routing and refusal pins, in 1-D and
-    2-D. A type added to either declaration without one fails here."""
+    2-D. A type added to the declaration without one fails here."""
     for dim in (1, 2):
         covered = {name.split(f"_{dim}d")[0] for name in CELLS if CELLS[name].d == dim}
         if dim in NEUMANN_DIMS:
             covered.add("neumann")
-        for cls in (FPFVMSolver, FPSLSolver):
-            # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
-            declared = {t.value for t in cls._SUPPORTED_BC_TYPES} | {"periodic"}
-            assert declared == covered, (
-                f"{cls.__name__} {dim}-D: declared {sorted(declared)}, covered {sorted(covered)}"
-            )
+        # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
+        declared = {t.value for t in FPFVMSolver._SUPPORTED_BC_TYPES} | {"periodic"}
+        assert declared == covered, f"{dim}-D: declared {sorted(declared)}, covered {sorted(covered)}"
     assert set(CASES) == set(MEASURED)
 
 
@@ -361,8 +302,7 @@ def test_the_rival_condition_misses_the_record(family: str, name: str, monkeypat
         return
     # A periodic problem refuses this fixture's density, which has two values at the seam (#2336): the rival is the solve
     # under that refusal.
-    for solver in (FPFVMSolver, FPSLSolver):
-        monkeypatch.setattr(solver, "solve_fp_system", solver.solve_fp_system.__wrapped__)
+    monkeypatch.setattr(FPFVMSolver, "solve_fp_system", FPFVMSolver.solve_fp_system.__wrapped__)
     got = solve(family, name, 0, bc=None)[0]
     want = MEASURED[(family, name)][0][0]
     assert not want / LEVEL_FACTOR <= got <= want * LEVEL_FACTOR, (
@@ -381,20 +321,18 @@ def test_a_shared_neumann_zero_solves_as_no_flux(family: str, dim: int):
     assert np.array_equal(m_neumann, m_no_flux), f"{family} {dim}-D: max diff {np.abs(m_neumann - m_no_flux).max():.3e}"
 
 
-@pytest.mark.parametrize("cls", [FPFVMSolver, FPSLSolver], ids=["fvm", "sl"])
-def test_a_shared_neumann_value_is_refused_naming_both_readings_2d(cls: type):
+def test_a_shared_neumann_value_is_refused_naming_both_readings_2d():
     _, problem = _problem(2, 11, 4, neumann_bc(dimension=2, value=0.7))
     with pytest.raises(NotImplementedError, match=SHARED_REFUSAL) as excinfo:
-        cls(problem)
+        FPFVMSolver(problem)
     message = str(excinfo.value)
     assert "du/dn = g" in message
     assert "a mass flux through the wall is not a Neumann condition" in message
 
 
-@pytest.mark.parametrize("cls", [FPFVMSolver, FPSLSolver], ids=["fvm", "sl"])
-def test_a_neumann_of_its_own_is_refused_2d(cls: type):
+def test_a_neumann_of_its_own_is_refused_2d():
     """A NEUMANN handed to the solver means dm/dn = g, which it does not implement: refused, g = 0 included."""
     _, problem = _problem(2, 11, 4, no_flux_bc(dimension=2))
     with pytest.raises(NotImplementedError, match=OWN_REFUSAL):
-        cls(problem, boundary_conditions=neumann_bc(dimension=2))
-    cls(problem, boundary_conditions=no_flux_bc(dimension=2))
+        FPFVMSolver(problem, boundary_conditions=neumann_bc(dimension=2))
+    FPFVMSolver(problem, boundary_conditions=no_flux_bc(dimension=2))

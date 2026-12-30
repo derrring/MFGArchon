@@ -15,7 +15,7 @@ Two levers produced the collapse, and a guard that handles only the first is ins
 HJB-SL and FP-SL therefore do not read that accessor for a segmented BC. `bc_utils.per_axis_operations`
 reads each face, gives each axis its own operation, and refuses only an axis whose two faces disagree,
 so neither lever reaches them. The channel the collapse used to break is pinned by
-`tests/unit/test_alg/test_sl_channel_separates_by_axis_1560_1697.py`.
+`tests/unit/test_alg/test_sl_exact_solutions.py`.
 """
 
 from __future__ import annotations

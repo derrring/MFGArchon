@@ -160,9 +160,8 @@ def _concrete_control_cost_classes():
     `__subclasses__()` sees only imported classes, so in this process the result depends on what
     collection happened to import -- `test_every_library_control_cost_is_even` is what covers the
     rest. It is also interpreter-global: under full collection it returns subclasses defined in
-    OTHER TEST FILES (`_NarrowL1`, `_NarrowBounded` in `test_sl_control_set_single_source_1642.py`),
-    which the `mfgarchon.` module filter excludes, because the library's guarantee says nothing
-    about a cost a test defines to probe something.
+    OTHER TEST FILES (`_Quartic` in `test_sl_exact_solutions.py`), which the `mfgarchon.` module filter
+    excludes, because the library's guarantee says nothing about a cost a test defines to probe something.
     """
 
     def walk(cls):
