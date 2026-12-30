@@ -33,7 +33,6 @@ from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
 )
-from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
@@ -116,6 +115,41 @@ def test_a_joint_socp_row_is_the_minimiser_of_its_program():
         np.testing.assert_allclose(row.D, grad.value / h, rtol=0, atol=5e-3 * np.abs(row.D).max(), err_msg=str(i))
 
 
+def test_a_relaxed_row_is_the_minimiser_of_the_program_with_slack():
+    """L_j >= -a_j and |D_j| <= 8 (L_j + b_j) / h, with 1e4 (|a|^2 + |b|^2) added to the least value; the row's size in the
+    report is the largest a_j."""
+    points, boundary = _cloud(9)
+    kept = (np.abs(points[:, 0] - 0.5) >= 0.15) | (np.arange(len(points)) >= boundary[0])
+    cloud = points[kept], np.flatnonzero(np.arange(len(points))[kept] >= boundary[0])
+    solver = _solver(BAND["relaxed"], cloud=cloud, delta=0.4)
+    stencils = solver._joint_socp_stencils
+    assert len(stencils.relaxed_rows) == 4
+    for i, size in stencils.relaxed_rows.items():
+        row = stencils.stencils[i]
+        z = cloud[0][row.neighbor_indices] - cloud[0][i]
+        r = np.linalg.norm(z, axis=1)
+        h, off = np.median(r[r > 0]), np.flatnonzero(r > 0)
+        q = np.minimum(r / 0.4, 1.0)
+        inverse = 1.0 / np.maximum((1 - q) ** 4 * (4 * q + 1), 1e-12)
+        inverse = np.minimum(inverse, 1000 * inverse.min())
+        lap, grad, moments = cp.Variable(len(z)), cp.Variable((2, len(z))), _moments(z / h).T
+        a, b = cp.Variable(len(z), nonneg=True), cp.Variable(len(z), nonneg=True)
+        least = inverse @ cp.square(lap / h**2) + inverse @ cp.sum(cp.square(grad / h), axis=0)
+        cp.Problem(
+            cp.Minimize(least + 1e4 * (cp.sum_squares(a) + cp.sum_squares(b))),
+            [
+                moments @ lap == OF_THE_LAPLACIAN,
+                moments @ grad[0] == OF_X,
+                moments @ grad[1] == OF_Y,
+                lap[off] / h**2 + a[off] >= 0,
+                cp.norm(grad[:, off], 2, axis=0) <= 8 * (lap[off] / h**2 + b[off]),
+            ],
+        ).solve(solver="CLARABEL")
+        np.testing.assert_allclose(row.L, lap.value / h**2, rtol=0, atol=1e-3 * np.abs(row.L).max(), err_msg=str(i))
+        np.testing.assert_allclose(row.D, grad.value / h, rtol=0, atol=5e-3 * np.abs(row.D).max(), err_msg=str(i))
+        assert size == pytest.approx(a.value.max(), rel=1e-3), i
+
+
 def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
     """Over the 21 nearest nodes, min |L|^2 with the second-order moments and L_j >= 0 off the node. Where the nearest
     reflecting face lies within 0.6 of the pool's radius r, the program also runs over the nodes' mirror images across it,
@@ -123,9 +157,19 @@ def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
     added to its node's."""
     points, boundary = _cloud(9)
     interior = np.arange(boundary[0])
-    # Reflecting at x = 0 and y = 1.
-    faces = {(-1.0, 0.0): 0.0, (0.0, 1.0): 1.0}
-    rows = PositiveQPFanOperator(points, interior, PositiveQPFan(), reflecting_faces=faces).laplacian.tocsr()
+    # Reflecting at the least x and the largest y, on a box that does not start at 0.
+    segments = [
+        BCSegment(name="x", bc_type=BCType.NEUMANN, value=0.0, boundary="x_min"),
+        BCSegment(name="y", bc_type=BCType.NO_FLUX, boundary="y_max"),
+        BCSegment(name="rest", bc_type=BCType.DIRICHLET, value=0.0),
+    ]
+    walls = BoundaryConditions(dimension=2, segments=segments)
+    box = TensorProductGrid(bounds=[(1.0, 2.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls)
+    fan = _solver(PositiveQPFan(), cloud=(points + 1.0, boundary), problem=_problem(box))._positive_qp_fan
+    rows = fan.laplacian.tocsr()
+    assert fan.copy_rows
+    for node, copied in fan.copy_rows.items():
+        assert copied == np.argmin(np.linalg.norm(points[interior] - points[node], axis=1)), node
     mirrored = 0
     for i in interior:
         near = np.argsort(np.linalg.norm(points - points[i], axis=1))[:21]
@@ -158,6 +202,7 @@ BAND = {
     "refused": JointSOCP(),
     "relaxed": JointSOCP(allow_relaxed_rows=True),
     "enlarged": JointSOCP(max_stencil_enlargements=4),
+    "enlarged first": JointSOCP(max_stencil_enlargements=4, allow_relaxed_rows=True),
 }
 
 
@@ -178,6 +223,7 @@ def test_a_row_with_neighbours_on_one_side_is_refused_or_relaxed_or_enlarged(opt
     assert _solve(solver, "Dirichlet", cloud[0])[1] < 1e-5
     reported = [m for m in mfg_caplog.messages if "allow_relaxed_rows" in m]
     assert len(reported) == (option == "relaxed"), mfg_caplog.messages
+    assert len(solver._joint_socp_stencils.relaxed_rows) == 4 * (option == "relaxed")
 
 
 # ---- The step ----
@@ -239,6 +285,13 @@ def _beside_the_node(x):
     return np.hypot(x[0] - NODE[0] - 0.05, x[1] - NODE[1]) - 0.03
 
 
+def _crowded_wall():
+    """The cloud, 24 more points on y = 0 and a node just above them."""
+    points, boundary = _cloud(7)
+    wall = np.c_[0.52 + np.linspace(-5e-4, 5e-4, 24), np.zeros(24)]
+    return np.vstack([[[0.52, 1.5e-4]], points, wall]), np.r_[boundary + 1, len(points) + 1 + np.arange(24)]
+
+
 NOT_MONOTONE = {
     "a slope": (lambda: _solver(PositiveQPFan(), neumann_bc(dimension=2, value=0.3)), "neumann datum"),
     "a slope in time": (
@@ -256,6 +309,10 @@ NOT_MONOTONE = {
     "an obstacle beside a reflecting face": (
         lambda: _solver(PositiveQPFan(), obstacle_sdf=lambda x: 1.0 + 0.0 * x[0]),
         "obstacle",
+    ),
+    "a node whose neighbours all lie on its wall": (
+        lambda: _solver(PositiveQPFan(), no_flux_bc(dimension=2), _crowded_wall()),
+        "no mirror row",
     ),
     "a node with no fan": (lambda: _solver(PositiveQPFan(theta0_deg=80, widened_caps_deg=())), "no fan"),
     "Newton's iteration": (lambda: _solver(PositiveQPFan(), inner_solver="newton"), "inner_solver"),

@@ -108,6 +108,8 @@ SHAPES = {
     "one slope": {1: _quadratic([-SLOPE], [SLOPE]), 2: _quadratic([-SLOPE] * 2, [SLOPE] * 2)},
     "each face its own": {1: _quadratic([0.7], [-0.9]), 2: _quadratic([0.7, -1.2], [-0.9, 0.6])},
     "Dirichlet, linear": {1: _quadratic([0.7], [0.0]), 2: _quadratic([0.7, -0.4], [0.0, 0.0])},
+    "Dirichlet, along x": {2: _quadratic([0.7, 0.0], [0.0, 0.0])},
+    "Dirichlet, along y": {2: _quadratic([0.0, -0.4], [0.0, 0.0])},
     "Neumann, linear": {2: _quadratic([0.7, -0.4], [0.0, 0.0])},
     "a channel": {2: _quadratic([0.7, 0.0], [0.0, 0.0])},
     "no flux": {1: _waves(HALF_WAVES[0]), 2: _waves(*HALF_WAVES)},
@@ -269,6 +271,7 @@ def _howard_on_its_own(provider, walls, how):
             _potential(t, points) + _density(t + DT, points) + source(t, points) + on_a_wall * _on_a_wall(walls, points)
         )
 
+    sigma = {} if how == "the problem's sigma" else {"volatility": _sigma(points), "volatility_kind": "field"}
     return HJBHowardSolver(
         provider.problem,
         provider,
@@ -276,17 +279,16 @@ def _howard_on_its_own(provider, walls, how):
         running_cost=the_rest,
         control_lagrangian=lambda alpha, lam=LAM: lam / 2 * np.sum(alpha**2, axis=1),
         discretisation=discretisation,
-        volatility=_sigma(points),
-        volatility_kind="field",
         use_provider_bc_rows=given_walls,
         tol=1e-10,
+        **sigma,
     )
 
 
 def _solved(d, walls, n, inner="newton", stencil=None):
     if isinstance(stencil, JointSOCP):
         pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
-    on_grid = d == 1 or walls.startswith("periodic")
+    on_grid = d == 1 or walls.startswith("periodic") or inner == "upwind_per_axis"
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
@@ -296,7 +298,7 @@ def _solved(d, walls, n, inner="newton", stencil=None):
     points, boundary = (_grid_nodes(d, n), None) if on_grid else scattered(n)
     alone = inner in ON_ITS_OWN
     solver = HJBGFDMSolver(
-        _problem(grid, volatility=9.0) if alone else _problem(grid),
+        _problem(grid, volatility=9.0) if alone and inner != "the problem's sigma" else _problem(grid),
         collocation_points=points,
         boundary_indices=boundary,
         delta=(3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1),
@@ -314,6 +316,7 @@ ON_ITS_OWN = {
     "upwind_projection": ("upwind_projection", True),
     "upwind_per_axis": ("upwind_per_axis", True),
     "its own walls": ("upwind_projection", False),
+    "the problem's sigma": ("central", True),
 }
 
 
@@ -332,6 +335,9 @@ LINEAR = [(2, walls, "howard", None) for walls in ("Dirichlet, linear", "Neumann
 LINEAR += [(2, "a channel", "howard", JointSOCP())]
 LINEAR += [(2, "Dirichlet, linear", "howard", PositiveQPFan())]
 LINEAR += [(2, "Neumann, linear", "upwind_projection", None), (1, "Dirichlet, linear", "upwind_per_axis", None)]
+#: Its half-stencils are balanced only on a grid, and there for a slope along one axis.
+LINEAR += [(2, f"Dirichlet, along {axis}", "upwind_per_axis", None) for axis in "xy"]
+QUADRATIC += [(1, "Dirichlet", "the problem's sigma", None)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)

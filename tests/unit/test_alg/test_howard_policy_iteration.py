@@ -141,7 +141,8 @@ def test_a_hamiltonian_with_another_control_cost_is_refused(hamiltonian, named):
     points = _grid_nodes(2, 7)
     problem = _problem(hamiltonian, 2, lambda t, x: SLOPE * x[0])
     solver = HJBGFDMSolver(problem, collocation_points=points, delta=0.4, inner_solver="howard")
-    density = np.tile(1.0 + points[:, 0], (NT + 1, 1))
+    density = np.ones((NT + 1, len(points)))
+    density[2] += points[:, 0]
     with pytest.raises(NotImplementedError, match=named):
         solver.solve_hjb_system(density, SLOPE * points[:, 0], np.zeros_like(density))
 
@@ -234,3 +235,14 @@ def test_a_step_whose_policy_did_not_settle_is_refused_or_recorded():
     recorder = _howard(provider, max_iter=1, on_inner_failure="record")
     recorder.solve_hjb_system(None, points[:, 0] ** 2)
     assert len(recorder.inner_solve_failures()) == NT
+    # Within `HJBGFDMSolver`, at a small sigma and walls that u_T does not meet.
+    given = {"inner_solver": "howard", "walls": dirichlet_bc(dimension=1, value=2.0)}
+    ones = np.ones((NT + 1, 21))
+    for policy in ("raise", "record"):
+        solver, _ = _on_the_interval(**given, on_inner_failure=policy)
+        if policy == "raise":
+            with pytest.raises(ConvergenceError, match="HJBHowardSolver"):
+                solver.solve_hjb_system(ones, points[:, 0] ** 2, 0 * ones, volatility=0.1)
+        else:
+            solver.solve_hjb_system(ones, points[:, 0] ** 2, 0 * ones, volatility=0.1)
+            assert len(solver.inner_solve_failures()) > 0
