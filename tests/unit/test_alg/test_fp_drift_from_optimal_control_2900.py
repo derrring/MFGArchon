@@ -37,7 +37,12 @@ from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, QuadraticMFGHamiltonian, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import (
+    CongestionHamiltonian,
+    QuadraticControlCost,
+    QuadraticMFGHamiltonian,
+    SeparableHamiltonian,
+)
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.factory.scheme_factory import create_paired_solvers
@@ -814,3 +819,23 @@ def test_the_attribute_the_router_reads_says_whether_the_solver_forms_its_drift_
     assert pde_coefficients.fp_drift_coefficient is spy
     _quietly(RUN_ON_THE_VALUE_FUNCTION[name])
     assert bool(calls) is solvers[name]._forms_its_drift_from_u, calls
+
+
+@pytest.mark.parametrize("solver", [FPFDMSolver, functools.partial(FPParticleSolver, num_particles=200, seed=3)])
+def test_a_solve_with_no_drift_runs_under_a_hamiltonian_whose_drift_is_no_scalar_times_the_gradient(solver):
+    """It is the solve under a quadratic separable H, and is refused as soon as it is handed a value function (#2977)."""
+    cost, x = QuadraticControlCost(control_cost=1.0), np.linspace(0.0, 1.0, 11)
+    densities = []
+    for hamiltonian in (CongestionHamiltonian(cost, congestion_factor=lambda m: 1.0 + m), SeparableHamiltonian(cost)):
+        problem = MFGProblem(
+            model=Model(hamiltonian=hamiltonian, volatility=0.2),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
+            Nt=5,
+        )
+        fp = solver(problem)
+        densities.append(fp.solve_fp_system(1.0 + 0.3 * np.cos(np.pi * x), show_progress=False))
+        if isinstance(hamiltonian, CongestionHamiltonian):
+            with pytest.raises(NotImplementedError, match="CongestionHamiltonian"):
+                fp.solve_fp_system(np.ones(11), potential_field=np.tile(-0.5 * x, (6, 1)))
+    np.testing.assert_array_equal(*densities)

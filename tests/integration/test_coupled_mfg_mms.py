@@ -94,22 +94,10 @@ from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.utils.manufactured import ManufacturedPair, check_pair, fp_source, hjb_source
 
-# Reuse the existing MMS base. pytest's default (prepend) import mode puts this
-# test's directory on sys.path, so the sibling module is importable by bare name;
-# the package-qualified path is kept as a fallback for other runners.
-try:
-    from test_mms_validation import ManufacturedSolution
-except ModuleNotFoundError:  # pragma: no cover - runner-dependent
-    import os
-    import sys
-
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from test_mms_validation import ManufacturedSolution
-
 K = 2.0 * np.pi
 
 
-class CoupledSinusoid1D(ManufacturedSolution):
+class CoupledSinusoid1D:
     """
     Coupled-MFG manufactured solution with active bidirectional coupling.
 
@@ -138,7 +126,6 @@ class CoupledSinusoid1D(ManufacturedSolution):
         lambda_: float = 1.0,
         k: float = K,
     ):
-        super().__init__(dimension=1)
         self.sigma = sigma
         self.a = a
         self.b = b
@@ -159,10 +146,6 @@ class CoupledSinusoid1D(ManufacturedSolution):
     def m_star(self, t: float, x):
         x = np.asarray(x, dtype=float)
         return 1.0 + self.a * np.exp(-t) * np.cos(self.k * x)
-
-    # ManufacturedSolution.solution dispatches to m* by convention (density side).
-    def solution(self, t: float, x: np.ndarray) -> np.ndarray:
-        return self.m_star(t, x)
 
     # --- source terms (signature the iterator expects: (t, x)) ------
     # The ASSEMBLY is owned by `mfgarchon.utils.manufactured` (#2201). What stays here is the pair
@@ -300,7 +283,7 @@ class TestCoupledMMSConvergence:
     and :305 carried the same figure and are corrected.
 
     Threshold: ratios > 1.5 for BOTH u and m -- the precedent set by the
-    single-equation source MMS tests of FP-FDM (`test_mms_validation.py`). With
+    single-equation source MMS tests of FP-FDM. With
     the measured 1.81 on m (the binding field) it leaves ~21% margin. We do NOT assert the naive order-1
     ratio of 2 (coarse pre-asymptotic regime + upwind numerical diffusion) nor
     2nd order (the upwind drift forbids it; O(h^2) would false-fail).

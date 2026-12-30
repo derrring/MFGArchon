@@ -20,10 +20,7 @@ the two functions below own the assembly.
 Two fixtures manufacture a coupled pair and are the callers this is written for:
 ``tests/integration/test_coupled_mms_2d_no_flux.py`` and ``tests/integration/test_coupled_mfg_mms.py``.
 Other MMS fixtures in this repository are NOT coupled pairs -- they manufacture ``m`` alone with a
-prescribed velocity, or ``u`` alone with a constant density, or have no source at all -- and
-``test_mms_validation.ManufacturedSolution`` remains the owner of the velocity-driven FP family,
-which takes a velocity directly and is strictly more general on that side than this module.
-This module does not subsume it and does not try to.
+prescribed velocity, or ``u`` alone with a constant density, or have no source at all.
 
 NOTHING IS RE-DERIVED HERE
 --------------------------

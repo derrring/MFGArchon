@@ -14,7 +14,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, diffusion_from_volatility_torch
 
 
 class TestScalar:
@@ -93,3 +93,12 @@ class TestFailLoudOnAmbiguousArrays:
     def test_unknown_kind_raises(self):
         with pytest.raises(ValueError, match="kind"):
             diffusion_from_volatility(np.array([0.1, 0.2]), kind="diagonal")
+
+
+def test_the_torch_reading_is_the_numpy_one_and_can_be_differentiated():
+    torch = pytest.importorskip("torch")
+    for sigma in (0.1, 0.2, 0.5, 1.0, 2.0):
+        assert float(diffusion_from_volatility_torch(sigma)) == diffusion_from_volatility(sigma)
+    sigma = torch.tensor(0.3, requires_grad=True, dtype=torch.float64)
+    (slope,) = torch.autograd.grad(diffusion_from_volatility_torch(sigma), sigma)
+    assert float(slope) == pytest.approx(0.3, rel=1e-10)

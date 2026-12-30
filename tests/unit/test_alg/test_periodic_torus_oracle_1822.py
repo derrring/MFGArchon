@@ -1,29 +1,18 @@
 """A periodic FP solve must reproduce the torus the grid describes. Issue #1822.
 
 The seam invariant in ``test_periodic_capability_invariant_1822.py`` asks whether ``m[0]`` and
-``m[-1]`` agree. That is necessary and it is not sufficient: under a datum symmetric about the
-midpoint, ``FPFDMSolver`` and ``FPFVMSolver`` both returned a seam of **2e-15** while the mode's
-amplitude came out **8.7% off** the analytic value -- a decay rate 9.4% low. They wrapped cell
-``N-1`` to cell ``0`` on an endpoint-inclusive grid, which solves the problem on a torus one cell too long, and symmetry keeps the duplicated pair
-equal all the way to the end. A seam test cannot see that, so this file measures against laws
-computed independently of any discretisation:
+``m[-1]`` agree. That is necessary and it is not sufficient: a wrap of cell ``N-1`` to cell ``0`` on
+an endpoint-inclusive grid solves the problem on a torus one cell too long, and a datum symmetric
+about the midpoint keeps the duplicated pair equal all the way to the end. So ``FPFVMSolver`` is
+measured here against laws computed independently of any discretisation:
 
 - **the heat kernel** -- with zero drift the FP equation is ``dm/dt = D m_xx``, ``D = sigma^2/2``,
   and the mode ``cos(2 pi x)`` decays by exactly ``exp(-D (2 pi)^2 T)`` on the unit torus;
 - **rigid translation** -- with zero diffusion and a constant velocity ``v``, ``m(T, .)`` is
   ``m0(. - vT)``, wrapped.
 
-Both are stated by the PDE, so neither can go tautological when the two solvers are later
-consolidated onto shared machinery -- which is the failure mode that kills path-A-vs-path-B
-agreement tests once the consolidation they were written for succeeds.
-
-Grid, and why only this one is measured. ``TensorProductGrid(bounds=[(0, 1)], Nx_points=[N])``
-always builds ``linspace(0, 1, N)``: endpoint-INCLUSIVE, ``dx = 1/(N-1)``, ``N-1`` distinct cells,
-torus length exactly 1. Asking for an exclusive layout by passing ``x[-1] = 0.95`` does NOT produce
-one -- it produces an inclusive grid over ``[0, 0.95]``, whose 21-cell torus comes out at 0.9975
-and matches the oracle by accident. That accident is how the first version of this measurement
-certified the unfixed solvers; the exclusive layout belongs to the operator layer, which builds its
-own coordinates and is covered in ``test_operators/test_laplacian.py``.
+``FPFDMSolver``'s exact densities on a torus are in ``test_fp_fdm_exact_solutions.py``; the case of a
+drift with two values at the seam is here.
 """
 
 from __future__ import annotations
@@ -73,10 +62,9 @@ def _problem(nx, sigma):
     )
 
 
-def _diffuse(name, nx, sigma=SIGMA, scheme=None):
+def _diffuse(nx, sigma=SIGMA):
     """Zero drift: the optimal control vanishes and FP reduces to the heat equation."""
-    kwargs = {"advection_scheme": scheme} if scheme else {}
-    solver = SOLVERS[name](_problem(nx, sigma), **kwargs)
+    solver = FPFVMSolver(_problem(nx, sigma))
     x = np.linspace(0.0, 1.0, nx)
     return np.asarray(solver.solve_fp_system(_datum(x), np.zeros((NT + 1, nx)))), x
 
@@ -93,8 +81,7 @@ def _mode_amplitude(m, x):
     return float(np.sum(w * m * phi) / np.sum(w * phi * phi))
 
 
-@pytest.mark.parametrize("name", sorted(SOLVERS))
-def test_a_periodic_solve_reproduces_the_heat_kernel(name):
+def test_a_periodic_solve_reproduces_the_heat_kernel():
     """The decay rate of a Fourier mode is fixed by the PDE, and by the torus length.
 
     Wrapping N-1 to 0 on this grid stretches the torus from 1 to 1 + dx, which slows the decay --
@@ -104,108 +91,52 @@ def test_a_periodic_solve_reproduces_the_heat_kernel(name):
     oracle = AMP * np.exp(-D * (2 * np.pi) ** 2 * T_FINAL)
     errors = []
     for nx in (21, 41, 81):
-        m, x = _diffuse(name, nx)
-        assert np.isfinite(m).all(), f"{name} produced non-finite values"
+        m, x = _diffuse(nx)
+        assert np.isfinite(m).all(), "FPFVMSolver produced non-finite values"
         errors.append(abs(_mode_amplitude(m[-1], x) - oracle) / oracle)
 
     trend = ", ".join(f"{e:.3e}" for e in errors)
     assert errors[0] < 3e-2, (
-        f"{name} decayed cos(2 pi x) at the wrong rate on the unit torus: relative error "
+        f"FPFVMSolver decayed cos(2 pi x) at the wrong rate on the unit torus: relative error "
         f"{errors[0]:.3e} at Nx=21 ({trend} at 21/41/81). A wrap that treats the repeated endpoint "
         f"as its own cell puts the solve on a torus of length 1 + dx and lands near 8.7e-02 here"
     )
-    assert errors[2] < errors[0], f"{name} heat-kernel error did not improve under refinement: {trend}"
+    assert errors[2] < errors[0], f"FPFVMSolver heat-kernel error did not improve under refinement: {trend}"
 
 
-@pytest.mark.parametrize("name", sorted(SOLVERS))
-def test_zero_diffusion_and_zero_drift_do_not_move_the_density(name):
+def test_zero_diffusion_and_zero_drift_do_not_move_the_density():
     """Positive control for the test above: with nothing driving it, the datum must be untouched.
 
     Without this, `test_a_periodic_solve_reproduces_the_heat_kernel` has two ways to pass -- the
     scheme is right, or the solve did nothing and the amplitude never changed. This separates them:
     here doing nothing is the correct answer and any evolution is a defect.
     """
-    m, x = _diffuse(name, 21, sigma=0.0)
+    m, x = _diffuse(21, sigma=0.0)
     assert _mode_amplitude(m[-1], x) == pytest.approx(AMP, abs=1e-12)
-    assert np.max(np.abs(m[-1] - m[0])) < 1e-12, f"{name} moved the density with no diffusion and no drift"
+    assert np.max(np.abs(m[-1] - m[0])) < 1e-12, "FPFVMSolver moved the density with no diffusion and no drift"
 
 
-def _tensor_solve_of_translated_data(cells):
-    """FP-FDM's final density over the distinct nodes of a 10 x 12 torus, with an anisotropic full-tensor volatility and
-    a value function, from data translated by ``cells`` cells along both axes."""
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 13], periodic_dims=(0, 1))
-    problem = MFGProblem(
-        geometry=grid,
-        T=0.1,
-        Nt=40,
-        volatility=np.array([[0.3, 0.1], [0.1, 0.25]]),
-        volatility_kind="tensor",
-        components=MFGComponents(
-            m_initial=lambda x: 1.0,
-            u_terminal=lambda x: 0.0,
-            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
-        ),
-    )
-    X, Y = (
-        2 * np.pi * (z + cells / n)
-        for z, n in zip(np.meshgrid(*grid.coordinates, indexing="ij"), (10, 12), strict=True)
-    )
-    U = 0.3 * np.sin(X) + 0.3 * np.sin(Y + 1.0) + 0.1 * np.sin(X) * np.sin(Y)
-    m = FPFDMSolver(problem).solve_fp_system(
-        1.0 + 0.5 * np.cos(X) * np.cos(Y), potential_field=np.stack([U] * 41), show_progress=False
-    )
-    return np.asarray(m)[-1][:-1, :-1]
-
-
-@pytest.mark.parametrize("name", [*sorted(SOLVERS), "FPFDMSolver, tensor volatility"])
-def test_a_periodic_solve_translates_rigidly(name):
+def test_a_periodic_solve_translates_rigidly():
     """The advection half, which a zero-drift oracle cannot reach at all.
 
     The wrap face is only exercised when mass actually crosses it. The velocity is handed over
     directly rather than derived from a potential: a constant drift cannot come from a periodic U
     (``U = -v x`` jumps at the seam), so deriving it would measure the fixture's own artefact.
-
-    FP-FDM's tensor step does derive its velocity from U, so there the data are what is translated: a torus has no
-    marked node, and data moved by whole cells give the density moved by as many. A gradient of U taken one-sided at the
-    seam missed this by 0.18 (#2910).
     """
-    if name == "FPFDMSolver, tensor volatility":
-        moved = np.roll(_tensor_solve_of_translated_data(3), (3, 3), (0, 1))
-        np.testing.assert_allclose(moved, _tensor_solve_of_translated_data(0), rtol=0, atol=1e-12)
-        return
     velocity = 0.4
     errors = []
     for nx in (41, 81):
-        solver = SOLVERS[name](_problem(nx, sigma=1e-8))
+        solver = FPFVMSolver(_problem(nx, sigma=1e-8))
         x = np.linspace(0.0, 1.0, nx)
         m = np.asarray(solver.solve_fp_system(_datum(x), drift_field=np.full((NT + 1, nx), velocity)))
         exact = _datum(x - velocity * T_FINAL)  # the datum is 1-periodic, so no wrapping is needed
         errors.append(float(np.max(np.abs(m[-1] - exact))))
 
     assert errors[0] < 5e-2, (
-        f"{name} did not translate rigidly on the torus: max error {errors[0]:.3e} at Nx=41. "
+        f"FPFVMSolver did not translate rigidly on the torus: max error {errors[0]:.3e} at Nx=41. "
         f"A wrap face at the wrong cell shows up here as the profile arriving displaced"
     )
-    assert errors[1] < errors[0], f"{name} translation error did not improve under refinement: {errors}"
-
-
-@pytest.mark.parametrize("scheme", ["divergence_upwind", "divergence_centered"])
-def test_every_fdm_advection_scheme_wraps_on_the_same_torus(scheme):
-    """Every scheme carried its own copy of the wrap, so every scheme is measured: four of them until
-    #2007 removed the gradient pair, two now.
-
-    They now route through one owner, which is exactly why this cannot be one test on the default:
-    a copy left behind in a non-default scheme is invisible to a caller who never selects it, and
-    ``FPFDMSolver`` reaches each through ``advection_scheme``.
-
-    Note what this does NOT show. Under zero drift the schemes reduce to the same diffusion operator,
-    so agreement here says they were fixed together, not that each wrap is separately exercised;
-    the drift case above is what puts mass across the wrap face, and it runs on the default.
-    """
-    oracle = AMP * np.exp(-D * (2 * np.pi) ** 2 * T_FINAL)
-    m, x = _diffuse("FPFDMSolver", 41, scheme=scheme)
-    error = abs(_mode_amplitude(m[-1], x) - oracle) / oracle
-    assert error < 2e-2, f"advection_scheme={scheme!r} decayed the mode at the wrong rate: {error:.3e}"
+    assert errors[1] < errors[0], f"FPFVMSolver translation error did not improve under refinement: {errors}"
 
 
 def test_a_drift_that_disagrees_with_itself_at_the_seam_still_gives_one_density_there():
@@ -300,6 +231,9 @@ def test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_fi
     assert float(np.sum(div[:span])) == pytest.approx(0.0, abs=1e-14), (
         "the flux must telescope over the distinct cells, or the scheme is not conservative"
     )
+
+
+def test_the_last_node_is_identified_with_the_first():
     """The last node IS the first one, so the assembled system must say so, not merely end up agreeing.
 
     Checked on the operator rather than on the output: a solver that solved for N cells and copied

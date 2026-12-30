@@ -5,12 +5,13 @@ The solvers are the FP half ``problem.solve()`` builds: ``FPFVMSolver`` under ``
 (``reconstruction="upwind"``) and ``FVM_MUSCL`` (the class default). Every solve takes the ``potential_field=U`` arm, as
 the pair hands it.
 
-The exact densities, drifts and sources, the per-face reading and the level factor are FP-FDM's
-(``test_fp_fdm_bc_oracles_2512.py``, imported by basename). Each level's error is the density's at T, in L1 under the
-problem's measure, ``problem.spatial_measure().l1_norm`` (#2566).
+The no-flux density is ``exp(a.x / D) (1 + C t cos(pi x) cos(pi y))`` under the constant drift ``a``, whose flux
+vanishes at every wall; the periodic one is ``1 + 0.4 (1 + t)`` times a product of sines, under a drift that is a sine.
+Each level's error is the density's at T, in L1 under the problem's measure, ``problem.spatial_measure().l1_norm``
+(#2566).
 
-**Ladders: dt ~ h.** FP-FDM's file holds Nt fixed, because implicit Euler is exact on its fixtures, which are linear in
-t. FVM's explicit advection and its Strang splitting are not exact on them. At Nt = 10 its L1 error stops falling with h
+**Ladders: dt ~ h.** The densities are linear in t, on which implicit Euler is exact; FVM's explicit advection and its
+Strang splitting are not. At Nt = 10 its L1 error stops falling with h
 (ratios 0.92 to 1.01; MUSCL's 2-D periodic solve refuses a negative density), measured at 501ac0293. So every ladder
 refines dt with h:
 - 1-D, (21, 41, 81) with Nt (10, 20, 40);
@@ -21,7 +22,7 @@ The expected order is 1, as measured here: the finest pairs' ratios in ``MEASURE
 cells every pair's is 1.73 to 1.94 with the boundary nodes left out (501ac0293), so the rate is not the wall's.
 
 **The wall and seam reading.** At each level, the error on every face's interior nodes and on the corners (no flux), or on
-the seam (periodic), is FP-FDM's ``_faces``, recorded within ``LEVEL_FACTOR``.
+the seam (periodic), is recorded within ``LEVEL_FACTOR``.
 - The no-flux wall node carries an excess of about K |alpha| dt/h, with K 0.96 for MUSCL and 0.80 to 0.95 for
   upwind. No document states it (#3069). So the no-flux wall part is not met. Its recorded excess is a change
   detector, ``test_fvm_no_flux_wall_carries_the_excess_3069_records``, whose message is the retirement instruction.
@@ -44,25 +45,26 @@ It is a live solve under the rival at the coarsest level, read in ``test_the_riv
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
-from test_fp_fdm_bc_oracles_2512 import CELLS as FDM_CELLS
-from test_fp_fdm_bc_oracles_2512 import LEVEL_FACTOR, T, _faces, _problem
 from test_fp_reads_shared_neumann_as_zero_flux_2512 import OWN_REFUSAL, SHARED_REFUSAL
 from test_hjb_fem_bc_oracles_2512 import outside_band_message
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.geometry.boundary import BoundaryConditions
 
 FAMILIES: dict[str, Callable[[MFGProblem], BaseFPSolver]] = {
     "fvm_upwind": lambda problem: FPFVMSolver(problem, reconstruction="upwind"),
@@ -70,7 +72,86 @@ FAMILIES: dict[str, Callable[[MFGProblem], BaseFPSolver]] = {
 }
 LEVELS = (21, 41, 81)
 NTS = {1: (10, 20, 40), 2: (20, 40, 80)}
-CELLS = {name: replace(cell, levels=LEVELS) for name, cell in FDM_CELLS.items()}
+SIGMA, T = 0.6, 0.5
+D = SIGMA**2 / 2
+C = 0.5
+LEVEL_FACTOR = 1.25
+
+
+def _noflux(a: float, b: float) -> tuple[Callable, Callable, Callable]:
+    """The no-flux density, its source and its potential for the constant drift ``(a, b)`` (``b`` unused in 1-D)."""
+
+    def exponent(x: list[np.ndarray], d: int) -> np.ndarray:
+        return np.exp((a * x[0] + (b * x[1] if d == 2 else 0.0)) / D)
+
+    def m(t: float, x: list[np.ndarray], d: int) -> np.ndarray:
+        y = np.cos(np.pi * x[1]) if d == 2 else 1.0
+        return exponent(x, d) * (1 + C * t * np.cos(np.pi * x[0]) * y)
+
+    def source(t: float, x: list[np.ndarray], d: int) -> np.ndarray:
+        y = np.cos(np.pi * x[1]) if d == 2 else 1.0
+        psi = np.cos(np.pi * x[0]) * y
+        drift_dot_grad = a * (-np.pi * np.sin(np.pi * x[0]) * y)
+        if d == 2:
+            drift_dot_grad = drift_dot_grad + b * (-np.pi * np.cos(np.pi * x[0]) * np.sin(np.pi * x[1]))
+        return exponent(x, d) * (C * psi - C * t * (drift_dot_grad - D * np.pi**2 * d * psi))
+
+    def u(x: list[np.ndarray], d: int) -> np.ndarray:
+        return -(a * x[0] + (b * x[1] if d == 2 else 0.0))
+
+    return m, source, u
+
+
+def _periodic_m(t: float, x: list[np.ndarray], d: int) -> np.ndarray:
+    q = np.sin(2 * np.pi * x[1] + 0.3) if d == 2 else 1.0
+    return 1 + 0.4 * (1 + t) * np.sin(2 * np.pi * x[0] + 0.7) * q
+
+
+def _periodic_source(t: float, x: list[np.ndarray], d: int) -> np.ndarray:
+    q = np.sin(2 * np.pi * x[1] + 0.3) if d == 2 else 1.0
+    s = np.sin(2 * np.pi * x[0] + 0.7) * q
+    grad_s = [2 * np.pi * np.cos(2 * np.pi * x[0] + 0.7) * q]
+    alpha = [-0.2 * np.pi * np.cos(2 * np.pi * x[0])]
+    div_alpha = 0.4 * np.pi**2 * np.sin(2 * np.pi * x[0])
+    if d == 2:
+        grad_s.append(np.sin(2 * np.pi * x[0] + 0.7) * 2 * np.pi * np.cos(2 * np.pi * x[1] + 0.3))
+        alpha.append(-0.1 * np.pi * np.cos(2 * np.pi * x[1]))
+        div_alpha = div_alpha + 0.2 * np.pi**2 * np.sin(2 * np.pi * x[1])
+    m = 1 + 0.4 * (1 + t) * s
+    advection = div_alpha * m + 0.4 * (1 + t) * sum(a * g for a, g in zip(alpha, grad_s, strict=True))
+    return 0.4 * s + advection + D * 0.4 * (1 + t) * 4 * np.pi**2 * d * s
+
+
+def _periodic_u(x: list[np.ndarray], d: int) -> np.ndarray:
+    return 0.1 * np.sin(2 * np.pi * x[0]) + (0.05 * np.sin(2 * np.pi * x[1]) if d == 2 else 0.0)
+
+
+@dataclass(frozen=True)
+class _Cell:
+    d: int
+    bc: Callable[[], BoundaryConditions | None]  # None: every axis periodic, which the grid declares (#3125)
+    m: Callable
+    source: Callable
+    u: Callable
+
+
+def _noflux_cell(d: int, a: float, b: float) -> _Cell:
+    m, source, u = _noflux(a, b)
+    return _Cell(d=d, bc=lambda: no_flux_bc(dimension=d), m=m, source=source, u=u)
+
+
+def _periodic_cell(d: int) -> _Cell:
+    return _Cell(d=d, bc=lambda: None, m=_periodic_m, source=_periodic_source, u=_periodic_u)
+
+
+CELLS = {
+    "no_flux_1d_plus": _noflux_cell(1, 0.4, 0.0),
+    "no_flux_1d_minus": _noflux_cell(1, -0.4, 0.0),
+    "no_flux_2d_plus": _noflux_cell(2, 0.4, 0.3),
+    "no_flux_2d_minus": _noflux_cell(2, -0.4, -0.3),
+    "periodic_1d": _periodic_cell(1),
+    "periodic_2d": _periodic_cell(2),
+}
 CASES = [(family, name) for family in FAMILIES for name in sorted(CELLS)]
 FVM_NO_FLUX = [(family, name) for family, name in CASES if name.startswith("no_flux")]
 WALL_MET = [case for case in CASES if case not in FVM_NO_FLUX]
@@ -185,6 +266,32 @@ def _quiet():
     logging.disable(logging.NOTSET)
 
 
+def _problem(d: int, n: int, nt: int, bc: BoundaryConditions | None) -> tuple[TensorProductGrid, MFGProblem]:
+    walls = {"periodic_dims": tuple(range(d))} if bc is None else {"boundary_conditions": bc}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, **walls)
+    model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA)
+    conditions = Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=T)
+    return grid, MFGProblem(model=model, domain=grid, conditions=conditions, Nt=nt)
+
+
+def _faces(error: np.ndarray, periodic: bool) -> dict[str, float]:
+    """The max error on the seam nodes (periodic), or on each face's interior nodes and on the corners (no flux)."""
+    if periodic:
+        idx = np.indices(error.shape)
+        last = np.array(error.shape).reshape(-1, *([1] * error.ndim)) - 1
+        return {"seam": float(error[np.any((idx == 0) | (idx == last), axis=0)].max())}
+    if error.ndim == 1:
+        return {"x_min": float(error[0]), "x_max": float(error[-1])}
+    corners = [error[0, 0], error[0, -1], error[-1, 0], error[-1, -1]]
+    return {
+        "x_min": float(error[0, 1:-1].max()),
+        "x_max": float(error[-1, 1:-1].max()),
+        "y_min": float(error[1:-1, 0].max()),
+        "y_max": float(error[1:-1, -1].max()),
+        "corners": float(max(corners)),
+    }
+
+
 def _ids(cases: list[tuple]) -> list[str]:
     return ["-".join(str(part) for part in case) for case in cases]
 
@@ -251,7 +358,7 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
 def test_an_exact_density_is_reproduced_at_its_rate_and_level(family: str, name: str):
     errors, _ = ladder(family, name)
     ratios = [errors[i] / errors[i + 1] for i in range(len(errors) - 1)]
-    lo, hi = CELLS[name].ratio
+    lo, hi = (1.5, 2.5) if name.startswith("periodic") else (1.6, 2.4)
     assert all(lo < r < hi for r in ratios), (
         f"{family} {name}: L1 ratios {ratios} outside ({lo}, {hi}); errors {errors}"
     )
