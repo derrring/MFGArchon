@@ -347,7 +347,7 @@ def test_fvm_no_flux_wall_carries_the_excess_3069_records(family: str, name: str
 
 
 @pytest.mark.parametrize(("family", "name"), CASES, ids=_ids(CASES))
-def test_the_rival_condition_misses_the_record(family: str, name: str):
+def test_the_rival_condition_misses_the_record(family: str, name: str, monkeypatch):
     """At the coarsest level, under the rival condition:
     - a no-flux fixture gives an L1 error outside the level band around the record, measured at 4.7 to 18.7 times
       the cell's own;
@@ -359,6 +359,10 @@ def test_the_rival_condition_misses_the_record(family: str, name: str):
         with pytest.raises(ValueError, match="Clipping it to zero would fabricate"):
             solve(family, name, 0, bc=no_flux_bc(dimension=d))
         return
+    # A periodic problem refuses this fixture's density, which has two values at the seam (#2336): the rival is the solve
+    # under that refusal.
+    for solver in (FPFVMSolver, FPSLSolver):
+        monkeypatch.setattr(solver, "solve_fp_system", solver.solve_fp_system.__wrapped__)
     got = solve(family, name, 0, bc=None)[0]
     want = MEASURED[(family, name)][0][0]
     assert not want / LEVEL_FACTOR <= got <= want * LEVEL_FACTOR, (

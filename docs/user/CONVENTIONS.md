@@ -950,11 +950,27 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
-- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point. If
-  `u_terminal`, `m_initial` or a volatility array has two values there, beyond rounding, the problem refuses it when it is
-  built and does not average them: write it as a function of $x$ modulo the period, and a volatility whose sign differs
-  there as $|\sigma|$. A function that a solve calls, such as a potential, a source or a callable volatility, is not checked,
-  nor is what you hand a solver directly. One value at that point is yours to give there.
+- **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
+  what you give has one value there. Two values, beyond rounding, are refused by name and not averaged:
+    - `u_terminal`, `m_initial` and a volatility array, where the problem is built or a solver is handed one;
+    - a function of $t$ and $x$, such as a potential, a source or a callable volatility, where it is read on the grid;
+    - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
+
+  A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal
+  ones of these; Python's default filter shows it once per session. It can warn although it is right, where its terms
+  cancel to rounding, as those of $1 - m$ do at $m = 1$. On an axis $[a, b]$ write each function of $x$ as a
+  function of $(x - a) \bmod (b - a)$, whose two values are equal to the last bit, and a volatility whose sign differs there
+  as $|\sigma|$.
+
+  Rounding is $10^{-5}$ of the largest value in that array or that read; for `u_terminal` and an obstacle it is also
+  anything up to $10^{-12}\max(1, L^2/T)$, $L$ being the longest side. So two valid functions are refused, unless they are
+  written like that: one whose terms cancel to rounding on the whole grid, as the difference of two waves can at one time,
+  and one that jumps at the two ends, as the sign of $\sin 2\pi x$ does on $[0, 1]$, where rounding picks the side.
+
+  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than
+  the nodes, such as faces and particles; one that returns an array of Python objects; a Lagrangian, a coupling or a
+  terminal cost of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value
+  that you hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

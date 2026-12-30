@@ -98,11 +98,8 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
 
     The guard's own comment states the claim and says it was "verified with an off-center bump",
     but that verification was never committed. Reproduced here: a bump at x=0.12, sigma=0.35,
-    T=0.4 on 61 nodes, solved once under each canonical BC.
-
-        mass in the last five nodes, no-flux    3.24e-04
-        mass in the last five nodes, periodic   1.10e-01     340x
-        relative L1 difference over the field   55%
+    T=0.4 on 61 nodes, solved once under each canonical BC. The far wall then holds hundreds of
+    times more mass under periodic, and the two fields differ by half their mass.
 
     Coercing periodic to no-flux does not perturb the answer, it replaces it: mass that should
     wrap to the far side is held against the near wall instead. The mutation that reddens THIS
@@ -129,7 +126,9 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
     # what makes the comparison below a comparison. Its normalisation is deliberately left as the
     # rectangle: what the assertions check is that each scheme TRANSPORTS this mass on its own
     # measure, and normalising it on either measure would bake one of the two into the fixture.
-    m_initial_shared = np.exp(-((xs - 0.12) ** 2) / (2 * 0.05**2))
+    # Narrow enough that its values at x = 0 and x = 1 differ by less than 1e-5 of its peak: a periodic solve refuses a
+    # larger gap (#2336).
+    m_initial_shared = np.exp(-((xs - 0.12) ** 2) / (2 * 0.024**2))
     m_initial_shared /= m_initial_shared.sum()
 
     geometry_of: dict[str, TensorProductGrid] = {}
@@ -179,25 +178,13 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
     # what the scheme telescopes", and #2145 is the finding that it is not: `TensorProductGrid` is
     # endpoint-inclusive, so the two wall nodes own HALF a cell each and the wall control volume is
     # h/2. The trapezoid weights are those control volumes, which is why the flux telescopes against
-    # them. Measured on this fixture, over the same solve:
-    #
-    #     no-flux   trapezoid   0.996248972 -> 0.996248972     conserved to nine digits
-    #     no-flux   rectangle   1.000000000 -> 1.021759        2.2% "leak" that is the quadrature
-    #     periodic  60-cell     1.000000000 -> 1.000000000     conserved
+    # them.
     #
     # Under periodic x[0] and x[-1] are ONE physical point, so the torus has 60 cells and the rule
-    # is `sum(m[:-1]) * dx`. On a field that actually satisfies the periodicity that equals the
-    # trapezoid exactly; the two differ by (m[-1] - m[0])/2, and `m_initial` here is a bump at
-    # x = 0.12 with m[0] = 7.5e-03 against m[-1] = 7.3e-69 -- so the initial condition handed to the
-    # periodic solver is NOT periodic, the two rules disagree by 3.75e-03 on it, and only the 60-cell
-    # rule is conserved. The solve returns a consistent field (|m[0] - m[-1]| = 0 exactly at T), so
-    # after one step they agree again. `geometry.integrate` is BC-blind and returns the trapezoid,
-    # which is therefore right for anything coming OUT of a periodic solve and wrong for an
-    # inconsistent initial condition going in.
+    # is `sum(m[:-1]) * dx`, which equals the trapezoid on a field with one value there.
     #
     # The assertion is CONSERVATION, not `== 1`. It read `== 1` before, and both rows passed only
-    # because `m_initial` is rectangle-normalised and its right tail is 7e-69: move the bump to the
-    # far wall and the periodic row fails on a correct solve. What the scheme owes is that it
+    # because `m_initial` is rectangle-normalised. What the scheme owes is that it
     # transports whatever mass it was given (#1887) -- 1 is a property of this fixture, not of the
     # Fokker-Planck equation.
     quadrature = {

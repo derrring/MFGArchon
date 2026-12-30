@@ -1894,8 +1894,14 @@ def test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_read
     def matrix(field):
         matrices.clear()
         reads.clear()
-        FPFDMSolver(problem).solve_fp_system(
-            np.ones(shape), **handed, volatility=field, volatility_kind="field", show_progress=False
+        # The method under its refusal of an array with two values at a repeated node (#2336)
+        FPFDMSolver.solve_fp_system.__wrapped__(
+            FPFDMSolver(problem),
+            np.ones(shape),
+            **handed,
+            volatility=field,
+            volatility_kind="field",
+            show_progress=False,
         )
         return matrices[0]
 

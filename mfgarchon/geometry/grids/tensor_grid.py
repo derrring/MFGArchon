@@ -39,6 +39,7 @@ from mfgarchon.geometry.protocols import (
 from mfgarchon.geometry.protocols.topology import periodic_axes, validated_periodic_dims
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.types.held import fill_cache
+from mfgarchon.types.repeated_nodes import RepeatedNodes
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d, quadrature_weights_nd
 
 if TYPE_CHECKING:
@@ -1729,6 +1730,21 @@ def periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
             fill_cache(geometry, "_periodic_spans_cache", _measured_periodic_axis_spans(geometry))
         return geometry._periodic_spans_cache
     return _measured_periodic_axis_spans(geometry)
+
+
+def repeated_nodes(geometry: Any) -> RepeatedNodes | None:
+    """The pairs of nodes of a Cartesian ``geometry`` that are one point, since an axis that wraps holds its first node
+    again one period on; None where it repeats none, or is no Cartesian grid."""
+    if geometry.geometry_type != GeometryType.CARTESIAN_GRID:
+        return None
+    shape, spans = tuple(geometry.get_grid_shape()), periodic_axis_spans(geometry)
+    axes = [axis for axis, span in enumerate(spans) if span is not None and span < shape[axis]]
+    if not axes:
+        return None
+    index = np.arange(np.prod(shape)).reshape(shape)
+    first, last = (np.concatenate([np.take(index, end, axis=axis).ravel() for axis in axes]) for end in (0, -1))
+    x = np.asarray(geometry.get_spatial_grid(), dtype=float).reshape(index.size, len(shape))
+    return RepeatedNodes(index.size, first, last, x[first], x[last], float(np.ptp(x, axis=0).max()))
 
 
 def _measured_periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:

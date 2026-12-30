@@ -275,11 +275,13 @@ def test_a_dirichlet_wall_holds_its_value_under_a_field_volatility():
         ("tensor", 2),
     ],
 )
-def test_a_periodic_grid_reads_its_seam_at_the_first_copy(path: str, dim: int):
+def test_a_periodic_grid_reads_its_seam_at_the_first_copy(path: str, dim: int, monkeypatch):
     """On an endpoint-inclusive periodic grid the last node is the first, so it has one coefficient, every component of
     A included. With a sigma that differs at its two copies (0.3 + 0.2x), and for the tensor an off-diagonal that does
     too, each step equals bit for bit the step on sigma with its first copy written into the last, as the implicit
-    step's constraint rows read it (#1822); and it conserves mass and keeps the copies equal."""
+    step's constraint rows read it (#1822); and it conserves mass and keeps the copies equal. The solver refuses such an
+    array, and a volatility that reads m can still give one (#2336), so the method is called under its refusal."""
+    monkeypatch.setattr(FPFDMSolver, "solve_fp_system", FPFDMSolver.solve_fp_system.__wrapped__)
     n, nt, dt = (9, 10, 0.002) if path == "tensor" else ((9, 10, 0.05) if dim == 2 else (21, 10, 0.05))
     bc = None  # the grid declares every axis periodic (#3125)
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, periodic_dims=tuple(range(dim)))
