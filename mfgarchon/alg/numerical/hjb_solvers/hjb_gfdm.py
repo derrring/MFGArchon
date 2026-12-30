@@ -543,6 +543,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             collocation_points=collocation_points,
             dimension=self.dimension,
             domain_bounds=self.domain_bounds,
+            geometry=self._collocation_geometry,
             boundary_indices=self.boundary_indices,
             neighborhoods={},  # set below, once they are built
             boundary_conditions=self.boundary_conditions,
@@ -1608,7 +1609,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             p_derivs = from_multi_index_dict(derivs, dimension=dimension)
             laplacian = p_derivs.laplacian or 0.0
 
-            H = self.problem.H(i, m_n_plus_1[i], derivs=p_derivs, x_position=x_pos)
+            H = self.problem.H(i, m_n_plus_1[i], derivs=p_derivs, t_idx=time_idx, x_position=x_pos)
 
             if additive_source is not None:
                 H = H + additive_source[i]
@@ -2827,7 +2828,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             point_idx: The point's index
             m_at_x: The density there
             derivs: The derivatives there
-            time_idx: Not read
+            time_idx: The step's level, whose time H is read at; t = 0 where it is not given
         """
         p = derivs.grad if derivs.grad is not None else np.zeros(self.problem.dimension)
 
@@ -2844,6 +2845,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             from mfgarchon.core.derivatives import DerivativeTensors
 
             d = DerivativeTensors.from_arrays(grad=p_vec, hess=hess)
-            return self.problem.H(point_idx, m_at_x, derivs=d, x_position=x_pos)
+            return self.problem.H(point_idx, m_at_x, derivs=d, t_idx=time_idx, x_position=x_pos)
 
         return approx_fprime(p, H_of_p, epsilon=1e-7)

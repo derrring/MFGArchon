@@ -1,0 +1,1 @@
+- **A potential `V(t, x)` is read at the step's time under `JointSOCP`** (#3298). With `inner_solver="newton"` the residual read it at $t = 0$ at every step, and the solve returned a wrong value function without an error. The default stencils and `inner_solver="howard"` were not affected.
