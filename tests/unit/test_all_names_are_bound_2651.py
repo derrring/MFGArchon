@@ -9,8 +9,8 @@ is absent.
 1. The star import of the package, in a fresh interpreter.
 2. Every `__all__` entry of every module resolves. The walk runs in a child interpreter, so the test process imports
    nothing it would not otherwise. It was moved there when the walk pre-imported the renamed shim modules for every
-   later test on the same xdist worker, and the warning census lost their DeprecationWarnings (review 1 of #2653;
-   `test_hl_convention.py` found it first); the removal before 1.0 deleted those modules.
+   later test on the same xdist worker, and the warning census lost their DeprecationWarnings (review 1 of #2653);
+   the removal before 1.0 deleted those modules.
    The helper is checked on a planted module, and the walk is checked against the files on disk, since a module it
    skips is a module this test does not check.
 3. `mfgarchon.alg.optimization` in both states of the optional dependency, forced in a subprocess. The environment
