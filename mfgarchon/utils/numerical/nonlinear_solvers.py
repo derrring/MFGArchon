@@ -166,6 +166,7 @@ class FixedPointSolver(NonlinearSolver):
         x0: NDArray,
         *,
         tolerance: float | None = None,
+        holds: Callable[[NDArray], bool] | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
         Iterate from ``x0`` until the residual is at most the tolerance.
@@ -175,6 +176,7 @@ class FixedPointSolver(NonlinearSolver):
             x0: The start, an array of any shape or a scalar
             tolerance: This solve's bound on the residual, in place of the solver's own. A solver built with
                 ``tolerance=None`` refuses a solve that hands it none.
+            holds: A condition on the iterate that the stop asks beside the bound, read at each one
 
         Returns:
             x: The last iterate, of the shape of x0
@@ -209,7 +211,7 @@ class FixedPointSolver(NonlinearSolver):
 
             residual_history.append(float(residual))
 
-            if residual <= bound:
+            if (holds is None or holds(x_current)) and residual <= bound:
                 solver_time = time.time() - start_time
                 result = x_updated.item() if is_scalar else x_updated
                 return result, SolverInfo(
