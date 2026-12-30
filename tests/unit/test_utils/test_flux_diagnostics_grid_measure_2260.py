@@ -8,8 +8,7 @@ per axis. Before #2258 the SL/CN family conserved `sum(m)` by construction, so t
 the family it was measuring by accident; after #2258 moved that family onto the grid measure, the
 disagreement became every SL solve.
 
-The measured incident: `FPSLSolver`, driven transport (the fixture in
-`tests/unit/test_alg/test_sl_cn_wall_2243.py`, potential `u = -0.5x`, nx=41, nt=200),
+The measured incident: `FPSLSolver`, driven transport (potential `u = -0.5x`, nx=41, nt=200),
 grid-measure drift 8.549e-15 -- reported by the pre-fix formula on the identical output as
 9.2685% drift and `is_conservative=False`.
 

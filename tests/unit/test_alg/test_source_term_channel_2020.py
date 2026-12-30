@@ -280,9 +280,8 @@ _CASES = [
     # 2026-09-01 (#2198): was "refuses". HJBSemiLagrangianSolver now honours a source on its
     # operator-splitting path -- the default diffusion_method="adi", which this driver exercises.
     # It still REFUSES on canonical_cs, the L-based DPP path and stochastic, each of which replaces
-    # that path rather than adding to it; those refusals are asserted in
-    # tests/integration/test_sl_mms_anisotropic_2198.py, which also measures the order the channel
-    # bought: EOC 1.039, 1.017 isotropic and 1.040, 1.017 with an off-diagonal Sigma.
+    # that path rather than adding to it; those refusals, and the exact solutions that carry a source,
+    # are in tests/unit/test_alg/test_sl_exact_solutions.py.
     ("HJBSemiLagrangianSolver", _hjb_semi_lagrangian, "honours"),
     # #1991: not a BaseHJBSolver, so no walk here found it; it swallowed the source through
     # `**_unused`. It refuses rather than honours because a source already reaches it through the
