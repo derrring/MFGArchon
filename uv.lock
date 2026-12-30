@@ -1532,7 +1532,7 @@ wheels = [
 
 [[package]]
 name = "mfgarchon"
-version = "0.22.1.dev0"
+version = "0.22.1"
 source = { editable = "." }
 dependencies = [
     { name = "h5py" },
