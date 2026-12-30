@@ -13,22 +13,23 @@ This release corrects wrong answers that v0.22.0 returned without an error, and 
 
 These were wrong with `converged=True`, or with no error:
 
-- **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. It is refused by name now, or warned of where the function also reads the density, the control or the gradient. On an axis $[a, b]$, a function of $(x - a) \bmod (b - a)$ has one value there (#2336).
-- **`HJBGFDMSolver` beside an exit** (a Dirichlet wall) whose value is far from the terminal cost: Newton could end on another root of its own equations (#3266). The first points beside such an exit can still be wrong (#2610): compare with the default solve.
-- **`HJBGFDMSolver` with `stencil=JointSOCP()` and a potential that depends on time**: the default inner solver, Newton, read $V(t, x)$ at $t = 0$ at every step (#3298).
+- **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. It is refused by name now, or warned of where the function also reads the density, the control or the gradient. The semi-Lagrangian schemes still do not compare a potential's two values in two and three dimensions. On an axis $[a, b]$, a function of $(x - a) \bmod (b - a)$ has one value there (#2336).
+- **`HJBGFDMSolver` beside an exit** (a Dirichlet wall) whose value is far from the terminal cost, or over a very short horizon: Newton could end on another root of its own equations, or stop before the exit had its value (#3266). The first points beside such an exit can still be wrong (#2610): compare with the default solve.
+- **`HJBGFDMSolver` with `stencil=JointSOCP()` and a potential, or a Hamiltonian of your own, that depends on time**: the default inner solver, Newton, read it at $t = 0$ at every step (#3298).
 - **`HJBGFDMSolver` on a box that is periodic along some axes and has walls along the others**: at the corners it wrote the wall's condition along the periodic axis (#3299).
-- **The default solve in two and three dimensions over a very short horizon**, about as small as `newton_tolerance`: the exit kept the terminal cost (#3286). In one dimension the node beside the exit can still be wrong there.
-- **A `Mesh2D` or `Mesh3D` whose `mesh_size`, `holes` or shape was changed after it was meshed**: the old mesh was used (#3114, #3142).
+- **The default solve in two and three dimensions over a very short horizon**, about as small as `newton_tolerance`: the exit kept the terminal cost, or took a value between the two (#3286). In one dimension the node beside the exit can still be wrong there.
+- **A `Mesh2D` or `Mesh3D` whose `mesh_size`, `holes` or shape was changed after it was meshed**: the old mesh was used (#3114, #3142). Assign the whole value: a change inside it, such as a hole's radius, is still not seen.
+- **Anything computed with `SparseMatrixBuilder`**, which is removed: the sign of its Laplacian changed with the dimension, and its walls were wrong (#2895).
 
 ### Failures that were none
 
-- The default solve from a constant terminal cost beside an exit of another value converges (#3259).
+- The default solve from a constant terminal cost beside an exit of another value converges (#3259), unless the horizon is so long that `u` comes to rest on a constant (#3260).
 
-Some solves that v0.22.0 accepted are now reported as failed, since their walls were off their values or their step was not solved. The message says what to raise.
+Some solves that v0.22.0 accepted are now reported as failed, since their walls were off their values or their step was not solved. For the default solver raise `max_newton_iterations`, and a small `relaxation` if you gave its fixed point one.
 
 ### Gone
 
-v0.22.0 is the last release with these. Nothing stands in for a removed name:
+v0.22.0 is the last release with these. No alias is kept:
 
 - the WENO solver, the common-noise solver with its problem and noise processes, the block iterators, homotopy continuation and FEEC;
 - `mfgarchon.utils.performance.optimization`, `mfgarchon.utils.neural`, `SparseMatrixBuilder`, and helpers that nothing in the library called;
