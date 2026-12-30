@@ -461,15 +461,16 @@ def _on_the_interval(n=21, walls=None, **options):
     return HJBGFDMSolver(_problem(grid), collocation_points=points, delta=0.15, **options), points
 
 
-@pytest.mark.parametrize("stencil", [None, JointSOCP()], ids=_name)
-def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil):
+@pytest.mark.parametrize(("stencil", "inner"), [(None, "newton"), (JointSOCP(), "newton"), (None, "howard")], ids=_name)
+def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil, inner):
     """D = max(sigma^2 / 2, C l_H delta) at each node, with the sigma of the solve and then the problem's again: the solution
     is the one with that D and no such viscosity."""
     if stencil is not None:
         pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     bound = np.linspace(0.0, 3.0, 21)
-    solver, points = _on_the_interval(stencil=stencil, llf_augmentation=True, llf_l_H=bound, llf_cone_constant=0.4)
-    without = _on_the_interval(stencil=stencil)[0]
+    options = {"stencil": stencil, "inner_solver": inner}
+    solver, points = _on_the_interval(llf_augmentation=True, llf_l_H=bound, llf_cone_constant=0.4, **options)
+    without = _on_the_interval(**options)[0]
     for own, given in ((0.5, {"volatility": 0.5}), (_sigma(points.T), {})):
         sigma = np.sqrt(np.maximum(own**2, 2 * 0.4 * bound * 0.15))
         assert 0 < np.count_nonzero(sigma > own) < 21
@@ -535,7 +536,7 @@ REFUSED_BY_THE_SOLVE = {
         "volatility",
     ),
     "sigma of another length": ({}, {"volatility": SIGMA[:-1], "volatility_kind": "field"}, ValueError, "volatility"),
-    "sigma of the time": ({}, {"volatility": lambda t=0.0, x=None, m=None: 0.5}, NotImplementedError, "sigma"),
+    "sigma of the time": ({}, {"volatility": lambda x, t=0.0: 0.5 + t}, NotImplementedError, "sigma"),
 }
 
 
