@@ -957,15 +957,18 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
     - the projection of `HJBFDMSolver(constraint=)`, at the step where it gives them.
 
   A function that also takes $m$, $v$ or $p$, a Hamiltonian of your own included, warns where it gives two values for equal
-  ones of these; Python's default filter shows it once per session. On an axis $[a, b]$ write each as a
+  ones of these; Python's default filter shows it once per session. It can warn although it is right, where its terms
+  cancel to rounding, as those of $1 - m$ do at $m = 1$. On an axis $[a, b]$ write each function of $x$ as a
   function of $(x - a) \bmod (b - a)$, whose two values are equal to the last bit, and a volatility whose sign differs there
   as $|\sigma|$.
 
-  Rounding is $10^{-5}$ of the largest value in that array or that read. So a valid function whose terms cancel to rounding
-  on the whole grid, as the difference of two waves can at one time, is refused too, unless it is written like that.
+  Rounding is $10^{-5}$ of the largest value in that array or that read; for `u_terminal` and an obstacle it is also
+  anything up to $10^{-12}\max(1, L^2/T)$, $L$ being the longest side. So two valid functions are refused, unless they are
+  written like that: one whose terms cancel to rounding on the whole grid, as the difference of two waves can at one time,
+  and one that jumps at the two ends, as the sign of $\sin 2\pi x$ does on $[0, 1]$, where rounding picks the side.
 
   *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than the
-  nodes, such as faces and particles; a Lagrangian, a coupling or a terminal cost of your own class; an array of $m$, $u$
+  nodes, such as faces and particles; one that returns an array of Python objects; a Lagrangian, a coupling or a terminal cost of your own class; an array of $m$, $u$
   or a drift over time that you hand a solver, and a terminal value that you hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
