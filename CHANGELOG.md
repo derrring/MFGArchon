@@ -13,13 +13,13 @@ This release corrects wrong answers that v0.22.0 returned without an error, and 
 
 These were wrong with `converged=True`, or with no error:
 
-- **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. It is refused by name now, or warned of where the function also reads the density, the control or the gradient. The semi-Lagrangian schemes can still read a potential, a `state_penalty` or a Hamiltonian of your own that has two values there, in any dimension, with no error and no warning. On an axis $[a, b]$, write each function of $x$ as a function of $(x - a) \bmod (b - a)$, which has one value there (#2336).
+- **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. Most solves refuse it by name now, or warn of it where the function also reads the density, the control or the gradient. Some reads are still not compared, among them those of the semi-Lagrangian schemes and of `HJBGFDMSolver` on points of your own (`docs/user/CONVENTIONS.md`, *Not compared*), so do not wait for the refusal: on an axis $[a, b]$, write each function of $x$ as a function of $(x - a) \bmod (b - a)$, which has one value there (#2336).
 - **`HJBGFDMSolver` beside an exit** (a Dirichlet wall) whose value is far from the terminal cost, or over a very short horizon: Newton could end on another root of its own equations, or stop before the exit had its value (#3266). The first points beside such an exit can still be wrong (#2610): compare with the default solve.
 - **`HJBGFDMSolver` with `stencil=JointSOCP()` and a potential, or a Hamiltonian of your own, that depends on time**: the default inner solver, Newton, read it at $t = 0$ at every step (#3298).
 - **`HJBGFDMSolver` on a box that is periodic along some axes and has walls along the others**: at the corners it wrote the wall's condition along the periodic axis (#3299).
 - **The default solve in two and three dimensions over a very short horizon**, about as small as `newton_tolerance`: the exit kept the terminal cost, or took a value between the two (#3286). In one dimension the node beside the exit can still be wrong there.
 - **A `Mesh2D` or `Mesh3D` whose `mesh_size`, `holes` or shape was changed after it was meshed**: the old mesh was used (#3114, #3142). Assign the whole value: a change inside it, such as a hole's radius, is still not seen.
-- **What you computed with `SparseMatrixBuilder`**, which is removed, from its Laplacian in two or more dimensions, whose sign and walls were wrong, or from its gradient at the walls (#2895).
+- **What you computed with `SparseMatrixBuilder`**, which is removed (#2895).
 
 ### Failures that were none
 
