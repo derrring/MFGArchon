@@ -22,7 +22,7 @@ beside the spatial one and the ratios are spatial. When this file was written, `
 - Each level's error, two-sided, within a factor of 1.25 either way of the value recorded here.
 - Dirichlet nodes equal ``g`` to 1e-12 at every time.
 
-A level outside its band in either direction fails with HJB-FDM's ``outside_band_message``, which says what can have
+A level outside its band in either direction fails with ``outside_band_message``, which says what can have
 moved. Find what changed, then re-measure and record the level.
 REFLECTING has no code of its own here: it takes the NEUMANN/NO_FLUX arm. Its cells are the NO_FLUX
 solutions under REFLECTING segments, so they pin that the type keeps reaching that arm.
@@ -43,7 +43,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 import skfem
-from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 
 import numpy as np
 from scipy.special import erfc
@@ -62,6 +61,19 @@ if TYPE_CHECKING:
 T, SIGMA = 0.5, 0.8
 D = SIGMA**2 / 2
 P = np.pi
+
+
+def outside_band_message(name: str, n: int, got: float, want: float, band: float, retire: str | None = None) -> str:
+    """The message a cell's level outside its recorded band fails with: what can have moved, and what to do (#3064).
+
+    ``retire`` is a defect pin's retirement instruction (AGENTS.md § *Admission*, class 3), appended verbatim: what to
+    do when what changed is the defect's fix."""
+    message = (
+        f"{name}: error {got:.4e} at n = {n} is outside [{want / band:.4e}, {want * band:.4e}] around the recorded "
+        f"{want:.4e}: the cell's solve moved, which a change to its exact solution, its boundary treatment or the "
+        "solver can each cause; find what changed before re-measuring the record"
+    )
+    return message if retire is None else f"{message}. {retire}"
 
 
 def _w(t):

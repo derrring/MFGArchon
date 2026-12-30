@@ -21,6 +21,7 @@ from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import FPOutputRule
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling, LaplacianCoupling
 from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
+from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
@@ -323,6 +324,17 @@ def test_a_converged_solve_returns_the_pair_it_judged(route):
         judged = result.metadata if result.components is None else result.metadata["per_component"][k]
         for key in ("l2distu_rel", "l2distm_rel"):
             assert one[key][0] == pytest.approx(judged[key][-1], rel=1e-9), f"component {k}'s {key}"
+
+
+def test_newton_records_the_norm_of_its_residual_over_space_and_time():
+    """With the grid's trapezoid weights. The third is that of the pair that a budget of two returns."""
+    (problem,) = _problems(NEWTON_PHASE)
+    two, three = (_solve(NEWTON_PHASE, [problem], sweeps=n) for n in (2, 3))
+    residual = MFGResidual(problem, HJBFDMSolver(problem), FPFDMSolver(problem))
+    _, of_u, of_m = residual.compute_residual(two.U, two.M, return_components=True)
+    weights = np.array([0.1, 0.2, 0.2, 0.2, 0.2, 0.1])
+    norm = np.sqrt(problem.dt * np.sum(weights * (of_u**2 + of_m**2)))
+    assert three.metadata["newton_residuals"][2] == pytest.approx(norm, rel=1e-9, abs=0)
 
 
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE, "a callback's stop"])

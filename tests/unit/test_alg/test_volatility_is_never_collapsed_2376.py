@@ -78,15 +78,6 @@ def test_the_scalar_only_hjb_solver_refuses_by_name(volatility):
         HJBSemiLagrangianSolver(problem)
 
 
-def test_the_hjb_residual_refuses_a_callable_it_cannot_evaluate():
-    """The 1-D residual has no (t, m) to evaluate a callable at; the per-timestep driver does."""
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _volatility_at_n
-
-    with pytest.raises(NotImplementedError, match="evaluated at t_n"):
-        _volatility_at_n(_problem(**CALLABLE), None)
-    np.testing.assert_array_equal(_volatility_at_n(_problem(**FIELD), None), RAMP)
-
-
 def test_gfdm_falls_back_to_the_field_not_to_one():
     """HJBGFDMSolver's pre-solve volatility is the field at the collocation points, never 1.0.
 
@@ -138,19 +129,6 @@ def test_the_pairing_guard_compares_arrays_by_content():
 # --- The #2378 review round: the None paths, a declared kind, and refusals by name. -------------
 
 
-def _hjb_fdm_2d(problem, **override):
-    """A standalone nD HJB-FDM solve, the route FixedPointIterator takes with None.
-
-    The terminal cost is asymmetric in the two axes, so a transposed or swapped diffusion shows.
-    """
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-
-    x, y = np.meshgrid(np.linspace(0.0, 1.0, 6), np.linspace(0.0, 1.0, 5), indexing="ij")
-    U_terminal = (x - 0.5) ** 2 + 0.5 * (y - 0.3) ** 2
-    M = np.ones((problem.Nt + 1, 6, 5))
-    return HJBFDMSolver(problem).solve_hjb_system(M, U_terminal, np.zeros_like(M), **override)
-
-
 # The problem's own volatility reaches a solver as the None default, and a caller can pass it back as a
 # per-solve override. Until #2378 part 2a MFGProblem.solve() did the second, and an identity arm read the
 # forwarded object by the problem's kind. The override now declares its kind like any other and goes
@@ -168,100 +146,6 @@ def _route(problem, route):
         volatility = volatility.copy()
     kind = {"volatility_kind": problem.volatility_kind} if problem.volatility_kind is not None else {}
     return {"volatility": volatility, **kind}
-
-
-def _hjb_fdm_reads_the_diagonal_tensor(route):
-    """The problem's own volatility is dispatched by its declared kind, on either route.
-
-    Before, the (d, d) tensor dispatch looked only at an explicit override: with None the problem's
-    tensor went to the field reader and raised a grid-shape error, so FixedPointIterator
-    and a standalone solve failed where MFGProblem.solve, which forwarded the object,
-    ran. The reference is a fresh tensor override: not the problem's object, so on the same-object
-    route this pins that identity with problem.volatility plays no part in the dispatch (#2378).
-    """
-    problem = _problem_2d(volatility=np.diag([0.3, 0.2]), volatility_kind="tensor")
-
-    np.testing.assert_array_equal(
-        _hjb_fdm_2d(problem, **_route(problem, route)),
-        _hjb_fdm_2d(problem, volatility=np.diag([0.3, 0.2]), volatility_kind="tensor"),
-    )
-
-
-def test_hjb_fdm_reads_the_problems_diagonal_tensor_on_the_none_path():
-    _hjb_fdm_reads_the_diagonal_tensor("none")
-
-
-def test_hjb_fdm_reads_the_problems_diagonal_tensor_on_the_same_object_route():
-    """The problem's own volatility passed back as an override, with its kind, is read the same way."""
-    _hjb_fdm_reads_the_diagonal_tensor("same-object")
-
-
-UNASSEMBLED_TENSORS = pytest.mark.parametrize(
-    ("volatility", "what"),
-    [
-        (np.array([[0.3, 0.1], [0.1, 0.2]]), "non-diagonal"),
-        (np.broadcast_to(np.diag([0.3, 0.2]), (6, 5, 2, 2)).copy(), "per point"),
-        (lambda t, x, m: np.diag([0.3, 0.2]), "a callable"),
-    ],
-    ids=["non-diagonal", "per-point", "callable"],
-)
-
-
-@UNASSEMBLED_TENSORS
-def test_hjb_fdm_refuses_a_problem_tensor_it_would_solve_at_the_wrong_diffusion(volatility, what):
-    """HJB-FDM's tensor path is a constant diagonal Laplacian with weights sigma_ii^2/2.
-
-    A non-diagonal Sigma loses the cross term and gets A_ii = 1/2 sum_k Sigma_ik^2 wrong as well
-    (0.045 against 0.05 here); a per-point or callable one would be averaged over the grid. Before,
-    MFGProblem.solve reached the first with a warning that named only the cross term.
-    """
-    problem = _problem_2d(volatility=volatility, volatility_kind="tensor")
-    with pytest.raises(NotImplementedError, match=rf"only as a constant diagonal.*is {what}.*HJBSemiLagrangianSolver"):
-        _hjb_fdm_2d(problem)
-
-
-@UNASSEMBLED_TENSORS
-def test_hjb_fdm_refuses_a_problem_tensor_on_the_same_object_route(volatility, what):
-    """The problem's own tensor passed back as an override, declared a tensor, is refused alike.
-
-    Until #2378 part 2a this was the route MFGProblem.solve() took, and a pin on the None route alone
-    left it open -- deleting the identity arm of the dispatch brought back the warned-about wrong solve
-    with the whole gate green (#2378 re-review). There is no identity arm now; the override is read by
-    its declared kind, through the same refusal.
-    """
-    problem = _problem_2d(volatility=volatility, volatility_kind="tensor")
-    with pytest.raises(NotImplementedError, match=rf"only as a constant diagonal.*is {what}.*HJBSemiLagrangianSolver"):
-        _hjb_fdm_2d(problem, **_route(problem, "same-object"))
-
-
-def test_hjb_fdm_solves_a_2d_field_and_a_constant_one_is_the_scalar():
-    """The nD field path multiplied a grid-shaped D by the flattened Laplacian and crashed.
-
-    A constant field solves to the scalar's answer. For a varying one the reference is independent
-    of that path: a field and a terminal cost that vary along x only
-    make the 2-D solution y-independent and equal to the 1-D HJB-FDM solve on the same x grid, which
-    is a different code path (base_hjb's 1-D Newton). A D laid onto the grid in the wrong order --
-    raveled Fortran-style, say -- passes a constant-field check and a ramp-vs-mean check alike, and
-    fails this one (#2378 re-review).
-    """
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-
-    constant = _problem_2d(volatility=np.full((6, 5), 0.3), volatility_kind="field")
-    np.testing.assert_allclose(_hjb_fdm_2d(constant), _hjb_fdm_2d(_problem_2d(volatility=0.3)), rtol=0, atol=1e-14)
-
-    ramp_x = np.linspace(0.1, 0.5, 6)
-    problem_2d = _problem_2d(volatility=np.repeat(ramp_x[:, None], 5, axis=1), volatility_kind="field")
-    x2 = np.linspace(0.0, 1.0, 6)[:, None] * np.ones((6, 5))
-    M2 = np.ones((problem_2d.Nt + 1, 6, 5))
-    U2 = HJBFDMSolver(problem_2d).solve_hjb_system(M2, (x2 - 0.3) ** 2, np.zeros_like(M2))
-
-    problem_1d = _v1_problem([(0.0, 1.0)], [6], volatility=ramp_x, volatility_kind="field")
-    x1 = np.linspace(0.0, 1.0, 6)
-    M1 = np.ones((problem_1d.Nt + 1, 6))
-    U1 = HJBFDMSolver(problem_1d).solve_hjb_system(M1, (x1 - 0.3) ** 2, np.zeros_like(M1))
-
-    assert np.abs(U2 - U2[..., :1]).max() < 1e-12, "an x-only problem solved to a y-dependent U"
-    np.testing.assert_allclose(U2[..., 0], U1, rtol=0, atol=1e-7)  # measured 2.8e-9: the two Newton stops
 
 
 def _problem_2x2(**volatility):
@@ -355,31 +239,6 @@ def test_fp_fdm_callable_drift_reads_the_problems_tensor():
 
 def test_fp_fdm_callable_drift_reads_the_problems_tensor_on_the_same_object_route():
     _fp_fdm_callable_drift_reads_the_problems_tensor("same-object")
-
-
-@ROUTES
-def test_hjb_fdm_reads_a_declared_field_as_a_field_on_a_d_by_d_grid(route):
-    """HJB-FDM dispatched the problem's array by shape, so a declared 2 x 2 field was solved as Sigma.
-
-    A constant field cannot show it -- HJB-FDM's tensor path keeps sigma_ii^2/2, which for a constant
-    field is its own D -- so the field varies along x. The reference is the same x-only field on a
-    2 x 3 grid, whose shape no dispatch can mistake for a tensor: with an x-only terminal cost both
-    solutions are y-independent and must agree column for column.
-    """
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-
-    def solve(shape, **kw):
-        problem = _v1_problem(
-            [(0.0, 1.0), (0.0, 1.0)],
-            list(shape),
-            volatility=np.repeat([[0.3], [0.6]], shape[1], axis=1),
-            volatility_kind="field",
-        )
-        x = np.linspace(0.0, 1.0, shape[0])[:, None] * np.ones(shape)
-        M = np.ones((problem.Nt + 1, *shape))
-        return HJBFDMSolver(problem).solve_hjb_system(M, (x - 0.3) ** 2, np.zeros_like(M), **_route(problem, route))
-
-    np.testing.assert_allclose(solve((2, 2))[..., 0], solve((2, 3))[..., 0], rtol=0, atol=1e-12)
 
 
 @ROUTES

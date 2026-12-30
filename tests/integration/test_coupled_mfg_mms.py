@@ -2,8 +2,7 @@
 """
 Coupled MFG (HJB-FP) Method-of-Manufactured-Solutions (MMS) EOC validation.
 
-This is the missing audit-item-C test. The existing coupled tests
-(``TestCoupledHJBFPValidation`` in ``test_mms_validation.py``) check only:
+A test of a coupled solve can pass on two readings that hold for a wrong discretization too:
 
   1. Picard self-consistency residual (-> 0 for ANY fixed point), and
   2. mass conservation (~1 for ANY mass-conserving scheme).
@@ -301,7 +300,7 @@ class TestCoupledMMSConvergence:
     and :305 carried the same figure and are corrected.
 
     Threshold: ratios > 1.5 for BOTH u and m -- the precedent set by the
-    single-equation source MMS tests (test_mms_validation.py:399 and :796). With
+    single-equation source MMS tests of FP-FDM (`test_mms_validation.py`). With
     the measured 1.81 on m (the binding field) it leaves ~21% margin. We do NOT assert the naive order-1
     ratio of 2 (coarse pre-asymptotic regime + upwind numerical diffusion) nor
     2nd order (the upwind drift forbids it; O(h^2) would false-fail).
