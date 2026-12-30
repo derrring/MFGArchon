@@ -31,6 +31,25 @@ def test_the_drift_at_a_wall_is_the_value_functions_own_slope():
     np.testing.assert_allclose(_solver(51)._compute_gradient_nd(x**2)[0], 2 * x, rtol=0, atol=1e-10)
 
 
+@pytest.mark.filterwarnings("ignore:initial density mass")
+def test_a_particle_on_the_last_node_takes_the_drift_there():
+    """With no noise and U = x / 2 every particle moves by -dt / 2. The nodes of [0.2, 0.9] end at 0.9 while 0.2 + 0.7
+    is less, and a particle past the last node of the drift's grid would not move (#2756)."""
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.0),
+        domain=TensorProductGrid(bounds=[(0.2, 0.9)], Nx_points=[15], boundary_conditions=no_flux_bc(dimension=1)),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
+        Nt=4,
+    )
+    solver = FPParticleSolver(problem, num_particles=3000, seed=7)
+    x = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).ravel()
+    solver.solve_fp_system(np.ones(15), np.tile(x / 2, (5, 1)), show_progress=False)
+    first, second = (np.asarray(solver.M_particles_trajectory[k], dtype=float).ravel() for k in (0, 1))
+    assert np.any(first == x[-1])
+    away = first > 0.2 + 0.05 / 2
+    np.testing.assert_allclose(second[away] - first[away], -0.05 / 2, rtol=0, atol=1e-12)
+
+
 @pytest.mark.parametrize(("value", "error"), [(np.nan, NonFiniteReadError), (-5.0, ValueError)])
 def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     """Sampled uniformly instead, it would solve another problem (#1071)."""

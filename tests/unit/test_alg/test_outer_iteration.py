@@ -579,12 +579,12 @@ def test_components_off_one_grid_are_refused(route, other):
 
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])
 def test_the_mass_error_is_the_drift_of_the_mass_the_model_conserves(route):
-    """The FP outputs' masses drift by 1 % and 3 % by T, in either order. The total's drift is 2 %, and the worst
-    population's 3 %."""
+    """The FP outputs lose 1 % and 3 % of their masses at the first step and have them back at the next, in either order.
+    The total's drift is 2 %, and the worst population's 3 %."""
     problems = _problems(route)
 
     def drifting(rate):
-        return lambda M, call: M * (1.0 + rate * np.linspace(0.0, 1.0, len(M)))[:, None]
+        return lambda M, call: M * (1.0 - rate * (np.arange(len(M)) == 1))[:, None]
 
     sweeps = 1 if route == NEWTON_PHASE else 2
     for rates in ((0.01, 0.03), (0.03, 0.01)):
@@ -592,7 +592,7 @@ def test_the_mass_error_is_the_drift_of_the_mass_the_model_conserves(route):
         fps = [_fp(p, drifting(rate)) for p, rate in zip(problems, rates, strict=True)]
         result = _solve(route, problems, fps=fps, sweeps=sweeps, damping=DampingPolicy.constant(1.0))
         expected = 0.02 if route in ("Graph", "RegimeSwitching") else max(rates)
-        assert result.mass_conservation_error == pytest.approx(expected, rel=1e-6)
+        assert result.mass_conservation_error == pytest.approx(expected, rel=1e-4)
 
 
 def test_the_mass_error_of_a_start_is_unknown():

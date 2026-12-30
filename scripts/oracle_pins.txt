@@ -481,42 +481,27 @@ pin    meshless/whole_file slow:tests/unit/test_alg/test_meshless_galerkin_bc_or
 
 # HJB-GFDM (user ruling 2026-10-22, #2512 comment 6333790265): 16 cells, one oracle for each distinct discrete equation.
 # 10 BC cells, BC type x dimension, on the default configuration: stencil=None with Newton.
-oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-uniform-newton]
-oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-per_face-newton]
+oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Dirichlet-newton-NoneType]
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[1-newton]
+oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Dirichlet-newton-NoneType]
 oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[2-newton]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-uniform-newton]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-per_face-newton]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[per_face]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[uniform]
-oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_mms_source_1991.py::test_mms_reaches_gfdm_and_it_converges
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-42]
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-3]
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-7]
-oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_periodic_solution_that_is_not_even_about_the_seam_is_reproduced_at_second_order[1]
-oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_periodic_solution_that_is_not_even_about_the_seam_is_reproduced_at_second_order[2]
-# The robin cells are ROBIN(alpha=0, beta=1), the one Robin HJB-GFDM writes a row for, the Neumann row: each lists its
-# routing pin and the targets of the neumann cell it solves as, so it is met only while that cell is.
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_a_uniform_robin_with_no_value_term_is_the_neumann_condition[newton]
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-uniform-newton]
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-per_face-newton]
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_robin_with_alpha_0_and_beta_1_solves_as_the_neumann_row_in_2d
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[per_face]
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[uniform]
-# 3 discretisation cells on the 2-D no-flux box, one per other equation `_bc_row_for_point`'s boundary rows reach: with
-# Howard in d >= 2 the advection is a first-order upwind stencil, a different equation from Newton's.
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-42]
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-3]
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-7]
-# joint_socp's solves take minutes, so its pins are marked slow and carry `slow:`: the regular gate reports them NOT RUN
-# (slow) and leaves both cells unmet, and `scripts/local_ci.sh --release`, which first checks that cvxpy imports, meets
-# them (#3057). `.github/workflows/nightly.yml` also runs them daily with cvxpy installed.
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-42]
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-3]
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-7]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-42]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-3]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-7]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Neumann-newton-NoneType]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-one slope-newton-NoneType]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Neumann-newton-NoneType]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-one slope-newton-NoneType]
+oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-no flux-newton-NoneType]
+oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-newton-NoneType]
+oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-periodic-newton-NoneType]
+oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-periodic-newton-NoneType]
+# The robin cells are ROBIN(alpha=0, beta=1), the one Robin HJB-GFDM writes a row for: the x_max wall of these cases.
+oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-each face its own-newton-NoneType]
+oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-NoneType]
+# 3 discretisation cells on a 2-D box with no-flux walls, one per other equation `_bc_row_for_point`'s boundary rows reach:
+# with Howard in d >= 2 the advection is a first-order upwind stencil, a different equation from Newton's. The joint_socp
+# cells need cvxpy.
+oracle hjb_gfdm/no_flux_2d_none_howard        tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-howard-NoneType]
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-JointSOCP]
+oracle hjb_gfdm/no_flux_2d_joint_socp_howard  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-a channel-howard-JointSOCP]
 # PositiveQPFan writes boundary rows of its own (mirror and value-copy rows), so it has its own BC cells: the ones it
 # admits, Dirichlet and homogeneous reflecting faces on a 2-D box. Its no_flux_2d cell is also its discretisation cell.
 # Its neumann_2d cell is NEUMANN with a zero datum, which it admits as a reflecting face: a routing cell, listing its
@@ -525,7 +510,7 @@ oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_positive_
 oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_converges_at_first_order_to_the_closed_form_lq_value[jittered]
 oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-900-0.0073-130]
 oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-1600-0.0048-190]
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_positive_qp_fan_reads_a_zero_neumann_datum_as_its_reflecting_face
+oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-howard-PositiveQPFan]
 oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-900-0.0073-130]
 oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-1600-0.0048-190]
 
