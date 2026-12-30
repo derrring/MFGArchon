@@ -27,7 +27,7 @@ UNIT_SQUARE = np.array([[0.0, 1.0], [0.0, 1.0]])
 
 
 def _split_x_max(**kwargs) -> BoundaryConditions:
-    """`test_hjb_gfdm_bc_newton_residual`'s BC: no-flux walls, x_max split by ``region`` into two no-flux strips and a
+    """No-flux walls, x_max split by ``region`` into two no-flux strips and a
     Dirichlet exit between them, no ``default_bc`` -- so no segment governs x_max whole -- and no ``domain_bounds``."""
     return BoundaryConditions(
         dimension=2,
