@@ -19,6 +19,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
@@ -64,16 +65,21 @@ def _iterator(problems, generator=Q, fp_bc=None, **kw):
 
 @pytest.mark.parametrize("scheme", ["gauss_seidel", "jacobi"])
 def test_flat_data_follow_the_markov_chain(scheme):
-    """Nothing varies in x, so u(t) = expm(Q (T - t)) g and m(t) = m(0) expm(Q t), each to first order in dt. Mutants:
-    Q transposed, or a sign turned, in either equation."""
-    g, m0 = np.array([2.0, 1.0]), np.array([1.0, 0.4])
+    """Nothing varies in x, so u(t) = expm(Q (T - t)) g + c (T - t) and m(t) = m(0) expm(Q t), each to first order in dt,
+    with an HJB source c in every regime. Mutants: Q transposed, or a sign turned, in either equation; one regime's
+    exchange, or the source, in place of the sum."""
+    generator = np.array([[-0.9, 0.5, 0.4], [1.0, -1.5, 0.5], [0.2, 0.6, -0.8]])
+    g, m0, c = np.array([2.0, 1.0, -1.0]), np.array([1.0, 0.4, 0.7]), 3.0
+    source = {"source_term_hjb": lambda x, m, v, t: np.full(np.shape(m), c)}
     errors = []
     for nt in (10, 20):
-        result = _iterator([_problem(*data, nt=nt) for data in zip(g, m0, strict=True)], update_scheme=scheme).solve()
+        problems = [_problem(*data, nt=nt, **source) for data in zip(g, m0, strict=True)]
+        undamped = DampingPolicy.constant(1.0)
+        result = _iterator(problems, generator, update_scheme=scheme, damping=undamped).solve()
         assert result.converged
         t = np.linspace(0.0, 1.0, nt + 1)
-        u = np.array([expm(Q * (1.0 - s)) @ g for s in t]).T
-        m = np.array([m0 @ expm(Q * s) for s in t]).T
+        u = np.array([expm(generator * (1.0 - s)) @ g + c * (1.0 - s) for s in t]).T
+        m = np.array([m0 @ expm(generator * s) for s in t]).T
         errors.append([np.abs(result.U - u[..., None]).max(), np.abs(result.M - m[..., None]).max()])
     assert np.max(errors[1]) < 0.06
     np.testing.assert_allclose(np.divide(*errors), 2.0, atol=0.2)

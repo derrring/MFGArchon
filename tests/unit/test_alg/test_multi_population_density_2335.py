@@ -23,6 +23,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     HamiltonianBase,
+    HEvalState,
     L1ControlCost,
     QuadraticControlCost,
     SeparableHamiltonian,
@@ -206,6 +207,16 @@ def test_a_method_that_a_subclass_overrides_is_read_at_every_door(own, library, 
     for (U, M), (U_library, M_library) in pairs:
         np.testing.assert_allclose(U, U_library, rtol=0, atol=1e-12)
         np.testing.assert_allclose(M, M_library, rtol=0, atol=1e-12)
+
+
+def test_a_control_assigned_on_the_instance_is_read_beside_another_population():
+    """Mutant: the Hamiltonian taken for the library's by its type alone."""
+    hamiltonian = CongestionHamiltonian(COST, congestion_factor=lambda m: 1.0 + 0.5 * m)
+    hamiltonian.optimal_control = lambda t, x, p, m: -0.5 * p[:, 0] / (1.0 + m)
+    x, m = np.linspace(0.0, 1.0, 4), np.array([0.5, 0.9, 1.3, 1.7])
+    state = HEvalState(t=0.0, x=(x,), p=(x - 0.4)[:, None], m=m, cross_density=np.stack([m, m[::-1]]))
+    read = hamiltonian.evaluate_optimal_control(state)
+    np.testing.assert_allclose(np.ravel(read), -0.5 * (x - 0.4) / (1.0 + m), rtol=1e-14)
 
 
 # --- Refused, since the solve would read another density ---------------------------------------------------------------

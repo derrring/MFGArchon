@@ -184,9 +184,9 @@ def _terminal_coupled_problem(centre, grid) -> MFGProblem:
 @pytest.mark.parametrize("case", ["damped", "Aitken", "an FP solver that moves m(0)"])
 @pytest.mark.parametrize("route", COMPONENT_ROUTES)
 def test_a_component_that_nothing_couples_takes_fixed_points_path(route, case):
-    """Each component's iterate and error history are FixedPoint's on its own problem. Mutants: one damping run for all
-    the components (Aitken); U's terminal row left as damped; level 0 left as the FP solver returned it; each change
-    measured in the first component's measure."""
+    """Each component's iterate and error history are FixedPoint's on its own problem, and the result's history is the
+    largest of the components'. Mutants: one damping run for all the components (Aitken); U's terminal row left as
+    damped; level 0 left as the FP solver returned it; each change measured in the first component's measure."""
     build = _problem if case == "Aitken" or route == "MultiPopulation" else _terminal_coupled_problem
     kw = {"coupling": 5.0} if case == "Aitken" else {}
     problems = [build(c, grid=grid, **kw) for c, grid in ((0.3, TensorProductGrid), (0.6, _OtherMeasure))]
@@ -200,8 +200,10 @@ def test_a_component_that_nothing_couples_takes_fixed_points_path(route, case):
 
     sweeps = 8 if case == "Aitken" else 4
     result = _solve(route, problems, fps=fps(problems), sweeps=sweeps, damping=damping)
-    for k, p in enumerate(problems):
-        alone = _solve("FixedPoint", [p], fps=fps([p]), sweeps=sweeps, damping=damping)
+    each = [_solve("FixedPoint", [p], fps=fps([p]), sweeps=sweeps, damping=damping) for p in problems]
+    for key in ("error_history_U", "error_history_M"):
+        assert np.array_equal(getattr(result, key), np.maximum(*(getattr(alone, key) for alone in each))), key
+    for k, alone in enumerate(each):
         assert np.array_equal(result.U[k], alone.U), f"component {k}'s U"
         assert np.array_equal(result.M[k], alone.M), f"component {k}'s M"
         own = result.metadata["per_component"][k]
@@ -326,16 +328,15 @@ def test_a_converged_solve_returns_the_pair_it_judged(route):
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE, "a callback's stop"])
 def test_a_solve_is_not_converged_over_an_inner_step_that_failed(route):
     """The tolerance is met by any change, so the inner steps alone decide: with one Newton iteration each, they fail in
-    the last component. Mutant: a loop, a phase or a stop that does not read them."""
+    one component. Mutants: a loop, a phase or a stop that does not read them, or reads one component's."""
     kw = {"iteration_callback": lambda *_: False} if route == "a callback's stop" else {}
     loop = NEWTON_PHASE if kw else route
     problems = _problems(loop)
-    for iterations, solved in ((1, False), (30, True)):
-        hjbs = [HJBFDMSolver(p) for p in problems[:-1]]
-        hjbs.append(HJBFDMSolver(problems[-1], max_newton_iterations=iterations))
+    for failing in (None, *range(len(problems))):
+        hjbs = [HJBFDMSolver(p, max_newton_iterations=1 if k == failing else 30) for k, p in enumerate(problems)]
         result = _solve(loop, problems, hjbs, sweeps=2, tolerance=1e12, **kw)
-        assert result.converged is solved, result.metadata["convergence_reason"]
-        assert bool(result.metadata["inner_hjb_failures"]) is not solved
+        assert result.converged is (failing is None), (failing, result.metadata["convergence_reason"])
+        assert bool(result.metadata["inner_hjb_failures"]) is (failing is not None)
 
 
 @pytest.mark.parametrize(("failing", "converges"), [("the first sweep", True), ("every sweep", False)])
@@ -578,13 +579,13 @@ def test_components_off_one_grid_are_refused(route, other):
 
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])
 def test_the_mass_error_is_the_drift_of_the_mass_the_model_conserves(route):
-    """The FP outputs' masses drift by 3 % and 1 % by T. The total's drift is 2 %, and the worst population's 3 %."""
+    """The FP outputs' masses drift by 1 % and 3 % by T. The total's drift is 2 %, and the worst population's 3 %."""
     problems = _problems(route)
 
     def drifting(rate):
         return lambda M, call: M * (1.0 + rate * np.linspace(0.0, 1.0, len(M)))[:, None]
 
-    fps = [_fp(p, drifting(rate)) for p, rate in zip(problems, (0.03, 0.01), strict=False)]
+    fps = [_fp(p, drifting(rate)) for p, rate in zip(problems, (0.01, 0.03)[-len(problems) :], strict=True)]
     sweeps = 1 if route == NEWTON_PHASE else 2
     result = _solve(route, problems, fps=fps, sweeps=sweeps, damping=DampingPolicy.constant(1.0))
     expected = 0.02 if route in ("Graph", "RegimeSwitching") else 0.03
