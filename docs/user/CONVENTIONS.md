@@ -1096,8 +1096,23 @@ $$
 
 A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
 in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
-as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. With a
-caller's `jacobian=`, and in the fixed-point path, $\tau_n$ decides alone.
+as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. A
+caller's `jacobian=` and the fixed-point path do not have this second way to stop.
+
+**Above 1-D, FDM also asks each Dirichlet wall for its value $g$**, on Newton's path and on the fixed point's, before
+`constraint=` projects the step:
+
+$$
+|u - g| \;\le\; \frac{T\,\tau_n + \mathrm{rtol}\,\operatorname{osc}(u)}{\lVert 1\rVert} + 100\,\varepsilon\,|g| .
+$$
+
+$\tau_n$ bounds a rate and grows like $1/T$, so over a short horizon it says nothing about a value. $\lVert 1\rVert$, the
+norm of the constant 1, turns a norm over the domain into a value at a point. $\tau_n$ and $\operatorname{osc}(u)$ are sizes
+over the whole domain: a value that is large in one place, such as a penalty in the terminal cost, loosens this bound at every
+wall, and the bound on the residual with it.
+
+*Not yet met in 1-D (#3286):* there the residual alone decides, and the wall takes $g$ after the step. Over a horizon about as
+small as rtol, $u$ at the node beside an exit can be off by far more than the tolerance, and nothing is reported.
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
@@ -1119,7 +1134,7 @@ tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corr
   its Jacobian is approximate and it converges linearly. At order 2 and on the meshless solver its measure is the average over
   the dofs.
 
-The owners are `hjb_residual_norm`, `hjb_step_threshold`, `solved_to_rounding`, `level_of_a_step` and
+The owners are `hjb_residual_norm`, `hjb_step_threshold`, `solved_to_rounding`, `walls_hold`, `level_of_a_step` and
 `checked_inner_tolerance` in `base_hjb.py`.
 
 *Not yet met (#3067):* some other iterations' stops, reports and public utilities compute a norm of their own.

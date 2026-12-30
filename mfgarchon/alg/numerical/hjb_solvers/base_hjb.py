@@ -1373,6 +1373,39 @@ def solved_to_rounding(
     return bool(np.all(np.abs(f) <= ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * terms + np.finfo(float).tiny))
 
 
+def walls_hold(
+    rtol: float,
+    threshold: float,
+    measure: SpatialMeasure,
+    u: np.ndarray,
+    wall: np.ndarray,
+    values: np.ndarray,
+    problem: MFGProblem,
+) -> tuple[bool, str]:
+    """Whether ``u`` has the value g, ``values``, on each Dirichlet row, ``wall``; and where it has not, by how much, for
+    a failure's report. With tau_n the ``threshold`` of `hjb_step_threshold`, and kappa `ARITHMETIC_FLOOR_FACTOR`:
+
+        |u - g| <= (T tau_n + rtol osc(u)) / ||1|| + kappa eps |g|  on each of these rows.
+
+    tau_n bounds a rate and grows like 1 / T, while a wall's row is a value, so over a short horizon an iterate can be
+    within tau_n whose exit is wrong. T tau_n / ||1|| is the same tolerance as a value at a point: tau_n and osc are L2
+    norms over the domain, and ||1|| is the norm of the constant 1. It is T and not dt, since a wall's value is set anew at
+    each step, while the error of a PDE row adds up over the steps. Where U^{n+1} and the running cost are constant tau_n is
+    rounding alone, which a damped fixed point takes long to reach on a wall, and the second term is for that. The third is
+    the rounding of u - g.
+    """
+    if not np.any(wall):
+        return True, ""
+    g = values[wall]
+    off = np.abs(u[wall] - g)
+    rounding = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * np.abs(g)
+    norm = float(problem.T) * threshold + rtol * measure.l2_deviation(u)
+    missed = off > norm / measure.l2_norm(np.ones_like(u)) + rounding
+    if not missed.any():  # or u is not finite, and then its residual is not either and decides
+        return True, ""
+    return False, f", with the last iterate {off[missed].max():.3e} off the value at a Dirichlet wall"
+
+
 def level_of_a_step(
     residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
 ) -> float:
