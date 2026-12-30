@@ -51,7 +51,7 @@ import pytest
 from test_fp_fdm_bc_oracles_2512 import CELLS as FDM_CELLS
 from test_fp_fdm_bc_oracles_2512 import LEVEL_FACTOR, T, _faces, _problem
 from test_fp_reads_shared_neumann_as_zero_flux_2512 import OWN_REFUSAL, SHARED_REFUSAL
-from test_hjb_fdm_bc_oracles_2512 import outside_band_message
+from test_hjb_fem_bc_oracles_2512 import outside_band_message
 
 import numpy as np
 

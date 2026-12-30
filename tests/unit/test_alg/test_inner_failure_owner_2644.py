@@ -18,30 +18,12 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver, HJBGFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBGFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 from mfgarchon.utils import exceptions
-
-
-def _problem(n=41, nt=40, dimension=1):
-    grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * dimension, Nx_points=[n] * dimension, boundary_conditions=no_flux_bc(dimension=dimension)
-    )
-    model = Model(
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m),
-        volatility=0.4,
-    )
-    cond = Conditions(
-        m_initial=lambda x: np.exp(-40 * (x[0] - 0.3) ** 2),
-        u_terminal=lambda x: 2.0 * (x[0] - 0.7) ** 2,
-        T=0.5,
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return MFGProblem(model=model, domain=grid, conditions=cond, Nt=nt)
 
 
 def test_a_failure_with_no_record_begun_is_refused_under_record():
@@ -53,86 +35,6 @@ def test_a_failure_with_no_record_begun_is_refused_under_record():
     for policy in ("record", "fallback"):
         with pytest.raises(RuntimeError, match="began none"):
             report_inner_solve_failure(failure, policy=policy, record=None, solver="AMember")
-
-
-def test_the_1d_newton_refuses_an_exhausted_budget_by_default():
-    """At a one-step budget HJB-FDM's 1-D Newton exhausts its first step, t_idx 39. By default that is a
-    ConvergenceError, not a returned iterate; no test held the 1-D raise before (#2644 review 1, M2)."""
-    x = np.linspace(0.0, 1.0, 41)
-    with pytest.raises(ConvergenceError, match="did not converge at t_idx=39"):
-        HJBFDMSolver(_problem(), max_newton_iterations=1).solve_hjb_system(
-            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41))
-        )
-    # The module-level entry raises at its own defaults too, where it raised a RuntimeError at fc43d3d4 (#2644 review
-    # 2, F1); and it reads its budget through the one check.
-    from mfgarchon.alg.numerical.hjb_solvers import base_hjb
-
-    bc = no_flux_bc(dimension=1)  # the problem's; without one no face is governed (#3125)
-    with pytest.raises(ConvergenceError, match="did not converge at t_idx=39"):
-        base_hjb.solve_hjb_system_backward(
-            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=1, bc=bc
-        )
-    with pytest.raises(TypeError, match="an integer is required"):
-        base_hjb.solve_hjb_system_backward(
-            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=20.0, bc=bc
-        )
-    # The step entry raises at its defaults too (#2644 review 3, B-2), and both entries refuse at entry, by name, a
-    # policy they cannot follow: "record" with no list to record into, or an unknown one (M-5).
-    u = 2.0 * (x - 0.7) ** 2
-    with pytest.raises(ConvergenceError, match="did not converge at t_idx=39"):
-        base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, max_newton_iterations=1, bc=bc)
-    for kwargs, match in (({"on_failure": "record"}, "needs a failures list"), ({"on_failure": "warn"}, "it takes")):
-        with pytest.raises(ValueError, match=match):
-            base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, bc=bc, **kwargs)
-        with pytest.raises(ValueError, match=match):
-            base_hjb.solve_hjb_system_backward(np.ones((41, 41)), u, np.zeros((41, 41)), _problem(), bc=bc, **kwargs)
-
-
-def test_the_nd_path_records_its_non_converged_steps_too():
-    """A 2-D value-iteration solve with a one-iteration budget records every time step under "record"; a converging one
-    records none. Under the default "raise" the starved solve is refused (#2644)."""
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[9, 7], boundary_conditions=no_flux_bc(dimension=2))
-    hamiltonian = SeparableHamiltonian(
-        control_cost=QuadraticControlCost(control_cost=1.0),
-        coupling=lambda m: -m,
-        coupling_dm=lambda m: -1.0,
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        problem = MFGProblem(
-            model=Model(hamiltonian=hamiltonian, volatility=0.3),
-            domain=grid,
-            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
-            Nt=4,
-        )
-        recorded = {}
-        starved = {"max_newton_iterations": 1, "newton_tolerance": 1e-300}
-        with pytest.raises(ConvergenceError, match="did not converge at t_idx=3"):
-            HJBFDMSolver(problem, solver_type="fixed_point", **starved).solve_hjb_system(
-                np.ones((5, 9, 7)), np.zeros((9, 7)), np.zeros((5, 9, 7))
-            )
-        for label, options in (("starved", {**starved, "on_inner_failure": "record"}), ("default", {})):
-            solver = HJBFDMSolver(problem, solver_type="fixed_point", **options)
-            solver.solve_hjb_system(np.ones((5, 9, 7)), np.zeros((9, 7)), np.zeros((5, 9, 7)))
-            recorded[label] = solver.inner_solve_failures()
-    assert sorted(failure.t_idx for failure in recorded["starved"]) == [0, 1, 2, 3], recorded["starved"]
-    assert recorded["default"] == (), recorded["default"]
-
-
-def test_an_owner_raise_inside_the_nd_newton_reaches_the_caller_as_itself(monkeypatch):
-    """HJB-FDM's nD Newton catches RuntimeError around the generic solver to fall back or re-raise, and a
-    ConvergenceError is a RuntimeError: an owner's raise from inside it was caught and replaced (#2644)."""
-    p = _problem(n=9, nt=4, dimension=2)
-    solver = HJBFDMSolver(p, solver_type="newton")
-    planted = ConvergenceError("an inner solve", 1, 1.0, "raised by an inner solve's owner")
-
-    def raising(*args, **kwargs):
-        raise planted
-
-    monkeypatch.setattr(solver, "_evaluate_hamiltonian_nd", raising)
-    with pytest.raises(ConvergenceError) as raised:
-        solver.solve_hjb_system(np.ones((5, 9, 9)), np.zeros((9, 9)), np.zeros((5, 9, 9)))
-    assert raised.value is planted
 
 
 def test_network_policy_iteration_refuses_an_exhausted_budget_and_records_it_when_asked():

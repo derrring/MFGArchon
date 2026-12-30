@@ -45,21 +45,23 @@
 # tests, and there such a target counts only if it passed in that run (#3057; the release-gate mode of comment
 # 7481569689, item 3).
 
-# HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension
-oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_x_2d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_y_2d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_uniform_2d]
-oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
-oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
-oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
-oracle hjb_fdm/no_flux_1d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_fdm/periodic_1d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
-pin    hjb_fdm/coverage       tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    hjb_fdm/whole_file     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py
+# HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension, each under the default scheme. `coverage` is the refusal of the type
+# without a cell.
+oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-1-default-even]
+oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[two values-1-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-2-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[two values-2-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic in x, two values-2-default-even]
+oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-1-default-even]
+oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[slopes that differ-1-default-even]
+oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-2-default-even]
+oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[slopes that differ-2-default-even]
+oracle hjb_fdm/no_flux_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[no flux-1-default-even]
+oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[no flux-2-default-even]
+oracle hjb_fdm/periodic_1d    tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic-1-default-even]
+oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic-2-default-even]
+pin    hjb_fdm/coverage       tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[Robin]
+pin    hjb_fdm/whole_file     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py
 
 # HJB-FEM, #2548: 10 cells, BC type x dimension, each under Picard and Newton
 oracle hjb_fem/dirichlet_1d   tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_at_second_order[dirichlet_1d-picard]
@@ -603,7 +605,7 @@ row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_parti
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py
-row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py
+row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-2-gradient_centered-tilted]
 # Row B3: RegimeSwitchingIterator's fallback reads the FP solver's owner path (#2529).
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_refuses_a_shared_robin_2512.py

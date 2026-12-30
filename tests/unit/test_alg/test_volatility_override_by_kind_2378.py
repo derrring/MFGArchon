@@ -5,8 +5,7 @@ retired (ruling 11). `volatility=` replaces all four; an array declares `volatil
 or `"tensor"` (ruling 12), and one owner, `resolve_volatility_override`, reads it for every
 solver. The census on #2378 (2026-09-28) found six defects in the old, per-solver reading. Pinned
 here: the refusal (and defect 5), the owner's own refusals, and defects 1-3.
-Defect 4 -- HJB-FDM and FP-FDM reading one array two ways -- is pinned by the d x d grid tests and
-the override-route tests in test_volatility_is_never_collapsed_2376.py.
+Defect 4 -- HJB-FDM and FP-FDM reading one array two ways -- is pinned by each one's exact solutions.
 """
 
 from __future__ import annotations
