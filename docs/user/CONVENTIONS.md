@@ -967,10 +967,10 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   written like that: one whose terms cancel to rounding on the whole grid, as the difference of two waves can at one time,
   and one that jumps at the two ends, as the sign of $\sin 2\pi x$ does on $[0, 1]$, where rounding picks the side.
 
-  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than
-  the nodes, such as faces and particles; one that returns an array of Python objects; a Lagrangian, a coupling or a
-  terminal cost of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value
-  that you hand one beside `Model(terminal_coupling=)`.
+  *Not compared:* a function read at one node at a time, as HJB-SL reads the Hamiltonian above 1-D, and in 1-D in a step
+  that it cuts into sub-steps, or at points other than the nodes, such as faces and particles; one that returns an array of
+  Python objects; a Lagrangian, a coupling or a terminal cost of your own class; an array of $m$, $u$ or a drift over time
+  that you hand a solver, and a terminal value that you hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 
