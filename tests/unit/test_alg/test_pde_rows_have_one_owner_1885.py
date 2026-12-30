@@ -94,7 +94,7 @@ def _problem(dim: int, n: int, bc, c: float, *, late: bool = False) -> MFGProble
     k = 2 * np.pi if bc is PERIODIC else np.pi  # a whole wave on an axis that wraps, so the two ends agree
 
     def potential(t, x):
-        return c + sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
+        return c + sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim))
 
     walls = {"periodic_dims": tuple(range(dim))} if bc is PERIODIC else {"boundary_conditions": bc}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, **walls)

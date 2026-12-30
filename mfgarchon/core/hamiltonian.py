@@ -50,6 +50,7 @@ from mfgarchon.types.callable_protocols import (
     Slots,
     _refuse_unless_equal,
     bound_attribute,
+    compare_the_ends_of_a_periodic_axis,
     coordinate_tuple,
     point_at,
     point_tuple,
@@ -1278,7 +1279,10 @@ class HamiltonianBase(MFGOperatorBase):
         """``H`` at a state's points, a float array of the shape ``__call__`` returns. The solvers read H here, the
         network HJB solver apart, which calls the Hamiltonian itself.
         """
-        return np.asarray(self(x=_state_x(state), m=state.m, p=state.p, t=state.t), dtype=float)
+        read: dict[str, Any] = {"x": _state_x(state), "m": state.m, "p": state.p, "t": state.t}
+        H = np.asarray(self(**read), dtype=float)
+        compare_the_ends_of_a_periodic_axis(type(self), type(self).__name__, read, H, others=("p", "m"))
+        return H
 
     def evaluate_dp(self, state: HEvalState) -> NDArray:
         """``∂H/∂p`` at a state's points, a float array of the shape ``dp`` returns. The solvers read it here; the
