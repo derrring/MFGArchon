@@ -223,6 +223,13 @@ def _problem(domain, **volatility):
     )
 
 
+def _on_a_wall(walls, x):
+    if walls.startswith("a disc"):
+        return np.abs(_disc_sdf(x)) < 1e-9
+    axes = {"periodic": (), "periodic in x": x[1:]}.get(walls, x)
+    return np.any([(y == 0.0) | (y == 1.0) for y in axes] or [0.0 * x[0]], axis=0)
+
+
 def _solve(solver, walls, points, **volatility):
     """The solution at t = 0 where the density is given, ``points``, and its largest and root-mean-square error over the
     range of ``u``."""
@@ -232,7 +239,13 @@ def _solve(solver, walls, points, **volatility):
     if isinstance(solver, HJBHowardSolver):
         solved = solver.solve_hjb_system(density, u(T, x))
     else:
-        solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), source_term=source, **volatility)
+
+        def off_the_walls(t, x):
+            # A wall's row holds its condition and not the equation, so what S is there must not matter
+            return source(t, x) + 1.0 * _on_a_wall(walls, x)
+
+        given = {"source_term": off_the_walls, **volatility}
+        solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), **given)
     solved = np.asarray(solved)[0].ravel()
     truth = u(0.0, x)
     error = np.abs(solved - truth) / np.ptp(truth)
@@ -246,19 +259,22 @@ def _howard_on_its_own(provider, walls, how):
     _, source, _ = _exact(walls, provider.dimension)
     points = tuple(provider.collocation_points.T)
 
-    def policy(t_idx, x, p, m):
-        return -(p + np.asarray(m - _density((t_idx + 1) * DT, x))[..., None]) / LAM
+    def policy(t_idx, x, p, m, lam=LAM):
+        return -(p + np.asarray(m - _density((t_idx + 1) * DT, x))[..., None]) / lam
 
-    def the_rest(t_idx):
+    def the_rest(t_idx, on_a_wall=1.0):
+        # As in `_solve`, a wall's row must not read it
         t = t_idx * DT
-        return _potential(t, points) + _density(t + DT, points) + source(t, points)
+        return (
+            _potential(t, points) + _density(t + DT, points) + source(t, points) + on_a_wall * _on_a_wall(walls, points)
+        )
 
     return HJBHowardSolver(
         provider.problem,
         provider,
         alpha_star=policy,
         running_cost=the_rest,
-        control_lagrangian=lambda alpha: LAM / 2 * np.sum(alpha**2, axis=1),
+        control_lagrangian=lambda alpha, lam=LAM: lam / 2 * np.sum(alpha**2, axis=1),
         discretisation=discretisation,
         volatility=_sigma(points),
         volatility_kind="field",
@@ -367,6 +383,20 @@ def test_the_two_ends_of_a_periodic_axis_are_one_point(walls):
         np.testing.assert_allclose(solved[:, 0], solved[:, -1], rtol=0, atol=1e-8)
 
 
+def test_a_strip_that_repeats_its_faces_condition_does_not_take_the_corner():
+    """A zero slope and no flux write one row, so the strip's priority is not its own, and the corner is the exit's."""
+    segments = [
+        BCSegment(name="wall", bc_type=BCType.NO_FLUX),
+        BCSegment(name="strip", bc_type=BCType.NEUMANN, boundary="x_max", region={"y": (0.7, 1.0)}, priority=2),
+        BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=5.0, boundary="y_max", priority=1),
+    ]
+    walls = BoundaryConditions(dimension=2, segments=segments)
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls)
+    solver = HJBGFDMSolver(_problem(grid), collocation_points=_grid_nodes(2, 7), delta=0.5)
+    solved = solver.solve_hjb_system(np.ones((NT + 1, 49)), np.full(49, 5.0), np.zeros((NT + 1, 49)))
+    np.testing.assert_allclose(np.asarray(solved)[0].reshape(7, 7)[:, -1], 5.0, rtol=0, atol=1e-8)
+
+
 def test_beside_an_exit_u_stays_between_its_data():
     """With H = |p|^2 / 2 alone constants solve the equation, so by comparison u lies between the least and the largest of
     u_T and the exit's value, here -1 and 1. A line search that weighs the exit's row against the PDE's refuses
@@ -393,6 +423,7 @@ ON_A_GRID = {
     "1-D, a graded grid": ((201,), 2, False, "problem's field"),
     "2-D, the nodes in another order": ((13, 9), 1, True, "solve's function"),
     "2-D, a graded grid": ((81, 61), 1.5, False, "solve's field"),
+    "2-D, the nodes in another order, sigma in the grid's shape": ((13, 9), 1, True, "solve's field in its shape"),
 }
 
 
@@ -414,6 +445,8 @@ def test_what_is_given_on_the_grid_reaches_the_points_by_position(case):
     given = (
         {"volatility": _sigma} if "function" in sigma else {"volatility": _sigma(nodes.T), "volatility_kind": "field"}
     )
+    if "in its shape" in sigma:
+        given["volatility"] = given["volatility"].reshape(shape)
     of_problem, of_solve = (given, {}) if sigma.startswith("problem") else ({"volatility": 9.0}, given)
     solver = HJBGFDMSolver(_problem(grid, **of_problem), collocation_points=points, delta=0.15 if d == 1 else 0.3)
     error = _solve(solver, "no flux", nodes, **of_solve)[2]
@@ -428,15 +461,24 @@ def _on_the_interval(n=21, walls=None, **options):
     return HJBGFDMSolver(_problem(grid), collocation_points=points, delta=0.15, **options), points
 
 
-def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives():
-    """D = max(sigma^2 / 2, C l_H delta) at each node: the solution is the one with that sigma and no such viscosity."""
+@pytest.mark.parametrize("stencil", [None, JointSOCP()], ids=_name)
+def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil):
+    """D = max(sigma^2 / 2, C l_H delta) at each node, with the sigma of the solve and then the problem's again: the solution
+    is the one with that D and no such viscosity."""
+    if stencil is not None:
+        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     bound = np.linspace(0.0, 3.0, 21)
-    solver, points = _on_the_interval(llf_augmentation=True, llf_l_H=bound, llf_cone_constant=0.4)
-    sigma = np.sqrt(np.maximum(_sigma(points.T) ** 2, 2 * 0.4 * bound * 0.15))
-    assert 0 < np.count_nonzero(sigma > _sigma(points.T)) < 21
-    augmented = _solve(solver, "no flux", points)[0]
-    plain = _solve(_on_the_interval()[0], "no flux", points, volatility=sigma, volatility_kind="field")[0]
-    np.testing.assert_allclose(augmented, plain, rtol=0, atol=1e-9)
+    solver, points = _on_the_interval(stencil=stencil, llf_augmentation=True, llf_l_H=bound, llf_cone_constant=0.4)
+    without = _on_the_interval(stencil=stencil)[0]
+    for own, given in ((0.5, {"volatility": 0.5}), (_sigma(points.T), {})):
+        sigma = np.sqrt(np.maximum(own**2, 2 * 0.4 * bound * 0.15))
+        assert 0 < np.count_nonzero(sigma > own) < 21
+        augmented = _solve(solver, "no flux", points, **given)[0]
+        plain = _solve(without, "no flux", points, volatility=sigma, volatility_kind="field")[0]
+        np.testing.assert_allclose(augmented, plain, rtol=0, atol=1e-9)
+        if stencil is not None:  # the weights read are the stencil's own
+            fitted = _solve(_on_the_interval()[0], "no flux", points, volatility=sigma, volatility_kind="field")[0]
+            assert np.max(np.abs(plain - fitted)) > 1e-5
 
 
 @pytest.mark.parametrize("whose", ["the problem's", "the solver's own"])
@@ -493,7 +535,7 @@ REFUSED_BY_THE_SOLVE = {
         "volatility",
     ),
     "sigma of another length": ({}, {"volatility": SIGMA[:-1], "volatility_kind": "field"}, ValueError, "volatility"),
-    "sigma of the time": ({}, {"volatility": lambda t, x, m: 0.5}, NotImplementedError, "sigma"),
+    "sigma of the time": ({}, {"volatility": lambda t=0.0, x=None, m=None: 0.5}, NotImplementedError, "sigma"),
 }
 
 

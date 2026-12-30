@@ -199,10 +199,19 @@ def test_an_input_that_howard_would_not_read_is_refused(case):
         _howard(provider, **options)
 
 
-def test_another_populations_density_is_refused():
+@pytest.mark.parametrize(
+    ("given", "named"),
+    [
+        ({"cross_density": np.ones((1, NT + 1, 21))}, "cross-density"),
+        ({"source_term": lambda t, x: 1.0 + 0.0 * x[0]}, "source_term"),
+        ({"volatility": 0.5}, "volatility"),
+    ],
+    ids=lambda given: "" if isinstance(given, str) else next(iter(given)),
+)
+def test_an_input_that_howards_solve_would_not_read_is_refused(given, named):
     provider, points = _on_the_interval()
-    with pytest.raises(NotImplementedError, match="cross-density"):
-        _howard(provider).solve_hjb_system(None, points[:, 0], cross_density=np.ones((1, NT + 1, 21)))
+    with pytest.raises(NotImplementedError, match=named):
+        _howard(provider).solve_hjb_system(None, points[:, 0], **given)
 
 
 @pytest.mark.parametrize("case", ["a cost that is NaN at one level", "a wall whose row stays the equation's"])
