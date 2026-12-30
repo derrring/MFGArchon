@@ -366,7 +366,8 @@ SIGMA, IMPLICIT = 0.6, {"diffusion_theta": 1.0}
 DENSITIES = [(d, axes, "whole", SIGMA, {}) for d in (1, 2) for axes in (WALLS, X)]
 DENSITIES += [(d, axes, "cut", SIGMA, IMPLICIT) for d in (1, 2) for axes in (WALLS, X)]
 DENSITIES += [(1, axes, "whole", SIGMA, CUBIC) for axes in (WALLS, X)]
-DENSITIES += [(1, X, "whole", SIGMA, {"interpolation_method": "quintic"}), (2, BOTH, "whole", SIGMA, {})]
+DENSITIES += [(1, axes, "whole", SIGMA, {"interpolation_method": "quintic"}) for axes in (WALLS, X)]
+DENSITIES += [(2, BOTH, "whole", SIGMA, {})]
 DENSITIES += [(1, WALLS, "whole", 0.0, {})]
 
 
@@ -420,6 +421,7 @@ class _Transport(HamiltonianBase):
 
 #: The dimension, the periodic axes, the step and the interpolation. A step of 0.02 is whole, one of 0.1 is cut.
 FEET = [(d, axes, 0.02, "linear") for d in (1, 2) for axes in (WALLS, X)] + [(1, X, 0.1, "linear")]
+FEET += [(d, WALLS, 4.0, "linear") for d in (1, 2)]
 FEET += [(1, WALLS, 0.02, "cubic"), (2, WALLS, 0.02, "cubic"), (1, WALLS, 0.1, "cubic")]
 
 
@@ -444,13 +446,14 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     m, phi = _drawn(draws, shape, periodic, 0.5, 1.5), _drawn(draws, shape, periodic, -1.0, 1.0)
     speed = alpha(x)
     cells = dt * np.sqrt(sum(a**2 for a in speed)).max() / min(h)
-    cuts = 1 if cells <= 1 else int(np.ceil(cells / 0.9))
-    assert (cuts > 1) == (dt > 0.02), cells
+    whole = {"enable_adaptive_substepping": False} if dt > 1 else {}
+    cuts = 1 if cells <= 1 or whole else int(np.ceil(cells / 0.9))
+    assert (cuts > 1) == (dt == 0.1), cells
     feet = []
     for i, (y, a) in enumerate(zip(x, speed, strict=True)):
         foot = y - START[i] + dt / cuts * a
         assert np.any((foot < 0) | (foot > LENGTH[i])), "no foot leaves the box"
-        feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(LENGTH[i] - np.abs(foot)))
+        feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(foot % (2 * LENGTH[i]) - LENGTH[i]))
     read = phi
     for _ in range(cuts):
         if (d, method) == (1, "cubic"):
@@ -465,17 +468,24 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
         Nt=1,
     )
     still = np.ones((2, *shape))
-    stepped = HJBSemiLagrangianSolver(problem, interpolation_method=method).solve_hjb_system(still, phi, still)[0]
+    paths = ({}, STOCHASTIC) if d == 1 and cuts == 1 else ({},)
+    stepped = [
+        HJBSemiLagrangianSolver(problem, interpolation_method=method, **path, **whole).solve_hjb_system(
+            still, phi, still
+        )[0]
+        for path in paths
+    ]
     # A step that is cut writes the value of a wall after each cut, and the next cuts read it: two or three cells each.
     far = slice(3 * cuts, -3 * cuts) if cuts > 1 and not periodic else slice(None)
-    np.testing.assert_allclose(np.asarray(stepped)[far], read[far], rtol=0, atol=1e-12)
+    for u in stepped:
+        np.testing.assert_allclose(np.asarray(u)[far], read[far], rtol=0, atol=1e-12)
     if method == "linear":
         # The step reads U at its start and S at its end.
         def value(t, x):
             return (1 + t / dt) * sum(part(i, y) for i, y in enumerate(x))
 
         setting = {"final": dt, "shape": shape, "steps": 1, "periodic": periodic, "sigma": 0.0}
-        carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * np.cos(_turn(x)), **setting)
+        carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * np.cos(_turn(x)), **setting, **whole)
         expected = _mass(m * read) + dt * _mass(np.cos(_turn(x)) * phi)
         np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-13)
 
@@ -531,6 +541,19 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
     else:
         solved = np.asarray(solver.solve_fp_system(2 + mode, potential_field=still))[-1]
     np.testing.assert_allclose(solved, 2 + factor**steps * mode, rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize(("method", "rise"), [("explicit", 1 / 64), ("stochastic", 1 / 64), ("none", 0.0)])
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, rise):
+    """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes."""
+    shape, dt = (9,) * d, 0.05
+    given = {"cost": QuadraticControlCost(control_cost=1e12), "volatility": 1 / 8 / np.sqrt(d * dt)}
+    solver = _solver(HJB, shape=shape, diffusion_method=method, **given)
+    parabola = sum(x**2 for x in np.meshgrid(*[np.linspace(0.0, 1.0, 9)] * d, indexing="ij"))
+    stepped = np.asarray(solver.solve_hjb_system(np.ones((3, *shape)), parabola, np.zeros((3, *shape))))[-2]
+    middle = (slice(2, -2),) * d
+    np.testing.assert_allclose(stepped[middle], parabola[middle] + rise, rtol=0, atol=1e-10)
 
 
 PLANE = {"volatility": TENSOR, "kind": "tensor"}
@@ -744,6 +767,12 @@ REFUSED_BY_THE_SOLVE = {
     "HJB, more cuts than allowed": (HJB, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, more cuts than allowed": (FP, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, a density that a long step turns negative": (FP, {"volatility": 3.0}, {"m": np.eye(9)[4]}, "diffusion_theta"),
+    "FP, the same on a periodic axis": (
+        FP,
+        {"grid": _grid((9,), X), "volatility": 3.0},
+        {"m": np.eye(9)[4]},
+        "diffusion_theta",
+    ),
 }
 
 
