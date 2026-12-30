@@ -732,6 +732,11 @@ def _steep(slope, shape=(9,)):
     return np.stack([-slope * LAM * _nodes(shape)[0]] * 3)
 
 
+def _growing_tensor(t, x, m):
+    """It is COUPLED's at the density 1 of `_run`, and ``m dA/dm = 6 A``."""
+    return COUPLED["volatility"] * np.asarray(m, dtype=float)[..., None, None] ** 3
+
+
 COUPLED = {"volatility": np.array([[0.3, 0.1], [0.1, 0.3]]), "volatility_kind": "tensor"}
 MOVING = np.ones((3, 2, 9, 7))
 REFUSED_BY_THE_SOLVE = {
@@ -765,12 +770,31 @@ REFUSED_BY_THE_SOLVE = {
         "volatility",
     ),
     "a function with such a matrix": (
-        lambda: _run(d=2, volatility=lambda t, x, m: np.diag([0.3, -0.3]), volatility_kind="tensor"),
+        lambda: _run(
+            _shared(no_flux_bc(dimension=2), 2, final=0.01),
+            d=2,
+            volatility=lambda t, x, m: np.diag([0.3, -0.3]),
+            volatility_kind="tensor",
+        ),
         ValueError,
-        "volatility",
+        "semi-?definite|eigenvalue",
     ),
     "a step past the tensor's limit": (
         lambda: _run(d=2, volatility=10 * COUPLED["volatility"], volatility_kind="tensor"),
+        ValueError,
+        "past the step's limit",
+    ),
+    "a step past the limit of the drift beside a tensor": (
+        lambda: _run(
+            _shared(no_flux_bc(dimension=2), 2, final=0.01), d=2, potential_field=_steep(100.0, (9, 7)), **COUPLED
+        ),
+        ValueError,
+        "past the step's limit",
+    ),
+    "a step past the limit of a tensor that grows with m": (
+        lambda: _run(
+            _shared(no_flux_bc(dimension=2), 2, final=0.06), d=2, volatility=_growing_tensor, volatility_kind="tensor"
+        ),
         ValueError,
         "past the step's limit",
     ),
