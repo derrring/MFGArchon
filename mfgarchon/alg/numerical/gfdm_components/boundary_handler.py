@@ -14,10 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mfgarchon.geometry.boundary.ghost import (
-    compute_normal_from_bounds,
-    create_reflection_ghost_points,
-)
+from mfgarchon.geometry.boundary.ghost import create_reflection_ghost_points
 from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
 
 if TYPE_CHECKING:
@@ -42,6 +39,8 @@ class BoundaryHandler:
         Spatial dimension
     domain_bounds : list[tuple[float, float]]
         Domain bounds per dimension: [(xmin, xmax), (ymin, ymax), ...]
+    geometry : Any
+        The geometry that says which axes are periodic, which have no wall
     boundary_indices : np.ndarray
         Indices of boundary collocation points
     neighborhoods : dict
@@ -97,6 +96,7 @@ class BoundaryHandler:
     ...     collocation_points=points,
     ...     dimension=2,
     ...     domain_bounds=[(0, 1), (0, 1)],
+    ...     geometry=grid,
     ...     boundary_indices=boundary_idx,
     ...     neighborhoods=neighborhoods,
     ...     boundary_conditions=bc_obj,
@@ -119,6 +119,7 @@ class BoundaryHandler:
         collocation_points: np.ndarray,
         dimension: int,
         domain_bounds: list[tuple[float, float]],
+        geometry: Any,
         boundary_indices: np.ndarray,
         neighborhoods: dict,
         boundary_conditions: Any,
@@ -132,6 +133,7 @@ class BoundaryHandler:
         self.collocation_points = np.asarray(collocation_points)
         self.dimension = dimension
         self.domain_bounds = domain_bounds
+        self.geometry = geometry
         self.boundary_indices = np.asarray(boundary_indices)
         self.neighborhoods = neighborhoods
         self.boundary_conditions = boundary_conditions
@@ -150,64 +152,45 @@ class BoundaryHandler:
         self._wind_bc_hyperviscosity: float = 0.0
 
     def compute_outward_normal(self, point_idx: int, tolerance: float = BOUNDARY_TOL) -> np.ndarray:
-        """Compute outward normal vector at a single boundary point.
+        """The outward normal of the wall that a boundary point lies on, a unit vector along an axis: at a corner, the
+        first wall's in axis order. An axis that the geometry declares periodic has no wall.
 
-        The normal of the face ``BoundaryConditions.identify_boundary_face`` names, a unit vector along an axis.
-        Without a ``BoundaryConditions`` object, or where the point lies on no face within ``tolerance``, it is
-        ``compute_normal_from_bounds``, which is zero off the box's walls. So on a curved ``domain_sdf`` it is zero
-        where ``compute_boundary_normals`` gives the normal of the SDF (#2677).
+        Zero where the point lies on no wall. So on a curved ``domain_sdf`` it is zero where
+        ``compute_boundary_normals`` gives the normal of the SDF (#2677).
 
         Parameters
         ----------
         point_idx : int
             Index of boundary point.
         tolerance : float
-            Distance from a face within which a point is on it, bounds included; the one ``identify_boundary_face``
-            reads.
+            Distance from a wall within which a point is on it, bounds included.
 
         Returns
         -------
         np.ndarray
             Outward normal, shape (dimension,).
         """
-        point = self.collocation_points[point_idx]
-        if self.boundary_conditions is not None:
-            try:
-                face = self.boundary_conditions.identify_boundary_face(
-                    point=point,
-                    tolerance=tolerance,
-                    domain_bounds=np.asarray(self.domain_bounds, dtype=float)
-                    if self.domain_bounds is not None
-                    else None,
-                )
-                if face is not None:
-                    return self.boundary_conditions.outward_normal_for_face(face, dimension=self.dimension)
-            except AttributeError:
-                # A BC object without these two methods is read as none.
-                pass
-        # No BC object, or no face at this point
-        return compute_normal_from_bounds(point, self.domain_bounds)
+        face = self.boundary_conditions.identify_boundary_face(
+            self.collocation_points[point_idx],
+            tolerance,
+            domain_bounds=np.asarray(self.domain_bounds, dtype=float),
+            geometry=self.geometry,
+        )
+        if face is None:
+            return np.zeros(self.dimension)
+        return self.boundary_conditions.outward_normal_for_face(face, dimension=self.dimension)
 
     def compute_boundary_normals(self, tolerance: float = BOUNDARY_TOL) -> np.ndarray | None:
-        """Compute outward normal vectors for all boundary points.
+        """The outward normals of all boundary points: the wall's (`compute_outward_normal`), and off every wall the one
+        ``BoundaryConditions.get_outward_normal`` reads from the SDF's gradient, zero where there is none.
 
-        Resolution order:
-
-        1. **BoundaryConditions.identify_boundary_face** + **outward_normal_for_face**: on a rectangular (or hybrid)
-           domain, the normal of the axis-aligned face the point lies on, as HJBGFDMSolver classifies its boundary
-           points.
-        2. **BoundaryConditions.get_outward_normal**: where no axis-aligned face matches, the normal from the SDF's
-           gradient.
-        3. **compute_normal_from_bounds**: where neither gives one, or no BoundaryConditions object is attached.
-
-        The face comes first because on a difference domain ``domain_sdf`` can be the obstacle's, whose gradient at a
+        The wall comes first because on a difference domain ``domain_sdf`` can be the obstacle's, whose gradient at a
         point of the outer wall is not that wall's normal.
 
         Parameters
         ----------
         tolerance : float
-            Distance from a face within which a point is on it, bounds included; the one ``identify_boundary_face``
-            reads.
+            Distance from a wall within which a point is on it, bounds included.
 
         Returns
         -------
@@ -218,38 +201,12 @@ class BoundaryHandler:
         if len(self.boundary_indices) == 0:
             return None
 
-        normals = np.zeros((len(self.boundary_indices), self.dimension))
-        bc_obj = self.boundary_conditions
-        bounds = np.asarray(self.domain_bounds, dtype=float) if self.domain_bounds is not None else None
-
-        for local_idx, global_idx in enumerate(self.boundary_indices):
-            point = self.collocation_points[global_idx]
-
-            # Path 1: the face's normal
-            if bc_obj is not None:
-                try:
-                    face = bc_obj.identify_boundary_face(point=point, tolerance=tolerance, domain_bounds=bounds)
-                except (AttributeError, TypeError):
-                    face = None
-                if face is not None:
-                    try:
-                        normals[local_idx] = bc_obj.outward_normal_for_face(face, dimension=self.dimension)
-                        continue
-                    except AttributeError:
-                        pass  # a BC object without outward_normal_for_face
-
-                # Path 2: the SDF's normal
-                try:
-                    normal = bc_obj.get_outward_normal(point)
-                except AttributeError:
-                    normal = None
-                if normal is not None:
-                    normals[local_idx] = normal
-                    continue
-
-            # Path 3: from the bounds
-            normals[local_idx] = self.compute_outward_normal(global_idx)
-
+        normals = np.array([self.compute_outward_normal(i, tolerance) for i in self.boundary_indices])
+        for k in np.flatnonzero(~normals.any(axis=1)):
+            point = self.collocation_points[self.boundary_indices[k]]
+            normal = self.boundary_conditions.get_outward_normal(point, geometry=self.geometry)
+            if normal is not None:
+                normals[k] = normal
         return normals
 
     def create_bc_config(self) -> dict | None:
