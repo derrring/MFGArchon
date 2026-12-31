@@ -810,14 +810,12 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
         )
 
 
-# --- Class 2, a naming does not refuse what main returned (#2981's review 4: B-1, X14, X20). ---
+# --- Class 2, a naming does not refuse what main returned (#2981's review 4: X14, X20). ---
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
     """HJB-SL's n-D door, V = 0.1 (x + 1) y, `bad` at `node` (by default NaN at the wall node (0, 0.6)) at t = `t_hit`.
-    V is not 0 at x = 0, so main's replacement value, U at t_{n+1}, does not coincide with the update there, and the
-    twin's bytes cannot come from it (#2993). U at T is A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes
-    whole steps."""
+    U at T is A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes whole steps."""
 
     def solve(nan):
         from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
@@ -904,13 +902,15 @@ def _x20_solve(nan, boundary):
 @pytest.mark.parametrize(
     ("solve", "refusal"),
     [
-        pytest.param(_sl_wall_nan("none", "no-flux", 2.0), None, id="B-1: SL none, no-flux, sub-steps"),
         pytest.param(_x14, None, id="X14: 1-D, the start-state residual overflows"),
         pytest.param(_x20("all"), None, id="X20: a Dirichlet wall's potential"),
         pytest.param(_x20("x_min"), None, id="X20: a Dirichlet wall's potential, x_min only"),
         pytest.param(_sl_wall_nan("none", "no-flux", 0.1), "time step 4/4 with", id="SL none, no-flux, whole steps"),
         pytest.param(
-            _sl_wall_nan("adi", "no-flux", 2.0), "time step 4/4, substep 1/4 with", id="SL adi, no-flux, sub-steps"
+            _sl_wall_nan("none", "no-flux", 2.0), "time step 4/4, substep 1/3 with", id="SL none, no-flux, sub-steps"
+        ),
+        pytest.param(
+            _sl_wall_nan("adi", "no-flux", 2.0), "time step 4/4, substep 1/3 with", id="SL adi, no-flux, sub-steps"
         ),
         pytest.param(
             _sl_wall_nan("adi", "periodic", 2.0), "time step 4/4, substep 1/3 with", id="SL adi, periodic, sub-steps"
@@ -925,13 +925,10 @@ def _x20_solve(nan, boundary):
 )
 def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
     """Class 2, a naming does not refuse what main returned (#2981's review 4). Where the step discards the NaN, the
-    solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: HJB-SL's per-node
-    value update before the sub-step's no-flux boundary write overwrote the wall row (B-1), the 1-D naming
+    solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: the 1-D naming
     handed the residual for H's value (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
-    an x_min-only wall tells apart (X20). Where the
-    NaN enters HJB-SL's result -- a whole step makes no boundary write, ADI reads both periodic copies through their
-    mean, and on a sub-step ADI runs before the no-flux write and carries the wall's NaN inward -- the step's result
-    check refuses it, and c20b23e3 returned a finite U that is not its twin's. An infinite potential at the last step
+    an x_min-only wall tells apart (X20). In HJB-SL no step writes a wall value (#3304), so a NaN at a wall node enters
+    the result, and the step's result check refuses it. An infinite potential at the last step
     stays infinite in the result with no NaN beside it, so the check must refuse an infinity as well as a NaN. Naming
     the read behind it is #2993."""
     if refusal is None:
