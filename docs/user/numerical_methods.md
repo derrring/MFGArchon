@@ -223,8 +223,8 @@ assert result.converged
 A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
 
 `FPFDMSolver` takes such a function too, for the density's step. That step is one linear system, and what the function
-returns is the density. So a step refuses an answer that is not exact enough: together the linear solves of the time steps
-may change the density by 1e-10 of its mass, beside rounding. An iterative method needs a relative tolerance below
+returns is the density. So a step accepts an error of `1e-10 / Nt` of the mass, beside an allowance for rounding that grows
+as `1 / dx**2`, and a less exact answer is a step that is not solved. An iterative method needs a relative tolerance below
 `1e-10 / Nt` for that:
 
 ```python

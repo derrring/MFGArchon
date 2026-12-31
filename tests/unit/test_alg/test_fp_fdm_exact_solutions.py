@@ -399,11 +399,12 @@ CASES = [(walls, d) for walls in WALLS for d in (1, 2, 3) if ("capped" not in wa
 
 
 def _sweeps(A, b, x0):
-    """The solution, but for the nodes whose density a row gives: a wall's, and the repeated end of a periodic axis."""
+    """The solution, but for the nodes whose density a row gives: a wall's, and the repeated end of a periodic axis. It
+    writes into its start."""
     lower, upper = sparse.tril(A, format="csr"), sparse.triu(A, 1, format="csr")
     x = x0
     for _ in range(200):
-        x = spsolve_triangular(lower, b - upper @ x)
+        x[:] = spsolve_triangular(lower, b - upper @ x)
     return x + ((np.diff(A.indptr) == 1) | (A.diagonal() == 1.0))
 
 
@@ -789,16 +790,26 @@ COUPLED = {"volatility": np.array([[0.3, 0.1], [0.1, 0.3]]), "volatility_kind": 
 MOVING = np.ones((3, 2, 9, 7))
 
 
+def _two_populations(fp):
+    problems = [fp.problem] * 2
+    return MultiPopulationIterator(MultiPopulationProblem(problems), [HJBFDMSolver(p) for p in problems], [fp, fp])
+
+
 def _of_a_wall_at_1(A, b, x0):
     """The other rows hold for a density of 1 at the exit, where the exit's own row gives 0."""
     return spsolve(A, b + (np.diff(A.indptr) == 1) * A.diagonal())
 
 
 REFUSED_BY_THE_SOLVE = {
-    "a linear solve that returns its start": (
-        lambda: _run(_own(None, linear_solve=_the_start), start=_bump((9,))),
+    "a linear solve that is 1e-9 off": (
+        lambda: _run(_own(None, linear_solve=lambda A, b, x0: (1 + 1e-9) * spsolve(A, b))),
         ConvergenceError,
         "linear_solve",
+    ),
+    "one solver with a linear solve for two populations": (
+        lambda: _two_populations(_own(None, linear_solve=_the_start)).solve(max_iterations=1),
+        ValueError,
+        "FP solver",
     ),
     "a linear solve that returns its start, beside a drift that is a function": (
         lambda: _run(_own(None, linear_solve=_the_start), start=_bump((9,)), drift_field=_wind),

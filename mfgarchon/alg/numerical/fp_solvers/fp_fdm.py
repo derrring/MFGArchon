@@ -134,11 +134,11 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             part of a step that a FLUX wall adds. None (default) is a direct solve, whose cost grows fast above two
             dimensions.
 
-            What it returns is the density, so the step judges it: over the solve the linear solves may leave an L1 error
-            of 1e-10 of the mass, shared between the steps, beside rounding. An iterative method needs a relative tolerance
-            below 1e-10 / Nt for that. A step that is less exact goes by `on_inner_failure`. The nodes of a Dirichlet wall
-            and the repeated end of a periodic axis are set by the library. Under "divergence_centered" it is the error of
-            the mass that is held to this, and the density's can be larger.
+            What it returns is the density, so the step judges it: its L1 error is held to the step's share, by dt, of
+            1e-10 of the mass, beside an allowance for rounding that grows as 1 / dx^2. An iterative method needs a relative
+            tolerance below 1e-10 / Nt for that. A step that is less exact goes by `on_inner_failure`. The nodes of a
+            Dirichlet wall and the repeated end of a periodic axis are set by the library. Under "divergence_centered" it is
+            the error of the mass that is held to this, and the density's can be larger.
         """
 
         super().__init__(problem)

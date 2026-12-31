@@ -602,15 +602,16 @@ def reads_the_density(volatility: Any) -> bool:
 
 #: The linear solves that a step of `_at_its_own_density` may take.
 OWN_DENSITY_PASSES = 100
-#: The L1 error, relative to the mass, that the steps of a solve may together leave in its density where a step is solved
-#: by an iteration: `_at_its_own_density`, or a caller's linear solve.
+#: The L1 error, relative to the mass, that one iteration in each step may leave in the density over a whole solve:
+#: `_at_its_own_density`, or a caller's linear solve. A step that has both has it twice.
 STEP_RTOL = 1e-10
 
 
 def _allowed_residual(mass: float, horizon: float, terms: float) -> float:
-    """The L1 norm of a step's residual at which its iteration may stop. The errors of the steps add up, so the steps share
-    `STEP_RTOL`, each by its part of the horizon. Beside it stands the rounding of ``terms``, the L1 norm of what the
-    residual is the sum of."""
+    """The L1 norm of a step's residual at which its iteration may stop: the step's part of `STEP_RTOL`, by its length in
+    the horizon. The errors of the steps add up where a step does not expand the L1 distance of two densities, which is on
+    the upwind scheme, where the drift does not read m and sigma(m)^2 m does not fall. Beside it stands an allowance for
+    the rounding of ``terms``, the L1 norm of what the residual is the sum of, which grows as 1 / dx^2."""
     return STEP_RTOL * mass / horizon + 100.0 * np.finfo(float).eps * terms
 
 
@@ -636,7 +637,8 @@ def _judged(
     repeated endpoint of a periodic axis, which is the node it repeats. An error there would spread over the domain by more
     than its residual shows, and by more on a finer grid. In the other rows of an upwind step no entry off the diagonal is
     positive, and in the grid's weights w a column sums to w / dt or more. So dt times the L1 norm of the residual bounds the
-    L1 error of the density. Under the centered scheme it bounds that of the mass."""
+    L1 error of the density. Under the centered scheme it bounds that of the mass. A step can solve several systems, for a
+    flux, a capped exit or a volatility of m, and reports the first one that misses."""
     solve = checked_linear_solve(linear_solve, "FPFDMSolver")
     nodes = np.arange(weights.size, dtype=float).reshape(shape)
     same_as = shared_at_repeated_endpoints(nodes, spans, shape).ravel().astype(np.intp)
@@ -659,7 +661,7 @@ def _judged(
         x = np.where(given, b / A.diagonal(), x)[same_as]
         residual = float(cells @ np.abs(A @ x - b))
         allowed = _allowed_residual(float(cells @ np.abs(x)), horizon, float(cells @ (abs(A) @ np.abs(x))))
-        if residual > allowed and not reported:
+        if not residual <= allowed < math.inf and not reported:
             reported = True
             reason, measure = "the caller's linear solve is not exact enough", "the L1 norm of A x - b"
             report_inner_failure(
