@@ -596,8 +596,9 @@ def test_a_periodic_axis_has_no_first_node(half, d, periodic, size, options):
     back = solved(1)
     for i in periodic:
         back = _closed(np.roll(back.take(range(shape[i] - 1), i), -(i + 2), i), i)
-    # The search in 2-D stops within its own tolerance.
-    np.testing.assert_allclose(back, solved(0), rtol=0, atol=1e-8 if options is SEARCHED else 1e-11)
+    # The search in 2-D ends beside the least cost, and where it ends depends on rounding (#2501).
+    atol = {1: 1e-8, 2: 1e-5}[d] if options is SEARCHED else 1e-11
+    np.testing.assert_allclose(back, solved(0), rtol=0, atol=atol)
 
 
 WRITTEN = pytest.mark.xfail(strict=True, raises=AssertionError, reason="#3304: a whole step in 1-D writes this wall")

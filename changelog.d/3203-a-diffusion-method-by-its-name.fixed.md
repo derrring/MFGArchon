@@ -1,1 +1,0 @@
-- **`HJBSemiLagrangianSolver` refuses a `diffusion_method` that it does not know** (#3203). Another name, such as `"ADI"` or a misspelling, ran the default `"adi"` without an error. What you computed under such a name is the default's result.

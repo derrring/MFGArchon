@@ -286,8 +286,8 @@ def _howard_on_its_own(provider, walls, how):
 
 
 def _solved(d, walls, n, inner="newton", stencil=None):
-    if isinstance(stencil, JointSOCP):
-        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
+    if stencil is not None:
+        pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
     on_grid = d == 1 or walls.startswith("periodic") or inner == "upwind_per_axis"
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
