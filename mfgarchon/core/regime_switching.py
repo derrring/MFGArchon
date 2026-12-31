@@ -89,34 +89,34 @@ class RegimeSwitchingConfig:
         Raises
         ------
         ValueError
-            If `validate` refuses Q, or if Q has several closed sets of regimes, sets that the chain does not leave: each
-            has a stationary distribution of its own.
+            If several sets of regimes are closed, each strongly connected and never left: each has a stationary
+            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
+            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
+            up to row sums of 1e-10.
         """
+        from scipy.linalg import null_space
         from scipy.sparse.csgraph import connected_components
 
-        self.validate()
-        rates = np.maximum(self.transition_matrix - np.diag(np.diag(self.transition_matrix)), 0.0)
-        _, group = connected_components(rates > 0, connection="strong")
-        leaves = np.any((rates > 0) & (group[:, None] != group), axis=1)
-        closed = np.setdiff1d(group, group[leaves])
-        if len(closed) > 1:
+        moves = ~(np.asarray(self.transition_matrix) <= 0)  # a NaN counts, and `null_space` refuses it
+        count, group = connected_components(moves, connection="strong")
+        source, target = np.nonzero(moves)
+        left = np.unique(group[source[group[source] != group[target]]])
+        if count - len(left) > 1:
             msg = (
-                f"transition_matrix has {len(closed)} closed sets of regimes, sets that the chain does not leave, and a "
+                f"transition_matrix has {count - len(left)} sets of regimes that the chain does not leave, and a "
                 "stationary distribution on each"
             )
             raise ValueError(msg)
 
-        # Elimination without a subtraction (Grassmann, Taksar and Heyman, 1985): right to round-off however small a rate
-        states = np.flatnonzero(group == closed[0])
-        P = rates[np.ix_(states, states)]
-        for k in range(len(P) - 1, 0, -1):
-            P[:k, k] /= P[k, :k].sum()
-            P[:k, :k] += np.outer(P[:k, k], P[k, :k])
-        pi = np.zeros(self.n_regimes)
-        pi[states[0]] = 1.0
-        for k in range(1, len(P)):
-            pi[states[k]] = pi[states[:k]] @ P[:k, k]
-            pi /= pi.sum()
+        ns = null_space(self.transition_matrix.T)
+        if ns.shape[1] == 0:
+            msg = "Generator matrix has no null space — check validity"
+            raise ValueError(msg)
+        pi = ns[:, 0].real
+        pi = pi / pi.sum()
+        # Entries negative at round-off
+        pi = np.maximum(pi, 0.0)
+        pi = pi / pi.sum()
         return pi
 
     def transition_rate(self, from_regime: int, to_regime: int) -> float:
