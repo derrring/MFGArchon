@@ -48,19 +48,19 @@ logger = get_logger(__name__)
 **Pre-commit hooks** are mandatory for all contributors. This ensures consistent code quality across all contributions.
 
 With [uv](https://docs.astral.sh/uv/), from the project root, this makes `.venv` with the package, the development tools, the
-pinned Ruff and both git hooks. The hook that runs before a push also needs cvxpy and gmsh:
+pinned Ruff and both git hooks. The hook that runs before a push also needs cvxpy, gmsh, torch and jax:
 
 ```bash
 ./scripts/setup_development.sh
 source .venv/bin/activate
-uv pip install cvxpy gmsh
+uv pip install cvxpy gmsh torch jax
 ```
 
 In an environment of your own, with pip 25.1 or later:
 
 ```bash
 pip install -e . --group dev
-pip install "ruff==$(python scripts/update_ruff_version.py --print-current)" cvxpy gmsh
+pip install "ruff==$(python scripts/update_ruff_version.py --print-current)" cvxpy gmsh torch jax
 pre-commit install
 ```
 
