@@ -163,13 +163,53 @@ assert result.converged
 - **Beside a Dirichlet exit, compare the answer with the default solve's.** Where the exit's value is far from the values
   around it, the value function at the first points inside can be wrong while `result.converged` is true (#2610).
 - **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
-  not shrink with the points. The library warns when it leaves a point with too few neighbours.
+  not shrink with the points. A point whose neighbours are too few for its fit is refused.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
 - **`inner_solver="howard"`** solves a step by policy iteration, `HJBHowardSolver`, in place of Newton's method. It needs a
   quadratic control cost. Beyond one dimension it takes one-sided differences where Newton's method takes centred ones, so
   its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).
+
+**Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
+the parabola through the three nearest points, wherever the points are:
+
+```python
+from scipy.sparse import csr_matrix
+
+from mfgarchon.alg.numerical.gfdm_components import StencilRows
+
+def three_points(cloud):
+    places, node = cloud.points_with_images
+    n = len(cloud.points)
+    first, second = np.zeros((n, n)), np.zeros((n, n))
+    for i, x in enumerate(cloud.points):
+        z = places[:, 0] - x
+        near = np.argsort(np.abs(z))[:3]
+        parabola = np.linalg.inv(np.vander(z[near], increasing=True))
+        first[i, node[near]] = parabola[1]
+        second[i, node[near]] = 2 * parabola[2]
+    return StencilRows(gradient=[csr_matrix(first)], laplacian=csr_matrix(second))
+
+hjb_solver = HJBGFDMSolver(problem, collocation_points=nodes[:, None], stencil=three_points)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    result = problem.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(problem), verbose=False)
+assert result.converged
+```
+
+- Row `i` belongs to point `i`: `gradient[k] @ u` is $\partial u/\partial x_k$ there and `laplacian @ u` is $\Delta u$. At a wall
+  with a slope the step reads the gradient along the outward normal, or `normal_derivative` where you give it.
+- `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
+  `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
+- The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
+- **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient that is not exact on
+  linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is for rows that are
+  consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
+- **That the scheme is monotone is yours to ensure,** unless you give `fans`. They are the sectors around each point in which
+  policy iteration looks for its control, in two dimensions with `inner_solver="howard"`. A stencil with them is refused
+  where it is not monotone.
+- `hjb_solver.rows` holds the stencil in use, the library's own too: `hjb_solver.rows.laplacian @ u`.
 
 **Meshless Galerkin** runs in one dimension only. Its limits are in [Conventions](CONVENTIONS.md), § *The meshless
 Galerkin pair is experimental*.

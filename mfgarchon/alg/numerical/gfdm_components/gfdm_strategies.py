@@ -34,6 +34,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.numerical.kernels import create_kernel
 
 if TYPE_CHECKING:
@@ -85,6 +86,19 @@ def closed_rows(stencils: dict[int, dict], n_points: int, axis: int | None = Non
         values.append(np.append(w, -w.sum()))
     entries = np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))
     return csr_matrix(entries, shape=(n_points, n_points))
+
+
+def points_with_images(points: np.ndarray, geometry: object) -> tuple[np.ndarray, np.ndarray]:
+    """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of each.
+    Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here minus the
+    centre's."""
+    if not periodic_axes(geometry):
+        return points, np.arange(len(points))
+
+    from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
+
+    # create_periodic_ghost_points takes the (d, 2) form of the bounds
+    return create_periodic_ghost_points(points, np.column_stack(geometry.get_bounds()), geometry.periodic_dimensions)
 
 
 class DifferentialOperator(ABC):
@@ -379,10 +393,6 @@ class TaylorOperator(DifferentialOperator):
                 # One more than the number of derivatives, since the center is counted and gives no equation
                 self.k_neighbors = max(k_neighbors, n_derivatives + 1)
 
-        from mfgarchon.geometry.protocols import SupportsPeriodic
-
-        self._is_periodic = isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) > 0
-
         self.multi_indices = self._build_multi_indices()
         self.n_derivatives = len(self.multi_indices)
 
@@ -449,18 +459,8 @@ class TaylorOperator(DifferentialOperator):
     # =========================================================================
 
     def points_with_images(self) -> tuple[np.ndarray, np.ndarray]:
-        """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of
-        each. Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here
-        minus the centre's."""
-        if not self._is_periodic:
-            return self._points, np.arange(self._n_points)
-
-        from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
-
-        # create_periodic_ghost_points takes the (d, 2) form of the bounds
-        bounds = np.column_stack(self._geometry.get_bounds())
-        periodic_dims = self._geometry.periodic_dimensions
-        return create_periodic_ghost_points(self._points, bounds, periodic_dims)
+        """`points_with_images` of this operator's points."""
+        return points_with_images(self._points, self._geometry)
 
     def _build_neighborhoods(self):
         """Build neighborhood structure for all points."""

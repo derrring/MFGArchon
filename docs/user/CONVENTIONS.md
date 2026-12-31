@@ -1268,6 +1268,16 @@ changes size invalidates a matrix built from the old one.
 *Not yet met (#2429):* the pointwise and the bulk normals of a signed distance differ at a singular point, and three
 finite-difference gradients of one coexist.
 
+### A stencil on points
+
+`HJBGFDMSolver(stencil=)` takes `None`, `JointSOCP(...)`, `PositiveQPFan(...)` or a function `stencil(cloud)` that returns a
+`StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
+x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
+
+**A row that a step reads is 0 on a constant, exact on linear functions in the gradient, and exact on quadratic ones in the
+Laplacian.** Any other is refused, whichever construction gave it. `exact=False` says that the rows are consistent without
+being exact, and `folded` names those that a condition is folded into. Both are checked on a constant alone.
+
 ### A shared Dirichlet condition
 
 On a shared condition `DIRICHLET(g)` is $u = g$ for the HJB and an exit, $m = 0$, for the FP, which does not read $g$. To

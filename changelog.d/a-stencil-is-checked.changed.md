@@ -1,0 +1,3 @@
+- **`HJBGFDMSolver` refuses a stencil that belongs to another equation** when it is built: a row that is not 0 on a constant, a gradient that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. A point with too few neighbours for its fit was solved with such a row, and one at a wall without any was given `u = 0` (#2752). Give a larger `delta` or `k_neighbors`.
+- `HJBGFDMSolver(stencil=PositiveQPFan(...))` builds its walls' rows again when the problem's boundary conditions change after the solver is built. It refused to solve.
+- Setting `neighborhoods` or `taylor_matrices` of an `HJBGFDMSolver` changes what `approximate_derivatives` reads and not a solve, which reads `rows`.

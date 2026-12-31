@@ -1,4 +1,4 @@
-"""What the monotone stencils of `HJBGFDMSolver` promise: `JointSOCP` and `PositiveQPFan`.
+"""What the monotone stencils of `HJBGFDMSolver` promise: `JointSOCP`, `PositiveQPFan` and a caller's with fans.
 
 Each row of either is the minimiser of a program that its documentation states, solved here a second time from that
 statement. With `PositiveQPFan` the whole step is monotone, so ordered data give ordered solutions; what would break that
@@ -9,6 +9,7 @@ is refused. With `JointSOCP` a step is monotone up to a drift, which `check_dmp=
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import pytest
 from test_gfdm_exact_solutions import (
@@ -19,7 +20,9 @@ from test_gfdm_exact_solutions import (
     _cloud,
     _disc_cloud,
     _grid_nodes,
+    _own_fans,
     _problem,
+    _reach,
     _sigma,
     _solve,
 )
@@ -28,7 +31,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import JointSOCP, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import Fans, JointSOCP, PositiveQPFan
 from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
@@ -40,7 +43,7 @@ from mfgarchon.core.hamiltonian import (
     QuadraticControlCost,
     SeparableHamiltonian,
 )
-from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
     BCSegment,
     BCType,
@@ -68,7 +71,8 @@ def _solver(stencil, walls=None, cloud=None, problem=None, periodic=(), **option
             bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls or AN_EXIT, periodic_dims=periodic
         )
         problem = _problem(domain)
-    given = {"inner_solver": "howard" if isinstance(stencil, PositiveQPFan) else "newton", "delta": 0.75, **options}
+    fans = callable(stencil) or isinstance(stencil, PositiveQPFan)
+    given = {"inner_solver": "howard" if fans else "newton", **_reach(stencil, 0.75), **options}
     return HJBGFDMSolver(problem, collocation_points=points, boundary_indices=boundary, stencil=stencil, **given)
 
 
@@ -244,14 +248,34 @@ def test_with_the_positive_fan_ordered_data_give_ordered_solutions(walls):
         assert (above - below).min() > -1e-9, (seed, (above - below).min())
 
 
-def _adopting(first, then):
-    """A problem whose boundary conditions change after its solver is built."""
-    problem = _problem(Hyperrectangle(np.array([[0.0, 1.0]] * 2)))
-    problem.components.boundary_conditions = first
-    solver = _solver(PositiveQPFan(), problem=problem)
-    problem.components.boundary_conditions = then
-    density = np.ones((NT + 1, solver.n_points))
-    solver.solve_hjb_system(density, density[0], density)
+def _own_fans_but(change, **options):
+    """A solver at the 49 nodes of a grid with `_own_fans`, ``change(rows)`` in place of some of its rows."""
+
+    def stencil(cloud):
+        rows = _own_fans(cloud)
+        return replace(rows, **change(rows))
+
+    return _solver(stencil, no_flux_bc(dimension=2), (_grid_nodes(2, 7), None), **options)
+
+
+def _corners(rows):
+    """The five points less the product of the second differences, which is 0 on every quadratic."""
+    second = np.diag([-2.0] * 7) + np.diag([1.0] * 6, 1) + np.diag([1.0] * 6, -1)
+    inside = np.diag(np.any(rows.laplacian.toarray(), axis=1).astype(float))
+    return {"laplacian": csr_matrix(rows.laplacian - 36 * inside @ np.kron(second, second))}
+
+
+def _a_quadrant_less(rows):
+    return {"fans": Fans(**{name: getattr(rows.fans, name)[1:] for name in ("node", "neighbor", "vector")})}
+
+
+def _another_place(rows):
+    return {"fans": replace(rows.fans, vector=2.0 * rows.fans.vector)}
+
+
+def _a_positive_weight(rows):
+    more = csr_matrix(([1.0, -1.0], ([0, 0], [48, 0])), shape=(49, 49))
+    return {"normal_derivative": rows.normal_derivative + more}
 
 
 def _with_hamiltonian(hamiltonian):
@@ -263,10 +287,6 @@ def _with_hamiltonian(hamiltonian):
     )
 
 
-#: `AN_EXIT` with the corner at y_min given to the wall.
-CORNER = BoundaryConditions(
-    dimension=2, segments=[EXIT, REST, BCSegment(name="floor", bc_type=BCType.NO_FLUX, boundary="y_min", priority=2)]
-)
 DOOR = BoundaryConditions(
     dimension=2,
     segments=[
@@ -322,12 +342,17 @@ NOT_MONOTONE = {
         "L1ControlCost",
     ),
     "another Hamiltonian": (lambda: _solver(PositiveQPFan(), problem=_with_hamiltonian(CONGESTION)), "Congestion"),
-    "a face that reflects since the build": (
-        lambda: _adopting(dirichlet_bc(dimension=2), no_flux_bc(dimension=2)),
-        "now reflect",
+    "a caller's Laplacian with a negative weight": (lambda: _own_fans_but(_corners), "laplacian"),
+    "a caller's fan that leaves a quadrant out": (lambda: _own_fans_but(_a_quadrant_less), "fans"),
+    "a caller's ray to another place than its neighbour": (lambda: _own_fans_but(_another_place), "fans"),
+    "a caller's row at a wall with a positive weight": (
+        lambda: _own_fans_but(_a_positive_weight),
+        "normal_derivative",
     ),
-    "a corner that reflects since the build": (lambda: _adopting(AN_EXIT, CORNER), "another row"),
-    "a corner with a value since the build": (lambda: _adopting(CORNER, AN_EXIT), "another row"),
+    "a caller's fans with Newton's iteration": (
+        lambda: _own_fans_but(lambda rows: {}, inner_solver="newton"),
+        "inner_solver",
+    ),
     "ghost nodes with JointSOCP": (lambda: _solver(JointSOCP(), use_ghost_nodes=True), "use_ghost_nodes"),
     "a node hidden from itself with JointSOCP": (
         lambda: _solver(JointSOCP(allow_relaxed_rows=True), obstacle_sdf=_beside_the_node, visibility_margin=0.03),
