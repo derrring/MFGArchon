@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
+from mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper import GridCollocationMapper
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.core.mfg_problem import (
     CouplingBinding,
@@ -28,6 +29,9 @@ from mfgarchon.core.mfg_problem import (
     _coupling_part,
     problem_coupling_binding,
 )
+from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
+from mfgarchon.geometry.protocol import GeometryType
+from mfgarchon.types.callable_protocols import SOURCE_TERM_SLOTS, bound_attribute
 
 from .graph_coupling import _get_time_slice
 
@@ -91,6 +95,28 @@ def coupling_binding_for(
     )
 
 
+def _at_the_points(
+    problem: MFGProblem, x: NDArray, evaluate: Callable[[NDArray], Any], *, reads_an_iterate: bool
+) -> Any:
+    """``evaluate`` as one value per row of ``x``, or the one number it returns.
+
+    On a grid a sweep's iterates lie at its nodes, so what reads one is evaluated there. Where ``x`` are other points,
+    such as HJB-GFDM's collocation points, or the nodes in another order, the values are then taken to them as that
+    solver takes its density. Off a grid the iterates lie at the solver's own points, ``x``.
+    """
+    geometry, mapper = problem.geometry, None
+    if reads_an_iterate and geometry.geometry_type == GeometryType.CARTESIAN_GRID:
+        nodes = np.asarray(geometry.get_spatial_grid(), dtype=float)
+        axes = geometry_grid_axes(geometry)
+        if axes is not None and not points_are_grid_nodes(x, nodes):
+            points = np.asarray(x, dtype=float).reshape(-1, len(axes))
+            mapper = GridCollocationMapper(points, tuple(axis.size for axis in axes), grid_axes=axes)
+    values = evaluate(x if mapper is None else nodes)
+    if np.size(values) == 1:
+        return values
+    return np.ravel(values) if mapper is None else mapper.map_grid_to_collocation(np.ravel(values))
+
+
 def _problem_hjb_source_terms(
     problem: MFGProblem,
     m_current: NDArray,
@@ -109,7 +135,8 @@ def _problem_hjb_source_terms(
     - ``"coupling"``: the bound coupling cost's delta F / delta m at ``m`` (`_coupling_part`)
     - ``"nonlocal"``: ``nonlocal_operator @ v_t``
 
-    They are inserted in this order, and every consumer sums them in it, so that two routes agree to the bit.
+    They are inserted in this order, and every consumer sums them in it, so that two routes agree to the bit. What
+    reads an iterate is evaluated where it lies and then taken to ``x`` (`_at_the_points`).
 
     ``m`` is the density that HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever time the solver
     evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: t_n in HJB-FDM,
@@ -125,12 +152,17 @@ def _problem_hjb_source_terms(
     needs_m = "source_term_hjb" in fields or "coupling_cost" in fields
     m_t = density_the_hjb_step_reads(m_current, hjb_step) if needs_m else None
     if "source_term_hjb" in fields:
-        out["source"] = _call_problem_source(problem, "source_term_hjb", t=t, x=x, m=m_t, v=v_t)
+
+        def source(at: NDArray) -> NDArray:
+            return _call_problem_source(problem, "source_term_hjb", t=t, x=at, m=m_t, v=v_t)
+
+        reads = bound_attribute(problem, "source_term_hjb", SOURCE_TERM_SLOTS, role="source_term_hjb").passes
+        out["source"] = _at_the_points(problem, x, source, reads_an_iterate=not {"m", "v"}.isdisjoint(reads))
     if "coupling_cost" in fields:
         bound = coupling_binding_for(problem, binding, reader)
         out["coupling"] = _coupling_part(bound.energy, bound.nodes, m_t, x, t)
     if "nonlocal_operator" in fields:
-        out["nonlocal"] = problem.nonlocal_operator @ v_t
+        out["nonlocal"] = _at_the_points(problem, x, lambda at: problem.nonlocal_operator @ v_t, reads_an_iterate=True)
     return out
 
 

@@ -307,6 +307,69 @@ def test_a_nonlocal_operator_reaches_the_hjb_equation():
     np.testing.assert_allclose(result.U, np.broadcast_to(expected[:, None], result.U.shape), rtol=1e-6)
 
 
+def _wave(x):
+    return np.cos(3.0 * x[0])
+
+
+OPERATOR = "an operator on u"
+SOURCE_OF_M = ({"source_term_hjb": lambda t, x, v, m: 2.0 * m}, {"coupling": 2.0})
+#: One term given in two ways, and where the collocation points lie: at the grid's nodes in their order, at some of them
+#: in another order, or off them.
+TERMS = {
+    "a density in the source": (*SOURCE_OF_M, "nodes"),
+    "a density in the source, points in another order": (*SOURCE_OF_M, "some nodes"),
+    "a place in the source": ({"source_term_hjb": lambda t, x: _wave(x)}, {"potential": lambda x: _wave(x)}, "off"),
+    OPERATOR: ({"nonlocal_operator": _wave}, {"source_term_hjb": lambda t, x, v, m: _wave(x) * v}, "some nodes"),
+}
+
+
+@pytest.mark.parametrize("route", ["FixedPoint", "Graph"])
+@pytest.mark.parametrize(("term", "d"), [(term, d) for term in TERMS for d in (1, 2) if (term, d) != (OPERATOR, 2)])
+def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, route, d):
+    """The iterates lie at the grid's nodes, and HJB-GFDM's points need not. Mutants: the points handed beside the nodes'
+    density, or a source that reads no density taken from the nodes."""
+    n, draws = (11, 7)[d - 1], np.random.default_rng(3)
+    nodes = np.stack([a.ravel() for a in np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")], axis=-1)
+    walls = np.any((nodes == 0.0) | (nodes == 1.0), axis=1)
+    *_, places = TERMS[term]
+    points = nodes
+    if places == "off":
+        points = nodes + 0.2 / n * draws.uniform(-1.0, 1.0, nodes.shape) * ~walls[:, None]
+    if places != "nodes":
+        points = points[draws.permutation(np.flatnonzero(walls | (np.arange(len(nodes)) % 7 != 3)))]
+
+    def solve(given):
+        given = dict(given)
+        slope, potential = given.pop("coupling", 0.0), given.pop("potential", None)
+        if "nonlocal_operator" in given:
+            given["nonlocal_operator"] = np.diag(_wave(nodes.T))
+        hamiltonian = SeparableHamiltonian(
+            QuadraticControlCost(), potential=potential, coupling=lambda m: slope * m, coupling_dm=lambda m: slope
+        )
+        problems = [
+            MFGProblem(
+                model=Model(hamiltonian=hamiltonian, volatility=0.6),
+                domain=TensorProductGrid(
+                    bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=no_flux_bc(dimension=d)
+                ),
+                conditions=Conditions(
+                    m_initial=lambda x: 1.0 + 0.9 * np.cos(np.pi * x[0]), u_terminal=lambda x: x[0] ** 2, T=0.2
+                ),
+                Nt=3,
+                **given,
+            )
+            for _ in range(2 if route == "Graph" else 1)
+        ]
+        hjbs = [
+            HJBGFDMSolver(p, collocation_points=points, delta=3.2 / (n - 1), newton_tolerance=1e-12) for p in problems
+        ]
+        return _fields(_solve(route, problems, hjbs, sweeps=3, damping=DampingPolicy.constant(1.0)))[0]
+
+    one, other = (solve(given) for given in TERMS[term][:2])
+    for name, a, b in zip("UM", one, other, strict=True):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-9, err_msg=name)
+
+
 # --- The verdict ------------------------------------------------------------------------------------------------------
 
 
