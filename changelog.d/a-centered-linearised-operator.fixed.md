@@ -1,2 +1,3 @@
-- `HJBFDMSolver.build_linearized_operator` of a solver with `advection_scheme="gradient_centered"` is the derivative of the central difference. It was Engquist and Osher's.
-- `HJBFDMSolver` refuses a `numerical_hamiltonian` beside `advection_scheme="gradient_centered"`, which ignored it. `solver.numerical_hamiltonian` is `None` there, and cannot be set after construction.
+- `HJBFDMSolver.build_linearized_operator` of a solver with `advection_scheme="gradient_centered"` is the derivative of the central difference. It was Engquist and Osher's. A `U` that holds a NaN or an infinity is refused.
+- `HJBFDMSolver` refuses a `numerical_hamiltonian` beside `advection_scheme="gradient_centered"`, which ignored it. `solver.numerical_hamiltonian` is `None` there.
+- `numerical_hamiltonian`, `advection_scheme` and `use_upwind` of a built `HJBFDMSolver` cannot be set. A write to `advection_scheme` changed nothing.

@@ -119,12 +119,14 @@ class HJBStep:
 
     def equation(self, control: NDArray) -> tuple[sparse.csr_matrix, NDArray]:
         """``(A, b)``, with A u = b the step under ``control``, any rates of `control`'s shape that are at least 0. A
-        is (N, N) and b has shape (N,). For a convex control cost A u - b is F(u) at ``control(u)``, and under a
-        numerical Hamiltonian that is named, at most F(u) at every other control that the cost admits.
+        is (N, N) and b has shape (N,). For a convex control cost and a numerical Hamiltonian that
+        is named, A u - b is F(u) at ``control(u)``, and at most F(u) at every other control that the cost admits.
 
         A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 +
         r^2) for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can
-        exceed F(u). Under a numerical Hamiltonian of the caller's own it can at any control but ``control(u)``."""
+        exceed F(u). Under a numerical Hamiltonian of the caller's own it can at any other control, and at
+        ``control(u)`` it is F(u) only where the ``running_cost`` there is the conjugate that `NumericalHamiltonianForm`
+        states."""
         self._refuse_without_controls()
         rates = real_array(control, (self.guess.size, self.guess.ndim, 2), "step.equation(control) was handed")
         if not np.all(rates >= 0):

@@ -319,9 +319,9 @@ assert result.converged
   of shape `(N, d)` or `(N, 1)`, with the same value at the two ends of a periodic axis, which are one point.
 - `g(H, p, p)` is `H(p)`, or the scheme solves another equation, and `derivatives` returns the pair $\partial g/\partial a$ and
   $\partial g/\partial b$. The solver tries the first when it is built, at $t = 0$, a few momenta and two uniform
-  densities, and refuses a `g` that fails there. One that differs from `H` only elsewhere passes.
-  Derivatives that are not exact cost steps and not accuracy, and far off they end in a `ConvergenceError`. So a `theta`
-  that reads `a` and `b` may be held fixed in them.
+  densities, and refuses a `g` that fails there. One that differs from `H` only elsewhere passes. Derivatives that are not
+  exact cost steps and not accuracy, and far off they end in an error. So a `theta` that reads `a` and `b` may be held fixed
+  in them.
 - **That it is monotone is yours to ensure, and nothing checks it.** With $D = \sigma^2/2$ and the spacing $h$, no entry of
   $\partial g/\partial a + D/h$ and $-\partial g/\partial b + D/h$ may be negative: here `theta` is at least the largest
   $\lvert\partial H/\partial p\rvert$ in the solution, less $2D/h$. Below that a step can have no solution or several,

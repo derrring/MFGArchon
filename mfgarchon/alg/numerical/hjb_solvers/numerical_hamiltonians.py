@@ -99,8 +99,8 @@ class NumericalHamiltonianForm(Protocol):
 
     def derivatives(self, H: HamiltonianAtNodes, a: NDArray, b: NDArray) -> tuple[NDArray, NDArray]:
         """``(dg/da, dg/db)``, (N, d) each. Ones that are not exact cost steps and not accuracy, since a step ends by the size
-        of its own residual, and far off they end in a `ConvergenceError`. So a viscosity that reads a and b may be held
-        fixed in them."""
+        of its own residual, and far off they end in an error. So a viscosity that reads a and b may be held fixed in
+        them."""
 
 
 class _AtAnUpwindMomentum:
@@ -223,4 +223,5 @@ def _refuse_one_for_another_equation(g: CheckedNumericalHamiltonian, problem: MF
                 f"x={points[k].tolist()}, m={density}, g(H, p, p) is {there[k]:.6g} and H(p) is {wanted[k]:.6g}. Its scheme "
                 "solves another equation."
             )
-    g.rates(H, p, p)  # their shapes, which an inner solver that reads no derivative would not meet
+    # The shapes of its derivatives, which an inner solver that reads none would not meet; off a = b, where g can have a kink
+    g.rates(H, p, p / 2)

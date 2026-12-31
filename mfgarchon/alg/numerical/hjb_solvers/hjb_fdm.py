@@ -254,8 +254,7 @@ class HJBFDMSolver(BaseHJBSolver):
         valid_schemes = {"gradient_centered", "gradient_upwind"}
         if advection_scheme not in valid_schemes:
             raise ValueError(f"Invalid advection_scheme: '{advection_scheme}'. Valid options: {sorted(valid_schemes)}")
-        self.advection_scheme = advection_scheme
-        self.use_upwind = advection_scheme == "gradient_upwind"
+        self._advection_scheme = advection_scheme
         if self.use_upwind:
             if numerical_hamiltonian is None:
                 numerical_hamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN
@@ -307,9 +306,19 @@ class HJBFDMSolver(BaseHJBSolver):
         # A condition this solver cannot honour is refused here; each solve reads the conditions again.
         self._validate_bc_support(self.get_boundary_conditions())
 
+    # The scheme is chosen at construction. Another one takes another solver.
+
+    @property
+    def advection_scheme(self) -> HJBAdvectionScheme:
+        return self._advection_scheme
+
+    @property
+    def use_upwind(self) -> bool:
+        return self._advection_scheme == "gradient_upwind"
+
     @property
     def numerical_hamiltonian(self) -> str | NumericalHamiltonianForm | None:
-        """What the solver was built with, None under 'gradient_centered'. Another one takes another solver."""
+        """None under 'gradient_centered'."""
         return self._numerical_hamiltonian
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
@@ -794,8 +803,8 @@ class HJBFDMSolver(BaseHJBSolver):
         source_term: NDArray | None,
     ) -> tuple[sparse.csr_matrix, NDArray]:
         """``(A, b)`` with A u = b the step to ``after`` under the control that ``rates`` gives. H is its control cost and
-        terms that read no p, so A u - b is the step's residual under the control at u and, for a numerical Hamiltonian
-        that is named, at most that under another."""
+        terms that read no p, so, for a numerical Hamiltonian that is named, A u - b is at most the step's residual, and
+        equal to it under the control at u."""
         control_cost = self.problem.hamiltonian_class.control_cost
         still = as_handed(np.zeros(rates.shape[:2]))
         without_p = H(still) - control_cost.evaluate(still)
