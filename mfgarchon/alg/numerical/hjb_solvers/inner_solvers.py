@@ -40,7 +40,8 @@ class HJBStep:
     One implicit time step of an HJB equation, F(u) = 0, as an inner solver reads it. The library builds it.
 
     F is ``(u - u_next) / dt + H(t, x, grad u, m) - D Lap u - S`` as the HJB solver discretizes it, and ``u - g`` at a
-    Dirichlet node. Every array is on the grid's shape and read-only: copy one before writing to it.
+    Dirichlet node. Its attributes and ``residual(u)`` are on the grid's shape and read-only: copy one before writing to
+    it.
 
     Attributes:
         guess: The iterate to start from
@@ -108,15 +109,19 @@ class HJBStep:
         least 0, at which it moves to the left and to the right neighbour. At a local maximum of u it can move to both,
         which one velocity does not say.
 
-        A step has controls on the upwind scheme, for a `SeparableHamiltonian` with any control cost, whose `lagrangian`
-        is their running cost. Another step is refused by name, here and in `equation`."""
+        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly. Their running cost is
+        the control cost's `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in
+        the library's (`ControlCostBase.effective_domain`). Another step is refused by name, here and in `equation`."""
         self._refuse_without_controls()
         return self._control(self._on_the_grid(u, "control"))
 
     def equation(self, control: NDArray) -> tuple[sparse.csr_matrix, NDArray]:
         """``(A, b)``, with A u = b the step under ``control``, any rates of `control`'s shape that are at least 0. A is
         (N, N) and b has shape (N,). For a convex control cost F(u) is the largest A u - b over the controls that the cost
-        admits, reached at ``control(u)``."""
+        admits, reached at ``control(u)``.
+
+        A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 + r^2)
+        for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can exceed F(u)."""
         self._refuse_without_controls()
         rates = real_array(control, (self.guess.size, self.guess.ndim, 2), "step.equation(control) was handed")
         if not np.all(rates >= 0):
@@ -292,7 +297,7 @@ class InnerPolicyIteration:
     Policy iteration, ``inner_solver="policy_iteration"`` at its defaults, which are Howard's method: each round solves the
     step's equation under a control, and then improves the control. `HJBStep.control` says which steps have controls.
 
-    For a smooth Hamiltonian its iterates are those of Newton's method in full steps.
+    At its defaults its iterates are those of Newton's method in full steps, for any convex control cost.
 
     Attributes:
         max_iterations: The largest number of rounds
@@ -324,7 +329,7 @@ class InnerPolicyIteration:
                 break
             if rounds:
                 control = improve(step, u, control)
-            u = solve(*step.equation(control), np.ravel(u)).reshape(u.shape)
+            u = solve(*step.equation(control), u.flatten()).reshape(u.shape)
         return u
 
 

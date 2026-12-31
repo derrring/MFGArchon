@@ -34,6 +34,7 @@ from mfgarchon.operators.stencils.finite_difference import (
     upwind_speed,
 )
 from mfgarchon.types.callable_protocols import evaluate_solver_source
+from mfgarchon.types.held import as_handed
 from mfgarchon.utils.exceptions import ConvergenceError  # exported from hjb_solvers too
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
@@ -756,6 +757,7 @@ class HJBFDMSolver(BaseHJBSolver):
         rates = np.empty((*H_p.shape, 2))
         for d, (of_backward, of_forward) in enumerate(weights):
             rates[:, d, 0], rates[:, d, 1] = H_p[:, d] * np.ravel(of_backward), -H_p[:, d] * np.ravel(of_forward)
+        rates[np.ravel(wall)] = 0.0  # a Dirichlet row reads none, and a dp that is not finite there alone is no fault
         return rates
 
     def _diffusion_per_axis(self, volatility_at_n: float | NDArray | None, volatility_tensor_at_n: Any) -> NDArray:
@@ -791,12 +793,12 @@ class HJBFDMSolver(BaseHJBSolver):
         """``(A, b)`` with A u = b the step to ``after`` under the control that ``rates`` gives. H is its control cost and
         terms that read no p, so A u - b is at most the step's residual, and equal to it under the control at u."""
         H = self.problem.hamiltonian_class
-        still = np.zeros(rates.shape[:2])
+        still = as_handed(np.zeros(rates.shape[:2]))
         points = np.asarray(self.problem.geometry.get_spatial_grid())
         without_p = eval_H_batch(H, points, np.ravel(M), still, time, cross_density) - H.control_cost.evaluate(still)
         axes = range(self.dimension)
         speeds = [upwind_speed(rates[:, d, 0], rates[:, d, 1], self.numerical_hamiltonian) for d in axes]
-        b = np.ravel(after) / self.dt + H.control_cost.lagrangian(np.column_stack(speeds)) - without_p
+        b = np.ravel(after) / self.dt + H.control_cost.lagrangian(as_handed(np.column_stack(speeds))) - without_p
         if source_term is not None:
             b = b + np.ravel(source_term)
         # What a wall's flux adds to the differences, which their matrices leave out
@@ -816,8 +818,8 @@ class HJBFDMSolver(BaseHJBSolver):
         if why is not None:
             raise NotImplementedError(
                 f"HJBFDMSolver: this step has no controls to iterate on: {why}. A control's running cost is the "
-                "`lagrangian` of the control cost, for a SeparableHamiltonian as the library ships it on the upwind "
-                "scheme. inner_solver='newton' solves the step, and so can an inner_solver(step) -> u of your own."
+                "`lagrangian` of the control cost, on the upwind scheme and for a SeparableHamiltonian of that class "
+                "exactly, with any control cost. inner_solver='newton' solves the step, and so can an inner_solver(step) -> u of your own."
             )
 
     def _one_sided_matrices(self, time: float) -> list[tuple[sparse.csr_matrix, sparse.csr_matrix]]:

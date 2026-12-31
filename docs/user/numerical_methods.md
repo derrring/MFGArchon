@@ -198,8 +198,8 @@ assert result.converged
   whose structure you can use, and `linear_solve=` its linear solve.
 - `InnerPolicyIteration`, or `"policy_iteration"`, solves the step's linear equation under a control and then improves the
   control, on the upwind scheme. It takes a `SeparableHamiltonian`, which is a control cost with terms that do not read the
-  gradient, and any control cost, your own included. The centered scheme and other Hamiltonians, `CongestionHamiltonian`
-  among them, are refused.
+  gradient, and any control cost. One of your own needs a `lagrangian` that is finite beyond its control set too. The
+  centered scheme and other Hamiltonians, a subclass and `CongestionHamiltonian` among them, are refused.
 - `InnerFixedPoint`, or `"fixed_point"`, is a damped fixed-point iteration, and `relaxation` its damping. It needs no
   matrix, and it converges only when the time step is small for the grid.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
@@ -247,8 +247,9 @@ def at_one_node(step, u, control):
 hjb_solver = HJBFDMSolver(problem, inner_solver=InnerPolicyIteration(max_iterations=1000, improve=at_one_node))
 ```
 
-A control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates at which it moves to the left and to
-the right neighbour, neither below 0.
+A control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
+left and to the right neighbour, neither below 0. With a cost whose controls are bounded, keep its speed on each axis within
+the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`.
 
 **Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
 an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:

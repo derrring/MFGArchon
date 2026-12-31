@@ -232,6 +232,9 @@ or a Lagrangian built on it, stand for the Hamiltonian. So these take nothing el
 - HJB semi-Lagrangian's `canonical_cs`, and its path for a non-smooth cost;
 - HJB-GFDM's `inner_solver='howard'` and `stencil=PositiveQPFan()`, and `HJBHowardSolver(discretisation='guarded_fan')`.
 
+HJB-FDM's `inner_solver='policy_iteration'` takes any control cost, on a Hamiltonian of one of the two classes exactly: it
+reads the cost's `lagrangian`, and a step fails where that is not the Hamiltonian's.
+
 `MFGProblem.lagrangian_class` is `None` for a separable problem whose Hamiltonian is not as shipped.
 
 **A problem described by a Lagrangian solves the Hamiltonian that the library builds from it.** It takes one in the
