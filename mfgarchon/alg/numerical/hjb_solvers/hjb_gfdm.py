@@ -171,30 +171,15 @@ class HJBGFDMSolver(BaseHJBSolver):
         """Each point's neighbours, by point index (`NeighborhoodBuilder`)."""
         return self._the_fit().neighborhoods
 
-    @neighborhoods.setter
-    def neighborhoods(self, value: dict) -> None:
-        """Replace the neighbourhoods that `approximate_derivatives` reads. A solve reads `rows`."""
-        self._the_fit().neighborhoods = value
-
     @property
     def taylor_matrices(self) -> dict:
         """Each point's Taylor matrices, by point index; None where it has fewer neighbours than derivatives."""
         return self._the_fit().taylor_matrices
 
-    @taylor_matrices.setter
-    def taylor_matrices(self, value: dict) -> None:
-        """Replace the Taylor matrices that `approximate_derivatives` reads. A solve reads `rows`."""
-        self._the_fit().taylor_matrices = value
-
     @property
     def adaptive_stats(self) -> dict:
         """What ``adaptive_neighborhoods`` enlarged."""
         return self._the_fit().adaptive_stats
-
-    @adaptive_stats.setter
-    def adaptive_stats(self, value: dict) -> None:
-        """Replace the statistics."""
-        self._the_fit().adaptive_stats = value
 
     def _the_fit(self) -> NeighborhoodBuilder:
         if self._neighborhood_builder is None:
@@ -738,7 +723,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         )
         advice = None
         if isinstance(self.stencil, PositiveQPFan):
-            given = self._positive_qp_fan_rows()
+            given = self._positive_qp_fan_rows(self.stencil)
         elif self.stencil is None or isinstance(self.stencil, JointSOCP):
             given, advice = self._fitted_rows(cloud), self._what_the_fit_lacks
         else:
@@ -797,12 +782,12 @@ class HJBGFDMSolver(BaseHJBSolver):
             f"{self.taylor_order} needs. Use a larger delta or k_neighbors."
         )
 
-    def _positive_qp_fan_rows(self) -> StencilRows:
+    def _positive_qp_fan_rows(self, parameters: PositiveQPFan) -> StencilRows:
         faces, reflecting = self._positive_qp_fan_closure()
         self._positive_qp_fan = PositiveQPFanOperator(
             self.collocation_points,
             self.interior_indices,
-            self.stencil,
+            parameters,
             reflecting_faces=faces,
             reflecting_nodes=reflecting,
             **self._visibility,

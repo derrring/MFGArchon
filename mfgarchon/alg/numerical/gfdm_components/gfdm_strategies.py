@@ -88,7 +88,7 @@ def closed_rows(stencils: dict[int, dict], n_points: int, axis: int | None = Non
     return csr_matrix(entries, shape=(n_points, n_points))
 
 
-def points_with_images(points: np.ndarray, geometry: object) -> tuple[np.ndarray, np.ndarray]:
+def points_with_images(points: np.ndarray, geometry: Any) -> tuple[np.ndarray, np.ndarray]:
     """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of each.
     Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here minus the
     centre's."""

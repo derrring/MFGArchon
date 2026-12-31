@@ -112,8 +112,9 @@ class StencilRows:
     normal derivative it reads the row of ``normal_derivative``, and at a Dirichlet node none. The other rows need only be
     finite.
 
-    `checked_rows` refuses rows that belong to another equation. Two things it cannot see are the caller's to answer for: that a
-    neighbour does not lie behind an obstacle, and that a row of ``folded`` belongs to its wall.
+    `checked_rows` refuses rows that belong to another equation. Three things it cannot see are the caller's to answer for: that
+    a row stands at its own node, since one that is exact at a node is exact at every other; that a neighbour does not lie
+    behind an obstacle; and that a row of ``folded`` belongs to its wall.
 
     Attributes
     ----------

@@ -8,9 +8,12 @@ stability, consistency and a comparison principle for the limit equation (Barles
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def verify_assembled_m_matrix(
@@ -79,7 +82,7 @@ def verify_assembled_m_matrix(
 
 def critical_drift_for_dmp(
     d_lap: Any,
-    d_grad: list,
+    d_grad: Sequence[Any],
     diffusion_coeff: float | np.ndarray,
     interior_indices: np.ndarray | None = None,
     atol: float = 1e-12,

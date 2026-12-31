@@ -198,8 +198,9 @@ with warnings.catch_warnings():
 assert result.converged
 ```
 
-- Row `i` belongs to point `i`: `gradient[k] @ u` is $\partial u/\partial x_k$ there and `laplacian @ u` is $\Delta u$. At a wall
-  with a slope the step reads the gradient along the outward normal, or `normal_derivative` where you give it.
+- Row `i` belongs to point `i`, which nothing checks: `gradient[k] @ u` is $\partial u/\partial x_k$ there and `laplacian @ u`
+  is $\Delta u$. At a wall with a slope the step reads the gradient along the outward normal, or `normal_derivative` where you
+  give it.
 - `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
   `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
 - The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
