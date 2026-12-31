@@ -587,6 +587,16 @@ TILTED = {
 }
 
 
+def test_a_hamiltonian_that_is_not_convex_stays_below_its_walls():
+    """Where u is largest the upwind momentum is 0, and H(0) = 0, so the scheme's u is nowhere above its walls and its start.
+    The steps that a convex H takes in full end at 9.7 here, with no error."""
+    hamiltonian = _Tilted(lambda x, p, m: -np.sum(p**4, axis=-1) / 256)
+    walls = dirichlet_bc(dimension=2, value=6.0)
+    solver = HJBFDMSolver(_plain((11, 11), walls, hamiltonian=hamiltonian, final=0.5, volatility=0.2))
+    x = _nodes((11, 11))
+    assert np.max(_backward(solver, 0.1 * (np.cos(np.pi * x[0]) + np.cos(np.pi * x[1])))) <= 6.0 + 1e-6
+
+
 @pytest.mark.parametrize("where", TILTED)
 def test_an_upwind_momentum_is_refused_where_h_is_not_even(where):
     with pytest.raises(NotImplementedError, match="not even"):
