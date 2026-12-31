@@ -179,7 +179,6 @@ def test_base_stabilization_hook_is_noop():
 
 
 # --- end-to-end: the recipe converges and matches a conservative reference -----
-@pytest.mark.integration
 @pytest.mark.parametrize(("use_newton", "sd_scale"), [(True, 1.0), (False, 0.0)], ids=["newton_sd", "picard"])
 def test_recipe_coupled_matches_fdm_on_wellposed_problem(use_newton, sd_scale):
     """On a decoupled (unique) LQ problem all schemes must agree. The meshless recipe

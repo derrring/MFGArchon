@@ -90,7 +90,6 @@ def _slopes(errs: np.ndarray, hs: np.ndarray) -> np.ndarray:
     return np.log(errs[:-1] / errs[1:]) / np.log(hs[:-1] / hs[1:])
 
 
-@pytest.mark.integration
 class TestRobinConvergence:
     """The correctness gate: a closed-form Robin solution must converge at the P1 rate."""
 
@@ -180,7 +179,6 @@ class TestRobinConvergence:
         assert slopes[-1] > 1.85, f"2D wall Robin L2 slope {slopes[-1]:.3f} below P1 rate (~2)"
 
 
-@pytest.mark.integration
 class TestRobinSolveLoopWiring:
     """The Robin terms must actually be folded into the solve loops (operator + each-timestep RHS),
     not just exposed by the hook. Verified by fixed-point reproduction: if the loop omits A_robin
@@ -293,7 +291,6 @@ class TestRobinSolveLoopWiring:
         assert np.all(np.isfinite(U))
 
 
-@pytest.mark.integration
 class TestRobinFailLoud:
     """Scope boundaries: beta=0 / callable g are deferred (fail loud), Periodic stays deferred."""
 
@@ -330,7 +327,6 @@ class TestRobinFailLoud:
             assemble_robin_terms(basis, bc, D=0.5, lump=False)
 
 
-@pytest.mark.integration
 class TestRobinHookIsNoOpWithoutRobin:
     """The new hook must be a strict no-op when no Robin segment is present (so the existing
     natural/Dirichlet FEM paths and the meshless Nitsche path are byte-unchanged)."""

@@ -72,7 +72,6 @@ def _divergence_probe_problem():
 # ===========================================================================
 
 
-@pytest.mark.unit
 def test_check_finite_clean_array():
     """Clean array should pass finiteness check."""
     arr = np.linspace(0.0, 1.0, 20)
@@ -80,7 +79,6 @@ def test_check_finite_clean_array():
     assert result.is_valid
 
 
-@pytest.mark.unit
 def test_check_finite_nan_detected():
     """Array with NaN should fail with location info."""
     arr = np.ones((10, 5))
@@ -91,7 +89,6 @@ def test_check_finite_nan_detected():
     assert any("NaN" in str(issue) for issue in result.issues)
 
 
-@pytest.mark.unit
 def test_check_finite_raise_on_error():
     """check_finite with raise_on_error=True should raise ValueError."""
     arr = np.ones(10)
@@ -105,7 +102,6 @@ def test_check_finite_raise_on_error():
 # ===========================================================================
 
 
-@pytest.mark.unit
 def test_check_bounds_within():
     """Array within bounds should pass."""
     arr = np.linspace(0.0, 1.0, 20)
@@ -113,7 +109,6 @@ def test_check_bounds_within():
     assert result.is_valid
 
 
-@pytest.mark.unit
 def test_check_bounds_violation():
     """Array with values outside bounds should fail."""
     arr = np.array([0.5, 1.5, -0.1, 0.8])
@@ -128,7 +123,6 @@ def test_check_bounds_violation():
 # ===========================================================================
 
 
-@pytest.mark.unit
 def test_validate_solver_output_valid():
     """Clean U and M should pass output validation."""
     Nt, Nx = 10, 20
@@ -138,7 +132,6 @@ def test_validate_solver_output_valid():
     assert result.is_valid
 
 
-@pytest.mark.unit
 def test_validate_solver_output_nan_u():
     """NaN in U should be detected."""
     Nt, Nx = 10, 20
@@ -150,7 +143,6 @@ def test_validate_solver_output_nan_u():
     assert any("NaN" in str(issue) for issue in result.issues)
 
 
-@pytest.mark.unit
 def test_validate_solver_output_negative_density():
     """Negative density should be detected."""
     Nt, Nx = 10, 20
@@ -167,7 +159,6 @@ def test_validate_solver_output_negative_density():
 # ===========================================================================
 
 
-@pytest.mark.unit
 def test_fixed_point_nan_early_termination():
     """FixedPointIterator should terminate early when NaN appears in iteration."""
     from unittest.mock import Mock
@@ -248,7 +239,6 @@ def test_fixed_point_nan_early_termination():
     assert output_val["is_valid"] is False
 
 
-@pytest.mark.unit
 def test_fp_is_not_solved_after_hjb_returns_nonfinite():
     """A diverged HJB must stop the iteration before FP runs (Issue #1717).
 
@@ -307,7 +297,6 @@ def test_fp_is_not_solved_after_hjb_returns_nonfinite():
     # (Issue #1701). The mass sentinel below does discriminate.
 
 
-@pytest.mark.unit
 def test_mass_conservation_is_unmeasured_when_fp_never_ran():
     """A solve that dies in HJB must not report perfect mass conservation (Issue #1717).
 
@@ -342,7 +331,6 @@ def test_mass_conservation_is_unmeasured_when_fp_never_ran():
     )
 
 
-@pytest.mark.unit
 def test_mass_conservation_is_still_measured_when_fp_ran_before_the_divergence():
     """The mirror of the test above, and the harder direction (Issue #1717).
 
@@ -394,7 +382,6 @@ def test_mass_conservation_is_still_measured_when_fp_ran_before_the_divergence()
     )
 
 
-@pytest.mark.unit
 def test_terminal_condition_survives_an_hjb_divergence():
     """The terminal row is boundary data, not solver output (Issue #1717).
 

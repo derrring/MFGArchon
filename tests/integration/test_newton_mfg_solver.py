@@ -293,7 +293,6 @@ class TestNewtonMFGSolverParameters:
         assert newton_result.iterations > 0
 
 
-@pytest.mark.fast
 def test_one_newton_step_reduces_the_mfg_residual():
     """Catch a Newton step of the wrong length: with one of half the length the solve still converges, only slower.
 
@@ -358,7 +357,6 @@ def test_one_newton_step_reduces_the_mfg_residual():
     np.testing.assert_allclose(relative_mass, 1.0, rtol=0.0, atol=1e-8)
 
 
-@pytest.mark.fast  # Fast tests - no Newton iterations
 class TestMFGResidualComputation:
     """Test MFGResidual class functionality (fast, no Jacobian computation)."""
 

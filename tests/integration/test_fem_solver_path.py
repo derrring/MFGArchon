@@ -59,7 +59,6 @@ def _fem_problem(refine: int = 2, mesh=None, side: float = 1.0, m_initial=lambda
     return problem, mesh
 
 
-@pytest.mark.integration
 class TestFEMSolverPath:
     @pytest.mark.parametrize("order", [1, 2])
     def test_fp_advection_is_mass_conserving(self, order):
@@ -93,7 +92,6 @@ class TestFEMSolverPath:
         assert geom.generate_mesh() is mesh_data
 
 
-@pytest.mark.integration
 class TestFEMBoundaryConditionResolution:
     """Seam 1 of the coupled-FEM chain: the FEM solver must receive a real ``BoundaryConditions``
     (or ``None``), NOT the boundary-handler metadata dict that ``UnstructuredMesh.
@@ -175,7 +173,6 @@ class TestFEMBoundaryConditionResolution:
         assert problem.solve(scheme="fem_p2", max_iterations=3, verbose=False).mass_conservation_error is None
 
 
-@pytest.mark.integration
 class TestFEMFacetBoundaryTags:
     """Seam 2 of the coupled-FEM chain (#607): meshdata_to_skfem tags axis-aligned wall facets as
     named boundaries (x_min/x_max/...), so a BCSegment(boundary="x_min") resolves to the correct

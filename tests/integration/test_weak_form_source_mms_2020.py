@@ -160,7 +160,6 @@ def test_the_time_fixture_is_not_degenerate():
     assert _b(0.0, True) == _b(_T, True), "the steady m* fixture is not steady"
 
 
-@pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.parametrize("use_newton", [False, True], ids=["picard", "newton"])
 def test_the_hjb_source_is_second_order_in_space(use_newton):
@@ -172,7 +171,6 @@ def test_the_hjb_source_is_second_order_in_space(use_newton):
     assert all(o > 1.6 for o in orders), f"HJB spatial order {orders} (errors {errs}), expected ~2"
 
 
-@pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.parametrize("use_newton", [False, True], ids=["picard", "newton"])
 def test_the_hjb_source_is_first_order_in_time(use_newton):
@@ -184,7 +182,6 @@ def test_the_hjb_source_is_first_order_in_time(use_newton):
     assert all(0.8 < o < 1.3 for o in orders), f"HJB temporal order {orders} (errors {errs}), expected ~1"
 
 
-@pytest.mark.integration
 @pytest.mark.slow
 def test_the_fp_source_is_second_order_in_space():
     """Measured 2.021 / 2.014 / 2.008 over ne = 10..80 at Nt = 400."""
@@ -194,7 +191,6 @@ def test_the_fp_source_is_second_order_in_space():
     assert all(o > 1.6 for o in orders), f"FP spatial order {orders} (errors {errs}), expected ~2"
 
 
-@pytest.mark.integration
 @pytest.mark.slow
 def test_the_fp_source_is_first_order_in_time():
     """Measured 0.948 / 0.973 / 0.987 over Nt = 5..40 at ne = 640."""

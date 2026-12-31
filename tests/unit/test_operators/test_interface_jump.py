@@ -18,7 +18,6 @@ from mfgarchon.operators.differential.interface_jump import InterfaceJumpOperato
 class TestInterfaceJumpOperator1D:
     """Test 1D jump operator (existing functionality)."""
 
-    @pytest.mark.unit
     def test_1d_gradient_jump(self):
         """Test gradient jump for piecewise-linear temperature field."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
@@ -35,7 +34,6 @@ class TestInterfaceJumpOperator1D:
         # grad_left=1, grad_right=0 -> jump = -1
         assert np.abs(grad_jump[idx_jump] - (-1.0)) < 0.15
 
-    @pytest.mark.unit
     def test_1d_value_jump(self):
         """Test value jump for step function."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
@@ -55,7 +53,6 @@ class TestInterfaceJumpOperator1D:
 class TestInterfaceJumpOperator2D:
     """Test 2D jump operator (new nD support)."""
 
-    @pytest.mark.unit
     def test_2d_value_jump_step_function(self):
         """Test value jump across a circular interface with step field."""
         Nx, Ny = 60, 60
@@ -86,7 +83,6 @@ class TestInterfaceJumpOperator2D:
             mean_jump = np.mean(np.abs(jumps_at_interface))
             assert mean_jump > 0.5, f"Expected jump ~1.0, got mean |jump|={mean_jump:.3f}"
 
-    @pytest.mark.unit
     def test_2d_gradient_jump_smooth_field(self):
         """Test gradient jump for a smooth field is bounded.
 

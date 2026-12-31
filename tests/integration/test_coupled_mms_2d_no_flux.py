@@ -274,7 +274,6 @@ def _eoc(errors, levels):
     return [float(np.log(errors[i] / errors[i + 1]) / np.log(h[i] / h[i + 1])) for i in range(len(errors) - 1)]
 
 
-@pytest.mark.integration
 @pytest.mark.slow
 def test_coupled_2d_no_flux_converges_at_first_order():
     """First order in both fields, with an error LEVEL beside the order.
@@ -404,7 +403,6 @@ def test_coupled_2d_no_flux_converges_at_first_order():
     )
 
 
-@pytest.mark.integration
 def test_the_manufactured_pair_is_its_own_derivatives():
     """The pair's six analytic derivatives, audited against a finite difference of u* and m*.
 
@@ -422,7 +420,6 @@ def test_the_manufactured_pair_is_its_own_derivatives():
     check_pair(PAIR, 0.37 * T, x)
 
 
-@pytest.mark.integration
 def test_the_pair_audit_would_catch_a_wrong_cross_derivative():
     """Discrimination for the test above: it must FAIL on the defect it claims to catch, and that
     defect must be invisible to the source assembly -- otherwise the audit is redundant, not the
@@ -436,7 +433,6 @@ def test_the_pair_audit_would_catch_a_wrong_cross_derivative():
         check_pair(broken, 0.37 * T, x)
 
 
-@pytest.mark.integration
 def test_the_source_and_the_solver_agree_on_the_coefficients():
     """The two Hamiltonians are separate OBJECTS on purpose; they must agree on the VALUES.
 

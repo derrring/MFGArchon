@@ -38,7 +38,6 @@ from mfgarchon.utils.convergence import (
 # =============================================================================
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     "removed_name",
     [
@@ -66,7 +65,6 @@ def test_removed_monitoring_aliases_no_longer_importable(removed_name):
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_distribution_comparator_wasserstein_1d_identical():
     """Test Wasserstein distance is 0 for identical distributions."""
     x = np.linspace(0, 1, 100)
@@ -78,7 +76,6 @@ def test_distribution_comparator_wasserstein_1d_identical():
     assert distance < 1e-10
 
 
-@pytest.mark.unit
 def test_distribution_comparator_wasserstein_1d_shifted():
     """Test Wasserstein distance for shifted Gaussians."""
     x = np.linspace(0, 1, 100)
@@ -92,7 +89,6 @@ def test_distribution_comparator_wasserstein_1d_shifted():
     assert distance < 0.5
 
 
-@pytest.mark.unit
 def test_distribution_comparator_wasserstein_normalization():
     """Test Wasserstein handles unnormalized distributions."""
     x = np.linspace(0, 1, 50)
@@ -105,7 +101,6 @@ def test_distribution_comparator_wasserstein_normalization():
     assert distance < 0.01
 
 
-@pytest.mark.unit
 def test_distribution_comparator_kl_divergence_identical():
     """Test KL divergence is 0 for identical distributions."""
     p = np.array([0.1, 0.2, 0.3, 0.25, 0.15])
@@ -115,7 +110,6 @@ def test_distribution_comparator_kl_divergence_identical():
     assert abs(kl_div) < 1e-6
 
 
-@pytest.mark.unit
 def test_distribution_comparator_kl_divergence_different():
     """Test KL divergence is positive for different distributions."""
     p = np.array([0.4, 0.3, 0.2, 0.1])
@@ -126,7 +120,6 @@ def test_distribution_comparator_kl_divergence_different():
     assert kl_div > 0
 
 
-@pytest.mark.unit
 def test_distribution_comparator_kl_divergence_stability():
     """Test KL divergence handles near-zero probabilities."""
     p = np.array([0.99, 0.01, 0.0, 0.0])
@@ -149,7 +142,6 @@ def test_distribution_comparator_kl_divergence_stability():
     assert kl_div == pytest.approx(expected, abs=1e-9)
 
 
-@pytest.mark.unit
 def test_distribution_comparator_statistical_moments_gaussian():
     """Test statistical moments for Gaussian distribution."""
     x = np.linspace(-3, 3, 200)
@@ -164,7 +156,6 @@ def test_distribution_comparator_statistical_moments_gaussian():
     assert abs(moments["kurtosis"]) < 0.5  # Gaussian has kurtosis 0 (excess)
 
 
-@pytest.mark.unit
 def test_distribution_comparator_statistical_moments_uniform():
     """Test statistical moments for uniform distribution."""
     x = np.linspace(0, 1, 100)
@@ -178,7 +169,6 @@ def test_distribution_comparator_statistical_moments_uniform():
     assert abs(moments["skewness"]) < 0.1  # Symmetric
 
 
-@pytest.mark.unit
 def test_distribution_comparator_statistical_moments_zero_variance():
     """Test moments handle zero variance (delta function)."""
     x = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
@@ -197,7 +187,6 @@ def test_distribution_comparator_statistical_moments_zero_variance():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_oscillation_detector_initialization():
     """Test _ErrorHistoryTracker initialization."""
     detector = _ErrorHistoryTracker(history_length=20)
@@ -206,7 +195,6 @@ def test_oscillation_detector_initialization():
     assert len(detector.error_history) == 0
 
 
-@pytest.mark.unit
 def test_oscillation_detector_add_samples():
     """Test adding samples to detector."""
     detector = _ErrorHistoryTracker(history_length=5)
@@ -219,7 +207,6 @@ def test_oscillation_detector_add_samples():
     assert list(detector.error_history) == [5.0, 6.0, 7.0, 8.0, 9.0]
 
 
-@pytest.mark.unit
 def test_oscillation_detector_insufficient_history():
     """Test is_below_threshold returns false with insufficient history."""
     detector = _ErrorHistoryTracker(history_length=10)
@@ -234,7 +221,6 @@ def test_oscillation_detector_insufficient_history():
     assert diagnostics["samples"] == 5
 
 
-@pytest.mark.unit
 def test_oscillation_detector_stabilized():
     """Test detection of stabilized errors (below thresholds)."""
     detector = _ErrorHistoryTracker(history_length=10)
@@ -251,7 +237,6 @@ def test_oscillation_detector_stabilized():
     assert diagnostics["mean"] < 0.1
 
 
-@pytest.mark.unit
 def test_oscillation_detector_not_stabilized_magnitude():
     """Test detection of high magnitude error."""
     detector = _ErrorHistoryTracker(history_length=10)
@@ -265,7 +250,6 @@ def test_oscillation_detector_not_stabilized_magnitude():
     assert not diagnostics["mean_ok"]
 
 
-@pytest.mark.unit
 def test_oscillation_detector_not_stabilized_oscillation():
     """Test detection of high oscillation (high std)."""
     detector = _ErrorHistoryTracker(history_length=10)
@@ -286,7 +270,6 @@ def test_oscillation_detector_not_stabilized_oscillation():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_initialization():
     """Test RollingConvergenceMonitor initialization."""
     monitor = RollingConvergenceMonitor(window_size=10, median_tolerance=1e-4, quantile=0.9)
@@ -296,7 +279,6 @@ def test_stochastic_convergence_monitor_initialization():
     assert monitor.quantile == 0.9
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_add_iteration():
     """Test adding iterations to stochastic monitor."""
     monitor = RollingConvergenceMonitor(window_size=5)
@@ -310,7 +292,6 @@ def test_stochastic_convergence_monitor_add_iteration():
     assert monitor.iteration_count == 10
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_get_statistics():
     """Test statistics computation."""
     monitor = RollingConvergenceMonitor(window_size=20)
@@ -329,7 +310,6 @@ def test_stochastic_convergence_monitor_get_statistics():
     assert "quantile" in stats["u_stats"]
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_no_data():
     """Test statistics with no data."""
     monitor = RollingConvergenceMonitor()
@@ -339,7 +319,6 @@ def test_stochastic_convergence_monitor_no_data():
     assert stats["status"] == "no_data"
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_check_convergence():
     """Test convergence checking."""
     monitor = RollingConvergenceMonitor(window_size=10, median_tolerance=0.01, min_iterations=5)
@@ -356,7 +335,6 @@ def test_stochastic_convergence_monitor_check_convergence():
     assert "median_u" in diagnostics or "status" in diagnostics
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_insufficient_iterations():
     """Test convergence check with insufficient iterations."""
     # min_iterations must be the ONLY thing holding convergence back, so that the assertion
@@ -393,7 +371,6 @@ def test_stochastic_convergence_monitor_insufficient_iterations():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_initialization():
     """Test DistributionConvergenceMonitor initialization."""
     monitor = DistributionConvergenceMonitor(
@@ -409,7 +386,6 @@ def test_advanced_convergence_monitor_initialization():
     assert monitor._error_tracker.history_length == 10
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_update_basic():
     """Test basic update with value function convergence."""
     monitor = DistributionConvergenceMonitor(u_magnitude_tol=1e-3)
@@ -426,7 +402,6 @@ def test_advanced_convergence_monitor_update_basic():
     assert diagnostics["u_l2_error"] < 0.01
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_convergence_detection():
     """Test convergence detection with small changes."""
     monitor = DistributionConvergenceMonitor(u_magnitude_tol=1e-2, u_stability_tol=1e-3, history_length=5)
@@ -446,7 +421,6 @@ def test_advanced_convergence_monitor_convergence_detection():
     assert "u_l2_error" in diagnostics
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_multi_dimensional():
     """Test monitor handles multi-dimensional arrays."""
     monitor = DistributionConvergenceMonitor()
@@ -463,7 +437,6 @@ def test_advanced_convergence_monitor_multi_dimensional():
     assert np.isfinite(diagnostics["u_l2_error"])
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_wasserstein_computation():
     """Test Wasserstein distance computation."""
     monitor = DistributionConvergenceMonitor(wasserstein_tol=1e-4)
@@ -493,7 +466,6 @@ def test_advanced_convergence_monitor_wasserstein_computation():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_particle_method_detector_mock_solver():
     """Test detection from mock solver with particle attributes."""
 
@@ -515,7 +487,6 @@ def test_particle_method_detector_mock_solver():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_wrapper_initialization():
     """Test ConvergenceWrapper initialization."""
 
@@ -532,7 +503,6 @@ def test_adaptive_convergence_wrapper_initialization():
     assert wrapper._wrapped_solver is mock_solver
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_wrapper_particle_detection():
     """Test wrapper detects particle methods."""
 
@@ -563,7 +533,6 @@ def test_adaptive_convergence_wrapper_particle_detection():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_create_distribution_monitor():
     """Test create_distribution_monitor factory function."""
     monitor = create_distribution_monitor(wasserstein_tol=1e-5, u_magnitude_tol=1e-3, history_length=20)
@@ -573,7 +542,6 @@ def test_create_distribution_monitor():
     assert monitor.u_magnitude_tol == 1e-3
 
 
-@pytest.mark.unit
 def test_create_rolling_monitor():
     """Test create_rolling_monitor factory function."""
     monitor = create_rolling_monitor(median_tolerance=1e-5, window_size=30, quantile=0.95)
@@ -583,7 +551,6 @@ def test_create_rolling_monitor():
     assert monitor.window_size == 30
 
 
-@pytest.mark.unit
 def test_sweep_change():
     """Test sweep_change utility (calculate_l2_convergence_metrics before #2555)."""
     u_prev = np.ones((10, 10)) * 1.0
@@ -610,7 +577,6 @@ def test_sweep_change():
     assert metrics["l2distm_abs"] >= 0
 
 
-@pytest.mark.unit
 def test_sweep_change_identical():
     """Test L2 metrics are near zero for identical arrays."""
     u = np.random.rand(15, 15)
@@ -624,7 +590,6 @@ def test_sweep_change_identical():
     assert metrics["l2distm_abs"] < 1e-10
 
 
-@pytest.mark.unit
 def test_sweep_change_large_change():
     """Test L2 metrics for large changes."""
     u_prev = np.ones((10, 10))
@@ -653,7 +618,6 @@ def test_sweep_change_large_change():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_integration_convergence_workflow():
     """Test full convergence monitoring workflow."""
     # Create monitor
@@ -680,7 +644,6 @@ def test_integration_convergence_workflow():
     assert diagnostics["iteration"] == iteration + 1
 
 
-@pytest.mark.unit
 def test_integration_stochastic_convergence():
     """Test stochastic convergence monitoring."""
     monitor = create_rolling_monitor(median_tolerance=0.01, window_size=10, min_iterations=5)
@@ -697,7 +660,6 @@ def test_integration_stochastic_convergence():
     assert "u_stats" in stats
 
 
-@pytest.mark.unit
 def test_integration_distribution_comparison_pipeline():
     """Test full distribution comparison pipeline."""
     # Create two similar distributions
@@ -725,7 +687,6 @@ def test_integration_distribution_comparison_pipeline():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_edge_case_empty_history():
     """Test monitors handle empty history gracefully."""
     detector = _ErrorHistoryTracker(history_length=10)
@@ -736,7 +697,6 @@ def test_edge_case_empty_history():
     assert diagnostics["status"] == "insufficient_history"
 
 
-@pytest.mark.unit
 def test_edge_case_single_point_distribution():
     """Test distribution metrics with single point."""
     x = np.array([1.0])
@@ -752,7 +712,6 @@ def test_edge_case_single_point_distribution():
     assert moments["variance"] == 0.0
 
 
-@pytest.mark.unit
 def test_edge_case_zero_distribution():
     """Test handling of zero distribution."""
     x = np.linspace(0, 1, 10)
@@ -782,7 +741,6 @@ def test_edge_case_zero_distribution():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_is_stagnating():
     """Test stagnation detection in stochastic monitor."""
     monitor = RollingConvergenceMonitor(window_size=5)
@@ -794,7 +752,6 @@ def test_stochastic_convergence_monitor_is_stagnating():
     assert monitor.is_stagnating(stagnation_threshold=1e-6)
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_not_stagnating():
     """Test non-stagnating convergence."""
     monitor = RollingConvergenceMonitor(window_size=5)
@@ -806,7 +763,6 @@ def test_stochastic_convergence_monitor_not_stagnating():
     assert not monitor.is_stagnating(stagnation_threshold=1e-6)
 
 
-@pytest.mark.unit
 def test_stochastic_convergence_monitor_quantile_tolerance():
     """Test custom quantile tolerance."""
     monitor = RollingConvergenceMonitor(
@@ -831,7 +787,6 @@ def test_stochastic_convergence_monitor_quantile_tolerance():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_get_convergence_summary():
     """Test convergence summary generation."""
     monitor = DistributionConvergenceMonitor()
@@ -854,7 +809,6 @@ def test_advanced_convergence_monitor_get_convergence_summary():
     assert "u_error_trend" in summary
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_no_data():
     """Test convergence summary with no data."""
     monitor = DistributionConvergenceMonitor()
@@ -864,7 +818,6 @@ def test_advanced_convergence_monitor_no_data():
     assert summary["status"] == "no_data"
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_get_plot_data_no_history():
     """Test getting plot data with no convergence history."""
     monitor = DistributionConvergenceMonitor()
@@ -877,7 +830,6 @@ def test_advanced_convergence_monitor_get_plot_data_no_history():
     assert data["wasserstein_distances"] == []
 
 
-@pytest.mark.unit
 def test_advanced_convergence_monitor_convergence_criteria_all_pass():
     """Test all convergence criteria passing."""
     monitor = DistributionConvergenceMonitor(
@@ -905,7 +857,6 @@ def test_advanced_convergence_monitor_convergence_criteria_all_pass():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_particle_method_detector_comprehensive():
     """Test comprehensive particle detection with multiple signals."""
     from unittest.mock import Mock
@@ -924,7 +875,6 @@ def test_particle_method_detector_comprehensive():
     assert len(info["detection_methods"]) >= 2
 
 
-@pytest.mark.unit
 def test_particle_method_detector_grid_based_solver():
     """Test detection correctly identifies grid-based solver."""
     from unittest.mock import Mock
@@ -944,7 +894,6 @@ def test_particle_method_detector_grid_based_solver():
     assert info["confidence"] < 0.8 or not has_particles
 
 
-@pytest.mark.unit
 def test_particle_method_detector_fp_solver_inspection():
     """Test particle detection via fp_solver component."""
     from unittest.mock import Mock
@@ -968,7 +917,6 @@ def test_particle_method_detector_fp_solver_inspection():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_wrapper_classical_mode():
     """Test wrapper in classical (non-particle) mode."""
     from unittest.mock import Mock
@@ -983,7 +931,6 @@ def test_adaptive_convergence_wrapper_classical_mode():
     assert wrapper._particle_mode is False
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_wrapper_forced_particle_mode():
     """Test forcing particle mode regardless of detection."""
     from unittest.mock import Mock
@@ -997,7 +944,6 @@ def test_adaptive_convergence_wrapper_forced_particle_mode():
     assert wrapper._particle_mode is True
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_wrapper_get_detection_info():
     """Test retrieving detection information."""
     from unittest.mock import Mock
@@ -1018,7 +964,6 @@ def test_adaptive_convergence_wrapper_get_detection_info():
     assert info == SolverTypeDetector.detect_particle_methods(solver)[1]
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_decorator_usage():
     """Test using adaptive_convergence as decorator."""
 
@@ -1057,7 +1002,6 @@ def test_adaptive_convergence_decorator_usage():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_wrap_solver_with_adaptive_convergence():
     """Test wrap_solver_with_adaptive_convergence function."""
     from unittest.mock import Mock
@@ -1076,7 +1020,6 @@ def test_wrap_solver_with_adaptive_convergence():
     assert wrapped is solver  # Modified in-place
 
 
-@pytest.mark.unit
 def test_test_particle_detection_function():
     """Test test_particle_detection utility function."""
     from unittest.mock import Mock
@@ -1094,7 +1037,6 @@ def test_test_particle_detection_function():
     assert "recommended_convergence" in result
 
 
-@pytest.mark.unit
 def test_adaptive_convergence_decorator_with_parameters():
     """Test adaptive_convergence decorator with custom parameters."""
 
@@ -1121,7 +1063,6 @@ def test_adaptive_convergence_decorator_with_parameters():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_integration_advanced_monitor_full_workflow():
     """Test complete DistributionConvergenceMonitor workflow."""
     monitor = DistributionConvergenceMonitor(
@@ -1154,7 +1095,6 @@ def test_integration_advanced_monitor_full_workflow():
     assert summary["total_iterations"] == 20
 
 
-@pytest.mark.unit
 def test_integration_stochastic_monitor_with_noise():
     """Test stochastic monitor handles noisy convergence."""
     monitor = RollingConvergenceMonitor(
@@ -1176,7 +1116,6 @@ def test_integration_stochastic_monitor_with_noise():
     assert "statistics" in diagnostics
 
 
-@pytest.mark.unit
 def test_integration_distribution_convergence_realistic():
     """Test distribution convergence with realistic problem."""
     comparator = DistributionComparator()

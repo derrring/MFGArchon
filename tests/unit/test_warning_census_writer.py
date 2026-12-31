@@ -1,31 +1,4 @@
-"""The warning census must not be destroyed by a session that measured nothing (#2287).
-
-`scripts/local_ci.sh` exports `MFGARCHON_WARNING_CENSUS` and leaves it exported, so every later
-pytest invocation in that run inherits it. `scripts/report_discrimination.py` issues
-`pytest --collect-only` **after** the warning ratchet has read the census — and the writer in
-`tests/conftest.py` then overwrote a real measurement with an empty one.
-
-Measured before the fix: the gate's own census went from 225 identities to 0 identities / 294 bytes.
-The consequence is not the gate's verdict, which is decided before the clobber. It is that
-`check_warnings.py --write-baseline` — the recovery the ratchet's own failure message instructs you
-to run — could not be fed from the artifact the gate had just produced, so re-baselining cost a
-second full suite run.
-
-`check_warnings.py`'s `MIN_TESTS` floor already refuses a census this thin. What a reader-side floor
-cannot do is prevent the overwrite, which happens before it ever runs; that is why the guard is on
-the writer.
-
-ADMISSION (#2287). Class 4 — it guards an instrument, the census that `check_warnings.py` consumes.
-Two tests, not four: the defect, and the control without which a writer that never writes would
-satisfy it. Two more were written and cut — that `tests_run` sums every outcome kind, and that an
-unset census path means no write. Both exercise behaviour this change did not touch, which is the
-"should have one" shape § *Admission* refuses, and this package is pre-1.0 with the surface still
-moving.
-
-The writer is called directly with a stub reporter rather than by spawning pytest inside pytest: the
-defect is a branch in the writer, and a subprocess would pay two interpreter starts for the same
-line.
-"""
+"""A session that ran no test leaves the warning census as it is (#2287)."""
 
 from __future__ import annotations
 
@@ -56,7 +29,6 @@ def census(tmp_path, monkeypatch):
 
 
 def test_a_session_that_ran_tests_writes_the_census(census):
-    """The control. Without it, a writer that never writes would satisfy the test below."""
     _writer()(_reporter(passed=[1, 2, 3]), 0, None)
 
     assert census.exists(), "a session with outcomes must write a census"
@@ -64,12 +36,7 @@ def test_a_session_that_ran_tests_writes_the_census(census):
 
 
 def test_a_collect_only_session_does_not_overwrite_a_real_census(census):
-    """The defect. A zero-outcome session must leave an existing measurement alone.
-
-    Mutation, measured for #2287: replacing the `payload["tests_run"] == 0` guard in
-    `tests/conftest.py` with `if False:` turns a pinned census of 4 outcomes / 1 identity into
-    0 / 0 after one `pytest --collect-only`, and kills this test.
-    """
+    """`pytest --collect-only`, with the path of the census still set by the gate."""
     _writer()(_reporter(passed=[1, 2, 3, 4]), 0, None)
     before = census.read_text()
 

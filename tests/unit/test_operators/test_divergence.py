@@ -37,7 +37,6 @@ def _2d_grid(nx=50, ny=50):
 class TestDivergenceOperator:
     """Tests for DivergenceOperator."""
 
-    @pytest.mark.unit
     def test_2d_identity_field(self):
         """div(x, y) = d(x)/dx + d(y)/dy = 1 + 1 = 2."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -52,7 +51,6 @@ class TestDivergenceOperator:
         mean_div = np.mean(div_F[5:-5, 5:-5])
         assert abs(mean_div - 2.0) < 0.1
 
-    @pytest.mark.unit
     def test_2d_constant_field(self):
         """div of constant field should be 0."""
         _X, _Y, dx, dy = _2d_grid(40, 40)
@@ -64,7 +62,6 @@ class TestDivergenceOperator:
 
         np.testing.assert_allclose(div_F[5:-5, 5:-5], 0.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_1d_quadratic(self):
         """div(x^2) = d(x^2)/dx = 2x."""
         n = 100
@@ -80,14 +77,12 @@ class TestDivergenceOperator:
         error = np.max(np.abs(div_F[5:-5] - expected[5:-5]))
         assert error < 1e-10  # Central diff exact for quadratic
 
-    @pytest.mark.unit
     def test_input_shape_validation(self):
         """Should raise ValueError for wrong input shape."""
         div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(20, 20))
         with pytest.raises(ValueError):
             div_op(np.zeros((3, 20, 20)))
 
-    @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
         with pytest.raises(ValueError):
@@ -102,7 +97,6 @@ class TestDivergenceOperator:
 class TestAdvectionGradientForm:
     """Tests for AdvectionOperator in gradient form: v . nabla m."""
 
-    @pytest.mark.unit
     def test_constant_velocity_linear_density(self):
         """v=(1,0) . nabla(x) = 1."""
         X, _Y, dx, dy = _2d_grid(50, 50)
@@ -125,7 +119,6 @@ class TestAdvectionGradientForm:
         mean = np.mean(result[5:-5, 5:-5])
         assert abs(mean - 1.0) < 0.1
 
-    @pytest.mark.unit
     def test_zero_velocity(self):
         """v=0 should give zero advection."""
         X, _Y, dx, dy = _2d_grid(30, 30)
@@ -143,7 +136,6 @@ class TestAdvectionGradientForm:
 
         np.testing.assert_allclose(result, 0.0, atol=1e-14)
 
-    @pytest.mark.unit
     def test_1d_upwind(self):
         """1D upwind: v=1, m=x^2 -> dm/dx = 2x."""
         n = 100
@@ -171,7 +163,6 @@ class TestAdvectionGradientForm:
 class TestAdvectionDivergenceForm:
     """Tests for AdvectionOperator in divergence form: div(v * m)."""
 
-    @pytest.mark.unit
     def test_constant_v_linear_m(self):
         """div(v*m) with v=(1,0), m=x gives div(x, 0) = 1."""
         X, _Y, dx, dy = _2d_grid(50, 50)
@@ -193,7 +184,6 @@ class TestAdvectionDivergenceForm:
         mean = np.mean(result[5:-5, 5:-5])
         assert abs(mean - 1.0) < 0.1
 
-    @pytest.mark.unit
     def test_divergence_gradient_equivalence_for_incompressible(self):
         """For constant v (div(v)=0), gradient and divergence forms should match."""
         X, Y, dx, dy = _2d_grid(40, 40)
@@ -226,7 +216,6 @@ class TestAdvectionDivergenceForm:
         # For incompressible v, div(vm) = v.grad(m)
         np.testing.assert_allclose(result_div[5:-5, 5:-5], result_grad[5:-5, 5:-5], atol=1e-10)
 
-    @pytest.mark.unit
     @pytest.mark.parametrize("v", [0.4, -0.4])
     def test_the_upwind_divergence_takes_the_node_the_velocity_comes_from(self, v):
         """And not the one of the larger density (#2309). Beyond a no-flux wall lies the image of the node beside it."""
@@ -243,7 +232,6 @@ class TestAdvectionDivergenceForm:
 class TestAdvectionInterface:
     """Tests for AdvectionOperator interfaces and validation."""
 
-    @pytest.mark.unit
     def test_velocity_shape_validation(self):
         """Should raise ValueError for wrong velocity shape."""
         with pytest.raises(ValueError, match="velocity_field"):
@@ -253,7 +241,6 @@ class TestAdvectionInterface:
                 field_shape=(20, 20),
             )
 
-    @pytest.mark.unit
     def test_invalid_scheme(self):
         """Should raise ValueError for unknown scheme."""
         with pytest.raises(ValueError, match="weno5"):
@@ -264,7 +251,6 @@ class TestAdvectionInterface:
                 scheme="weno5",
             )
 
-    @pytest.mark.unit
     def test_invalid_form(self):
         """Should raise ValueError for unknown form."""
         with pytest.raises(ValueError):
@@ -275,13 +261,11 @@ class TestAdvectionInterface:
                 form="flux",
             )
 
-    @pytest.mark.unit
     @pytest.mark.parametrize("given", [{"scheme": "centered"}, {"form": "gradient"}])
     def test_only_the_upwind_divergence_can_conserve_mass(self, given):
         with pytest.raises(ValueError, match="mass_conservative"):
             AdvectionOperator(np.zeros((1, 5)), [0.25], (5,), mass_conservative=True, **given)
 
-    @pytest.mark.unit
     def test_field_shape_validation(self):
         """Should raise ValueError for wrong field shape in callable."""
         v = np.ones((2, 20, 20))
@@ -306,7 +290,6 @@ class TestAdvectionPeriodicGridConvention:
         """Each axis periodic with L = (N-1)h: the endpoint-inclusive layout."""
         return {axis: (n - 1) * h for axis, (n, h) in enumerate(zip(shape, spacings, strict=True))}
 
-    @pytest.mark.unit
     def test_inclusive_periodic_conserves_mass_over_the_distinct_cells(self):
         """Telescoping must close over the N-1 real cells, not over N with one counted twice.
 
@@ -337,7 +320,6 @@ class TestAdvectionPeriodicGridConvention:
                 f"advective flux did not telescope over the {shape} inclusive torus"
             )
 
-    @pytest.mark.unit
     def test_the_repeated_cell_carries_the_first_cells_divergence(self):
         """It is the same control volume, so it must not be given a divergence of its own."""
         m = np.array([1.0, 2.0, 3.0, 4.0, 1.0])
@@ -354,7 +336,6 @@ class TestAdvectionPeriodicGridConvention:
         div = adv(m)
         assert div[-1] == pytest.approx(div[0])
 
-    @pytest.mark.unit
     def test_the_wrap_face_velocity_comes_from_the_last_real_cell_not_the_repeat(self):
         """Pinned on the value, because conservation and the seam are both blind to it.
 

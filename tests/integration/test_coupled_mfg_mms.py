@@ -245,7 +245,6 @@ def _eoc(errors: np.ndarray) -> np.ndarray:
     return ratios
 
 
-@pytest.mark.integration
 class TestCoupledMMSConvergence:
     """
     Coupled HJB-FP MMS EOC test (audit item C).
