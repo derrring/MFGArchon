@@ -126,7 +126,7 @@ def names_held(obj):
 
 
 def names_of_every_problem():
-    """`graph_data` is a network's, which needs igraph."""
+    """`graph_data` is a network's."""
     held = by_model(), by_model(domain=mesh()), by_components(geometry=None, spatial_bounds=[(0.0, 1.0)])
     return sorted({n for p in held for n in names_held(p) if not n.endswith("_binding")} | {"graph_data"})
 

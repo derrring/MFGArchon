@@ -39,14 +39,6 @@ except ImportError:
     NETWORKX_AVAILABLE = False
     nx = None
 
-try:
-    import igraph as ig
-
-    IGRAPH_AVAILABLE = True
-except ImportError:
-    IGRAPH_AVAILABLE = False
-    ig = None
-
 logger = get_logger(__name__)
 
 
