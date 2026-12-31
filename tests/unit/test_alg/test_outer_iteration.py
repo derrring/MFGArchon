@@ -523,7 +523,9 @@ def log(tmp_path, monkeypatch):
     configure_logging(**settings)
 
 
-@pytest.mark.parametrize("stop", ["the tolerances", "the budget", "a callback", "a bad value", "an exception"])
+@pytest.mark.parametrize(
+    "stop", ["the tolerances", "the budget", "a callback", "a bad value", "a failed inner step", "an exception"]
+)
 @pytest.mark.parametrize("route", ["FixedPoint", "Newton", NEWTON_PHASE])
 def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
     file, console = log
@@ -533,6 +535,10 @@ def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
         "the budget": {"sweeps": 2},
         "a callback": {"iteration_callback": lambda *args: False},
         "a bad value": {"fps": [_fp(p, lambda M, call: M * np.nan if call > 1 else M) for p in problems]},
+        "a failed inner step": {
+            "tolerance": 1e12,
+            "hjbs": [HJBFDMSolver(p, max_newton_iterations=1) for p in problems],
+        },
         "an exception": {"iteration_callback": lambda *args: 1 / 0},
     }[stop]
     if stop == "an exception":
@@ -543,16 +549,26 @@ def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
     assert "an ordinary line" in console.getvalue()
     assert "mfgarchon.solve" not in console.getvalue()
     lines = [line.split("INFO", 1)[1] for line in file.read_text().splitlines() if "mfgarchon.solve" in line]
-    records = [dict(field.split("=", 1) for field in line.split(": ", 1)[1].split(", ")[:4]) for line in lines]
+    records = [
+        dict(field.split("=", 1) for field in line.split(": ", 1)[1].split(", ") if "=" in field) for line in lines
+    ]
     assert [line.split()[3] for line in lines] == ["start:", *["sweep:"] * (len(lines) - 2), "end:"]
+    given = {"max_iterations": settings.get("sweeps", 4), "tolerance": settings.get("tolerance", 1e-12)}
     assert records[0]["hjb_solver"] == "HJBFDMSolver"
+    assert {key: float(records[0][key]) for key in given} == given
     if stop == "an exception":
         assert len(lines) == 3
         assert "converged=False, reason=ZeroDivisionError: division by zero, sweeps=1" in lines[-1]
         return
     assert len(lines) == result.iterations + 2
-    written = [[float(record[key]) for key in ("l2distu_abs", "l2distm_abs")] for record in records[1:-1]]
-    np.testing.assert_allclose(written, np.transpose([result.error_history_U, result.error_history_M]), rtol=1e-5)
+    changes = {"l2distu_abs": result.error_history_U, "l2distm_abs": result.error_history_M}
+    changes |= {key: result.metadata[key] for key in ("l2distu_rel", "l2distm_rel")}
+    for key, history in changes.items():
+        np.testing.assert_allclose([float(record[key]) for record in records[1:-1]], history, rtol=1e-5)
+    assert [int(record["sweep"]) for record in records[1:-1]] == list(range(1, result.iterations + 1))
+    assert float(records[-1]["elapsed"]) > float(records[0]["elapsed"])
+    for key in ("inner_hjb_failures", "inner_fp_failures"):
+        assert records[-2][key] == str(len(result.metadata[key]))
     reason = result.metadata["convergence_reason"]
     assert f"converged={result.converged}, reason={reason}, sweeps={result.iterations}" in lines[-1]
 

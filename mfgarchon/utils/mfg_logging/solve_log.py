@@ -9,6 +9,7 @@ also on the `logging.LogRecord`, as the mapping ``solve_record``.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -35,13 +36,14 @@ class SolveLog:
         self._started = False
 
     def __enter__(self) -> SolveLog:
-        self._token = _CURRENT.set(self)
+        self._outer = _CURRENT.get()
+        _CURRENT.set(self)
         return self
 
     def __exit__(
         self, kind: type[BaseException] | None, stop: BaseException | None, _where: TracebackType | None
     ) -> None:
-        _CURRENT.reset(self._token)
+        _CURRENT.set(self._outer)
         if stop is not None:
             self.end(converged=False, reason=f"{type(stop).__name__}: {stop}")
 
@@ -65,7 +67,9 @@ class SolveLog:
 
 
 def _as_text(value: Any) -> str:
-    return f"{value:.6g}" if isinstance(value, float) else " ".join(str(value).split())
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    return re.sub(r" at 0x[0-9a-fA-F]+", "", " ".join(str(value).split()))  # a callable's address
 
 
 _CURRENT: ContextVar[SolveLog | None] = ContextVar("mfgarchon_solve_log", default=None)
