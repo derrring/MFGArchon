@@ -722,6 +722,11 @@ REFUSED_AT_CONSTRUCTION = {
         ValueError,
         "not consistent",
     ),
+    "a viscosity that broadcasts to N columns": (
+        lambda: {"numerical_hamiltonian": _LaxFriedrichs(np.ones(9))},
+        CallableRefusedError,
+        "derivatives",
+    ),
     "an inner solver": (lambda: {"inner_solver": "howard"}, ValueError, "inner_solver"),
     "no relaxation": (lambda: {"inner_solver": InnerFixedPoint(relaxation=0.0)}, ValueError, "relaxation"),
     "a relaxation above 1": (lambda: {"inner_solver": InnerFixedPoint(relaxation=1.5)}, ValueError, "relaxation"),

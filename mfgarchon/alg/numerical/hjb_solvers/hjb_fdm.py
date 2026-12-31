@@ -267,7 +267,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 f"HJBFDMSolver: numerical_hamiltonian={numerical_hamiltonian!r} would not be read, since "
                 "advection_scheme='gradient_centered' evaluates H at the central difference. Leave one of the two out."
             )
-        self.numerical_hamiltonian = numerical_hamiltonian
+        self._numerical_hamiltonian = numerical_hamiltonian
 
         self.inner_solver = checked_inner_solver(inner_solver, "HJBFDMSolver")
         self.newton_tolerance = base_hjb.checked_inner_tolerance(newton_tolerance, "newton_tolerance", "HJBFDMSolver")
@@ -306,6 +306,11 @@ class HJBFDMSolver(BaseHJBSolver):
 
         # A condition this solver cannot honour is refused here; each solve reads the conditions again.
         self._validate_bc_support(self.get_boundary_conditions())
+
+    @property
+    def numerical_hamiltonian(self) -> str | NumericalHamiltonianForm | None:
+        """What the solver was built with, None under 'gradient_centered'. Another one takes another solver."""
+        return self._numerical_hamiltonian
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
         """Log the diffusive CFL number D dt / dx² where it is above 0.5: the first time at INFO, then at DEBUG, since
@@ -789,7 +794,8 @@ class HJBFDMSolver(BaseHJBSolver):
         source_term: NDArray | None,
     ) -> tuple[sparse.csr_matrix, NDArray]:
         """``(A, b)`` with A u = b the step to ``after`` under the control that ``rates`` gives. H is its control cost and
-        terms that read no p, so A u - b is at most the step's residual, and equal to it under the control at u."""
+        terms that read no p, so A u - b is the step's residual under the control at u and, for a numerical Hamiltonian
+        that is named, at most that under another."""
         control_cost = self.problem.hamiltonian_class.control_cost
         still = as_handed(np.zeros(rates.shape[:2]))
         without_p = H(still) - control_cost.evaluate(still)
@@ -909,6 +915,7 @@ class HJBFDMSolver(BaseHJBSolver):
         Raises:
             NotImplementedError: The geometry has a periodic axis, or the boundary conditions hold a type other than
                 Neumann or no-flux.
+            NonFiniteReadError: U holds a NaN or an infinity.
         """
         # The boundary rows are zero, which is a no-flux wall. A Dirichlet wall, which the solver honours in its own
         # steps, would then keep the mass that should leave, so any type but Neumann and no-flux is refused. A periodic
@@ -941,10 +948,12 @@ class HJBFDMSolver(BaseHJBSolver):
                 "build_linearized_operator requires a Hamiltonian class with dp() method. "
                 "Give the problem a Hamiltonian: Model(hamiltonian=...) or MFGComponents(hamiltonian=...)."
             )
+        reader = "HJBFDMSolver's linearised operator"
+        refuse_a_non_finite_read(reader, f"t={time:g}", {"U": U})
         boundary = np.ones(self.shape, dtype=bool)
         boundary[(slice(1, -1),) * self.dimension] = False
         H = self._hamiltonian_at_the_nodes(M, time, None)
-        rates = self._rates_at(U, H, boundary, None, time=time, reader="HJBFDMSolver's linearised operator")
+        rates = self._rates_at(U, H, boundary, None, time=time, reader=reader)
         A = sparse.csr_matrix((self.N_total, self.N_total))
         for d, (backward, forward) in enumerate(self._one_sided_matrices(time)):
             A += sparse.diags(rates[:, d, 0]) @ backward - sparse.diags(rates[:, d, 1]) @ forward

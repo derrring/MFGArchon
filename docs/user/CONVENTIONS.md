@@ -977,10 +977,10 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   and one that jumps at the two ends, as the sign of $\sin 2\pi x$ does on $[0, 1]$, where rounding picks the side.
 
   *Not compared:* a function read at one node at a time, as HJB-SL reads the Hamiltonian above 1-D, and in 1-D in a step
-  that it cuts into sub-steps, or at points other than the grid's nodes in their order, such as faces, particles and a
-  cloud of your own; one that returns an array of Python objects; a Lagrangian, a coupling or a terminal cost of your own
-  class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value that you hand one beside
-  `Model(terminal_coupling=)`.
+  that it cuts into sub-steps, or at points other than the grid's nodes in their order, such as faces, particles and a cloud
+  of your own; one that returns an array of Python objects; a Lagrangian, a coupling, a terminal cost or a numerical
+  Hamiltonian of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value that
+  you hand one beside `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 
@@ -1122,11 +1122,12 @@ $$
 \lVert F_n(u)\rVert \;\le\; \mathrm{rtol}\;\frac{\operatorname{osc}(u)}{T} .
 $$
 
-A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
-in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
-as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. $J$ is
-the library's own under every inner solver, and not a caller's `jacobian=`. Where it cannot be built, as where `dp` is not
-finite, $\tau_n$ decides alone.
+A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding
+leaves in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second
+bound too, as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its
+oscillation. $J$ is the library's own under every inner solver, and not a caller's `jacobian=`. Under a numerical
+Hamiltonian of your own it is as exact as its `derivatives`. Where it cannot be built, as where `dp` is not finite, $\tau_n$
+decides alone.
 
 **FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM under every inner solver, before `constraint=` projects
 the step:

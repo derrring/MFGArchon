@@ -76,11 +76,12 @@ class NumericalHamiltonianForm(Protocol):
     ``H(grad u)``, and its derivatives.
 
     a and b are the backward and the forward differences of u, (N, d): one row for each node of the grid, in C order, and
-    one column for each axis. H is a `HamiltonianAtNodes`. What depends on x, such as a viscosity for each node, is an array of
-    N rows that g holds.
+    one column for each axis. H is a `HamiltonianAtNodes`. What depends on x, such as a viscosity for each node, is an
+    array that g holds, (N, d) or (N, 1), with the same value at the two ends of a periodic axis, which are one point.
 
-    **g is consistent,** ``g(H, p, p) = H(p)``, or the scheme solves another equation. The solver evaluates it at a few
-    momenta when it is built, and refuses one that is not consistent there.
+    **g is consistent,** ``g(H, p, p) = H(p)``, or the scheme solves another equation. The solver evaluates it when it is
+    built, at t = 0, a few momenta and two uniform densities, and refuses one that is not consistent there. One that
+    differs from H only elsewhere passes, and solves another equation.
 
     **Whether g is monotone is the caller's to answer for,** and nothing checks it: g does not fall in a and does not rise in
     b. With the diffusion D on an axis of spacing h that is ``dg/da + D/h >= 0`` and ``-dg/db + D/h >= 0``. Where it fails, a
@@ -88,9 +89,9 @@ class NumericalHamiltonianForm(Protocol):
 
     **An optional third method,** ``running_cost(L, left, right) -> (N,)``, gives a step its controls (`HJBStep.control`,
     `HJBStep.equation`), and policy iteration with them. It is the running cost of moving to the left and to the right
-    neighbour at the rates left and right, (N, d) each and at least 0. ``L(speed)`` is the control cost's `lagrangian`, (N,)
-    for a speed of shape (N, d). It is the conjugate of g: the largest ``sum over the axes of left a - right b``, less the
-    part of g that reads p, over a and b.
+    neighbour at the rates left and right, (N, d) each and at least 0. ``L(velocity)`` is the control cost's `lagrangian`,
+    (N,) for a velocity of shape (N, d), positive to the right. It is the conjugate of g: the largest ``sum over the axes
+    of left a - right b``, less the part of g that reads p, over a and b.
     """
 
     def __call__(self, H: HamiltonianAtNodes, a: NDArray, b: NDArray) -> NDArray:
@@ -157,7 +158,7 @@ class CheckedNumericalHamiltonian:
         said = f"{self._said}.derivatives() returned"
         pair = self._g.derivatives(H, as_handed(a), as_handed(b))
         if not isinstance(pair, tuple) or len(pair) != 2:
-            raise CallableRefusedError(f"{said} a {type(pair).__name__}, and the pair (dg/da, dg/db) is read there.")
+            raise CallableRefusedError(f"{said} a {type(pair).__name__}, and the tuple (dg/da, dg/db) is read there.")
         of_a, of_b = (real_array(part, a.shape, said) for part in pair)
         return np.stack([of_a, -of_b], axis=2)
 
@@ -166,9 +167,9 @@ class CheckedNumericalHamiltonian:
         assert self._cost is not None  # a step without one refuses its controls
         rows = rates.shape[:1]
 
-        def lagrangian(speed: NDArray) -> NDArray:
+        def lagrangian(velocity: NDArray) -> NDArray:
             said = f"HJBFDMSolver: {type(control_cost).__name__}.lagrangian returned"
-            return real_array(control_cost.lagrangian(as_handed(speed)), rows, said)
+            return real_array(control_cost.lagrangian(as_handed(velocity)), rows, said)
 
         cost = self._cost(lagrangian, as_handed(rates[..., 0]), as_handed(rates[..., 1]))
         return real_array(cost, rows, f"{self._said}.running_cost() returned")
@@ -222,3 +223,4 @@ def _refuse_one_for_another_equation(g: CheckedNumericalHamiltonian, problem: MF
                 f"x={points[k].tolist()}, m={density}, g(H, p, p) is {there[k]:.6g} and H(p) is {wanted[k]:.6g}. Its scheme "
                 "solves another equation."
             )
+    g.rates(H, p, p)  # their shapes, which an inner solver that reads no derivative would not meet

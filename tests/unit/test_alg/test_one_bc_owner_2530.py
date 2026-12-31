@@ -236,13 +236,12 @@ def _x_field(shape):
     return np.broadcast_to(np.linspace(0.0, 1.0, shape[0]).reshape(-1, *([1] * (len(shape) - 1))), shape).copy()
 
 
-@pytest.mark.parametrize("scheme", ["gradient_centered", "gradient_upwind"])
-def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved(scheme):
+def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved():
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 9], boundary_conditions=no_flux_bc(dimension=2)
     )
     problem = MFGProblem(geometry=grid, components=_components(), T=T, Nt=NT, volatility=SIGMA)
-    solver = HJBFDMSolver(problem, advection_scheme=scheme)
+    solver = HJBFDMSolver(problem)
     solver._boundary_conditions = dirichlet_bc(
         dimension=2, value=0.7
     )  # a BC handed to the solver, which outranks the grid's

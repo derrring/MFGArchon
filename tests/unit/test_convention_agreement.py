@@ -115,7 +115,7 @@ class TestSigmaToDiffusionAgreement:
         np.testing.assert_allclose(tensor, scalar, rtol=0, atol=1e-15)
 
     def test_hjb_scalar_and_diagonal_tensor_diffusion_agree(self):
-        """HJB-FDM's diffusion term is that of sigma^2 / 2 for a number and for a diagonal matrix (#1506)."""
+        """HJB-FDM's diffusion term is the same for a number and for the diagonal matrix of it (#1506)."""
         import numpy as np
 
         from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
