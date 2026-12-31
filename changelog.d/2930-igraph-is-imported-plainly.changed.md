@@ -1,1 +1,1 @@
-- `import mfgarchon` raises `ModuleNotFoundError` without igraph, which is a required package. Before, a network was built with networkx instead (#2930).
+- `import mfgarchon` raises `ModuleNotFoundError` without igraph, which is a required package. Before, a network was built with networkx where that was installed (#2930).

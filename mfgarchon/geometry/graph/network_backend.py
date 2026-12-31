@@ -498,16 +498,8 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
         # Combine preferences
         candidates = operation_preferences.get(operation_type, size_preferences)
 
-        # Choose first available backend from preferences
-        for backend_type in candidates:
-            if backend_type in self.available_backends:
-                return backend_type
-
-        # Fallback to any available backend
-        if self.preferred_backend in self.available_backends:
-            return self.preferred_backend
-
-        return self.available_backends[0]
+        # The first that is installed: every list holds igraph
+        return next(backend_type for backend_type in candidates if backend_type in self.available_backends)
 
     def get_backend(self, backend_type: NetworkBackendType) -> AbstractNetworkBackend:
         """Get backend instance."""
