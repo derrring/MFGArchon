@@ -154,7 +154,7 @@ def _solve(v, gradient, diffusion, *, control, final, shape, steps, volatility, 
     """The solution at t = 0 and the exact one, ``(1 + T - t) v``, or ``v`` on a path that takes no source."""
     make, h = CONTROLS[control]
     dt = final / steps
-    sourced = options.get("diffusion_method", "adi") in ("adi", "explicit") and control not in KINKED
+    sourced = options.get("diffusion_method", "adi") == "adi" and control not in KINKED
 
     def u(t, x):
         return (1 + final - t if sourced else 1.0) * v(x)
@@ -209,27 +209,27 @@ LINEAR += [(CUT_2D, "quartic", CUBIC), (CUT_2D, "quartic", STOCHASTIC)]
 def test_a_linear_solution_is_reproduced_away_from_the_walls(grid, control, options):
     shape, steps = grid
     d = len(shape)
-    solved, exact = _solve(
-        lambda x: sum(c * y for c, y in zip(SLOPE, x, strict=False)),
-        lambda x: [c + 0.0 * x[0] for c in SLOPE[:d]],
-        lambda x: 0.0,
-        control=control,
-        final=0.2,
-        shape=shape,
-        steps=steps,
-        volatility={"volatility": 0.0},
-        **options,
-    )
-    # u decreases towards the lower wall of x and the upper one of y. At the others the feet are inside, and a step without
-    # cuts writes no value there, except above 1-D where it scatters the feet or searches a bounded control.
-    free = steps == 3 and options in ({}, CANONICAL) and (d == 1 or control not in KINKED)
-    middle = (slice(shape[0] // 2 - 1, None if free else shape[0] // 2 + 2),)
-    if d == 2:
-        middle += (slice(0 if free else shape[1] // 2 - 1, shape[1] // 2 + 2),)
-    # In 2-D the cubic spline reads every node, those beside the walls too.
-    np.testing.assert_allclose(
-        solved[middle], exact[middle], rtol=0, atol=1e-3 if d == 2 and options is CUBIC else 1e-7
-    )
+    # Both ways, so that each wall is once the one that the feet do not leave.
+    for slope in (SLOPE, [-c for c in SLOPE]):
+        solved, exact = _solve(
+            lambda x, slope=slope: sum(c * y for c, y in zip(slope, x, strict=False)),
+            lambda x, slope=slope: [c + 0.0 * x[0] for c in slope[:d]],
+            lambda x: 0.0,
+            control=control,
+            final=0.2,
+            shape=shape,
+            steps=steps,
+            volatility={"volatility": 0.0},
+            **options,
+        )
+        # The feet leave the wall that u decreases towards. At the other one they are inside.
+        inside = tuple(
+            slice(n // 2 - 1, None) if c > 0 else slice(0, n // 2 + 2) for c, n in zip(slope, shape, strict=False)
+        )
+        # In 2-D the cubic spline reads every node, those beside the walls too.
+        np.testing.assert_allclose(
+            solved[inside], exact[inside], rtol=0, atol=1e-3 if d == 2 and options is CUBIC else 1e-7
+        )
 
 
 #: ``sigma``: an isotropic one, and a constant tensor with a cross term.
@@ -267,12 +267,10 @@ def _wave(d, periodic, sigma):
 #: control is searched for at each node.
 STEPS = {(1, "whole"): (0.5, (21,), 10), (1, "cut"): (1.0, (21,), 4), (1, "searched"): (0.5, (21,), 10)}
 STEPS |= {
-    (2, "fine"): (0.4, (17, 13), 8),
     (2, "whole"): (0.4, (9, 7), 4),
     (2, "cut"): (0.8, (9, 7), 1),
     (2, "searched"): (0.4, (9, 7), 2),
 }
-EXPLICIT = {"diffusion_method": "explicit"}
 #: The dimension; the periodic axes; the step; sigma; the control; the solver's options.
 FIRST_ORDER = [(1, axes, how, ISOTROPIC, "quadratic", {}) for axes in (WALLS, X) for how in ("whole", "cut")]
 FIRST_ORDER += [(1, axes, "whole", ISOTROPIC, "quadratic", CUBIC) for axes in (WALLS, X)]
@@ -280,7 +278,6 @@ FIRST_ORDER += [(1, axes, how, ISOTROPIC, "quadratic", STOCHASTIC) for axes in (
 FIRST_ORDER += [(2, axes, how, TENSOR, "quadratic", {}) for axes in (WALLS, X, BOTH) for how in ("whole", "cut")]
 FIRST_ORDER += [(2, axes, how, ISOTROPIC, "quadratic", STOCHASTIC) for axes in (WALLS, X) for how in ("whole", "cut")]
 FIRST_ORDER += [(2, X, "whole", ISOTROPIC, "quadratic", CUBIC)]
-FIRST_ORDER += [(d, WALLS, how, 0.1, "quadratic", EXPLICIT) for d, how in ((1, "whole"), (2, "fine"))]
 FIRST_ORDER += [(d, axes, "searched", ISOTROPIC, "quadratic", CANONICAL) for d in (1, 2) for axes in (WALLS, X)]
 FIRST_ORDER += [(d, axes, "searched", ISOTROPIC, "bounded", {}) for d in (1, 2) for axes in (WALLS, X)]
 
@@ -306,6 +303,62 @@ def test_the_error_falls_at_first_order(d, periodic, how, sigma, control, option
     # In 2-D the search for a bounded control stops above the least cost at some nodes (#2501).
     least = 0.4 if (d, control, periodic) == (2, "bounded", X) else 0.7
     assert np.log2(errors[0] / errors[1]) > least, errors
+
+
+class _Drifting(HamiltonianBase):
+    """``H = |p|^2 / 2 - b(t, x) m p_k - V(x)``: the control and a drift ``b m`` along the axis ``k``."""
+
+    def __init__(self, k, b, V):
+        super().__init__()
+        self.k, self.b, self.V = k, b, V
+
+    def __call__(self, t, x, p, m):
+        return np.sum(p**2, axis=-1) / 2 - self.b(t, x) * m * p[..., self.k] - self.V(x)
+
+    def dp(self, t, x, p, m):
+        return p - np.multiply.outer(self.b(t, x) * m, np.eye(p.shape[-1])[self.k])
+
+
+@pytest.mark.parametrize("low", [True, False], ids=["low wall", "high wall"])
+@pytest.mark.parametrize("options", [{}, STOCHASTIC], ids=_name)
+@pytest.mark.parametrize("driven_by", ["cost", "drift"])
+@pytest.mark.parametrize("d", [1, 2])
+def test_a_step_that_is_cut_holds_the_wall_that_the_state_is_driven_to(d, driven_by, options, low):
+    """No noise, ``s`` the distance to a wall, and no cost is negative. With ``V = 5 s`` and ``u_T = 0`` standing still
+    costs ``5 s T``. With ``V = 0``, ``u_T = 4 (1 - s + y)`` and a drift to the wall, 3 in the half beside it and none
+    in the first step, the drift holds the state at the wall, where it pays ``u_T`` at most. The slope there points
+    inwards."""
+    final, drift = 0.5, driven_by == "drift"
+    k, wall = (d - 1, 0) if low else (0, -1)  # the axis, each wall on another one
+    shape = [21 if axis == k else 4 for axis in range(d)]
+
+    def s(x):
+        return x[k] if low else 1.0 - x[k]
+
+    def push(t, x):
+        return drift * (-3.0 if low else 3.0) * (s(x) < 0.5) * (t > 0.0)
+
+    def cost(x):
+        return (not drift) * 5.0 * s(x)
+
+    def end(x):
+        return drift * 4.0 * (1.0 - s(x) + sum(x) - x[k])
+
+    problem = MFGProblem(
+        model=Model(hamiltonian=_Drifting(k, push, cost), volatility=0.0),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=no_flux_bc(dimension=d)
+        ),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=end, T=final),
+        Nt=2,
+    )
+    still, x = np.zeros((3, *shape)), np.meshgrid(*[np.linspace(0.0, 1.0, n) for n in shape], indexing="ij")
+    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, end(x), still))
+    assert np.min(u) >= -1e-9
+    above = (u - end(x)).take(wall, axis=1 + k) if drift else u - 5.0 * final
+    assert np.max(above) <= 1e-9
+    if d == 2:  # H and u_T are sums over the axes, and so is u
+        assert np.max(np.ptp(u - u.take([wall], axis=1 + k), axis=2 - k)) <= 1e-9
 
 
 TILT = (0.9, -0.6)
@@ -429,7 +482,7 @@ FEET += [(1, WALLS, 0.02, "cubic"), (2, WALLS, 0.02, "cubic"), (1, WALLS, 0.1, "
 def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     """The HJB half reads u at ``x + dt alpha``, folded into the box, by the interpolation asked for. The FP half's linear
     step is the adjoint in the grid's measure, ``<m^1, phi> = <m^0, phi at the feet> + dt <S, phi>``, for any ``m^0`` and
-    ``phi``."""
+    ``phi``. Its drift is a control, which rests at a wall that it points out of; the HJB half's here is H's own."""
     shape = (41, 31)[:d]
     axes = [axis - start for axis, start in zip(_axes(shape), START, strict=False)]
     h = [axis[1] for axis in axes]
@@ -449,17 +502,22 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     whole = {"enable_adaptive_substepping": False} if dt > 1 else {}
     cuts = 1 if cells <= 1 or whole else int(np.ceil(cells / 0.9))
     assert (cuts > 1) == (dt == 0.1), cells
-    feet = []
     for i, (y, a) in enumerate(zip(x, speed, strict=True)):
         foot = y - START[i] + dt / cuts * a
         assert np.any((foot < 0) | (foot > LENGTH[i])), "no foot leaves the box"
-        feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(foot % (2 * LENGTH[i]) - LENGTH[i]))
-    read = phi
-    for _ in range(cuts):
-        if (d, method) == (1, "cubic"):
-            read = PchipInterpolator(axes[0], read)(feet[0])
-        else:
-            read = RegularGridInterpolator(axes, read, method=method)(np.stack(feet, axis=-1))
+
+    def at_the_feet(speed):
+        feet = []
+        for i, (y, a) in enumerate(zip(x, speed, strict=True)):
+            foot = y - START[i] + dt / cuts * a
+            feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(foot % (2 * LENGTH[i]) - LENGTH[i]))
+        read = phi
+        for _ in range(cuts):
+            if (d, method) == (1, "cubic"):
+                read = PchipInterpolator(axes[0], read)(feet[0])
+            else:
+                read = RegularGridInterpolator(axes, read, method=method)(np.stack(feet, axis=-1))
+        return read
 
     problem = MFGProblem(
         model=Model(hamiltonian=_Transport(alpha), volatility=0.0),
@@ -475,10 +533,8 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
         )[0]
         for path in paths
     ]
-    # A step that is cut writes the value of a wall after each cut, and the next cuts read it: two or three cells each.
-    far = slice(3 * cuts, -3 * cuts) if cuts > 1 and not periodic else slice(None)
     for u in stepped:
-        np.testing.assert_allclose(np.asarray(u)[far], read[far], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(u, at_the_feet(speed), rtol=0, atol=1e-12)
     if method == "linear":
         # The step reads U at its start and S at its end.
         def value(t, x):
@@ -486,7 +542,11 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
 
         setting = {"final": dt, "shape": shape, "steps": 1, "periodic": periodic, "sigma": 0.0}
         carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * np.cos(_turn(x)), **setting, **whole)
-        expected = _mass(m * read) + dt * _mass(np.cos(_turn(x)) * phi)
+        for i, a in enumerate(speed):
+            if i not in periodic:
+                ends = np.moveaxis(a, i, 0)
+                ends[0], ends[-1] = np.maximum(ends[0], 0.0), np.minimum(ends[-1], 0.0)
+        expected = _mass(m * at_the_feet(speed)) + dt * _mass(np.cos(_turn(x)) * phi)
         np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-13)
 
 
@@ -543,7 +603,7 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
     np.testing.assert_allclose(solved, 2 + factor**steps * mode, rtol=0, atol=1e-10)
 
 
-@pytest.mark.parametrize(("method", "rise"), [("explicit", 1 / 64), ("stochastic", 1 / 64), ("none", 0.0)])
+@pytest.mark.parametrize(("method", "rise"), [("stochastic", 1 / 64), ("none", 0.0)])
 @pytest.mark.parametrize("d", [1, 2, 3])
 def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, rise):
     """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes."""
@@ -564,8 +624,7 @@ SHIFTED = [
 SHIFTED += [(HJB, d, X, size, STOCHASTIC) for d in (1, 2) for size in (0.02, 0.5)]
 SEARCHED = {"cost": BoundedControlCost(control_cost=LAM, max_control=BOUND)}
 SHIFTED += [(HJB, d, X, 0.5, SEARCHED) for d in (1, 2)]
-READ_AS_WALLS = [(HJB, 1, X, 0.02, CUBIC), (HJB, 1, X, 0.02, EXPLICIT), (HJB, 2, BOTH, 0.02, PLANE)]
-READ_AS_WALLS += [(FP, 1, X, 0.02, CUBIC)]
+READ_AS_WALLS = [(HJB, 1, X, 0.02, CUBIC), (HJB, 2, BOTH, 0.02, PLANE), (FP, 1, X, 0.02, CUBIC)]
 KNOWN = pytest.mark.xfail(strict=True, raises=AssertionError, reason="#2504: a step that reads the seam as two walls")
 SHIFTED += [pytest.param(*row, marks=KNOWN) for row in READ_AS_WALLS]
 
@@ -601,16 +660,8 @@ def test_a_periodic_axis_has_no_first_node(half, d, periodic, size, options):
     np.testing.assert_allclose(back, solved(0), rtol=0, atol=atol)
 
 
-WRITTEN = pytest.mark.xfail(strict=True, raises=AssertionError, reason="#3304: a whole step in 1-D writes this wall")
 #: The step is cut at the size 3 of the value, and whole at 0.02.
-FLAT = [
-    (HJB, 1, 3.0),
-    pytest.param(HJB, 1, 0.02, marks=WRITTEN),
-    (HJB, 2, 3.0),
-    (HJB, 2, 0.02),
-    (FP, 1, 3.0),
-    (FP, 2, 3.0),
-]
+FLAT = [(HJB, 1, 3.0), (HJB, 1, 0.02), (HJB, 2, 3.0), (HJB, 2, 0.02), (FP, 1, 3.0), (FP, 2, 3.0)]
 
 
 @pytest.mark.parametrize(("half", "d", "size"), FLAT, ids=_name)

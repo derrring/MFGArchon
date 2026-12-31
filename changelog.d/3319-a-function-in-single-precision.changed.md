@@ -1,1 +1,1 @@
-- A function that computes in `float32`, such as a small neural network, can be refused for its rounding. The refusal now says so, and says to compute in `float64` (#3319).
+- A function that computes in `float32`, such as a small neural network, can be refused for its rounding. The refusal now says how large a difference the rounding can be, and to compute in `float64` (#3319). The margin is as it was.

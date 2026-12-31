@@ -117,6 +117,11 @@ class GridCollocationMapper:
         self._interp_matrix = None
         self._coll_tree = None
 
+    @property
+    def nodes(self) -> np.ndarray:
+        """The grid's nodes, one row each, in the order of a flattened grid field."""
+        return np.stack([axis.ravel() for axis in np.meshgrid(*self.grid_axes, indexing="ij")], axis=1)
+
     def map_grid_to_collocation(self, u_grid: np.ndarray) -> np.ndarray:
         """
         Map values from regular grid to collocation points using interpolation.

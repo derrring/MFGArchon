@@ -24,22 +24,18 @@ import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
-from mfgarchon.geometry.boundary.applicator_fdm import FDMApplicator
-from mfgarchon.geometry.boundary.applicator_interpolation import InterpolationApplicator
 from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_axis_operations
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
-from mfgarchon.operators.differential.gradient import value_gradient
+from mfgarchon.operators.differential.gradient import reflected_value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import (
     check_adi_compatibility,
     resolve_volatility_override,
-    scalar_volatility,
     why_the_drift_is_not_the_control_costs,
 )
 
@@ -80,7 +76,7 @@ from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 logger = get_logger(__name__)
 
 
-_DIFFUSION_METHODS = ("adi", "explicit", "stochastic", "canonical_cs", "none")
+_DIFFUSION_METHODS = ("adi", "stochastic", "canonical_cs", "none")
 
 
 def _constant_volatility(problem: Any) -> float | np.ndarray:
@@ -153,17 +149,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
     #: Whether a Neumann value g reaches every place this solver touches a wall. On no path does it: the fold of the
-    #: feet, the gradient at a wall node and the diffusion step carry none. Where g would reach U is the enforcement
-    #: after a step, which `canonical_cs` and an n-D operator-splitting whole step do not have. So a non-zero g is
-    #: refused, also at sigma = 0, where some paths converge with it. Set this to True in the change that makes every
-    #: path carry g.
+    #: feet, the gradient at a wall node and the diffusion step carry none, and no step writes a wall value. So a
+    #: non-zero g is refused. Set this to True in the change that makes every path carry g.
     honors_inhomogeneous_neumann: bool = False
     _inhomogeneous_neumann_gap: str = (
-        "The semi-Lagrangian HJB solver does not carry a Neumann value everywhere it touches a wall, on any "
-        "path: depending on the path the value reaches the post-step enforcement or nothing. With diffusion, "
-        "no path measured against an exact solution converged with it; without diffusion, some paths did "
-        "(#1936). Passing g = 0 "
-        "(no_flux_bc()) solves a different problem wherever the value matters."
+        "The semi-Lagrangian HJB solver carries a Neumann value on no path: its walls are of slope zero (#1936). "
+        "Passing g = 0 (no_flux_bc()) solves a different problem wherever the value matters."
     )
 
     def __init__(
@@ -197,8 +188,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 - 'quintic', 'slinear', 'nearest': nD only
             diffusion_method: How the second-order term is taken. A name not listed here is refused.
                 - 'adi': the default. An implicit step after the advection step, axis by axis in nD
-                - 'explicit': an explicit Laplacian after the advection step. It needs dt of order dx²/σ², which is
-                  not checked, and it does not read the boundary condition (#2504)
                 - 'stochastic': the diffusion is carried by 2d feet per node, around x - dt ∂_pH. It runs linear
                   interpolation or PCHIP only, and warns where that is not what ``interpolation_method`` names
                 - 'canonical_cs': the same feet around x + dt α, with α minimising the step's cost at each node,
@@ -323,10 +312,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.use_jax = False
 
         self.dimension = self._detect_dimension()
-
-        # Two writers of the wall values after a step; `_enforce_boundary_conditions` lists which step has which
-        self.bc_applicator = FDMApplicator(dimension=self.dimension)
-        self.interp_bc_applicator = InterpolationApplicator(dimension=self.dimension)
 
         # The one read of the problem's volatility: a scalar, or a constant (d, d) tensor. A per-point field or a
         # callable is refused here rather than averaged.
@@ -653,9 +638,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def _compute_gradient(
         self,
         u_values: np.ndarray,
+        m_density: np.ndarray,
         check_cfl: bool = False,
         t_idx: int | None = None,
-        m_density: np.ndarray | None = None,
         dt: float | None = None,
         *,
         time: float,
@@ -663,24 +648,30 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """
         The gradient ∇u that the foot's velocity and the value update read.
 
-        ``value_gradient`` computes it: central differences, wrapped on a periodic axis, and at a wall node the
-        second-order one-sided difference of U, which the FP half's drift shares. It is clipped where
-        ``gradient_clip_threshold`` is set.
+        ``reflected_value_gradient`` computes it, for the FP half's drift too: central differences, wrapped on a
+        periodic axis, and at a wall node the second-order one-sided difference of U, or 0 where staying at the wall is
+        better than the control it gives. It is clipped where ``gradient_clip_threshold`` is set.
 
         Args:
             u_values: Value function, shape (Nx,) or (N1, N2, ..., Nd)
             check_cfl: Whether to warn when the step's foot crosses more than one cell (default: False)
             dt: Length of the step the warning measures (default: ``self.dt``)
             t_idx: The step's index, for the clipping record and the warning
-            m_density: The density, for the clipping record and the warning
-            time: The step's time, at which the operator's ghost cells read a time-dependent boundary value. On a
-                non-periodic axis the wall values those reads give are discarded, so there it changes nothing in the
-                result.
+            m_density: The density that H is evaluated with, in the comparison at a wall and in the warning, and that the
+                clipping record holds
+            time: The step's time, at which H is evaluated and the operator's ghost cells read a time-dependent boundary
+                value. On a non-periodic axis the wall values that those reads give are discarded.
 
         Returns:
             Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
         """
-        components = value_gradient(self.problem.geometry, u_values, time)
+        points = self.x_grid.reshape(-1, 1) if self.dimension == 1 else self._nd_node_points()
+        density = np.ravel(m_density)
+
+        def hamiltonian(p: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+            return np.ravel(eval_H_batch(self.problem.hamiltonian_class, points[nodes], density[nodes], p, time))
+
+        components = reflected_value_gradient(self.problem.geometry, u_values, time, hamiltonian)
 
         if self.dimension == 1:
             grad_u = components[0]
@@ -722,12 +713,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 - n_substeps: Number of substeps (1 if CFL <= max(1, cfl_target), or with sub-stepping off)
                 - dt_substep: Time step to use for each substep
         """
-        if self.dimension > 1 and np.ndim(u_values) == 1:
-            # Flat (N,) input, which the step functions accept
-            full = tuple(self._grid_shape)
-            shape = full if u_values.size == int(np.prod(full)) else tuple(n - 1 for n in full)
-            u_values = u_values.reshape(shape)
-        grad_result = self._compute_gradient(u_values, check_cfl=False, time=t)
+        if self.dimension > 1:
+            u_values = self._on_grid(u_values)
+        grad_result = self._compute_gradient(u_values, check_cfl=False, m_density=m_values, time=t)
         cfl = self._foot_cfl(grad_result, m_values, t, dt_target)
 
         if cfl <= 1.0 or not self.enable_adaptive_substepping:
@@ -746,27 +734,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         return cfl, n_substeps, dt_substep
 
-    def _enforce_boundary_conditions(self, U: np.ndarray, time: float) -> np.ndarray:
-        """
-        Write the wall values of ``U`` that the boundary condition gives, after a step.
-
-        Through InterpolationApplicator: at a wall with zero normal derivative (4 U[1] - U[2]) / 3, and on a periodic
-        axis the mean of the two copies of its first node. These steps do not come here: an unsplit 1D one and every 1D
-        'stochastic' one go through FDMApplicator, which writes nothing at a no-flux wall, and the n-D
-        operator-splitting one, where unsplit, and the 'canonical_cs' one write no wall value.
-
-        Args:
-            U: Solution array, shape (Nx,) or (N1, N2, ..., Nd), with axis 0 the x axis
-            time: The step's time, for a time-dependent boundary value
-
-        Returns:
-            ``U``, modified in place
-        """
-        bc = self.get_boundary_conditions()
-
-        return self.interp_bc_applicator.enforce_values(
-            U, bc, spacing=np.atleast_1d(self.dx), time=time, geometry=self.problem.geometry
-        )
+    def _on_grid(self, values: np.ndarray) -> np.ndarray:
+        """``values`` in the grid's shape. The nD steps take a flat array of the grid's nodes too."""
+        return values.reshape(self._grid_shape) if values.ndim == 1 else values
 
     def solve_hjb_system(
         self,
@@ -990,8 +960,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         The sub-steps take it; an unsplit step advects all nodes in one batch.
 
-        A failure at a node propagates. A non-finite update stays in the result, and solve_hjb_system refuses it
-        where it reaches the end of the step; a sub-step's wall value can overwrite one at a wall.
+        A failure at a node propagates. A non-finite update stays in the result, and solve_hjb_system refuses it.
         """
         Nx = len(U_next)
         vel_all = self._characteristic_foot_velocity(
@@ -1084,34 +1053,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
             U_star = self._sl_value_update(u_departures, x_batch, M_next, p_batch, time_idx * self.dt, self.dt)
 
-            U_current = self._apply_diffusion(U_star, self.dt)
-
-            bc = self.get_boundary_conditions()
-            if bc:
-                time = time_idx * self.dt
-                U_current = self.bc_applicator.enforce_values(
-                    U_current, boundary_conditions=bc, spacing=(self.dx,), time=time, geometry=self.problem.geometry
-                )
-
-            return U_current
+            return self._apply_diffusion(U_star, self.dt)
 
         else:
-            if U_next.ndim == 1:
-                total_points = U_next.size
-                expected_full = int(np.prod(self._grid_shape))
-
-                if total_points == expected_full:
-                    grid_shape = tuple(self._grid_shape)
-                else:
-                    # a flat array of n - 1 nodes per axis
-                    grid_shape = tuple(n - 1 for n in self._grid_shape)
-
-                U_next_shaped = U_next.reshape(grid_shape)
-                M_next_shaped = M_next.reshape(grid_shape)
-            else:
-                U_next_shaped = U_next
-                M_next_shaped = M_next
-                grid_shape = U_next_shaped.shape
+            U_next_shaped = self._on_grid(U_next)
+            M_next_shaped = self._on_grid(M_next)
+            grid_shape = U_next_shaped.shape
 
             U_star = np.zeros_like(U_next_shaped)
 
@@ -1180,28 +1127,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
             U_star = self._advect_pointwise(U_next, M_next, grad_u, time_idx * self.dt, dt)
 
-            U_current = self._apply_diffusion(U_star, dt)
-
-            U_current = self._enforce_boundary_conditions(U_current, time=time_idx * self.dt)
-
-            return U_current
+            return self._apply_diffusion(U_star, dt)
 
         else:
-            if U_next.ndim == 1:
-                total_points = U_next.size
-                expected_full = int(np.prod(self._grid_shape))
-
-                if total_points == expected_full:
-                    grid_shape = tuple(self._grid_shape)
-                else:
-                    grid_shape = tuple(n - 1 for n in self._grid_shape)
-
-                U_next_shaped = U_next.reshape(grid_shape)
-                M_next_shaped = M_next.reshape(grid_shape)
-            else:
-                U_next_shaped = U_next
-                M_next_shaped = M_next
-                grid_shape = U_next_shaped.shape
+            U_next_shaped = self._on_grid(U_next)
+            M_next_shaped = self._on_grid(M_next)
+            grid_shape = U_next_shaped.shape
 
             U_star = np.zeros_like(U_next_shaped)
             grad_components = self._compute_gradient(
@@ -1223,8 +1154,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 U_star[multi_idx] = u_star_val
 
             U_current_shaped = self._apply_diffusion(U_star, dt)
-
-            U_current_shaped = self._enforce_boundary_conditions(U_current_shaped, time=time_idx * self.dt)
 
             if U_next.ndim == 1:
                 return U_current_shaped.ravel()
@@ -1295,13 +1224,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     ) -> np.ndarray:
         """The step of ``_solve_timestep_stochastic_sl``, in any dimension.
 
-        Two choices depend on the dimension:
-
-        - **Interpolant**: ``numpy.interp`` or ``PchipInterpolator`` in 1D, ``RegularGridInterpolator`` in nD. They
-          differ outside the grid, where the first clamps, the second returns NaN and the third extrapolates, but
-          every foot has been folded into the domain first.
-        - **Wall values**: 1D goes through ``FDMApplicator``, which writes none at a no-flux wall; nD goes through
-          ``_enforce_boundary_conditions``, which does.
+        The interpolant depends on it: ``numpy.interp`` or ``PchipInterpolator`` in 1D, ``RegularGridInterpolator`` in
+        nD. They differ outside the grid, where the first clamps, the second returns NaN and the third extrapolates, but
+        every foot has been folded into the domain first.
         """
         from scipy.interpolate import PchipInterpolator, RegularGridInterpolator
 
@@ -1312,25 +1237,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             grid_coords = (self.x_grid,)
             U_shaped = U_next
             M_shaped = M_next
-            grid_shape = U_next.shape
-            flat_input = False
         else:
-            if U_next.ndim == 1:
-                total_points = U_next.size
-                expected_full = int(np.prod(self._grid_shape))
-                if total_points == expected_full:
-                    grid_shape = tuple(self._grid_shape)
-                else:
-                    grid_shape = tuple(n - 1 for n in self._grid_shape)
-                U_shaped = U_next.reshape(grid_shape)
-                M_shaped = M_next.reshape(grid_shape)
-                flat_input = True
-            else:
-                U_shaped = U_next
-                M_shaped = M_next
-                grid_shape = U_shaped.shape
-                flat_input = False
+            U_shaped = self._on_grid(U_next)
+            M_shaped = self._on_grid(M_next)
             grid_coords = tuple(self.grid.coordinates)
+        grid_shape = U_shaped.shape
 
         foot_offset = self._brownian_foot_offset(sqrt_dt)
 
@@ -1388,19 +1299,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 "HJBSemiLagrangianSolver (stochastic CS): problem.hamiltonian_class is None. "
                 "Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
             )
-        U_current = self._sl_value_update(u_avg.ravel(), x_batch, M_shaped.ravel(), p_batch, t_step, dt).reshape(
-            grid_shape
-        )
-
-        if d == 1:
-            if bc:
-                U_current = self.bc_applicator.enforce_values(
-                    U_current, boundary_conditions=bc, spacing=(self.dx,), time=t_step, geometry=self.problem.geometry
-                )
-            return U_current
-
-        U_current = self._enforce_boundary_conditions(U_current, time=t_step)
-        return U_current.ravel() if flat_input else U_current
+        U_current = self._sl_value_update(u_avg.ravel(), x_batch, M_shaped.ravel(), p_batch, t_step, dt)
+        return U_current.reshape(U_next.shape)
 
     def _solve_timestep_canonical_cs(
         self,
@@ -1531,20 +1431,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
             return np.minimum(f1, f2)
 
-        if U_next.ndim == 1:
-            total_points = U_next.size
-            expected_full = int(np.prod(self._grid_shape))
-            grid_shape = (
-                tuple(self._grid_shape) if total_points == expected_full else tuple(n - 1 for n in self._grid_shape)
-            )
-            U_shaped = U_next.reshape(grid_shape)
-            M_shaped = M_next.reshape(grid_shape)
-            flat_input = True
-        else:
-            U_shaped = U_next
-            M_shaped = M_next
-            grid_shape = U_shaped.shape
-            flat_input = False
+        U_shaped = self._on_grid(U_next)
+        M_shaped = self._on_grid(M_next)
+        grid_shape = U_shaped.shape
 
         grid_coords = tuple(self.grid.coordinates)
         interp_fn = RegularGridInterpolator(grid_coords, U_shaped, method="linear", bounds_error=False, fill_value=None)
@@ -1583,7 +1472,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
             U_current[multi_idx] = float(res.fun)
 
-        return U_current.ravel() if flat_input else U_current
+        return U_current.reshape(U_next.shape)
 
     def _solve_timestep_dpp(
         self,
@@ -1653,30 +1542,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 result = minimize_scalar(dpp_cost, bounds=bounds, method="bounded", options={"xatol": self.tolerance})
                 U_star[i] = result.fun
 
-            U_current = self._apply_diffusion(U_star, dt)
-
-            bc = self.get_boundary_conditions()
-            if bc:
-                time = time_idx * self.dt
-                U_current = self.bc_applicator.enforce_values(
-                    U_current, boundary_conditions=bc, spacing=(self.dx,), time=time, geometry=self.problem.geometry
-                )
-
-            return U_current
+            return self._apply_diffusion(U_star, dt)
 
         else:
-            if U_next.ndim == 1:
-                total_points = U_next.size
-                expected_full = int(np.prod(self._grid_shape))
-                grid_shape = (
-                    tuple(self._grid_shape) if total_points == expected_full else tuple(n - 1 for n in self._grid_shape)
-                )
-                U_next_shaped = U_next.reshape(grid_shape)
-                M_next_shaped = M_next.reshape(grid_shape)
-            else:
-                U_next_shaped = U_next
-                M_next_shaped = M_next
-                grid_shape = U_next_shaped.shape
+            U_next_shaped = self._on_grid(U_next)
+            M_next_shaped = self._on_grid(M_next)
+            grid_shape = U_next_shaped.shape
 
             U_star = np.zeros_like(U_next_shaped)
             axis_ops = _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
@@ -1711,7 +1582,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 U_star[multi_idx] = float(dpp_cost_nd(result.x))
 
             U_current_shaped = self._apply_diffusion(U_star, dt)
-            U_current_shaped = self._enforce_boundary_conditions(U_current_shaped, time=time_idx * self.dt)
 
             return U_current_shaped.ravel() if U_next.ndim == 1 else U_current_shaped
 
@@ -1778,7 +1648,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         vel = self._nd_foot_velocity_field(shape, components, np.asarray(m_values).reshape(shape), t)
         if not np.all(np.isfinite(vel)):
             self._name_a_non_finite_foot_velocity(
-                self._nd_node_points(shape),
+                self._nd_node_points(),
                 np.asarray(m_values, dtype=float).reshape(shape).ravel(),
                 np.stack([c.ravel() for c in components], axis=1),
                 vel.reshape(-1, self.dimension),
@@ -1796,7 +1666,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """The CFL warning, on ``_foot_cfl`` for the step actually taken (``dt``, default ``self.dt``).
 
         Which steps ask for it, by path (all only with ``check_cfl`` on):
-        - the operator-splitting paths (adi / explicit / none) on a whole step, only when the solver does not
+        - the operator-splitting paths (adi / none) on a whole step, only when the solver does not
           sub-step. A sub-stepping solver runs a step whole only while its CFL number is at most
           ``max(1, cfl_target)``; above 1 the constructor warned instead. Never on a sub-step;
         - the stochastic path on every (sub-)step, with its own ``dt``;
@@ -1849,15 +1719,15 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     ) -> np.ndarray:
         """``dH/dp`` on every node of an nD grid, shaped ``grid_shape + (d,)``, from one call of the Hamiltonian."""
         d = self.dimension
-        x_flat = self._nd_node_points(grid_shape)
+        x_flat = self._nd_node_points()
         p_flat = np.stack([np.asarray(grad_components[ax]).ravel() for ax in range(d)], axis=1)
         vel_flat = self._characteristic_foot_velocity(x_flat, np.asarray(m_shaped).ravel(), p_flat, t)
         return vel_flat.reshape((*tuple(grid_shape), d))
 
-    def _nd_node_points(self, grid_shape: tuple[int, ...]) -> np.ndarray:
-        """The nodes of an nD grid as ``(N, d)`` points. ``grid_shape`` may leave out the last node of each axis."""
+    def _nd_node_points(self) -> np.ndarray:
+        """The nodes of an nD grid as ``(N, d)`` points."""
         d = self.dimension
-        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float)[: grid_shape[ax]] for ax in range(d)]
+        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float) for ax in range(d)]
         mesh = np.meshgrid(*coord_axes, indexing="ij")
         return np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
 
@@ -2119,9 +1989,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         if self.diffusion_method == "none":
             return U_star
 
-        elif self.diffusion_method == "explicit":
-            return self._explicit_diffusion_step(U_star, dt)
-
         elif self.diffusion_method == "stochastic":
             raise NotImplementedError(
                 "_apply_diffusion should not be called when diffusion_method='stochastic'. "
@@ -2143,39 +2010,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 return self._solve_implicit_diffusion_1d(U_star, dt, self._volatility)
             else:
                 return self._adi_diffusion_step(U_star, dt)
-
-    def _explicit_diffusion_step(self, U_star: np.ndarray, dt: float) -> np.ndarray:
-        """
-        The explicit diffusion step, u* + dt σ²/2 Δu*.
-
-        The Laplacian is the three-point one with a half-cell no-flux wall in 1D, and ``np.gradient`` taken twice
-        along each axis in nD. Neither reads the boundary condition, so a periodic axis is diffused as if it had walls
-        (#2504). The step is stable in 1D for dt <= dx²/σ², and in nD needs dt of that order; nothing here checks it.
-
-        Args:
-            U_star: Solution after advection step
-            dt: Time step size
-
-        Returns:
-            Solution after explicit diffusion step
-        """
-        sigma = scalar_volatility(self._volatility, consumer="HJBSemiLagrangianSolver explicit diffusion")
-        sigma_sq_half = diffusion_from_volatility(sigma)
-
-        if self.dimension == 1:
-            dx = self.dx
-            laplacian = np.zeros_like(U_star)
-            laplacian[1:-1] = (U_star[2:] - 2 * U_star[1:-1] + U_star[:-2]) / dx**2
-            laplacian[0] = (U_star[1] - U_star[0]) / dx**2
-            laplacian[-1] = (U_star[-2] - U_star[-1]) / dx**2
-        else:
-            laplacian = np.zeros_like(U_star)
-            for d in range(self.dimension):
-                dx_d = self.dx[d]
-                laplacian += np.gradient(np.gradient(U_star, dx_d, axis=d), dx_d, axis=d)
-
-        U_new = U_star + dt * sigma_sq_half * laplacian
-        return U_new
 
     def get_boundary_indices(self) -> np.ndarray:
         """
@@ -2209,8 +2043,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """
         Return ``values`` unchanged.
 
-        The BoundaryHandler protocol asks for this method. This solver's steps fold their feet and write their wall
-        values themselves.
+        The BoundaryHandler protocol asks for this method. This solver's steps hold the walls themselves: they fold the
+        feet into the domain, and the implicit diffusion step mirrors its walls. No step writes a wall value.
         """
         return values
 

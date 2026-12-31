@@ -379,13 +379,12 @@ class GraphMFGSolver(BaseCouplingIterator):
 
         dt = self._dt
 
-        def composed(t: float, x_eval: NDArray, *, hjb_step: int) -> NDArray:
-            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension, hjb_step=hjb_step)
+        def composed(t: float, x_eval: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
+            read = {"hjb_step": hjb_step, "from_nodes": from_nodes}
+            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension, **read)
             # The node problem's own parts, from the function every coupled route composes them with, added to the
             # coupling's source in that function's order (source, F's part, nonlocal).
-            for part in _problem_hjb_source_terms(
-                p, Ms[k], Us_full[k], t, x_eval, dt, binding, hjb_step=hjb_step
-            ).values():
+            for part in _problem_hjb_source_terms(p, Ms[k], Us_full[k], t, x_eval, dt, binding, **read).values():
                 s = s + part
             return s
 

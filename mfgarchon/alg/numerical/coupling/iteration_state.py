@@ -200,7 +200,8 @@ class IterationState:
         axis 0 slowest (`TensorProductGrid.flatten`, as `get_multi_index` reads an index). HJB-FDM, the base HJB
         solver's timestep and FP-FDM evaluate a source at ``geometry.get_spatial_grid()`` and read its values in that
         order. On a mesh the shape is ``(n_dof,)`` and the level is already in it. A solver that evaluates a source
-        at its own points, as HJB-GFDM does at its collocation points, still reads these values by index (#2765).
+        at its own points, as HJB-GFDM does at its collocation points, takes these values there
+        (`read_where_the_iterates_lie`).
         """
         return np.reshape(level, -1, order="C")
 

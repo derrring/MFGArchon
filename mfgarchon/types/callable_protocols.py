@@ -346,7 +346,13 @@ def _remembered(fn: Callable[..., Any], slots: Slots, role: str) -> BoundCallabl
 
 
 def evaluate_solver_source(
-    source_term: Callable[..., Any], *, t: Any, x: Any, dimension: int, hjb_step: int | None = None
+    source_term: Callable[..., Any],
+    *,
+    t: Any,
+    x: Any,
+    dimension: int,
+    hjb_step: int | None = None,
+    from_nodes: Any = None,
 ) -> Any:
     """A solver's ``source_term`` at ``(t, x)``: the one place a solver evaluates the source it was handed.
 
@@ -357,10 +363,12 @@ def evaluate_solver_source(
     An HJB solver says which step reads the source, ``hjb_step``, since the times its steps evaluate at differ between
     solvers and do not name the step. The step goes to every source defined in the library, which takes the density from
     it (`density_the_hjb_step_reads`) or says that it holds none, and to no other: a source the user wrote is called at
-    ``(t, x)``.
+    ``(t, x)``. An HJB solver whose points are not where the density and u lie, the grid's nodes, hands the same sources
+    ``from_nodes``, its `GridCollocationMapper` from there to its points (`read_where_the_iterates_lie`).
     """
     if _defined_by_the_library(source_term):
-        result = source_term(t, x) if hjb_step is None else source_term(t, x, hjb_step=hjb_step)
+        given = {"hjb_step": hjb_step, "from_nodes": from_nodes}
+        result = source_term(t, x, **{name: value for name, value in given.items() if value is not None})
     else:
         result = _remembered(source_term, SOLVER_SOURCE_SLOTS, "source_term")(t=t, x=coordinate_tuple(x, dimension))
     if np.size(result) == 1:
@@ -636,11 +644,6 @@ def _compare_reads(
         together = returned.astype(float)
     except _UNREADABLE as e:
         raise ValueError(f"{described}, raised {type(e).__name__}: {e}. {guidance}") from e
-    if returned.dtype in (np.float32, np.float16):
-        guidance = (
-            f"It answers in {returned.dtype}, whose rounding alone can be the difference: compute it in float64, a "
-            f"network with float64 weights (#3319). Otherwise, {guidance}"
-        )
     together = _coordinates_last(together, shape, d)
     fixed = together.ndim > 0 and together.size != 1 and together.shape[: len(shape)] != shape
     if fixed and not slots.fixed_return:
@@ -680,6 +683,11 @@ def _compare_reads(
         raise ReadsDisagreeError(
             f"{described}, reads differently together and one at a time: rows of {sizes} values, where each row is "
             f"one value or {width}. {guidance}"
+        )
+    if returned.dtype in (np.float32, np.float16):
+        guidance = (
+            f"It answers in {returned.dtype}, whose rounding can be a difference near {np.finfo(returned.dtype).eps:.0e} "
+            f"of the value: compute it in float64, a network with float64 weights (#3319). For a larger one, {guidance}"
         )
     _refuse_unless_equal(
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_together]),
