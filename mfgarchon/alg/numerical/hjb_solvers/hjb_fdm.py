@@ -601,8 +601,6 @@ class HJBFDMSolver(BaseHJBSolver):
         written afterwards. A Neumann wall keeps its PDE row, whose ghost, mirrored about the wall node, imposes du/dn
         = g.
 
-        A ``U_next`` that is not finite, as a step that failed and was recorded can leave it, is handed back as it is.
-
         Args:
             U_next: The value function at the next time level
             M_next: The density the step reads
@@ -617,8 +615,6 @@ class HJBFDMSolver(BaseHJBSolver):
             cross_density: Every population's density at the step's level, one row each, or None for one population
             t_idx: The step's index, for a failure's report
         """
-        if not np.all(np.isfinite(U_next)):
-            return U_next.copy()
         bc = self.get_boundary_conditions()
         # The rows read the same owner as the ghosts, with the same geometry, so they are the ghosts' faces, and a
         # placement the owner refuses is refused before the solve.
@@ -643,22 +639,18 @@ class HJBFDMSolver(BaseHJBSolver):
             # from, U at t_{n+1}, the data or the density. It is named here, each term read again as it is assembled. A
             # residual that is non-finite only at a later iterate is not named, and the failure goes to the owner's
             # policy (#2993).
-            solver = f"HJBFDMSolver's {'Newton' if self.solver_type == 'newton' else 'fixed-point'} step"
-            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})
-            name_the_terms_at_the_start(solver)
-
-        def name_the_terms_at_the_start(solver: str) -> None:
             from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _refuse_a_non_finite_hjb_term
 
+            solver = f"HJBFDMSolver's {'Newton' if self.solver_type == 'newton' else 'fixed-point'} step"
+            start = U_guess
+            if self.dimension == 1 and any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ()):
+                # The start is u^{n+1}, which a failed step left at any size, or not finite: that says nothing of the
+                # data. At u = 0 the volatility, the potentials, the densities and the source are read as they are.
+                start = np.zeros_like(U_guess)
+            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": start})
             # The step's own evaluation at its start state, run again. Newton's handler below takes a ValueError or
             # RuntimeError from it as a failed step, so the same error here decides nothing, and the step's own failure
             # stands. A refusal of a callable is neither, and leaves the step.
-            #
-            # After a step that failed and was recorded, u = 0 stands for the start: the iterate that step left can be
-            # so large that H overflows there, which says nothing of the data, and a datum that is not finite is so at
-            # u = 0 too.
-            after_a_failure = any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ())
-            start = np.zeros_like(U_guess) if after_a_failure else U_guess
             evaluated = run_a_naming_read(lambda: hamiltonian_at(start))
             if evaluated is None:
                 return
