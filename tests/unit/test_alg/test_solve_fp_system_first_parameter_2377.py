@@ -93,7 +93,6 @@ def _problem():
 
 
 def _weak_form():
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solver")
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
     from mfgarchon.geometry import Mesh1D
 

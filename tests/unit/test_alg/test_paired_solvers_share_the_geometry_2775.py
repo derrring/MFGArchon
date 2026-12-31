@@ -6,6 +6,7 @@ from __future__ import annotations
 import warnings
 
 import pytest
+import skfem
 
 import numpy as np
 
@@ -16,6 +17,9 @@ from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
+from mfgarchon.alg.numerical.fem import HJBFEMSolver
+from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
+from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin import MeshlessGalerkinFPSolver, MeshlessGalerkinHJBSolver
@@ -24,13 +28,7 @@ from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import Hyperrectangle, Hypersphere, PointCloudGeometry, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for the mesh pair")
-
-from mfgarchon.alg.numerical.fem import HJBFEMSolver  # noqa: E402
-from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver  # noqa: E402
-from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata  # noqa: E402
-from mfgarchon.geometry.meshes.mesh_2d import Mesh2D  # noqa: E402
+from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
 # Each coupler, as (the name its refusal carries, how it is built from the problem solved and one HJB / FP pair).
 _COUPLERS = [

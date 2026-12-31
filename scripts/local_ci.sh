@@ -104,10 +104,10 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
 # lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
 # The suite's run needs the optional packages that a test skips itself without, since the suite passes over a skip:
-# AGENTS.md says what each one's tests cover. igraph and skfem are required packages that tests still skip without.
+# AGENTS.md says what each one's tests cover.
 # The user pages need gmsh: docs/user/mesh_domains.md generates a mesh.
 probe_modules() {
-  if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, gmsh, torch, jax, igraph, skfem'
+  if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, gmsh, torch, jax'
   elif [[ $TEXT -eq 1 ]]; then printf 'yaml, numpy, pytest, xdist, gmsh'
   else printf 'yaml'; fi
 }

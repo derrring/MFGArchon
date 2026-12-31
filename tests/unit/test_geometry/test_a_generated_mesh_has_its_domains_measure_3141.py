@@ -48,8 +48,6 @@ def test_a_generated_mesh_has_its_domains_measure(build, measure, rtol):
     """The elements' measures sum to the domain's, every vertex is a node of an element, and each tagged face is a side
     of one, which the conversion to scikit-fem checks."""
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
-    pytest.importorskip("skfem")
     from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem
 
     data = build().generate_mesh()
@@ -62,7 +60,6 @@ def test_a_model_that_mixes_element_types_is_refused():
     """Two rectangles, one of them meshed with quads: keeping the triangles alone would mesh half the domain. The refusal
     ends the gmsh session, whose options would otherwise act on the next mesh."""
     gmsh = pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
 
     def half_in_quads(_gmsh):
         occ = gmsh.model.occ

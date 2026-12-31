@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 
 import pytest
+import skfem
 
 import numpy as np
 
@@ -24,8 +25,6 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 from mfgarchon.geometry.boundary.conditions import _same_condition
 from mfgarchon.geometry.boundary.types import BoundaryFace
-
-skfem = pytest.importorskip("skfem")
 
 T, SIGMA, G = 0.5, 0.4, 0.7
 NT = 10

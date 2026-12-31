@@ -40,7 +40,6 @@ def test_a_mesh3d_cuts_every_hole_and_keeps_the_groups_no_hole_cuts():
     A hole that would leave the domain as it is, and holes that would leave nothing, are refused.
     """
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
     through_the_wall = {"type": "box", "bounds": (0.0, 0.2, 0.4, 0.6, 0.4, 0.6)}
     inside = {"type": "box", "bounds": (0.7, 0.9, 0.4, 0.6, 0.4, 0.6)}
     with warnings.catch_warnings(record=True) as caught:

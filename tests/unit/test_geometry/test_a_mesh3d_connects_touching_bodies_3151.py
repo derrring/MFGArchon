@@ -30,7 +30,6 @@ def test_a_mesh3d_never_leaves_touching_bodies_unconnected(tmp_path):
     `Mesh2D` treats surfaces the same: here a small square beside the unit square.
     """
     gmsh = pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
 
     def boxes(*corners, join=False):
         def build(_mesh=None):

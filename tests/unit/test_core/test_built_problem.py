@@ -425,7 +425,6 @@ def on_a_network():
     from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    pytest.importorskip("igraph")
     network = GridNetwork(width=3, height=3)
     given = MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=lambda x: 0.0)
     return by_components(components=given, geometry=network)
@@ -642,7 +641,6 @@ def on_a_cloud(problem):
 
 def by_fem(side):
     def run(problem):
-        pytest.importorskip("skfem")
         from mfgarchon.alg.numerical.fem import FPFEMSolver, HJBFEMSolver
 
         n = problem.num_spatial_points

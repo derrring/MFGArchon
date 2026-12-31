@@ -17,10 +17,9 @@ The seams of the coupled-FEM chain are closed: the BC accessor returns a real ``
 from __future__ import annotations
 
 import pytest
+import skfem
 
 import numpy as np
-
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
 
 
 def _fem_problem(refine: int = 2, mesh=None, side: float = 1.0, m_initial=lambda x: 1.0):

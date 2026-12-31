@@ -47,8 +47,6 @@ def test_a_mesh3d_lists_its_boundary_and_keeps_whole_groups():
     refused where a solver reads it: main imposed SHARES_A_WALL on the part WALL does not take.
     """
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
-    pytest.importorskip("skfem")
     from mfgarchon.alg.numerical.fem.assembly import create_basis
     from mfgarchon.alg.numerical.fem.bc_adapter import get_dirichlet_dofs_and_values
     from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem

@@ -177,7 +177,6 @@ def _meshless_fp():
 
 
 def _hjb_fem():
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
     p = _mesh_problem()
@@ -189,7 +188,6 @@ def _hjb_fem():
 
 
 def _fp_fem():
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
 
     s = FPFEMSolver(_mesh_problem(), order=1)

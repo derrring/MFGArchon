@@ -272,7 +272,6 @@ def _fvm(kind, time_scaled=False):
 
 
 def _network(kind, time_scaled=False):
-    pytest.importorskip("igraph")
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
     from tests.conftest import NETWORK_VOLATILITY, network_model_form

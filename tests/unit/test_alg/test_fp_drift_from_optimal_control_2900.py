@@ -741,7 +741,8 @@ def _meshless_fp_alone():
 
 
 def _fem_fp_alone():
-    skfem = pytest.importorskip("skfem")
+    import skfem
+
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.core.mfg_components import MFGComponents
@@ -779,7 +780,6 @@ NOT_RUN = {
 
 
 def _every_fp_solver():
-    pytest.importorskip("skfem")  # the FEM modules import it
     for module in pkgutil.walk_packages(mfgarchon.alg.numerical.__path__, "mfgarchon.alg.numerical."):
         importlib.import_module(module.name)
 

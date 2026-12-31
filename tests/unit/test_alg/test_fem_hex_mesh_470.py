@@ -19,17 +19,16 @@ Prism / wedge is intentionally out of scope here (see ``mesh_adapter`` reverse-m
 from __future__ import annotations
 
 import pytest
+import skfem
 
 import numpy as np
 
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
-
-from mfgarchon.alg.numerical.fem.assembly import (  # noqa: E402
+from mfgarchon.alg.numerical.fem.assembly import (
     assemble_mass,
     assemble_stiffness,
     create_basis,
 )
-from mfgarchon.alg.numerical.fem.mesh_adapter import (  # noqa: E402
+from mfgarchon.alg.numerical.fem.mesh_adapter import (
     meshdata_to_skfem,
     skfem_to_meshdata,
 )

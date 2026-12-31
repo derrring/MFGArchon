@@ -54,7 +54,8 @@ def test_a_field_of_another_shape_that_numpy_would_broadcast_is_refused(measure,
 
 
 def _mesh_2d():
-    skfem = pytest.importorskip("skfem")
+    import skfem
+
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
