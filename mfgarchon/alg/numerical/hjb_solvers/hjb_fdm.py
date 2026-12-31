@@ -1,6 +1,5 @@
 """
-Finite-difference solver for the HJB equation, in any dimension: Newton's method in 1-D (`base_hjb`), and Newton's
-method or a fixed point in nD.
+Finite-difference solver for the HJB equation, in any dimension, by Newton's method or a fixed point in each time step.
 
 References:
     - Evans (2010): Partial Differential Equations, Ch. 10
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
-from mfgarchon.core.hamiltonian import _ships_convex_in_p
+from mfgarchon.core.hamiltonian import _population_rows, _ships_convex_in_p
 from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
@@ -148,8 +147,8 @@ class HJBFDMSolver(BaseHJBSolver):
     """
     Finite-difference solver for the HJB equation, implicit in time.
 
-    In 1-D each step is solved by the Newton method of `base_hjb`; in nD by Newton's method or by a fixed point
-    (``solver_type``). A grid of more than three dimensions is warned about, since its number of nodes grows as N^d.
+    Each step is solved by Newton's method or by a fixed point (``solver_type``). A grid of more than three dimensions
+    is warned about, since its number of nodes grows as N^d.
 
     Geometry:
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
@@ -173,7 +172,7 @@ class HJBFDMSolver(BaseHJBSolver):
     # The wall conditions this solver assembles; any other type is refused. A periodic axis is the geometry's
     # declaration, not a condition type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
-    # The nD Newton can retry a step with value iteration.
+    # Newton can retry a step with value iteration.
     _inner_failure_policies = ("raise", "record", "fallback")
 
     def __init__(
@@ -194,7 +193,7 @@ class HJBFDMSolver(BaseHJBSolver):
         """
         Args:
             problem: The MFG problem, on a uniform grid
-            solver_type: 'newton' or 'fixed_point', in nD; 1-D always uses Newton
+            solver_type: 'newton' or 'fixed_point'
             advection_scheme: How the gradient in H is differenced:
                 - 'gradient_upwind' (default): a monotone upwind numerical Hamiltonian, first order. In a coupled
                   solve its pair is FP-FDM's 'divergence_upwind'.
@@ -209,13 +208,13 @@ class HJBFDMSolver(BaseHJBSolver):
                   Jacobian there is a Clarke element.
                 The two differ only at a discrete local maximum along an axis.
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
-            max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30. Above 1-D, Newton
-                takes its steps in full where H is a library class with a library control cost, on 'gradient_upwind' and
-                without ``jacobian``; elsewhere a line search shortens them. Beside a Dirichlet exit far below
-                ``u_terminal`` a time step can need about one iteration per node of an axis where the noise is small, and
-                hundreds with the line search: raise the budget there.
+            max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30. Newton takes its
+                steps in full in 1-D, and above it where H is a library class with a library control cost, on
+                'gradient_upwind' and without ``jacobian``; elsewhere a line search shortens them. Beside a Dirichlet exit
+                far below ``u_terminal`` a time step can need about one iteration per node of an axis where the noise is
+                small, and hundreds with the line search: raise the budget there.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
-                once its residual's L2 norm under the problem's measure is at most the bound given there and, above 1-D, each
+                once its residual's L2 norm under the problem's measure is at most the bound given there and each
                 Dirichlet wall has its value (`base_hjb.walls_hold`). Default 1e-6.
                 Newton also stops where the step is solved to rounding (`base_hjb.solved_to_rounding`), except with a
                 caller's ``jacobian``.
@@ -230,8 +229,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 - 'raise': Raise ConvergenceError (default).
                 - 'record': Keep the iterate, record the step in `inner_solve_failures()`, and warn. A coupled solve
                   sets this for its sweeps and does not report convergence over a recorded step.
-                - 'fallback': Retry a failed nD Newton step with value iteration, and record if that fails too. On the
-                  1-D Newton and the nD fixed point, which have no fallback, it records as 'record' does.
+                - 'fallback': Retry a failed Newton step with value iteration, and record if that fails too. On the
+                  fixed point, which has no fallback, it records as 'record' does.
             jacobian: The matrix of the Newton step, ``jacobian(t, u, m)`` read by the names it declares, in place of
                 the one the solver assembles from the Hamiltonian's ``dp``. None (default) assembles it.
                 - It returns the derivative in u of the step's equations,
@@ -249,8 +248,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 - It is called with ``(t, u, m)`` and nothing else. The ``volatility=`` and ``cross_density=`` of
                   `solve_hjb_system` do not reach it, and ``m`` is this population's density alone: under either, the
                   terms they change are the caller's to write into the matrix.
-                - With solver_type='fixed_point' it is refused in every dimension: in nD that iteration solves no
-                  linear system, and 1D takes Newton whatever solver_type says.
+                - With solver_type='fixed_point' it is refused: that iteration solves no linear system.
             backend: 'numpy' or None, which are the same. The solver computes on NumPy and refuses any other.
         """
         import warnings
@@ -306,49 +304,49 @@ class HJBFDMSolver(BaseHJBSolver):
         )
 
         self.dimension = self._detect_dimension()
-        if self.dimension == 1:
-            self.hjb_method_name = "FDM"
-        else:
-            self.hjb_method_name = f"FDM-{self.dimension}D-{solver_type}"
+        self.hjb_method_name = f"FDM-{self.dimension}D-{solver_type}"
 
         if self.use_upwind:
             _refuse_a_hamiltonian_the_upwind_momentum_cannot_serve(problem, self.dimension, self.numerical_hamiltonian)
 
-        if self.dimension > 1:
-            self.grid = grid
-            self.shape = tuple(self.grid.get_grid_shape())
-            self.spacing = self.grid.get_grid_spacing()
-            self.N_total = int(np.prod(self.shape))
-            self.dt = problem.dt
-            # What every norm of the inner solve reads, and its bound
-            self.measure: SpatialMeasure = problem.spatial_measure()
+        self.grid = grid
+        self.shape = tuple(self.grid.get_grid_shape())
+        self.spacing = self.grid.get_grid_spacing()
+        self.N_total = int(np.prod(self.shape))
+        self.dt = problem.dt
+        # What every norm of the inner solve reads, and its bound
+        self.measure: SpatialMeasure = problem.spatial_measure()
 
-            if self.dimension > 3:
-                warnings.warn(
-                    f"FDM solver in {self.dimension}D requires {self.N_total:,} grid points. "
-                    f"Consider GFDM or sparse methods for d>3.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+        if self.dimension > 3:
+            warnings.warn(
+                f"FDM solver in {self.dimension}D requires {self.N_total:,} grid points. "
+                f"Consider GFDM or sparse methods for d>3.",
+                UserWarning,
+                stacklevel=2,
+            )
 
-            # Each solve is handed its step's bound. The fixed point is built per step, by `_fixed_point_solver`, since
-            # its norm reads that step's Dirichlet rows.
-            self.nonlinear_solver: NewtonSolver | None = None
-            if solver_type == "newton":
-                self.nonlinear_solver = NewtonSolver(
-                    max_iterations=self.max_newton_iterations,
-                    tolerance=None,
-                    sparse=True,
-                    norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
-                )
-                # On the upwind scheme, with the solver's own matrix and an H convex in p, Newton's step is a step of
-                # policy iteration on a monotone operator: no diffusion has a cross term, since a solve refuses a
-                # tensor that is not diagonal. Taken in full it converges from any start, and the residual can rise on
-                # the way, as where a wall's value first reaches the nodes beside it. Elsewhere nothing says that full
-                # steps converge, and the line search shortens them.
-                if self.use_upwind and self._jacobian is None and _ships_convex_in_p(problem.hamiltonian_class):
-                    self.nonlinear_solver.line_search = False
-                    self.nonlinear_solver.divergence_tolerance = np.inf
+        # Each solve is handed its step's bound. The fixed point is built per step, by `_fixed_point_solver`, since
+        # its norm reads that step's Dirichlet rows.
+        self.nonlinear_solver: NewtonSolver | None = None
+        if solver_type == "newton":
+            self.nonlinear_solver = NewtonSolver(
+                max_iterations=self.max_newton_iterations,
+                tolerance=None,
+                sparse=True,
+                norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
+            )
+            # On the upwind scheme, with the solver's own matrix and an H convex in p, Newton's step is a step of policy
+            # iteration on a monotone operator: no diffusion has a cross term, since a solve refuses a tensor that is
+            # not diagonal. Taken in full it converges from any start, and the residual can rise on the way, as where a
+            # wall's value first reaches the nodes beside it. Elsewhere nothing says that full steps converge, and above
+            # 1-D the line search shortens them. In 1-D it would lose steps that full ones solve, for a user's own H and
+            # on the centered scheme.
+            policy_iteration = (
+                self.use_upwind and self._jacobian is None and _ships_convex_in_p(problem.hamiltonian_class)
+            )
+            if self.dimension == 1 or policy_iteration:
+                self.nonlinear_solver.line_search = False
+                self.nonlinear_solver.divergence_tolerance = np.inf
 
         # The BC and the matrices `_one_sided_matrices` built under it
         self._one_sided_matrices_of: tuple[Any, list] | None = None
@@ -413,12 +411,12 @@ class HJBFDMSolver(BaseHJBSolver):
         Args:
             M_density: The density at the Nt + 1 time levels, on the grid's shape
             U_terminal: The terminal value u(T, x)
-            U_coupling_prev: The value function of the previous sweep, or a guess. In nD each step's iteration starts
-                from it; in 1-D it is not read.
+            U_coupling_prev: The value function of the previous sweep, or a guess. Above 1-D each step's iteration
+                starts from it; in 1-D it starts from the next level's solution, and this is not read.
             volatility: Overrides the problem's volatility; None uses it, with its kind
             volatility_kind: 'field' or 'tensor' for an array override
             source_term: S(t, x), one value per point
-            cross_density: The populations' densities stacked, in 1-D only
+            cross_density: The populations' densities stacked, in 1-D only: no FP solver reads the others' above it
         """
         # The terminal value is refused here if it is not finite, before any work. Every other array is judged by the
         # step that reads it.
@@ -450,68 +448,24 @@ class HJBFDMSolver(BaseHJBSolver):
                     f"satisfy the constraint; pass constraint.project(U_terminal) if that is the terminal condition "
                     f"you mean (Issue #2036)."
                 )
-        # Only the 1-D residual reads the other populations' densities.
         if cross_density is not None and self.dimension != 1:
             raise NotImplementedError(
-                "Multi-population cross-density coupling (Issue #1071) is currently validated "
-                f"only for the 1D FDM path; got dimension={self.dimension}. Run multi-population "
-                "MFG in 1D, or extend and validate the nD batch Hamiltonian path first."
+                f"HJBFDMSolver reads cross_density in 1-D only, and this grid has dimension {self.dimension}: above 1-D "
+                "no FP solver reads the other populations' densities (#2335)."
             )
         self._log_cfl_diagnostic(volatility)
 
-        if self.dimension == 1:
-            bc = self.get_boundary_conditions()
-
-            domain_bounds = None
-            try:
-                bounds = self.problem.geometry.get_bounds()
-                # shape (1, 2)
-                domain_bounds = np.array([[bounds[0][0], bounds[1][0]]])
-            except AttributeError:
-                pass
-
-            from contextlib import suppress
-
-            logger.debug(f"[DEBUG Issue #542] BC passed to solve_hjb_system_backward: {bc}")
-            if bc is not None:
-                with suppress(AttributeError):
-                    logger.debug(f"[DEBUG Issue #542] BC has {len(bc.segments)} segments")
-
-            U_solution = base_hjb.solve_hjb_system_backward(
-                M_density_from_prev_picard=M_density,
-                U_final_condition_at_T=U_terminal,
-                U_from_prev_picard=U_coupling_prev,
-                problem=self.problem,
-                max_newton_iterations=self.max_newton_iterations,
-                newton_tolerance=self.newton_tolerance,
-                volatility=volatility,
-                volatility_kind=volatility_kind,
-                use_upwind=self.use_upwind,
-                numerical_hamiltonian=self.numerical_hamiltonian,
-                bc=bc,
-                domain_bounds=domain_bounds,
-                source_term=source_term,
-                cross_density=cross_density,
-                failures=self._inner_solve_failures,
-                on_failure="record"
-                if self.on_inner_failure == "fallback"
-                else self.on_inner_failure,  # 1-D has no fallback
-                constraint=self.constraint,
-                jacobian=self._jacobian,
-            )
-
-            return U_solution
-        else:
-            return self._solve_hjb_nd(
-                M_density,
-                U_terminal,
-                U_coupling_prev,
-                volatility,
-                volatility_kind=volatility_kind,
-                progress_callback=progress_callback,
-                source_term=source_term,
-                show_progress=show_progress,
-            )
+        return self._solve_hjb_nd(
+            M_density,
+            U_terminal,
+            U_coupling_prev,
+            volatility,
+            volatility_kind=volatility_kind,
+            progress_callback=progress_callback,
+            source_term=source_term,
+            show_progress=show_progress,
+            cross_density=cross_density,
+        )
 
     def _solve_hjb_nd(
         self,
@@ -523,8 +477,9 @@ class HJBFDMSolver(BaseHJBSolver):
         progress_callback: Callable[[int], None] | None = None,
         source_term: Callable | None = None,  # S(t, x)
         show_progress: bool | None = None,
+        cross_density: NDArray | None = None,
     ) -> NDArray:
-        """The nD solve: one nonlinear solve per time step, backward from ``U_final``.
+        """One nonlinear solve per time step, backward from ``U_final``.
 
         The volatility is read by its declared kind: a scalar, a field or a per-point callable goes through
         CoefficientField; a tensor is admitted only as a constant diagonal (d, d) Sigma, the one case the
@@ -545,6 +500,11 @@ class HJBFDMSolver(BaseHJBSolver):
         )
         is_tensor = volatility_kind == "tensor"
         if is_tensor:
+            if self.dimension == 1:
+                raise NotImplementedError(
+                    "HJBFDMSolver: a 1-D volatility is a scalar or a field, and this one is a tensor "
+                    "(volatility_kind='tensor') (#2378)."
+                )
             if callable(volatility):
                 raise NotImplementedError(_UNASSEMBLED_TENSOR_REFUSAL.format(what="a callable"))
             if np.ndim(volatility) != 2:
@@ -571,7 +531,14 @@ class HJBFDMSolver(BaseHJBSolver):
         for n in timestep_iter:
             U_next = U_solution[n + 1]
             M_n = density_the_hjb_step_reads(M_density, n)
-            U_guess = U_prev[n]
+            cross_n = None
+            if cross_density is not None:
+                stack = density_the_hjb_step_reads(cross_density, n)
+                cross_n = _population_rows(stack, self.N_total, "HJBFDMSolver.solve_hjb_system")
+            # In 1-D no line search shortens a step (`__init__`), so Newton starts near the root whatever the sweep
+            # before gave: at u^{n+1}, one time step away. Above 1-D the sweep before is the nearer start once the
+            # sweeps settle.
+            U_guess = U_next if self.dimension == 1 else U_prev[n]
 
             d = self.dimension
             volatility_tensor_at_n = None
@@ -608,6 +575,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 constraint=self.constraint,
                 source_term=source_at_n,
                 source_callable=source_term,
+                cross_density=cross_n,
                 t_idx=n,
             )
 
@@ -628,6 +596,7 @@ class HJBFDMSolver(BaseHJBSolver):
         constraint: ConstraintProtocol | None = None,
         source_term: NDArray | None = None,
         source_callable: Callable | None = None,  # what source_term was evaluated from, to name a part
+        cross_density: NDArray | None = None,
         t_idx: int = -1,
     ) -> NDArray:
         """
@@ -640,6 +609,8 @@ class HJBFDMSolver(BaseHJBSolver):
         written afterwards. A Neumann wall keeps its PDE row, whose ghost, mirrored about the wall node, imposes du/dn
         = g.
 
+        A ``U_next`` that is not finite, as a step that failed and was recorded can leave it, is handed back as it is.
+
         Args:
             U_next: The value function at the next time level
             M_next: The density the step reads
@@ -651,18 +622,38 @@ class HJBFDMSolver(BaseHJBSolver):
             time: The step's time
             constraint: The set K the solution is projected onto, or None
             source_term: S at the step's time, on the grid's shape
+            cross_density: Every population's density at the step's level, one row each, or None for one population
             t_idx: The step's index, for a failure's report
         """
+        if not np.all(np.isfinite(U_next)):
+            return U_next.copy()
         bc = self.get_boundary_conditions()
         # The rows read the same owner as the ghosts, with the same geometry, so they are the ghosts' faces, and a
         # placement the owner refuses is refused before the solve.
         wall, g_wall = dirichlet_wall_rows(bc, self.shape, time, self.problem.geometry)
 
+        def hamiltonian_at(U: NDArray) -> tuple[dict[int, NDArray], NDArray]:
+            """The momenta at U, and H - (σ²/2) ΔU."""
+            gradients = self._compute_gradients_nd(U, time=time)
+            return gradients, self._evaluate_hamiltonian_nd(
+                U, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time, cross_density=cross_density
+            )
+
+        def G(U: NDArray) -> NDArray:
+            """The fixed point's map."""
+            _, rhs = hamiltonian_at(U)
+            if source_term is not None:
+                rhs = rhs - source_term
+            return np.where(wall, g_wall, U_next - self.dt * rhs)
+
         def name_a_non_finite_read_at_the_start() -> None:
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
-            # from, U at t_{n+1}, the data or the density. It is named here, by the 1-D residual's naming, each term
-            # read again as it is assembled. A residual that is non-finite only at a later iterate is not named, and the
-            # failure goes to the owner's policy (#2993).
+            # from, U at t_{n+1}, the data or the density. It is named here, each term read again as it is assembled. A
+            # residual that is non-finite only at a later iterate is not named, and the failure goes to the owner's
+            # policy (#2993). Nor is one after a step that failed and was recorded: the iterate it left can be so large
+            # that H overflows there, which says nothing of the data.
+            if any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ()):
+                return
             solver = f"HJBFDMSolver's {'Newton' if self.solver_type == 'newton' else 'fixed-point'} step"
             refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})
             name_the_terms_at_the_start(solver)
@@ -670,16 +661,10 @@ class HJBFDMSolver(BaseHJBSolver):
         def name_the_terms_at_the_start(solver: str) -> None:
             from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _refuse_a_non_finite_hjb_term
 
-            def start_state() -> tuple[dict[int, NDArray], NDArray]:
-                gradients = self._compute_gradients_nd(U_guess, time=time)
-                return gradients, self._evaluate_hamiltonian_nd(
-                    U_guess, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time
-                )
-
             # The step's own evaluation at its start state, run again. Newton's handler below takes a ValueError or
             # RuntimeError from it as a failed step, so the same error here decides nothing, and the step's own failure
             # stands. A refusal of a callable is neither, and leaves the step.
-            evaluated = run_a_naming_read(start_state)
+            evaluated = run_a_naming_read(lambda: hamiltonian_at(U_guess))
             if evaluated is None:
                 return
             gradients, H_values = evaluated
@@ -698,6 +683,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 np.asarray(H_values, dtype=float).ravel(),
                 None if source_term is None else np.asarray(source_term, dtype=float).ravel(),
                 source_callable,
+                cross_density,
                 solver=solver,
                 volatility=None if volatility_at_n is None else np.asarray(volatility_at_n, dtype=float).ravel(),
                 hjb_step=t_idx if t_idx >= 0 else None,
@@ -716,17 +702,6 @@ class HJBFDMSolver(BaseHJBSolver):
             return held
 
         if self.solver_type == "fixed_point":
-
-            def G(U: NDArray) -> NDArray:
-                gradients = self._compute_gradients_nd(U, time=time)
-                H_values = self._evaluate_hamiltonian_nd(
-                    U, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time
-                )
-                rhs = H_values
-                if source_term is not None:
-                    rhs = rhs - source_term
-                return np.where(wall, g_wall, U_next - self.dt * rhs)
-
             threshold = self._step_threshold(U_next, self._fixed_point_residual(G(U_next) - U_next, wall), wall)
             fixed_point = self._fixed_point_solver(self.max_newton_iterations, wall)
             U_solution, info = fixed_point.solve(G, U_guess, tolerance=threshold, holds=walls_hold)
@@ -736,11 +711,7 @@ class HJBFDMSolver(BaseHJBSolver):
         else:
 
             def F(U: NDArray) -> NDArray:
-                gradients = self._compute_gradients_nd(U, time=time)
-                H_values = self._evaluate_hamiltonian_nd(
-                    U, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time
-                )
-                residual = (U - U_next) / self.dt + H_values
+                residual = (U - U_next) / self.dt + hamiltonian_at(U)[1]
                 if source_term is not None:
                     residual = residual - source_term
                 return np.where(wall, U - g_wall, residual)
@@ -750,7 +721,9 @@ class HJBFDMSolver(BaseHJBSolver):
                     return base_hjb.matrix_of_a_callable(
                         self._jacobian, U + level, M_next, wall, lambda u: F(u - level), time
                     )
-                return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, F, time=time)
+                return self._step_jacobian(
+                    U, M_next, volatility_at_n, volatility_tensor_at_n, wall, F, time=time, cross_density=cross_density
+                )
 
             built: tuple[NDArray, sparse.csr_matrix] | None = None
 
@@ -805,20 +778,9 @@ class HJBFDMSolver(BaseHJBSolver):
             if newton_failed:
                 name_a_non_finite_read_at_the_start()
                 if self.on_inner_failure == "fallback":
-                    # The fixed point's G
-                    def G_fallback(U: NDArray) -> NDArray:
-                        gradients = self._compute_gradients_nd(U, time=time)
-                        H_values = self._evaluate_hamiltonian_nd(
-                            U, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time
-                        )
-                        rhs = H_values
-                        if source_term is not None:
-                            rhs = rhs - source_term
-                        return np.where(wall, g_wall, U_next - self.dt * rhs)
-
                     fallback_solver = self._fixed_point_solver(self.max_newton_iterations * 10, wall)
                     if threshold is None:
-                        step_at_U_next = G_fallback(U_next) - U_next
+                        step_at_U_next = G(U_next) - U_next
                         threshold = self._step_threshold(U_next, self._fixed_point_residual(step_at_U_next, wall), wall)
 
                     error_detail = f": {newton_error}" if newton_error else f" (residual: {info.residual:.2e})"
@@ -832,7 +794,7 @@ class HJBFDMSolver(BaseHJBSolver):
                         stacklevel=2,
                     )
 
-                    U_solution, info = fallback_solver.solve(G_fallback, U_guess, tolerance=threshold, holds=walls_hold)
+                    U_solution, info = fallback_solver.solve(G, U_guess, tolerance=threshold, holds=walls_hold)
                     used_fallback = True
                 elif newton_error is not None:
                     # Newton raised, so there is no iterate to keep under "record"
@@ -883,6 +845,7 @@ class HJBFDMSolver(BaseHJBSolver):
         residual: Callable[[NDArray], NDArray],
         *,
         time: float,
+        cross_density: NDArray | None = None,
     ) -> sparse.csr_matrix:
         """The derivative at ``U`` of ``residual``, the Newton residual of `_solve_single_timestep`, by the chain rule.
 
@@ -903,7 +866,7 @@ class HJBFDMSolver(BaseHJBSolver):
         H_class = self.problem.hamiltonian_class
         m = np.asarray(M, dtype=float).ravel()
         H_p = checked_control(
-            eval_dH_dp_batch(H_class, np.asarray(self.problem.geometry.get_spatial_grid()), m, p, time),
+            eval_dH_dp_batch(H_class, np.asarray(self.problem.geometry.get_spatial_grid()), m, p, time, cross_density),
             p,
             reader="HJBFDMSolver._step_jacobian",
             source=H_class,
@@ -1011,10 +974,11 @@ class HJBFDMSolver(BaseHJBSolver):
         volatility_tensor_at_n: NDArray | None = None,
         *,
         time: float,
+        cross_density: NDArray | None = None,
     ) -> NDArray:
         """``H(x, p, m, t) - (σ²/2) ΔU`` at every node (`_evaluate_hamiltonian_vectorized`)."""
         return self._evaluate_hamiltonian_vectorized(
-            U, M, gradients, volatility_at_n, volatility_tensor_at_n, time=time
+            U, M, gradients, volatility_at_n, volatility_tensor_at_n, time=time, cross_density=cross_density
         )
 
     def _evaluate_hamiltonian_vectorized(
@@ -1026,6 +990,7 @@ class HJBFDMSolver(BaseHJBSolver):
         volatility_tensor_at_n=None,
         *,
         time: float,
+        cross_density: NDArray | None = None,
     ) -> NDArray:
         """
         ``H(x, p, m, t) - (σ²/2) ΔU`` at every node, in one call of the Hamiltonian.
@@ -1061,7 +1026,7 @@ class HJBFDMSolver(BaseHJBSolver):
             sigma_diag = np.diag(volatility_tensor_at_n)  # (d,)
 
             H_class = self.problem.hamiltonian_class
-            H_convective = eval_H_batch(H_class, x_grid, m_grid, p_grid, time)
+            H_convective = eval_H_batch(H_class, x_grid, m_grid, p_grid, time, cross_density)
 
             from mfgarchon.operators.stencils.finite_difference import weighted_laplacian_with_bc
 
@@ -1082,7 +1047,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         else:
             H_class = self.problem.hamiltonian_class
-            H_convective = eval_H_batch(H_class, x_grid, m_grid, p_grid, time)
+            H_convective = eval_H_batch(H_class, x_grid, m_grid, p_grid, time, cross_density)
 
             sigma = _volatility_at_n(self.problem, volatility_at_n)
             # The kept operator reads its BC at its own `time`: it is set to this step's, or a time-dependent value
@@ -1150,84 +1115,7 @@ class HJBFDMSolver(BaseHJBSolver):
                     f"build_linearized_operator writes every boundary row as a no-flux wall's and has no row for "
                     f"{{{names}}}: a wall of that type would be treated as no-flux (#1564)."
                 )
-        if self.dimension == 1:
-            return self._build_linearized_operator_1d(U, M, time=time)
-        else:
-            return self._build_linearized_operator_nd(U, M, time=time)
-
-    def _build_linearized_operator_1d(
-        self,
-        U: NDArray,
-        M: NDArray,
-        *,
-        time: float,
-    ) -> sparse.csr_matrix:
-        """The 1-D matrix of `build_linearized_operator`: ``(∂H/∂p)_i`` times ``∂p_i/∂U_i`` on the diagonal,
-        ``∂p_i/∂U_{i-1}`` below it and ``∂p_i/∂U_{i+1}`` above it. Under ``engquist_osher`` both one-sided
-        differences carry a weight at a discrete local maximum.
-        """
-        import scipy.sparse as sparse
-
-        Nx = self.problem.geometry.get_grid_shape()[0]
-        dx = self.problem.geometry.get_grid_spacing()[0]
-        bc = self.get_boundary_conditions()
-        H_class = self.problem.hamiltonian_class
-
-        U_flat = np.asarray(U).ravel()
-        M_flat = np.asarray(M).ravel()
-
-        J_D = np.zeros(Nx)
-        J_L = np.zeros(Nx)
-        J_U = np.zeros(Nx)
-
-        if H_class is None:
-            raise ValueError(
-                "build_linearized_operator requires a Hamiltonian class with dp() method. "
-                "Give the problem a Hamiltonian: Model(hamiltonian=...) or MFGComponents(hamiltonian=...)."
-            )
-
-        # The momentum and its derivatives come from the same two one-sided differences.
-        backward, forward = base_hjb._one_sided_differences_1d(U_flat, dx, bc=bc, time=time)
-        precomputed_grad = upwind_momentum(backward, forward, self.numerical_hamiltonian)
-
-        x_grid = self.problem.geometry.get_spatial_grid()  # (Nx, 1)
-        p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
-        from mfgarchon.core.hamiltonian import checked_control
-
-        dH_dp = checked_control(
-            eval_dH_dp_batch(H_class, x_grid, M_flat, p_grid, time),
-            p_grid,
-            reader="HJBFDMSolver._build_linearized_operator_1d",
-            source=H_class,
-            m=M_flat,
-            method="evaluate_dp",
-        )  # (Nx, 1)
-        boundary = np.isin(np.arange(Nx), (0, Nx - 1))
-        base_hjb.refuse_a_non_finite_dp(
-            dH_dp, p_grid, M_flat, boundary, time, reader="HJBFDMSolver's linearised operator"
-        )
-        dH_dp = dH_dp.ravel()
-
-        # p_i depends on (U_i - U_{i-1})/dx with weight dp/da and on (U_{i+1} - U_i)/dx with weight dp/db
-        inv_dx = 1.0 / dx
-        d_backward, d_forward = upwind_momentum_derivatives(backward, forward, self.numerical_hamiltonian)
-
-        J_D = dH_dp * (d_backward - d_forward) * inv_dx
-        J_L = dH_dp * (-d_backward) * inv_dx
-        J_U = dH_dp * d_forward * inv_dx
-
-        # The boundary rows are zero
-        J_D[0] = J_D[-1] = 0.0
-        J_L[0] = J_L[-1] = 0.0
-        J_U[0] = J_U[-1] = 0.0
-
-        J_L_shifted = np.roll(J_L, -1) if Nx > 1 else J_L
-        J_U_shifted = np.roll(J_U, 1) if Nx > 1 else J_U
-
-        diags = [J_L_shifted, J_D, J_U_shifted] if Nx > 1 else [J_D]
-        offsets = [-1, 0, 1] if Nx > 1 else [0]
-
-        return sparse.spdiags(diags, offsets, Nx, Nx, format="csr")
+        return self._build_linearized_operator_nd(U, M, time=time)
 
     def _build_linearized_operator_nd(
         self,
@@ -1236,12 +1124,18 @@ class HJBFDMSolver(BaseHJBSolver):
         *,
         time: float,
     ) -> sparse.csr_matrix:
-        """The nD matrix of `build_linearized_operator`: the 1-D entries on each axis, summed over the axes."""
+        """The matrix of `build_linearized_operator`: on each axis d, ``(∂H/∂p_d)_i`` times ``∂p_d,i/∂U_i`` on the
+        diagonal and times ``∂p_d,i/∂U_j`` at the two neighbours j, summed over the axes. Under ``engquist_osher`` both
+        one-sided differences carry a weight at a discrete local maximum.
+        """
         import scipy.sparse as sparse
 
         H_class = self.problem.hamiltonian_class
         if H_class is None:
-            raise ValueError("build_linearized_operator requires a Hamiltonian class with dp() method.")
+            raise ValueError(
+                "build_linearized_operator requires a Hamiltonian class with dp() method. "
+                "Give the problem a Hamiltonian: Model(hamiltonian=...) or MFGComponents(hamiltonian=...)."
+            )
 
         N_total = int(np.prod(self.shape))
         M_flat = np.asarray(M).ravel()

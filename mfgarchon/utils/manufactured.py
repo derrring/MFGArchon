@@ -184,7 +184,7 @@ def _diffusion_tensor(volatility: float | NDArray, dim: int, volatility_kind: st
     ``D`` with a Hessian directly and no factor of a half appears in this module at all.
 
     A ``(d,)`` array is refused. Everywhere else in this package a 1-D ``sigma`` array of length
-    ``Nx`` is a spatially varying field (``base_hjb``, ``fp_fdm_time_stepping``), which this module
+    ``Nx`` is a spatially varying field (``hjb_fdm``, ``fp_fdm_time_stepping``), which this module
     does not support; a diagonal-anisotropic volatility is passed as a ``(d, d)`` diagonal matrix,
     which is the same instruction :func:`diffusion_from_volatility` gives.
     """

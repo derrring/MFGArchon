@@ -114,7 +114,6 @@ def _timed_readers():
     Nitsche's assemblies) are pinned by the accessor, FEM and Nitsche tests. The implicit applicator's became reachable
     when its reader's time defaulted to None (2b-iv). The FDM ghost check
     (`bc_utils._ghost_effect`) was removed with the refusal it served, by #2512 row B1."""
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _get_bc_info_1d
     from mfgarchon.geometry import TensorProductGrid
     from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.geometry.boundary.applicator_fdm import FDMApplicator, PreallocatedGhostBuffer, dirichlet_wall_rows
@@ -132,9 +131,6 @@ def _timed_readers():
     mixed = BoundaryConditions(
         dimension=1,
         segments=[face(g, "L", BCType.NEUMANN, "x_min"), face(0.0, "R", BCType.NEUMANN, "x_max")],
-    )
-    on_x_min = BoundaryConditions(
-        dimension=1, segments=[face(g, "L", BCType.DIRICHLET, "x_min")], default_bc=BCType.NO_FLUX
     )
     default_g = BoundaryConditions(
         dimension=1,
@@ -168,7 +164,6 @@ def _timed_readers():
         ),
         "enforce_values": lambda **kw: FDMApplicator(dimension=1).enforce_values(np.ones(5), uniform, (0.25,), **kw),
         "dirichlet_wall_rows": lambda **kw: dirichlet_wall_rows(uniform, (5,), **kw)[1],
-        "_get_bc_info_1d, a face segment": lambda **kw: _get_bc_info_1d(on_x_min, "left", **kw)[1],
         "get_bc_value_at_boundary, the default value": lambda **kw: default_g.get_bc_value_at_boundary("x_min", **kw),
         "MeshfreeApplicator.apply, Dirichlet": lambda **kw: MeshfreeApplicator(grid).apply(
             np.zeros(5), dirichlet_default, points, **kw
@@ -188,7 +183,6 @@ def _timed_readers():
         "update_ghosts, mixed",
         "enforce_values",
         "dirichlet_wall_rows",
-        "_get_bc_info_1d, a face segment",
         "get_bc_value_at_boundary, the default value",
         "MeshfreeApplicator.apply, Dirichlet",
         "MeshfreeApplicator.apply, Robin",
@@ -276,13 +270,7 @@ def _fdm_wall_row(bc):
     return values[-1]
 
 
-def _hjb_1d(bc):
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _get_bc_info_1d
-
-    return _get_bc_info_1d(bc, "right", time=0.5)[1]
-
-
-@pytest.mark.parametrize("reader", [_fdm_ghost_wall, _fdm_wall_row, _hjb_1d], ids=["ghost", "wall_row", "hjb_1d"])
+@pytest.mark.parametrize("reader", [_fdm_ghost_wall, _fdm_wall_row], ids=["ghost", "wall_row"])
 def test_each_fdm_reader_receives_the_owners_value_at_its_time(reader):
     """Row B2's families whose numbers B2a does not change (#2512 comment 6104689754, section 5): FDM reads one value
     per face, at the time it is given. ``0.25 + t`` at t = 0.5 is 0.75."""
@@ -640,15 +628,12 @@ def test_the_fem_robin_load_refuses_a_callable_naming_1237():
     ids=["dirichlet-alpha-None", "neumann-alpha-callable", "no-flux-alpha-True"],
 )
 def test_a_segment_that_is_not_robin_has_its_coefficients_left_unread(segment):
-    """Review 1 of #2601 (M3): the uniform FDM ghosts and the 1-D HJB read use alpha and beta in their Robin arm
-    alone, so a non-Robin segment's fields are not read, and what 07dfd27b solved still solves:
-    the Dirichlet wall at 0.7, the Neumann and no-flux walls at the interior value 1."""
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _get_bc_info_1d
-
+    """Review 1 of #2601 (M3): the uniform FDM ghosts use alpha and beta in their Robin arm alone, so a non-Robin
+    segment's fields are not read, and what 07dfd27b solved still solves: the Dirichlet wall at 0.7, the Neumann and
+    no-flux walls at the interior value 1."""
     bc = BoundaryConditions(dimension=1, segments=[segment], default_bc=BCType.NO_FLUX)
     expected = 0.7 if segment.bc_type == BCType.DIRICHLET else 1.0
     assert _fdm_ghost_wall(bc) == pytest.approx(expected, abs=1e-12)
-    assert _get_bc_info_1d(bc, "right", time=0.5)[0] == segment.bc_type
 
 
 def test_the_fdm_uniform_ghosts_leave_a_non_robin_segments_coefficients_unread():

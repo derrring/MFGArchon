@@ -1119,7 +1119,7 @@ in the diffusion of $u$ can be above it. A solved step is still reported as fail
 as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. A
 caller's `jacobian=` and the fixed-point path do not have this second way to stop.
 
-**GFDM, and FDM above 1-D, also ask each Dirichlet wall for its value $g$**, FDM on Newton's path and on the fixed point's,
+**FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM on Newton's path and on the fixed point's,
 before `constraint=` projects the step:
 
 $$
@@ -1136,18 +1136,14 @@ can keep the slope of $U^{n+1}$, or take its own where an exit is off its value:
 cell. And a step of GFDM solved to these bounds can still be wrong: its gradient is not monotone, and beside an exit whose value
 is far from those around it, $u$ at the first points inside can be off by more than its range, with nothing reported (#2610).
 
-*Not yet met in 1-D (#3286):* there the residual alone decides, and the wall takes $g$ after the step. Over a horizon about as
-small as rtol, $u$ at the node beside an exit can be off by far more than the tolerance, and nothing is reported.
-
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
 $\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's and GFDM's Newton steps subtract the level $c$ of the
 step before they solve. At a Dirichlet or a Robin wall, in the fixed-point path and in the weak form $c = 0$, and $\rho_n$
 and the bound on each row grow with a constant in $u$.
 
-The solve as a whole is not gauge-invariant, in three places: the step cap of FDM's Newton in 1-D is absolute, 100 in the $L^2$
-norm per correction, so rescale a problem whose $u$ is in the thousands or raise `max_newton_iterations` (#3076); the outer
-tolerance is relative to $\lVert U\rVert$; and Aitken's factor weighs $U$'s corrections by $\lVert U\rVert$.
+The solve as a whole is not gauge-invariant, in two places: the outer tolerance is relative to $\lVert U\rVert$, and Aitken's
+factor weighs $U$'s corrections by $\lVert U\rVert$.
 
 - **The fixed-point path** stops on the same bound for the iterate $u$ that it measured, and returns
   $u + \mathrm{relaxation}\,(G(u) - u)$, one step further.

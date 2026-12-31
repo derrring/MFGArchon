@@ -594,6 +594,19 @@ class NewtonRun:
                 )
         else:
             alpha = 1.0
+            if not np.all(np.isfinite(delta_x)):
+                return solver._stop(
+                    self.x,
+                    self.is_scalar,
+                    iteration,
+                    residual_norm,
+                    self.residual_history,
+                    self.start_time,
+                    self.jacobian_evals,
+                    reason="step_not_finite",
+                    detail="the residual or the Jacobian is not finite at the iterate, or the Jacobian is singular.",
+                    stacklevel=self.stacklevel + 1,
+                )
 
         # With the line search or without: a residual this far above its start does not come back, and more steps only
         # delay the stop.

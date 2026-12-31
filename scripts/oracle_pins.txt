@@ -602,8 +602,7 @@ row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_parti
 # the readers' exact oracles. Outside the row:
 # - three readers have no time to pass and refuse a value that declares t: `bc_to_topology_calculator`,
 #   `MeshfreeApplicator.apply_field_bc` and FEM's Robin and Neumann load, `assemble_robin_terms` (#1237);
-# - five public HJB functions whose time is also H's take 0 where none is given: `compute_hjb_residual`,
-#   `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `HJBFDMSolver.build_linearized_operator`;
+# - `HJBFDMSolver.build_linearized_operator`, whose time is also H's, takes 0 where none is given;
 # - a BC object replaced after construction is row B9's.
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
