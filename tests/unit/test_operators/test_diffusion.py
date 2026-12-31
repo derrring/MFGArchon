@@ -49,7 +49,6 @@ def _2d_grid(nx=50, ny=50):
 class TestIsotropicDiffusion:
     """Tests for scalar coefficient (RFC #1596, Path A): D * Laplacian(u), no internal squaring."""
 
-    @pytest.mark.unit
     def test_1d_quadratic_exact(self):
         """D * Laplacian(x^2) = D * 2 at interior (coefficient is D, not sigma)."""
         x, dx = _1d_grid(100)
@@ -65,7 +64,6 @@ class TestIsotropicDiffusion:
         error = np.max(np.abs(Du[5:-5] - expected))
         assert error < 1e-8
 
-    @pytest.mark.unit
     def test_from_volatility_scalar_matches_half_sigma_sq(self):
         """from_volatility(sigma) applies D = sigma^2/2 (single-source converter, Issue #811)."""
         x, dx = _1d_grid(100)
@@ -80,7 +78,6 @@ class TestIsotropicDiffusion:
         error = np.max(np.abs(Du[5:-5] - expected))
         assert error < 1e-8
 
-    @pytest.mark.unit
     def test_2d_quadratic_exact(self):
         """D * Laplacian(x^2 + y^2) = D * 4 at interior."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -96,7 +93,6 @@ class TestIsotropicDiffusion:
         error = np.max(np.abs(Du[5:-5, 5:-5] - expected))
         assert error < 1e-8
 
-    @pytest.mark.unit
     def test_1d_constant_zero(self):
         """Diffusion of constant function should be 0."""
         x, dx = _1d_grid(50)
@@ -108,7 +104,6 @@ class TestIsotropicDiffusion:
 
         np.testing.assert_allclose(Du, 0.0, atol=1e-12)
 
-    @pytest.mark.unit
     def test_periodic_sin(self):
         """D * Laplacian(sin(2pi*x)) = -D * 4pi^2 * sin(2pi*x)."""
         n = 100
@@ -135,13 +130,11 @@ class TestIsotropicDiffusion:
 class TestCoefficientDispatch:
     """Tests for coefficient processing and type dispatch."""
 
-    @pytest.mark.unit
     def test_scalar_coefficient(self):
         """Scalar coefficient should dispatch to isotropic."""
         D = DiffusionOperator(coefficient=0.5, spacings=[0.1], field_shape=(20,))
         assert D.coefficient == 0.5
 
-    @pytest.mark.unit
     def test_diagonal_vector_coefficient(self):
         """1D vector [sigma_x, sigma_y] should become diagonal tensor."""
         D = DiffusionOperator(
@@ -152,7 +145,6 @@ class TestCoefficientDispatch:
         expected_diag = np.diag([0.1, 0.2])
         np.testing.assert_allclose(D.coefficient, expected_diag)
 
-    @pytest.mark.unit
     def test_invalid_coefficient_shape(self):
         """Wrong coefficient shape should raise ValueError."""
         with pytest.raises(ValueError):
@@ -171,7 +163,6 @@ class TestCoefficientDispatch:
 class TestConstantTensorDiffusion:
     """Tests for constant tensor coefficient: div(Sigma * grad(u))."""
 
-    @pytest.mark.unit
     def test_diagonal_tensor_matches_weighted_laplacian(self):
         """Diagonal Sigma should give weighted sum of second derivatives.
 
@@ -191,7 +182,6 @@ class TestConstantTensorDiffusion:
         error = np.max(np.abs(Du[5:-5, 5:-5] - expected))
         assert error < 0.1
 
-    @pytest.mark.unit
     def test_identity_tensor_matches_laplacian(self):
         """Identity tensor should give standard Laplacian."""
         X, _Y, dx, dy = _2d_grid(40, 40)
@@ -205,7 +195,6 @@ class TestConstantTensorDiffusion:
         error = np.max(np.abs(Du[5:-5, 5:-5] - 2.0))
         assert error < 0.1
 
-    @pytest.mark.unit
     def test_1d_tensor_scalar_equivalence(self):
         """1D tensor [[D]] should match scalar D diffusion (RFC #1596: coefficient is D on both,
         no branch squares -- this is the scalar==tensor consistency the #1549 flip violated)."""
@@ -237,7 +226,6 @@ class TestConstantTensorDiffusion:
 class TestVaryingTensorDiffusion:
     """Tests for spatially varying tensor: div(Sigma(x) * grad(u))."""
 
-    @pytest.mark.unit
     def test_no_nan_in_output(self):
         """Genuinely varying 2D tensor reproduces its closed form, and pins the axis convention.
 
@@ -285,7 +273,6 @@ class TestVaryingTensorDiffusion:
         expected = 0.3 + 0.4 * X + 0.2 * Y
         np.testing.assert_allclose(Du[3:-3, 3:-3], expected[3:-3, 3:-3], atol=1e-10)
 
-    @pytest.mark.unit
     def test_constant_tensor_broadcast_consistency(self):
         """Constant tensor broadcast to field should match varying path.
 
@@ -319,7 +306,6 @@ class TestVaryingTensorDiffusion:
 
         np.testing.assert_allclose(Du_const[3:-3, 3:-3], Du_vary[3:-3, 3:-3], atol=1e-10)
 
-    @pytest.mark.unit
     def test_1d_varying(self):
         """1D varying coefficient reproduces the closed form d/dx((1+x) * 2x) = 2 + 4x.
 
@@ -353,13 +339,11 @@ class TestVaryingTensorDiffusion:
 class TestDiffusionValidation:
     """Test input validation."""
 
-    @pytest.mark.unit
     def test_spacings_mismatch(self):
         """Should raise ValueError for mismatched spacings/field_shape."""
         with pytest.raises(ValueError, match="spacings"):
             DiffusionOperator(coefficient=0.1, spacings=[0.1], field_shape=(10, 10))
 
-    @pytest.mark.unit
     def test_shape_mismatch_callable(self):
         """Should raise ValueError when field shape doesn't match."""
         bc = neumann_bc(dimension=2)

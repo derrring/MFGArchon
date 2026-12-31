@@ -34,7 +34,6 @@ pytestmark = pytest.mark.experimental
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_mcmc_config_defaults():
     """Test MCMCConfig default values."""
     config = MCMCConfig()
@@ -48,7 +47,6 @@ def test_mcmc_config_defaults():
     assert config.num_leapfrog_steps == 10
 
 
-@pytest.mark.unit
 def test_mcmc_config_custom():
     """Test MCMCConfig with custom values."""
     config = MCMCConfig(num_samples=5000, num_warmup=500, step_size=0.05, num_leapfrog_steps=20, seed=42)
@@ -60,7 +58,6 @@ def test_mcmc_config_custom():
     assert config.seed == 42
 
 
-@pytest.mark.unit
 def test_mcmc_result_dataclass():
     """Test MCMCResult dataclass creation."""
     samples = np.random.randn(100, 1, 2)
@@ -86,7 +83,6 @@ def test_mcmc_result_dataclass():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_metropolis_hastings_basic():
     """Test Metropolis-Hastings samples from standard Gaussian."""
 
@@ -109,7 +105,6 @@ def test_metropolis_hastings_basic():
     assert result.acceptance_rate > 0.1
 
 
-@pytest.mark.unit
 def test_metropolis_hastings_2d():
     """Test Metropolis-Hastings in 2D."""
 
@@ -127,7 +122,6 @@ def test_metropolis_hastings_2d():
     assert result.acceptance_rate > 0.1
 
 
-@pytest.mark.unit
 def test_metropolis_hastings_thinning():
     """Test Metropolis-Hastings with thinning."""
 
@@ -152,7 +146,6 @@ def test_metropolis_hastings_thinning():
     assert np.array_equal(result.samples, result_full.samples[::5])
 
 
-@pytest.mark.unit
 def test_metropolis_hastings_step_size_adaptation():
     """Test step size adaptation during warmup."""
 
@@ -170,7 +163,6 @@ def test_metropolis_hastings_step_size_adaptation():
     assert result.final_step_size > 0
 
 
-@pytest.mark.unit
 def test_metropolis_hastings_performance_metrics():
     """Test Metropolis-Hastings records performance metrics."""
 
@@ -191,7 +183,6 @@ def test_metropolis_hastings_performance_metrics():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_hmc_basic():
     """Test HMC samples from standard Gaussian."""
 
@@ -218,7 +209,6 @@ def test_hmc_basic():
     assert 0.5 < sample_std < 1.5
 
 
-@pytest.mark.unit
 def test_hmc_2d_gaussian():
     """Test HMC on 2D Gaussian."""
 
@@ -239,7 +229,6 @@ def test_hmc_2d_gaussian():
     assert result.acceptance_rate > 0.3
 
 
-@pytest.mark.unit
 def test_hmc_leapfrog_integration():
     """Test HMC leapfrog integration preserves energy approximately."""
 
@@ -269,7 +258,6 @@ def test_hmc_leapfrog_integration():
     assert abs(final_energy - initial_energy) < 0.5
 
 
-@pytest.mark.unit
 def test_hmc_mass_matrix_adaptation():
     """Test HMC adapts mass matrix during warmup.
 
@@ -318,7 +306,6 @@ def test_hmc_mass_matrix_adaptation():
     assert ratio > 10.0, f"mass matrix did not adapt to the target anisotropy: ratio = {ratio}"
 
 
-@pytest.mark.unit
 def test_hmc_custom_mass_matrix():
     """Test HMC with custom mass matrix."""
 
@@ -340,7 +327,6 @@ def test_hmc_custom_mass_matrix():
     assert np.allclose(sampler.mass_matrix, custom_mass)
 
 
-@pytest.mark.unit
 def test_hmc_thinning():
     """Test HMC with thinning."""
 
@@ -371,7 +357,6 @@ def test_hmc_thinning():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_nuts_basic():
     """Test NUTS sampler basic functionality."""
 
@@ -390,7 +375,6 @@ def test_nuts_basic():
     assert result.acceptance_rate > 0.0
 
 
-@pytest.mark.unit
 def test_nuts_adaptive_steps():
     """Test NUTS chooses number of leapfrog steps adaptively."""
 
@@ -416,7 +400,6 @@ def test_nuts_adaptive_steps():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_langevin_dynamics_basic():
     """Test Langevin dynamics samples from Gaussian."""
 
@@ -442,7 +425,6 @@ def test_langevin_dynamics_basic():
     assert abs(sample_std - 1.0) < 0.5
 
 
-@pytest.mark.unit
 def test_langevin_dynamics_step_size_adaptation():
     """Test Langevin dynamics adapts step size based on gradient norm."""
 
@@ -467,7 +449,6 @@ def test_langevin_dynamics_step_size_adaptation():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_compute_rhat_single_chain():
     """Test R-hat returns 1.0 for single chain."""
     samples = np.random.randn(100, 1, 2)
@@ -478,7 +459,6 @@ def test_compute_rhat_single_chain():
     assert np.allclose(rhat, 1.0)
 
 
-@pytest.mark.unit
 def test_compute_rhat_multiple_chains_converged():
     """Test R-hat for converged chains (should be close to 1)."""
     # Generate multiple chains from same distribution
@@ -495,7 +475,6 @@ def test_compute_rhat_multiple_chains_converged():
     assert np.all(rhat < 1.2)
 
 
-@pytest.mark.unit
 def test_compute_rhat_multiple_chains_diverged():
     """Test R-hat for diverged chains (should be > 1)."""
     num_samples = 100
@@ -514,7 +493,6 @@ def test_compute_rhat_multiple_chains_diverged():
     assert rhat[0] > 1.5
 
 
-@pytest.mark.unit
 def test_effective_sample_size_basic():
     """Test effective sample size calculation."""
     np.random.seed(42)
@@ -537,7 +515,6 @@ def test_effective_sample_size_basic():
     np.testing.assert_allclose(ess, num_samples * num_chains, rtol=0.1)
 
 
-@pytest.mark.unit
 def test_effective_sample_size_high_correlation():
     """Test ESS for highly autocorrelated samples."""
     np.random.seed(42)
@@ -564,7 +541,6 @@ def test_effective_sample_size_high_correlation():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_sample_mfg_posterior_hmc():
     """Test sample_mfg_posterior with HMC method."""
 
@@ -591,7 +567,6 @@ def test_sample_mfg_posterior_hmc():
     assert result.acceptance_rate > 0.0
 
 
-@pytest.mark.unit
 def test_sample_mfg_posterior_nuts():
     """Test sample_mfg_posterior with NUTS method."""
 
@@ -614,7 +589,6 @@ def test_sample_mfg_posterior_nuts():
     assert result.samples.shape[0] == 100
 
 
-@pytest.mark.unit
 def test_sample_mfg_posterior_mh():
     """Test sample_mfg_posterior with Metropolis-Hastings."""
 
@@ -637,7 +611,6 @@ def test_sample_mfg_posterior_mh():
     assert result.samples.shape == (200, 1, 1)
 
 
-@pytest.mark.unit
 def test_sample_mfg_posterior_langevin():
     """Test sample_mfg_posterior with Langevin dynamics."""
 
@@ -671,7 +644,6 @@ def test_sample_mfg_posterior_langevin():
     assert np.abs(s.mean(axis=0)).max() < 0.3
 
 
-@pytest.mark.unit
 def test_sample_mfg_posterior_invalid_method():
     """Test sample_mfg_posterior raises error for invalid method."""
 
@@ -695,7 +667,6 @@ def test_sample_mfg_posterior_invalid_method():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_numerical_gradient_accuracy():
     """Test numerical gradient approximation accuracy."""
 
@@ -722,7 +693,6 @@ def test_numerical_gradient_accuracy():
 # =============================================================================
 
 
-@pytest.mark.unit
 def test_mcmc_high_dimensional():
     """Test MCMC in higher dimensions (10D)."""
 
@@ -749,7 +719,6 @@ def test_mcmc_high_dimensional():
     assert (s.std(axis=0) < 1.3).all()
 
 
-@pytest.mark.unit
 def test_mcmc_multimodal_distribution():
     """Test MCMC on multimodal distribution (mixture of Gaussians)."""
 
@@ -770,7 +739,6 @@ def test_mcmc_multimodal_distribution():
     assert np.any(samples_flat > 0)
 
 
-@pytest.mark.unit
 def test_mcmc_zero_warmup():
     """Test MCMC with zero warmup samples."""
 
@@ -786,7 +754,6 @@ def test_mcmc_zero_warmup():
     assert result.num_warmup == 0
 
 
-@pytest.mark.unit
 def test_mcmc_no_adaptation():
     """Test MCMC with adaptation disabled."""
 

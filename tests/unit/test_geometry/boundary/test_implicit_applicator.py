@@ -116,7 +116,6 @@ def grid_points():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
 class TestInheritance:
     """ImplicitApplicator inherits from MeshfreeApplicator (Issue #712)."""
 
@@ -134,7 +133,6 @@ class TestInheritance:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
 class TestBCApplication:
     """ImplicitApplicator applies BCs using geometry protocol methods."""
 
@@ -188,7 +186,6 @@ class TestBCApplication:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
 class TestProtocolUsage:
     """Boundary detection uses protocol methods directly, not hasattr."""
 
@@ -224,7 +221,6 @@ class TestProtocolUsage:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
 class TestDispatch:
     """dispatch.py selects ImplicitApplicator for IMPLICIT geometry type."""
 

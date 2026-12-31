@@ -56,13 +56,7 @@ def _default_components():
     )
 
 
-# Paired with @pytest.mark.slow on every class that uses it.
-#
-# This comment previously said `manual` ALONE is not enough, because local_ci.sh's filter carried
-# no `not manual`. That was true when written (ef6c4bb2) and is now false: scripts/ci_markers.txt
-# is the single owner of the marker expression, local_ci.sh reads it with `-m "$(cat ...)"`, and
-# it carries `not manual`. The `slow` pairing is kept -- it is what excludes these from nightly,
-# which does run manual-marked tests.
+# In no automatic tier: run by `pytest -m manual`.
 _newton = pytest.mark.manual
 
 
@@ -293,7 +287,6 @@ class TestNewtonMFGSolverParameters:
         assert newton_result.iterations > 0
 
 
-@pytest.mark.fast
 def test_one_newton_step_reduces_the_mfg_residual():
     """Catch a Newton step of the wrong length: with one of half the length the solve still converges, only slower.
 
@@ -358,7 +351,6 @@ def test_one_newton_step_reduces_the_mfg_residual():
     np.testing.assert_allclose(relative_mass, 1.0, rtol=0.0, atol=1e-8)
 
 
-@pytest.mark.fast  # Fast tests - no Newton iterations
 class TestMFGResidualComputation:
     """Test MFGResidual class functionality (fast, no Jacobian computation)."""
 

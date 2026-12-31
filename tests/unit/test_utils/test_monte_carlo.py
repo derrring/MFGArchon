@@ -31,8 +31,6 @@ pytestmark = pytest.mark.experimental
 # ============================================================================
 
 
-@pytest.mark.unit
-@pytest.mark.fast
 def test_mc_config_defaults():
     """Test MCConfig default values."""
     config = MCConfig()
@@ -44,8 +42,6 @@ def test_mc_config_defaults():
     assert config.use_antithetic_variables is False
 
 
-@pytest.mark.unit
-@pytest.mark.fast
 def test_mc_config_custom_values():
     """Test MCConfig with custom values."""
     config = MCConfig(
@@ -63,8 +59,6 @@ def test_mc_config_custom_values():
     assert config.error_tolerance == 1e-4
 
 
-@pytest.mark.unit
-@pytest.mark.fast
 def test_mc_config_stratification_params():
     """Test MCConfig stratification parameters."""
     config = MCConfig(sampling_method="stratified", num_strata_per_dim=5)
@@ -77,8 +71,6 @@ def test_mc_config_stratification_params():
 # ============================================================================
 
 
-@pytest.mark.unit
-@pytest.mark.fast
 def test_mc_result_creation():
     """Test MCResult dataclass creation."""
     result = MCResult(
@@ -98,8 +90,6 @@ def test_mc_result_creation():
     assert result.converged is True
 
 
-@pytest.mark.unit
-@pytest.mark.fast
 def test_mc_result_default_values():
     """Test MCResult default field values."""
     result = MCResult(
@@ -122,7 +112,6 @@ def test_mc_result_default_values():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_uniform_sampler_reproducibility():
     """Test uniform sampler reproducibility with seed."""
     domain = [(0.0, 1.0)]
@@ -136,7 +125,6 @@ def test_uniform_sampler_reproducibility():
     np.testing.assert_array_equal(samples1, samples2)
 
 
-@pytest.mark.unit
 def test_uniform_sampler_custom_domain():
     """Test uniform sampler with custom domain bounds."""
     domain = [(-5.0, 5.0), (10.0, 20.0), (0.0, 100.0)]
@@ -155,7 +143,6 @@ def test_uniform_sampler_custom_domain():
     assert np.all(samples[:, 2] <= 100.0)
 
 
-@pytest.mark.unit
 def test_uniform_sampler_weights():
     """Test uniform sampler returns uniform weights."""
     domain = [(0.0, 1.0), (0.0, 1.0)]
@@ -176,7 +163,6 @@ def test_uniform_sampler_weights():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_stratified_sampler_coverage():
     """Test stratified sampler covers domain uniformly."""
     domain = [(0.0, 10.0)]
@@ -194,7 +180,6 @@ def test_stratified_sampler_coverage():
     assert np.all(counts > 0)
 
 
-@pytest.mark.unit
 def test_stratified_sampler_dimension_handling():
     """Test stratified sampler with different dimensions."""
     # 3D domain
@@ -223,7 +208,6 @@ def test_stratified_sampler_dimension_handling():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_quasi_mc_sampler_halton():
     """Halton samples are low-discrepancy, not merely 50 numbers in [0, 1].
 
@@ -252,7 +236,6 @@ def test_quasi_mc_sampler_halton():
     assert discrepancy < 0.04, f"not a low-discrepancy sequence: {discrepancy:.4f}"
 
 
-@pytest.mark.unit
 def test_quasi_mc_sampler_latin_hypercube():
     """Latin hypercube: exactly one sample in each of the n strata of every dimension.
 
@@ -277,7 +260,6 @@ def test_quasi_mc_sampler_latin_hypercube():
         assert occupied == 100, f"dimension {j}: {occupied}/100 strata occupied, not a Latin hypercube"
 
 
-@pytest.mark.unit
 def test_quasi_mc_sampler_custom_domain():
     """Test quasi-MC sampler with custom domain."""
 
@@ -298,7 +280,6 @@ def test_quasi_mc_sampler_custom_domain():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_importance_sampler_basic():
     """Test importance sampler with custom importance function."""
     domain = [(0.0, 1.0)]
@@ -320,7 +301,6 @@ def test_importance_sampler_basic():
     assert 0.3 < mean_sample < 0.7  # Should be near 0.5
 
 
-@pytest.mark.unit
 def test_importance_sampler_weights():
     """Test importance sampler returns non-uniform weights."""
     domain = [(0.0, 1.0)]
@@ -344,7 +324,6 @@ def test_importance_sampler_weights():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_1d_simple():
     """Test MC integration of simple 1D function."""
 
@@ -363,7 +342,6 @@ def test_monte_carlo_integrate_1d_simple():
     assert result.num_samples_used == 10000
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_constant():
     """Test MC integration of constant function."""
 
@@ -380,7 +358,6 @@ def test_monte_carlo_integrate_constant():
     assert abs(result.estimate - 2.0) < 0.01
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_2d():
     """Test MC integration in 2D."""
 
@@ -397,7 +374,6 @@ def test_monte_carlo_integrate_2d():
     assert abs(result.estimate - 0.25) < 0.05
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_confidence_interval():
     """Test MC integration confidence interval."""
 
@@ -417,7 +393,6 @@ def test_monte_carlo_integrate_confidence_interval():
     assert ci_lower < 1.0 / 3.0 < ci_upper
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_stratified():
     """Test MC integration with stratified sampling."""
 
@@ -434,7 +409,6 @@ def test_monte_carlo_integrate_stratified():
     assert abs(result.estimate - analytical) < 0.05
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_quasi():
     """Test MC integration with quasi-Monte Carlo."""
 
@@ -450,7 +424,6 @@ def test_monte_carlo_integrate_quasi():
     assert abs(result.estimate - 1.0 / 3.0) < 0.05
 
 
-@pytest.mark.unit
 def test_monte_carlo_integrate_custom_domain():
     """Test MC integration with custom domain bounds."""
 
@@ -471,7 +444,6 @@ def test_monte_carlo_integrate_custom_domain():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_control_variates_calibration():
     """Test control variates calibration."""
 
@@ -493,7 +465,6 @@ def test_control_variates_calibration():
     assert cv.control_coefficient != 0.0
 
 
-@pytest.mark.unit
 def test_control_variates_variance_reduction():
     """Test control variates actually reduces variance."""
 
@@ -520,7 +491,6 @@ def test_control_variates_variance_reduction():
     assert reduced_var < original_var
 
 
-@pytest.mark.unit
 def test_control_variates_without_calibration():
     """Test control variates returns original values if not calibrated."""
 
@@ -544,7 +514,6 @@ def test_control_variates_without_calibration():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_estimate_expectation_uniform_weights():
     """Test expectation estimation with uniform weights."""
     samples = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
@@ -555,7 +524,6 @@ def test_estimate_expectation_uniform_weights():
     assert std_error > 0
 
 
-@pytest.mark.unit
 def test_estimate_expectation_custom_weights():
     """Test expectation estimation with custom weights."""
     samples = np.array([1.0, 2.0, 3.0])
@@ -569,7 +537,6 @@ def test_estimate_expectation_custom_weights():
     assert std_error > 0
 
 
-@pytest.mark.unit
 def test_estimate_expectation_zero_variance():
     """Test expectation estimation with constant samples."""
     samples = np.array([5.0, 5.0, 5.0, 5.0])
@@ -585,7 +552,6 @@ def test_estimate_expectation_zero_variance():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_adaptive_monte_carlo_convergence():
     """Test adaptive MC converges to target error."""
 
@@ -604,7 +570,6 @@ def test_adaptive_monte_carlo_convergence():
     assert result.iterations > 0
 
 
-@pytest.mark.unit
 def test_adaptive_monte_carlo_initial_samples():
     """Test adaptive MC starts with initial samples."""
 
@@ -623,7 +588,6 @@ def test_adaptive_monte_carlo_initial_samples():
 # ============================================================================
 
 
-@pytest.mark.unit
 def test_mc_integrate_small_samples():
     """Test MC integration with very few samples."""
 
@@ -640,7 +604,6 @@ def test_mc_integrate_small_samples():
     assert result.standard_error > 0
 
 
-@pytest.mark.unit
 def test_mc_integrate_high_dimensional():
     """Test MC integration in high dimensions."""
 
@@ -657,7 +620,6 @@ def test_mc_integrate_high_dimensional():
     assert abs(result.estimate - 1.0) < 0.1
 
 
-@pytest.mark.unit
 def test_sampler_domain_volume_computation():
     """Test sampler computes domain volume correctly."""
     domain = [(0.0, 2.0), (0.0, 3.0)]  # Volume = 2 * 3 = 6
@@ -667,7 +629,6 @@ def test_sampler_domain_volume_computation():
     assert sampler.domain_volume == 6.0
 
 
-@pytest.mark.unit
 def test_sampler_single_dimension():
     """Test sampler works with 1D domain."""
     domain = [(0.0, 1.0)]

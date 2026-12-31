@@ -449,7 +449,6 @@ class TestCurvature:
 class TestLevelSetEvolverWENO5:
     """Test LevelSetEvolver with WENO5 scheme."""
 
-    @pytest.mark.unit
     def test_weno5_1d_translation(self):
         """Test 1D WENO5 evolution with constant velocity."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
@@ -471,7 +470,6 @@ class TestLevelSetEvolverWENO5:
 
         assert np.abs(x_interface - x_expected) < 2 * dx
 
-    @pytest.mark.unit
     def test_weno5_2d_circle_expansion(self):
         """Test 2D circle expansion with WENO5."""
         grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx=[40, 40], boundary_conditions=no_flux_bc(dimension=2))
@@ -493,7 +491,6 @@ class TestLevelSetEvolverWENO5:
 
         assert area1 > area0, "Circle should expand with positive velocity"
 
-    @pytest.mark.unit
     def test_weno5_no_accuracy_regression_vs_upwind(self):
         """Test that WENO5 does not degrade accuracy vs upwind on smooth problem.
 
@@ -534,7 +531,6 @@ class TestLevelSetEvolverWENO5:
             f"WENO5 error ({error_weno5:.6e}) unexpectedly larger than upwind ({error_upwind:.6e})"
         )
 
-    @pytest.mark.unit
     def test_weno5_invalid_scheme_raises(self):
         """Test that invalid scheme name raises ValueError."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[50], boundary_conditions=no_flux_bc(dimension=1))
@@ -546,7 +542,6 @@ class TestLevelSetEvolverWENO5:
 class TestWENO5DerivativeND:
     """Test nD WENO5 derivative computation."""
 
-    @pytest.mark.unit
     def test_weno5_2d_smooth_function(self):
         """Verify d/dx of sin(2pi*x)*cos(2pi*y) matches analytical."""
         from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_nd
@@ -566,7 +561,6 @@ class TestWENO5DerivativeND:
         error = np.max(np.abs(du_dx[2:-2, 2:-2] - du_dx_exact[2:-2, 2:-2]))
         assert error < 0.05, f"2D WENO5 d/dx error too large: {error}"
 
-    @pytest.mark.unit
     def test_weno5_nd_axis_validation(self):
         """Test that invalid axis raises ValueError."""
         from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_nd
@@ -575,7 +569,6 @@ class TestWENO5DerivativeND:
         with pytest.raises(ValueError, match="axis=2 out of range"):
             compute_weno5_derivative_nd(u, spacings=(0.1, 0.1), axis=2)
 
-    @pytest.mark.unit
     def test_weno5_nd_spacings_length_validation(self):
         """Test that mismatched spacings length raises ValueError."""
         from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_nd
@@ -588,7 +581,6 @@ class TestWENO5DerivativeND:
 class TestTVDRK3TimeIntegrator:
     """Test TVD-RK3 (SSP-RK3) time integration in LevelSetEvolver."""
 
-    @pytest.mark.unit
     def test_rk3_1d_translation(self):
         """Test 1D translation with TVD-RK3 produces correct interface motion."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
@@ -610,7 +602,6 @@ class TestTVDRK3TimeIntegrator:
 
         assert np.abs(x_interface - x_expected) < 2 * dx
 
-    @pytest.mark.unit
     def test_rk3_2d_circle_expansion(self):
         """Test 2D circle expansion with TVD-RK3."""
         grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx=[40, 40], boundary_conditions=no_flux_bc(dimension=2))
@@ -631,7 +622,6 @@ class TestTVDRK3TimeIntegrator:
 
         assert area1 > area0, "Circle should expand with positive velocity"
 
-    @pytest.mark.unit
     def test_weno5_rk3_higher_accuracy_than_euler(self):
         """Test that WENO5+RK3 achieves lower error than WENO5+Euler.
 
@@ -674,7 +664,6 @@ class TestTVDRK3TimeIntegrator:
             f"RK3 error ({error_rk3:.6e}) should be less than Euler error ({error_euler:.6e})"
         )
 
-    @pytest.mark.unit
     def test_rk3_convergence_order(self):
         """Verify TVD-RK3 temporal error decreases faster than Euler.
 
@@ -738,7 +727,6 @@ class TestTVDRK3TimeIntegrator:
                 f"RK3 convergence ratio ({ratio_rk3:.1f}) should exceed Euler ratio ({ratio_euler:.1f})"
             )
 
-    @pytest.mark.unit
     def test_invalid_time_integrator_raises(self):
         """Test that invalid time_integrator raises ValueError."""
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[50], boundary_conditions=no_flux_bc(dimension=1))

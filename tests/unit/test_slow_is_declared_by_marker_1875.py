@@ -1,11 +1,5 @@
-"""A test is slow because it carries the marker, never because of its name (#1875).
-
-`tests/conftest.py` used to mark any test whose name contained "large", "slow" or "benchmark" as `slow`,
-and the gate deselects `slow`. So a descriptive name removed a fast test from the gate with nothing at
-the test to show it. At `bfdab257` it held 31 cases out of the gate, which run in 0.40 s together; one is
-#1684's pin of `MultiPopulationResult.errors`. The rule is gone. A name may still say slow, as a whole
-underscore-separated word, and then it must carry the marker: the test fails at setup otherwise, so
-these tests' own names avoid that word.
+"""A test is slow because it carries the marker, never because of its name (#1875). A name may say slow, as a whole word
+between underscores; the test then fails at setup unless it carries the marker, so these tests' own names avoid the word.
 """
 
 from __future__ import annotations
@@ -24,7 +18,6 @@ class _Item:
         self.originalname = name
         self.name = f"{name}[case]"
         self.nodeid = f"tests/unit/test_x.py::{self.name}"
-        self.fspath = "tests/unit/test_x.py"
         self.markers = list(markers)
         self.stash: dict = {}
 
@@ -54,11 +47,10 @@ def test_a_name_that_says_it_must_carry_the_marker():
     assert undeclared_slow_names([_Item("test_a_slow_solve", ("slow",))]) == []
 
 
-def test_a_name_no_longer_decides_the_marker():
-    """The words that used to deselect a test by name now leave it in the gate; the path marker is the control."""
+def test_a_name_does_not_decide_the_marker():
     items = [_Item(name) for name in ("test_a_large_grid", "test_benchmark_the_kernel", "test_the_larger_field")]
     pytest_collection_modifyitems(config=None, items=items)
-    assert [item.markers for item in items] == [["unit"]] * 3
+    assert [item.markers for item in items] == [[]] * 3
     assert [item.stash for item in items] == [{}] * 3
 
 

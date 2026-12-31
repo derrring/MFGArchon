@@ -58,7 +58,6 @@ def _2d_grid(nx=50, ny=50):
 class TestLaplacianBasic:
     """Test basic LaplacianOperator functionality."""
 
-    @pytest.mark.unit
     def test_1d_quadratic_exact(self):
         """Laplacian of u=x^2 should be exactly 2 at interior points.
 
@@ -78,7 +77,6 @@ class TestLaplacianBasic:
         error = np.max(np.abs(Lu[2:-2] - 2.0))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_2d_quadratic_exact(self):
         """Laplacian of u=x^2+y^2 should be exactly 4 at interior points."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -93,7 +91,6 @@ class TestLaplacianBasic:
         error = np.max(np.abs(Lu[2:-2, 2:-2] - 4.0))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_1d_constant_zero(self):
         """Laplacian of constant function should be 0."""
         x, dx = _1d_grid(50)
@@ -105,7 +102,6 @@ class TestLaplacianBasic:
 
         np.testing.assert_allclose(Lu, 0.0, atol=1e-12)
 
-    @pytest.mark.unit
     def test_1d_linear_zero(self):
         """Laplacian of linear function should be 0."""
         x, dx = _1d_grid(50)
@@ -118,7 +114,6 @@ class TestLaplacianBasic:
         # Interior should be exactly 0 (boundary may differ due to BC)
         np.testing.assert_allclose(Lu[1:-1], 0.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_shape_preserved(self):
         """Output shape should match input shape."""
         X, _Y, dx, dy = _2d_grid(40, 30)
@@ -145,7 +140,6 @@ class TestLaplacianBasic:
 class TestLaplacianSparse:
     """Test sparse matrix export (as_scipy_sparse)."""
 
-    @pytest.mark.unit
     def test_sparse_matches_matvec_on_an_endpoint_inclusive_periodic_grid(self):
         """The matrix and the matvec must describe ONE operator under either node layout.
 
@@ -177,7 +171,6 @@ class TestLaplacianSparse:
         L = LaplacianOperator(spacings=[dx], field_shape=(n,), periods=periods)
         np.testing.assert_allclose(L.as_scipy_sparse() @ u.ravel(), L @ u.ravel(), atol=1e-10)
 
-    @pytest.mark.unit
     def test_sparse_size_limit(self):
         """Should raise ValueError for grids larger than 100k points."""
         bc = neumann_bc(dimension=2)
@@ -195,7 +188,6 @@ class TestLaplacianSparse:
 class TestLaplacianBC:
     """Test boundary condition handling."""
 
-    @pytest.mark.unit
     def test_periodic_bc_sin(self):
         """Periodic BC on sin(2pi*x) should give -4pi^2 sin(2pi*x)."""
         n = 100
@@ -211,7 +203,6 @@ class TestLaplacianBC:
         # O(h^2) for 2nd-order central diff
         assert error < 0.5
 
-    @pytest.mark.unit
     def test_no_flux_quadratic(self):
         """No-flux BC with quadratic: exact at interior, boundary error bounded."""
         X, Y, dx, dy = _2d_grid(40, 40)
@@ -238,19 +229,16 @@ class TestLaplacianBC:
 class TestLaplacianValidation:
     """Test input validation."""
 
-    @pytest.mark.unit
     def test_spacings_mismatch(self):
         """Should raise ValueError for mismatched spacings/field_shape."""
         with pytest.raises(ValueError, match="spacings"):
             LaplacianOperator(spacings=[0.1], field_shape=(10, 10))
 
-    @pytest.mark.unit
     def test_unsupported_order(self):
         """Should raise ValueError for order != 2."""
         with pytest.raises(ValueError, match="order"):
             LaplacianOperator(spacings=[0.1], field_shape=(10,), order=4)
 
-    @pytest.mark.unit
     def test_shape_mismatch_callable(self):
         """Should raise ValueError when field shape doesn't match."""
         bc = neumann_bc(dimension=2)

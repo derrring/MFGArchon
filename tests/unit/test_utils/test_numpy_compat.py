@@ -33,7 +33,6 @@ from mfgarchon.utils.numpy_compat import (
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_numpy_version_constant():
     """Test NUMPY_VERSION constant is tuple of integers."""
     assert isinstance(NUMPY_VERSION, tuple)
@@ -41,7 +40,6 @@ def test_numpy_version_constant():
     assert all(isinstance(x, int) for x in NUMPY_VERSION)
 
 
-@pytest.mark.unit
 def test_has_trapezoid_constant():
     """HAS_TRAPEZOID is a cache of a capability; pin it to the capability, not to a version gate.
 
@@ -52,7 +50,6 @@ def test_has_trapezoid_constant():
     assert HAS_TRAPEZOID is hasattr(np, "trapezoid")
 
 
-@pytest.mark.unit
 def test_has_trapz_constant():
     """HAS_TRAPZ against the capability it caches.
 
@@ -65,7 +62,6 @@ def test_has_trapz_constant():
     assert HAS_TRAPZ is hasattr(np, "trapz")
 
 
-@pytest.mark.unit
 def test_has_scipy_trapezoid_constant():
     """HAS_SCIPY_TRAPEZOID against the capability, resolved by a different mechanism.
 
@@ -86,7 +82,6 @@ def test_has_scipy_trapezoid_constant():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_trapezoid_basic_integration():
     """Test trapezoid() basic numerical integration."""
     # Integrate y = x from 0 to 1 -> expected result = 0.5
@@ -96,7 +91,6 @@ def test_trapezoid_basic_integration():
     assert abs(result - 0.5) < 1e-3
 
 
-@pytest.mark.unit
 def test_trapezoid_with_dx():
     """Test trapezoid() with dx parameter instead of x."""
     # Integrate y = x^2 from 0 to 1 with uniform spacing
@@ -105,7 +99,6 @@ def test_trapezoid_with_dx():
     assert abs(result - 1 / 3) < 1e-2  # Expected: 1/3
 
 
-@pytest.mark.unit
 def test_trapezoid_multidimensional():
     """Test trapezoid() with multidimensional arrays."""
     # 2D array integration along different axes
@@ -118,7 +111,6 @@ def test_trapezoid_multidimensional():
     assert np.allclose(result, 1.0)  # Integral of 1 over [0,1] = 1
 
 
-@pytest.mark.unit
 def test_trapezoid_axis_parameter():
     """Test trapezoid() axis parameter."""
     y = np.random.rand(5, 10, 15)
@@ -138,7 +130,6 @@ def test_trapezoid_axis_parameter():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_trapezoid_single_point():
     """Test trapezoid() with single point (edge case)."""
     y = np.array([1.0])
@@ -146,7 +137,6 @@ def test_trapezoid_single_point():
     assert result == 0.0  # Single point has zero area
 
 
-@pytest.mark.unit
 def test_trapezoid_two_points():
     """Test trapezoid() with two points."""
     y = np.array([0.0, 1.0])
@@ -155,7 +145,6 @@ def test_trapezoid_two_points():
     assert abs(result - 0.5) < 1e-10  # Triangle area = 0.5
 
 
-@pytest.mark.unit
 def test_trapezoid_constant_function():
     """Test trapezoid() integrating constant function."""
     y = np.ones(100)
@@ -164,7 +153,6 @@ def test_trapezoid_constant_function():
     assert abs(result - 5.0) < 1e-3  # Integral of 1 over [0, 5] = 5
 
 
-@pytest.mark.unit
 def test_trapezoid_negative_values():
     """Test trapezoid() with negative function values."""
     x = np.linspace(-1, 1, 100)
@@ -178,7 +166,6 @@ def test_trapezoid_negative_values():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_trapezoid_quadratic_function():
     """Test trapezoid() with quadratic function."""
     # Integrate y = x^2 from 0 to 2 -> expected = 8/3
@@ -189,7 +176,6 @@ def test_trapezoid_quadratic_function():
     assert abs(result - expected) < 1e-2
 
 
-@pytest.mark.unit
 def test_trapezoid_sine_function():
     """Test trapezoid() with sine function."""
     # Integrate sin(x) from 0 to pi -> expected = 2
@@ -199,7 +185,6 @@ def test_trapezoid_sine_function():
     assert abs(result - 2.0) < 1e-2
 
 
-@pytest.mark.unit
 def test_trapezoid_exponential_function():
     """Test trapezoid() with exponential function."""
     # Integrate e^x from 0 to 1 -> expected = e - 1
@@ -215,7 +200,6 @@ def test_trapezoid_exponential_function():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_get_numpy_info_required_keys():
     """Test get_numpy_info() contains required keys."""
     info = get_numpy_info()
@@ -232,7 +216,6 @@ def test_get_numpy_info_required_keys():
         assert key in info, f"Missing key: {key}"
 
 
-@pytest.mark.unit
 def test_get_numpy_info_version_string():
     """Test get_numpy_info() numpy_version is string."""
     info = get_numpy_info()
@@ -240,7 +223,6 @@ def test_get_numpy_info_version_string():
     assert info["numpy_version"] == np.__version__
 
 
-@pytest.mark.unit
 def test_get_numpy_info_version_tuple():
     """Test get_numpy_info() numpy_version_tuple is tuple."""
     info = get_numpy_info()
@@ -248,7 +230,6 @@ def test_get_numpy_info_version_tuple():
     assert len(info["numpy_version_tuple"]) >= 2
 
 
-@pytest.mark.unit
 def test_get_numpy_info_booleans():
     """The four flags report the module constants, not just some bool.
 
@@ -264,7 +245,6 @@ def test_get_numpy_info_booleans():
     assert info["is_numpy_2_plus"] is (NUMPY_VERSION >= (2, 0))
 
 
-@pytest.mark.unit
 def test_get_numpy_info_recommended_method():
     """Test get_numpy_info() recommended_method is string."""
     info = get_numpy_info()
@@ -272,7 +252,6 @@ def test_get_numpy_info_recommended_method():
     assert len(info["recommended_method"]) > 0
 
 
-@pytest.mark.unit
 def test_get_numpy_info_consistency():
     """Test get_numpy_info() internal consistency."""
     info = get_numpy_info()
@@ -288,7 +267,6 @@ def test_get_numpy_info_consistency():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_ensure_numpy_compatibility_returns_dict():
     """The compatibility record describes the NumPy that is actually imported.
 
@@ -307,7 +285,6 @@ def test_ensure_numpy_compatibility_returns_dict():
     assert info == get_numpy_info()
 
 
-@pytest.mark.unit
 def test_ensure_numpy_compatibility_warning_stacklevel():
     """Test ensure_numpy_compatibility() uses correct stacklevel."""
     # Should emit warnings if compatibility issues detected
@@ -327,7 +304,6 @@ def test_ensure_numpy_compatibility_warning_stacklevel():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_numpy_trapezoid_basic_usage():
     """Test numpy_trapezoid alias basic usage."""
     x = np.linspace(0, 1, 100)
@@ -336,7 +312,6 @@ def test_numpy_trapezoid_basic_usage():
     assert abs(result - 0.5) < 1e-3
 
 
-@pytest.mark.unit
 def test_numpy_trapezoid_matches_trapezoid():
     """Test numpy_trapezoid alias gives same result as trapezoid()."""
     x = np.linspace(0, 2, 100)
@@ -353,14 +328,12 @@ def test_numpy_trapezoid_matches_trapezoid():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_integration_method_available():
     """Test at least one integration method is available."""
     # Should always be true in normal NumPy installation
     assert HAS_TRAPEZOID or HAS_TRAPZ or HAS_SCIPY_TRAPEZOID
 
 
-@pytest.mark.unit
 def test_recommended_method_matches_availability():
     """Test recommended method matches actual availability."""
     info = get_numpy_info()
@@ -379,7 +352,6 @@ def test_recommended_method_matches_availability():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_trapezoid_empty_array():
     """Empty input integrates to exactly zero -- no intervals, no area.
 
@@ -392,7 +364,6 @@ def test_trapezoid_empty_array():
     assert result == 0.0
 
 
-@pytest.mark.unit
 def test_trapezoid_complex_numbers():
     """The rule is correct on complex data, not merely complex-typed.
 
@@ -406,7 +377,6 @@ def test_trapezoid_complex_numbers():
     assert result == 4 + 4j
 
 
-@pytest.mark.unit
 def test_trapezoid_large_array():
     """N = 10000 stress input, checked against the closed form of the rule it implements.
 
@@ -429,7 +399,6 @@ def test_trapezoid_large_array():
     assert result == pytest.approx(dx * (y.sum() - 0.5 * (y[0] + y[-1])), rel=1e-12)
 
 
-@pytest.mark.unit
 def test_trapezoid_nonuniform_spacing():
     """Test trapezoid() with nonuniform x spacing."""
     x = np.array([0, 0.1, 0.5, 1.0])
@@ -445,7 +414,6 @@ def test_trapezoid_nonuniform_spacing():
 # ===================================================================
 
 
-@pytest.mark.unit
 def test_module_exports_all():
     """Test all public functions are exported in __all__."""
     from mfgarchon.utils import numpy_compat
@@ -457,7 +425,6 @@ def test_module_exports_all():
     assert "ensure_numpy_compatibility" in numpy_compat.__all__
 
 
-@pytest.mark.unit
 def test_module_docstring():
     """Test module has docstring."""
     from mfgarchon.utils import numpy_compat

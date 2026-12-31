@@ -76,7 +76,6 @@ def _quadratic_2d(x):
 class TestDirectDerivConstant:
     """Test DirectDerivOperator with constant direction."""
 
-    @pytest.mark.unit
     def test_1d_identity_direction(self):
         """Direction [1.0] should give du/dx."""
         x, dx = _1d_grid(100, endpoint=False)
@@ -94,7 +93,6 @@ class TestDirectDerivConstant:
         # Interior: central diff is exact for quadratic
         np.testing.assert_allclose(du[2:-2], expected[2:-2], atol=1e-10)
 
-    @pytest.mark.unit
     def test_1d_scaled_direction(self):
         """Direction [3.0] should give 3 * du/dx."""
         x, dx = _1d_grid(100, endpoint=False)
@@ -111,7 +109,6 @@ class TestDirectDerivConstant:
         expected = 3.0 * 2.0 * x  # 3 * du/dx
         np.testing.assert_allclose(du[2:-2], expected[2:-2], atol=1e-10)
 
-    @pytest.mark.unit
     def test_2d_constant_direction(self):
         """v = (1, 2), u = x^2 + y^2 => v.grad(u) = 2x + 4y."""
         X, Y, dx, dy = _2d_grid(50, 50, endpoint=False)
@@ -129,7 +126,6 @@ class TestDirectDerivConstant:
         # Central difference is exact for polynomial degree <= 2
         np.testing.assert_allclose(du[2:-2, 2:-2], expected[2:-2, 2:-2], atol=1e-10)
 
-    @pytest.mark.unit
     def test_zero_direction_gives_zero(self):
         """Zero direction should produce zero derivative everywhere."""
         x, dx = _1d_grid(50, endpoint=False)
@@ -149,7 +145,6 @@ class TestDirectDerivConstant:
 class TestDirectDerivVarying:
     """Test DirectDerivOperator with spatially varying direction."""
 
-    @pytest.mark.unit
     def test_rotation_on_radial(self):
         """Rotation field (y, -x) dotted with grad(x^2 + y^2) = 0.
 
@@ -171,7 +166,6 @@ class TestDirectDerivVarying:
         # Exact for quadratic: central diff exact, dot product is zero
         np.testing.assert_allclose(du[2:-2, 2:-2], 0.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_varying_matches_constant_when_uniform(self):
         """Uniform varying field should match constant direction."""
         X, Y, dx, dy = _2d_grid(30, 30, endpoint=False)
@@ -190,7 +184,6 @@ class TestDirectDerivVarying:
 
         np.testing.assert_allclose(D_const(u), D_vary(u), atol=1e-14)
 
-    @pytest.mark.unit
     def test_is_constant_property(self):
         """is_constant_direction should distinguish constant vs varying."""
         D_const = DirectDerivOperator(direction=np.array([1.0]), spacings=[0.1], field_shape=(10,))
@@ -204,7 +197,6 @@ class TestDirectDerivVarying:
 class TestDirectDerivValidation:
     """Test input validation for DirectDerivOperator."""
 
-    @pytest.mark.unit
     def test_direction_dim_mismatch(self):
         """Should raise ValueError for wrong direction dimension."""
         with pytest.raises(ValueError, match="direction"):
@@ -214,7 +206,6 @@ class TestDirectDerivValidation:
                 field_shape=(10,),
             )
 
-    @pytest.mark.unit
     def test_varying_shape_mismatch(self):
         """Should raise ValueError for wrong varying direction shape."""
         with pytest.raises(ValueError):
@@ -224,7 +215,6 @@ class TestDirectDerivValidation:
                 field_shape=(10, 10),  # expects (10, 10, 2)
             )
 
-    @pytest.mark.unit
     def test_field_shape_mismatch_callable(self):
         """Should raise ValueError when field shape doesn't match."""
         D = DirectDerivOperator(
@@ -244,7 +234,6 @@ class TestDirectDerivValidation:
 class TestNormalDerivFromAxis:
     """Test NormalDerivOperator.from_axis() factory method."""
 
-    @pytest.mark.unit
     def test_1d_left_boundary(self):
         """Left boundary normal (-1) on u=x^2 should give du/dn = -2x."""
         x, dx = _1d_grid(100)
@@ -258,7 +247,6 @@ class TestNormalDerivFromAxis:
         expected = -2.0 * x  # n . grad(u) = -1 * 2x
         np.testing.assert_allclose(du_dn[5:-5], expected[5:-5], atol=1e-10)
 
-    @pytest.mark.unit
     def test_1d_right_boundary(self):
         """Right boundary normal (+1) on u=x^2 should give du/dn = 2x."""
         x, dx = _1d_grid(100)
@@ -272,7 +260,6 @@ class TestNormalDerivFromAxis:
         expected = 2.0 * x  # n . grad(u) = +1 * 2x
         np.testing.assert_allclose(du_dn[5:-5], expected[5:-5], atol=1e-10)
 
-    @pytest.mark.unit
     def test_2d_y_axis_normal(self):
         """Normal along y-axis (+1) on u = y^2 should give du/dn = 2y."""
         _X, Y, dx, dy = _2d_grid(30, 30)
@@ -286,13 +273,11 @@ class TestNormalDerivFromAxis:
         expected = 2.0 * Y
         np.testing.assert_allclose(du_dn[2:-2, 2:-2], expected[2:-2, 2:-2], atol=1e-10)
 
-    @pytest.mark.unit
     def test_axis_out_of_range(self):
         """Should raise ValueError for axis >= ndim."""
         with pytest.raises(ValueError):
             NormalDerivOperator.from_axis(axis=2, sign=1, spacings=[0.1, 0.1], field_shape=(10, 10))
 
-    @pytest.mark.unit
     def test_invalid_sign(self):
         """Should raise ValueError for sign not in {-1, 1}."""
         with pytest.raises(ValueError, match="sign"):
@@ -302,7 +287,6 @@ class TestNormalDerivFromAxis:
 class TestNormalDerivFromSDF:
     """Test NormalDerivOperator.from_sdf() factory method."""
 
-    @pytest.mark.unit
     def test_circle_sdf_normals(self):
         """SDF normals of a circle should point radially outward."""
         nx, ny = 50, 50
@@ -333,7 +317,6 @@ class TestNormalDerivFromSDF:
         assert error_x < 0.1
         assert error_y < 0.1
 
-    @pytest.mark.unit
     def test_from_sdf_applies_correctly(self):
         """SDF-derived operator should compute du/dn on radial function.
 
@@ -366,7 +349,6 @@ class TestNormalDerivFromSDF:
 class TestNormalDerivValidation:
     """Test NormalDerivOperator input validation."""
 
-    @pytest.mark.unit
     def test_non_unit_normal_rejected(self):
         """Should raise ValueError for non-unit normal."""
         with pytest.raises(ValueError, match="Normal"):
@@ -376,7 +358,6 @@ class TestNormalDerivValidation:
                 field_shape=(10, 10),
             )
 
-    @pytest.mark.unit
     def test_unit_normal_accepted(self):
         """Should accept properly normalized normals."""
         n = np.array([1.0 / np.sqrt(2), 1.0 / np.sqrt(2)])
@@ -392,7 +373,6 @@ class TestNormalDerivValidation:
 class TestFunctionGradient:
     """Test pointwise function gradient via finite differences."""
 
-    @pytest.mark.unit
     def test_single_point_sphere(self):
         """Gradient of sphere SDF at (2, 0, 0) should be (1, 0, 0)."""
         point = np.array([2.0, 0.0, 0.0])
@@ -401,7 +381,6 @@ class TestFunctionGradient:
         expected = np.array([1.0, 0.0, 0.0])
         np.testing.assert_allclose(grad, expected, atol=1e-6)
 
-    @pytest.mark.unit
     def test_batch_radial_direction(self):
         """Sphere SDF gradient should point radially outward at all points."""
         points = np.array(
@@ -422,7 +401,6 @@ class TestFunctionGradient:
             dot = np.dot(g_normalized, expected_dir)
             assert dot > 0.999, f"Point {i}: gradient not radially outward (dot={dot})"
 
-    @pytest.mark.unit
     def test_quadratic_exact(self):
         """Gradient of f(x,y) = x^2 + 2y^2 should be (2x, 4y)."""
         points = np.array([[1.0, 1.0], [2.0, 3.0], [-1.0, 2.0]])
@@ -431,7 +409,6 @@ class TestFunctionGradient:
         expected = np.stack([2 * points[:, 0], 4 * points[:, 1]], axis=1)
         np.testing.assert_allclose(grads, expected, atol=1e-8)
 
-    @pytest.mark.unit
     def test_adaptive_eps_large_coords(self):
         """Adaptive epsilon should handle large coordinates."""
         large_point = np.array([1000.0, 0.0, 0.0])
@@ -440,7 +417,6 @@ class TestFunctionGradient:
         expected_dir = np.array([1.0, 0.0, 0.0])
         np.testing.assert_allclose(grad, expected_dir, atol=1e-4)
 
-    @pytest.mark.unit
     def test_nonfinite_raises(self):
         """Should raise ValueError when function returns non-finite values."""
 
@@ -454,7 +430,6 @@ class TestFunctionGradient:
 class TestOutwardNormal:
     """Test outward_normal_from_sdf."""
 
-    @pytest.mark.unit
     def test_single_point_unit_length(self):
         """Outward normal should be unit length."""
         point = np.array([2.0, 0.0, 0.0])
@@ -462,7 +437,6 @@ class TestOutwardNormal:
 
         assert abs(np.linalg.norm(normal) - 1.0) < 1e-10
 
-    @pytest.mark.unit
     def test_batch_unit_length(self):
         """All batch normals should be unit length."""
         points = np.array(
@@ -479,7 +453,6 @@ class TestOutwardNormal:
 
         np.testing.assert_allclose(norms, 1.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_circle_normals(self):
         """Normals on unit circle should equal the points themselves.
 
@@ -497,7 +470,6 @@ class TestOutwardNormal:
 class TestSDFGradientFallback:
     """Test sdf_gradient_with_analytical_fallback."""
 
-    @pytest.mark.unit
     def test_numerical_fallback_with_sdf_func(self):
         """Should fall back to numerical when no analytical gradient."""
 
@@ -513,7 +485,6 @@ class TestSDFGradientFallback:
         np.testing.assert_allclose(grad[0, 0], 1.0, atol=1e-5)
         np.testing.assert_allclose(grad[0, 1], 0.0, atol=1e-5)
 
-    @pytest.mark.unit
     def test_numerical_fallback_signed_distance_method(self):
         """Should find geometry.signed_distance if no sdf_func provided."""
 
@@ -527,7 +498,6 @@ class TestSDFGradientFallback:
         grad = sdf_gradient_with_analytical_fallback(geom, points)
         np.testing.assert_allclose(grad[0, 0], 1.0, atol=1e-5)
 
-    @pytest.mark.unit
     def test_no_sdf_raises(self):
         """Should raise ValueError when no SDF function is available."""
 

@@ -35,7 +35,6 @@ from mfgarchon.operators.stencils.finite_difference import (
 class TestGradientCentral:
     """Tests for central difference gradient."""
 
-    @pytest.mark.unit
     def test_linear_exact(self):
         """Central difference of linear function should be exact (periodic interior)."""
         n = 100
@@ -48,7 +47,6 @@ class TestGradientCentral:
         # but interior should be exact
         np.testing.assert_allclose(du[2:-2], 3.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_quadratic_exact(self):
         """Central difference of x^2 should give 2x (exact for polynomials up to degree 2)."""
         n = 100
@@ -60,7 +58,6 @@ class TestGradientCentral:
         expected = 2.0 * x
         np.testing.assert_allclose(du[2:-2], expected[2:-2], atol=1e-10)
 
-    @pytest.mark.unit
     def test_2d_axis0(self):
         """Should differentiate along axis 0 in 2D."""
         nx, ny = 30, 20
@@ -79,7 +76,6 @@ class TestGradientCentral:
 class TestGradientForward:
     """Tests for forward difference gradient."""
 
-    @pytest.mark.unit
     def test_linear_exact(self):
         """Forward difference of linear function should be exact."""
         n = 50
@@ -90,7 +86,6 @@ class TestGradientForward:
         du = gradient_forward(u, axis=0, h=h)
         np.testing.assert_allclose(du[:-2], 5.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_first_order_accuracy(self):
         """Forward diff of sin(x) should have O(h) error."""
         n = 200
@@ -109,7 +104,6 @@ class TestGradientForward:
 class TestGradientBackward:
     """Tests for backward difference gradient."""
 
-    @pytest.mark.unit
     def test_linear_exact(self):
         """Backward difference of linear function should be exact."""
         n = 50
@@ -124,7 +118,6 @@ class TestGradientBackward:
 class TestGradientUpwind:
     """Tests for Godunov upwind gradient."""
 
-    @pytest.mark.unit
     def test_monotone_increasing(self):
         """Accuracy on monotone increasing u: gradient_upwind is within 0.02 of 2x.
 
@@ -145,7 +138,6 @@ class TestGradientUpwind:
         error = np.max(np.abs(du[5:-5] - expected[5:-5]))
         assert error < 0.1
 
-    @pytest.mark.unit
     def test_selection_rule_is_the_godunov_one_not_merely_accurate(self):
         """Which stencil is selected, asserted as an identity rather than a tolerance.
 
@@ -198,7 +190,6 @@ class TestGradientUpwind:
                 gradient_forward(fixture, axis=0, h=h)[interior],
             ), f"{label} is too smooth to distinguish the stencils -- the identities prove nothing"
 
-    @pytest.mark.unit
     def test_the_selection_predicate_is_pinned_not_only_the_branch_bodies(self):
         """The tie-break at ``grad_central == 0``, which strictly monotone fixtures never reach.
 
@@ -241,7 +232,6 @@ class TestGradientUpwind:
                     f"got {got!r} -- the #2308 defect returned the backward difference here"
                 )
 
-    @pytest.mark.unit
     def test_result_shape(self):
         """Output shape, and the selection applied node-by-node on a mixed-sign field.
 
@@ -290,7 +280,6 @@ class TestGradientUpwind:
         minima = (bwd[interior] < 0) & (fwd[interior] > 0)
         assert minima.sum() >= 5, f"only {minima.sum()} discrete minima: the zero branch is barely exercised"
 
-    @pytest.mark.unit
     def test_the_numerical_hamiltonian_is_monotone_and_godunov(self):
         """#2308's contract, independent of any fixture: ``H(p(a, b)) = |p|^2/2`` with ``a`` the
         backward and ``b`` the forward difference must be nondecreasing in ``a``, nonincreasing in
@@ -316,7 +305,6 @@ class TestGradientUpwind:
         godunov = np.where(a <= b, dense.min(axis=-1), dense.max(axis=-1))
         assert np.abs(hamiltonian - godunov).max() < 1e-12 + 0.5 * (6.0 / 2000) ** 2
 
-    @pytest.mark.unit
     def test_engquist_osher_is_monotone_and_the_integral_flux(self):
         """#2313's default preset against its definition, independent of the implementation's closed form.
 
@@ -349,7 +337,6 @@ class TestGradientUpwind:
 class TestFixBoundariesOneSided:
     """Tests for boundary correction function."""
 
-    @pytest.mark.unit
     def test_1d_boundary_correction(self):
         """Boundaries should use 2nd-order one-sided differences (Issue #1084)."""
         n = 50
@@ -374,7 +361,6 @@ class TestFixBoundariesOneSided:
         # exact derivative f'(1) = 2
         assert abs(grad_fixed[-1] - 2.0) < 1e-12
 
-    @pytest.mark.unit
     def test_2d_boundary_correction(self):
         """Should correct boundaries along specified axis in 2D (2nd-order)."""
         nx, ny = 20, 20
@@ -392,7 +378,6 @@ class TestFixBoundariesOneSided:
         np.testing.assert_allclose(grad_fixed[0, :], expected_left, atol=1e-14)
         np.testing.assert_allclose(grad_fixed[0, :], 0.0, atol=1e-12)
 
-    @pytest.mark.unit
     def test_boundary_eoc_second_order(self):
         """One-sided boundary correction converges at O(h^2) (Issue #1084).
 
@@ -420,7 +405,6 @@ class TestFixBoundariesOneSided:
         slope = np.polyfit(np.log(hs), np.log(errs), 1)[0]
         assert slope > 1.8, f"boundary EOC {slope:.2f} is not second order"
 
-    @pytest.mark.unit
     def test_boundary_two_point_falls_back_to_first_order(self):
         """With only 2 points the 3-point stencil is unavailable; use 1st-order."""
         u = np.array([1.0, 3.0])
@@ -439,7 +423,6 @@ class TestFixBoundariesOneSided:
 class TestLaplacianStencil1D:
     """Tests for 1D Laplacian stencil."""
 
-    @pytest.mark.unit
     def test_quadratic_exact(self):
         """3-point stencil of x^2 should give exactly 2 (interior)."""
         n = 50
@@ -451,14 +434,12 @@ class TestLaplacianStencil1D:
         # Interior points (periodic wrapping affects boundaries)
         np.testing.assert_allclose(Lu[2:-2], 2.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_constant_zero(self):
         """Laplacian of constant should be 0."""
         u = np.ones(50) * 7.0
         Lu = laplacian_stencil_1d(u, h=0.1)
         np.testing.assert_allclose(Lu, 0.0, atol=1e-12)
 
-    @pytest.mark.unit
     def test_linear_zero(self):
         """Laplacian of linear function should be 0 (interior)."""
         n = 50
@@ -473,7 +454,6 @@ class TestLaplacianStencil1D:
 class TestLaplacianStencilND:
     """Tests for n-dimensional Laplacian stencil."""
 
-    @pytest.mark.unit
     def test_2d_quadratic_exact(self):
         """Laplacian of x^2 + y^2 should be 4 (interior)."""
         nx, ny = 30, 30
@@ -487,7 +467,6 @@ class TestLaplacianStencilND:
 
         np.testing.assert_allclose(Lu[2:-2, 2:-2], 4.0, atol=1e-10)
 
-    @pytest.mark.unit
     def test_1d_matches_stencil_1d(self):
         """ND stencil with 1D input should match 1D stencil."""
         n = 50
@@ -509,7 +488,6 @@ class TestLaplacianStencilND:
 class TestStencilCoefficients:
     """Tests for stencil coefficient extraction."""
 
-    @pytest.mark.unit
     def test_central_gradient_coefficients(self):
         """Central gradient: [-1/(2h), 1/(2h)] at offsets [-1, 1]."""
         h = 0.1
@@ -518,7 +496,6 @@ class TestStencilCoefficients:
         assert offsets == [-1, 1]
         np.testing.assert_allclose(coeffs, [-1.0 / (2 * h), 1.0 / (2 * h)])
 
-    @pytest.mark.unit
     def test_forward_gradient_coefficients(self):
         """Forward gradient: [-1/h, 1/h] at offsets [0, 1]."""
         h = 0.2
@@ -527,7 +504,6 @@ class TestStencilCoefficients:
         assert offsets == [0, 1]
         np.testing.assert_allclose(coeffs, [-1.0 / h, 1.0 / h])
 
-    @pytest.mark.unit
     def test_backward_gradient_coefficients(self):
         """Backward gradient: [-1/h, 1/h] at offsets [-1, 0]."""
         h = 0.05
@@ -536,7 +512,6 @@ class TestStencilCoefficients:
         assert offsets == [-1, 0]
         np.testing.assert_allclose(coeffs, [-1.0 / h, 1.0 / h])
 
-    @pytest.mark.unit
     def test_laplacian_coefficients(self):
         """Laplacian: [1/h^2, -2/h^2, 1/h^2] at offsets [-1, 0, 1]."""
         h = 0.1
@@ -546,7 +521,6 @@ class TestStencilCoefficients:
         h2 = h * h
         np.testing.assert_allclose(coeffs, [1.0 / h2, -2.0 / h2, 1.0 / h2])
 
-    @pytest.mark.unit
     def test_unknown_scheme_raises(self):
         """Should raise ValueError for unknown scheme."""
         with pytest.raises(ValueError):
@@ -561,7 +535,6 @@ class TestStencilCoefficients:
 class TestLaplacianWithBC:
     """Tests for laplacian_with_bc composite function."""
 
-    @pytest.mark.unit
     def test_neumann_quadratic(self):
         """With Neumann BC, Laplacian of x^2 should be 2 at interior points.
 

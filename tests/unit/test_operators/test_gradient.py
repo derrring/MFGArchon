@@ -47,7 +47,6 @@ def _2d_grid(nx=50, ny=50):
 class TestPartialDerivOperator:
     """Tests for PartialDerivOperator (single partial derivative)."""
 
-    @pytest.mark.unit
     def test_1d_linear_exact(self):
         """Central difference of linear function u=3x+1 should be exact."""
         x, dx = _1d_grid(100)
@@ -59,7 +58,6 @@ class TestPartialDerivOperator:
         # Central difference is exact for linear functions; the wall rows are the BC's, so check interior only
         assert np.max(np.abs(du_dx[2:-2] - 3.0)) < 1e-10
 
-    @pytest.mark.unit
     def test_1d_sin_accuracy(self):
         """Central difference of sin(x) should approximate cos(x) with O(h^2)."""
         x, dx = _1d_grid(200)
@@ -73,7 +71,6 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dx[5:-5] - expected[5:-5]))
         assert error < 1e-2
 
-    @pytest.mark.unit
     def test_2d_quadratic_exact_x(self):
         """Partial d/dx of u=x^2+y should give exactly 2x (quadratic is exact for central diff)."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -87,7 +84,6 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dx[2:-2, 2:-2] - expected[2:-2, 2:-2]))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_2d_quadratic_exact_y(self):
         """Partial d/dy of u=x+y^2 should give exactly 2y."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -100,7 +96,6 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dy[2:-2, 2:-2] - expected[2:-2, 2:-2]))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_2d_shape_preserved(self):
         """2D output shape should match field_shape, with the right values in it."""
         X, Y, dx, dy = _2d_grid(40, 30)
@@ -116,7 +111,6 @@ class TestPartialDerivOperator:
         # uses on the square grid).  Measured 6.00e-15 against a 1e-10 bound.
         assert np.max(np.abs(du_dx[2:-2, 2:-2] - 2.0 * X[2:-2, 2:-2])) < 1e-10
 
-    @pytest.mark.unit
     def test_with_neumann_bc(self):
         """Should work with Neumann BC (no-flux)."""
         X, _Y, dx, dy = _2d_grid(50, 50)
@@ -131,7 +125,6 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dx[5:-5, 5:-5] - expected[5:-5, 5:-5]))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_upwind_scheme(self):
         """Upwind scheme should converge (1st order) for monotone function."""
         x, dx = _1d_grid(200)
@@ -147,7 +140,6 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dx[5:-5] - expected[5:-5]))
         assert error < 0.5  # O(h) ~ 0.03
 
-    @pytest.mark.unit
     def test_one_sided_scheme(self):
         """One-sided scheme should use forward/backward at boundaries."""
         x, dx = _1d_grid(100)
@@ -163,13 +155,11 @@ class TestPartialDerivOperator:
         error = np.max(np.abs(du_dx[5:-5] - expected[5:-5]))
         assert error < 1e-10  # Quadratic still exact for central
 
-    @pytest.mark.unit
     def test_direction_validation(self):
         """Should raise ValueError for invalid direction."""
         with pytest.raises(ValueError):
             PartialDerivOperator(direction=2, spacings=[0.1, 0.1], field_shape=(10, 10))
 
-    @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
         with pytest.raises(ValueError):
@@ -184,7 +174,6 @@ class TestPartialDerivOperator:
 class TestGradientOperator:
     """Tests for GradientOperator (full gradient)."""
 
-    @pytest.mark.unit
     def test_1d_output_shape(self):
         """1D gradient should return shape (N, 1), and that component should be the derivative."""
         x, dx = _1d_grid(80)
@@ -202,7 +191,6 @@ class TestGradientOperator:
         # shape fails this.
         assert np.max(np.abs(grad_u[5:-5, 0] - np.cos(x)[5:-5])) < 1e-2
 
-    @pytest.mark.unit
     def test_2d_output_shape(self):
         """2D gradient on a NON-SQUARE grid: shape (Nx, Ny, 2) and separable components."""
         X, Y, dx, dy = _2d_grid(40, 30)
@@ -221,7 +209,6 @@ class TestGradientOperator:
         assert np.max(np.abs(grad_u[2:-2, 2:-2, 0] - 3.0)) < 1e-10
         assert np.max(np.abs(grad_u[2:-2, 2:-2, 1] - 2.0)) < 1e-10
 
-    @pytest.mark.unit
     def test_2d_linear_gradient(self):
         """Gradient of u=3x+2y should be (3, 2) everywhere (interior)."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -236,7 +223,6 @@ class TestGradientOperator:
         assert error_x < 1e-10
         assert error_y < 1e-10
 
-    @pytest.mark.unit
     def test_2d_quadratic_gradient(self):
         """Gradient of u=x^2+y^3 should be (2x, 3y^2)."""
         X, Y, dx, dy = _2d_grid(50, 50)
@@ -254,7 +240,6 @@ class TestGradientOperator:
         error_y = np.max(np.abs(grad_u[5:-5, 5:-5, 1] - expected_y[5:-5, 5:-5]))
         assert error_y < 1e-3
 
-    @pytest.mark.unit
     def test_magnitude(self):
         """Gradient magnitude |nabla u| for u=x should be 1.0."""
         X, _Y, dx, dy = _2d_grid(50, 50)
@@ -268,7 +253,6 @@ class TestGradientOperator:
         error = np.max(np.abs(mag[2:-2, 2:-2] - 1.0))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_3d_linear(self):
         """3D gradient of u=x+2y+3z should be (1, 2, 3)."""
         Nx, Ny, Nz = 20, 20, 20
@@ -290,7 +274,6 @@ class TestGradientOperator:
         assert np.max(np.abs(grad_u[s, s, s, 1] - 2.0)) < 1e-10
         assert np.max(np.abs(grad_u[s, s, s, 2] - 3.0)) < 1e-10
 
-    @pytest.mark.unit
     def test_flattened_input(self):
         """Should accept flattened (1D) input and reshape internally, with the same answer."""
         # Non-square grid and an asymmetric field: on a square grid with u = X + Y, a C-vs-Fortran
@@ -313,7 +296,6 @@ class TestGradientOperator:
         # two entry points -- everything downstream is shared -- so byte-identity pins exactly it.
         np.testing.assert_array_equal(grad_u, grad(u))
 
-    @pytest.mark.unit
     def test_with_bc(self):
         """Should work with boundary conditions."""
         X, _Y, dx, dy = _2d_grid(40, 40)
@@ -329,7 +311,6 @@ class TestGradientOperator:
         error = np.max(np.abs(grad_u[5:-5, 5:-5, 0] - expected[5:-5, 5:-5]))
         assert error < 1e-10
 
-    @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
         with pytest.raises(ValueError):
