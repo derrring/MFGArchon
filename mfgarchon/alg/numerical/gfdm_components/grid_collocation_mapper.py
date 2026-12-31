@@ -37,6 +37,9 @@ class GridCollocationMapper:
         ``grid_axes`` is not given.
     grid_axes : list[np.ndarray], optional
         The grid's node coordinates per dimension, of lengths ``grid_shape``.
+    cloud : tuple[np.ndarray, np.ndarray], optional
+        What a grid node's value is interpolated from, ``TaylorOperator.points_with_images()``: the points with their
+        images across a periodic axis, and the index of each. None (default): ``collocation_points`` themselves.
 
     Attributes
     ----------
@@ -88,10 +91,14 @@ class GridCollocationMapper:
         domain_bounds: list[tuple[float, float]] | None = None,
         *,
         grid_axes: list[np.ndarray] | None = None,
+        cloud: tuple[np.ndarray, np.ndarray] | None = None,
     ):
         """Initialize grid-collocation mapper."""
         self.collocation_points = np.asarray(collocation_points)
         self.n_points = len(collocation_points)
+        self._cloud, self._cloud_indices = (
+            (self.collocation_points, np.arange(self.n_points)) if cloud is None else cloud
+        )
         self.grid_shape = grid_shape
         if grid_axes is None:
             if domain_bounds is None:
@@ -215,13 +222,13 @@ class GridCollocationMapper:
 
         axes = [self.grid_axes[k] for k in self._active]
         ndim = len(axes)
-        coll = self.collocation_points[:, self._active]
+        coll = self._cloud[:, self._active]
 
         # The grid's nodes, in its C order
         grid_points = np.stack([g.ravel() for g in np.meshgrid(*axes, indexing="ij")], axis=1)
 
         n_grid = grid_points.shape[0]
-        n_coll = self.n_points
+        n_coll = len(coll)
 
         try:
             # Delaunay does not take 1D points
@@ -284,3 +291,9 @@ class GridCollocationMapper:
                 self._interp_matrix = interp_matrix.tocsr()
         except Exception as e:
             raise RuntimeError(f"Failed to build interpolation matrix: {e}") from e
+
+        # An image has its original's column
+        from scipy.sparse import csr_matrix
+
+        onto = (np.ones(n_coll), (np.arange(n_coll), self._cloud_indices))
+        self._interp_matrix = self._interp_matrix @ csr_matrix(onto, shape=(n_coll, self.n_points))

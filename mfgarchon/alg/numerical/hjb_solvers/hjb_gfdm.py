@@ -571,6 +571,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 collocation_points=collocation_points,
                 grid_shape=self._output_spatial_shape,
                 grid_axes=grid_axes,
+                cloud=self._gfdm_operator.points_with_images(),
             )
             grid_nodes = np.stack([g.ravel() for g in np.meshgrid(*grid_axes, indexing="ij")], axis=1)
             self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, grid_nodes)
@@ -1925,7 +1926,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         for k, j in enumerate(neighbor_indices):
             if j >= 0 and j != point_idx:
                 w = sum(normal[d] * grad_weights[d, k] for d in range(dimension))
-                new_row[j] = w
+                new_row[j] += w  # an index can come twice, once by each image across a periodic axis
                 center_weight -= w
         new_row[point_idx] = center_weight
 

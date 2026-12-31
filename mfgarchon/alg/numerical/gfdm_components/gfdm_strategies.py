@@ -190,6 +190,8 @@ class DifferentialOperator(ABC):
             - "neighbor_indices": indices of neighbors
             - "grad_weights": shape (dimension, n_neighbors), gradient sensitivity
             - "lap_weights": shape (n_neighbors,), Laplacian sensitivity
+            - "displacements": shape (n_neighbors, dimension), each neighbor's place minus the center's. Across a
+              periodic axis that is not the difference of their coordinates; Howard's upwind advection reads it.
             Or None if data not available.
         """
         ...
@@ -1281,7 +1283,7 @@ class DirectCollocationHandler(BoundaryHandler):
                 for k, j in enumerate(neighbor_indices):
                     if j >= 0 and j != global_idx:
                         weight = sum(normal[d] * grad_weights[d, k] for d in range(dimension))
-                        A[global_idx, j] = weight
+                        A[global_idx, j] += weight
                         center_weight -= weight
 
                 A[global_idx, global_idx] = center_weight

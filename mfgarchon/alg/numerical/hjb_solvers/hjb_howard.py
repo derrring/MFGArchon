@@ -487,10 +487,10 @@ class HJBHowardSolver:
         int_pts_idx = np.where(interior_mask)[0]
         nearest_int = np.zeros(n, dtype=int)
         if len(boundary_idx) > 0 and len(int_pts_idx) > 0:
-            int_tree = cKDTree(pts[int_pts_idx])
-            for i in boundary_idx:
-                _, j_local = int_tree.query(pts[i], k=1)
-                nearest_int[i] = int_pts_idx[j_local]
+            cloud, cloud_indices = s._gfdm_operator.points_with_images()
+            inside = interior_mask[cloud_indices]
+            nearest = cKDTree(cloud[inside]).query(pts[boundary_idx], k=1)[1]
+            nearest_int[boundary_idx] = cloud_indices[inside][nearest]
 
         return {
             "pts": pts,
