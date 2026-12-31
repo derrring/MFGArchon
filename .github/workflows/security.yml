@@ -9,8 +9,8 @@ name: Security Scanning Pipeline
 # Safety's requests carry a client id and the platform, and no text of the repository.
 #
 # A scan that did not run, did not finish or scanned nothing reads INCOMPLETE in the summary, and not clean. Not
-# caught: a detect-secrets scan of nothing, and files that detect-secrets or TruffleHog could not scan, which they name
-# in log lines only.
+# caught: a detect-secrets scan of nothing, and files that detect-secrets or TruffleHog could not scan: TruffleHog
+# names them in log lines only, detect-secrets only with -v.
 
 on:
   workflow_dispatch:

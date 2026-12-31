@@ -2,7 +2,7 @@
 """Ratchet the type-error count per top-level package, and refuse to read an unscanned package as 0.
 
 The gate's mypy step checks ONE of this package's top-level subpackages (`mfgarchon/config`,
-scope copied from ci.yml). That narrowing is deliberate and ci.yml states why, so this instrument
+scope copied from ci.yml). That narrowing is deliberate, so this instrument
 does not widen it: the gate step still gates only what it gated. What was missing is that the
 others had no number at all, so nothing said whether they were getting worse. This records one per
 package and fails when any of them moves.

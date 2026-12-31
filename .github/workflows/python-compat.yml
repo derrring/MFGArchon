@@ -1,7 +1,8 @@
 name: Python Version Compatibility
 
 # Installs the package and runs its fast tests on every Python version that pyproject.toml lists. A version is listed
-# there once it is green here. 3.15 comes in when scipy publishes a wheel for it.
+# there once it is green here. 3.15 comes in when every
+# dependency publishes a Linux wheel for it.
 
 on:
   schedule:
@@ -63,4 +64,4 @@ jobs:
           nproc --all
           pytest tests/unit -q -n auto -p no:cacheprovider \
             --ignore=tests/unit/test_visualization/ \
-            -m "not slow and not benchmark and not experimental and not optional_torch and not environment"
+            -m "$(cat scripts/ci_markers.txt)"

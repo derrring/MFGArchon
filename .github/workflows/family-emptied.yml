@@ -2,15 +2,15 @@
 # opens a notice. `scripts/family_queue.py --closed` decides; this file only runs it. Every other close is silent,
 # since a notice on each would say nothing.
 #
-# A notice carries no `family:` or `blocks:` label, so closing one starts nothing.
+# A notice carries no `family:` or `blocks:` label, so closing one opens no other.
 
 name: A backlog family emptied
 
 on:
   issues:
     types: [closed]
-  # `issues:` events read this file from the default branch, so a change to it runs only once it is merged. Started by
-  # hand, it takes a chosen issue, and prints without posting unless `post` is set.
+  # On a close, the default branch's version of this file runs, so a change to it runs only once it is merged. Started by
+  # hand, it runs from the chosen branch, takes a chosen issue, and prints without posting unless `post` is set.
   workflow_dispatch:
     inputs:
       issue:

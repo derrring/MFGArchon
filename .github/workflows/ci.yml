@@ -166,7 +166,7 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -e . --group dev
-        # The gate's tests run ruff, whose version is read where it is pinned (#2172).
+        # Every job that runs pytest installs the pinned ruff; test_install_commands_name_real_extras_2167.py checks it.
         RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
         if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
         pip install "ruff==$RUFF_PIN"
@@ -187,7 +187,7 @@ jobs:
         # Name only directories that git tracks: with a missing one pytest collects nothing.
         pytest tests/unit/test_core tests/unit/test_backends -v \
           -n auto \
-          -m "not slow and not optional_torch and not benchmark and not experimental and not environment" \
+          -m "$(cat scripts/ci_markers.txt)" \
           --junitxml=junit.xml -o junit_family=legacy --maxfail=10 \
           --durations=10
 
