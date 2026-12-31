@@ -25,11 +25,11 @@ values), set, frozenset or ``mappingproxy``; and, of a callable the library comp
 bound method's ``__self__`` and ``__func__``, and a ``functools.partial``'s function, arguments, keywords and
 ``__dict__``.
 
-**The stops.** A module, a class, a module's namespace and the logging objects, which are the process's; a callable the
-library did not compose, whose reads are its own; the caller's object, whose own class ``mfgarchon`` does not define
-and which does not refuse writes once held, a subclass the caller defines on a library protocol or base included; an
-enum member, which every object in the process that names it shares; and the attributes a class names in
-``_listed_caches``, each written by its one writer after the build.
+**The stops.** A callable the library did not compose, whose reads are its own; the caller's object, whose own class
+``mfgarchon`` does not define and which does not refuse writes once held, a subclass the caller defines on a library
+protocol or base included, and with it a module, a class or a logger; an enum member, which every object in the process
+that names it shares; and the attributes a class names in ``_listed_caches``, each written by its one writer after the
+build.
 
 **A second build.** A walk over a problem whose objects another problem already holds writes nothing on them: each
 array it meets there is a copy a build made, which it keeps.
@@ -42,8 +42,6 @@ import collections
 import copyreg
 import enum
 import functools
-import logging
-import sys
 import types
 import weakref
 from types import MappingProxyType
@@ -70,8 +68,6 @@ _CONTAINERS = (list, tuple, dict, set, frozenset, MappingProxyType)
 _REFUSED_CONTAINERS = (collections.deque, bytearray, array.array)
 #: The callables the walk enters when the library composed them
 _CALLABLES = (types.FunctionType, types.MethodType, functools.partial)
-#: The logging objects, which are the process's
-_LOGGING = (logging.Filterer, logging.Manager, logging.PlaceHolder, logging.LoggerAdapter)
 
 #: Each array or sparse matrix a build made, by id, so that a later walk keeps it rather than copying it again
 _BUILD_COPIES: weakref.WeakValueDictionary[int, Any] = weakref.WeakValueDictionary()
@@ -80,20 +76,6 @@ _BUILD_COPIES: weakref.WeakValueDictionary[int, Any] = weakref.WeakValueDictiona
 def defines_a_library_class(obj: Any) -> bool:
     """Whether ``obj``'s class has a ``mfgarchon`` class in its MRO: a class a test defines on a library base counts."""
     return any((getattr(k, "__module__", None) or "").partition(".")[0] == "mfgarchon" for k in type(obj).__mro__)
-
-
-def is_a_namespace(obj: Any) -> bool:
-    """Whether ``obj`` is a module's namespace, which is every function's ``__globals__``."""
-    if not isinstance(obj, dict):
-        return False
-    name = obj.get("__name__")
-    module = sys.modules.get(name) if isinstance(name, str) else None
-    return module is not None and getattr(module, "__dict__", None) is obj
-
-
-def is_a_stop(obj: Any) -> bool:
-    """A module, a class, a module's namespace, a logging object, or an enum member: the walk does not enter it."""
-    return isinstance(obj, (types.ModuleType, type, enum.Enum, *_LOGGING)) or is_a_namespace(obj)
 
 
 def listed_caches(cls: type) -> frozenset[str]:
@@ -279,7 +261,7 @@ class _Walk:
             return _read_only_copy(value)
         if sp.issparse(value):
             return _read_only_sparse(value)
-        if is_a_stop(value):
+        if isinstance(value, enum.Enum):
             return value
         if isinstance(value, _CALLABLES):
             if _defined_by_the_library(value):
