@@ -1231,10 +1231,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 weights = self._joint_socp_stencils.get_weights_dict(i)
             stencils[i] = weights
 
-        self._D_grad = [
-            closed_rows(stencils, lambda w, axis=axis: w["grad_weights"][axis], n) for axis in range(self.dimension)
-        ]
-        self._D_lap = closed_rows(stencils, lambda w: w["lap_weights"], n)
+        self._D_grad = [closed_rows(stencils, n, axis) for axis in range(self.dimension)]
+        self._D_lap = closed_rows(stencils, n)
 
     def _compute_derivatives_vectorized(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """

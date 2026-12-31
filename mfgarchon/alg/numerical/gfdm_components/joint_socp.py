@@ -605,7 +605,8 @@ class PrecomputedJointSocpStencils:
         self._enlargement_step = int(enlargement_step)
         if self._max_enlargements > 0 and self._enlargement_step < 1:
             raise ValueError(f"enlargement_step must be >= 1 when enlargement is enabled, got {enlargement_step}")
-        self._cloud, self._cloud_indices = (self._points, np.arange(len(self._points))) if cloud is None else cloud
+        self._cloud: np.ndarray = self._points if cloud is None else cloud[0]
+        self._cloud_indices: np.ndarray = np.arange(len(self._points)) if cloud is None else cloud[1]
         self._kdtree = cKDTree(self._cloud) if self._max_enlargements > 0 else None
         # The obstacle that filters the enlargement's candidates, as it filtered the neighborhoods
         self._obstacle_sdf = obstacle_sdf

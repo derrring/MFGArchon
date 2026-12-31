@@ -66,9 +66,10 @@ PHS_EPSILON = 1e-14
 # =============================================================================
 
 
-def closed_rows(stencils: dict[int, dict], weights: Callable[[dict], np.ndarray], n_points: int) -> csr_matrix:
+def closed_rows(stencils: dict[int, dict], n_points: int, axis: int | None = None) -> csr_matrix:
     """The matrix whose row ``i`` is ``sum_j w_j (u_j - u_i)``, over the ``"neighbor_indices"`` of ``stencils[i]`` and
-    the weights that ``weights`` takes from it. A point without a stencil has a zero row.
+    its ``"lap_weights"``, or with ``axis`` its ``"grad_weights"`` along that axis. A point without a stencil has a
+    zero row.
 
     The row sum is subtracted at the point itself. That is right for weights that sum to zero, as `JointSOCP`'s do, and
     for `TaylorOperator`'s, which multiply the deviations and do not. Entries add up, since a periodic axis can bring an
@@ -77,7 +78,8 @@ def closed_rows(stencils: dict[int, dict], weights: Callable[[dict], np.ndarray]
     rows, columns, values = ([np.empty(0, dtype=kind)] for kind in (int, int, float))
     for i, stencil in stencils.items():
         indices = np.asarray(stencil["neighbor_indices"], dtype=int)
-        w = np.asarray(weights(stencil), dtype=float)[indices >= 0]
+        w = stencil["lap_weights"] if axis is None else stencil["grad_weights"][axis]
+        w = np.asarray(w, dtype=float)[indices >= 0]
         rows.append(np.full(len(w) + 1, i))
         columns.append(np.append(indices[indices >= 0], i))
         values.append(np.append(w, -w.sum()))
@@ -843,10 +845,8 @@ class TaylorOperator(DifferentialOperator):
         """Assemble the sparse gradient and Laplacian matrices."""
         N = self._n_points
         stencils = {i: dw for i in range(N) if (dw := self.get_derivative_weights(i)) is not None}
-        self._gradient_matrices = [
-            closed_rows(stencils, lambda dw, axis=axis: dw["grad_weights"][axis], N) for axis in range(self._dimension)
-        ]
-        self._laplacian_matrix = closed_rows(stencils, lambda dw: dw["lap_weights"], N)
+        self._gradient_matrices = [closed_rows(stencils, N, axis) for axis in range(self._dimension)]
+        self._laplacian_matrix = closed_rows(stencils, N)
 
     def gradient(self, u: np.ndarray) -> np.ndarray:
         """Compute gradient at all points. A point without a stencil gets 0."""

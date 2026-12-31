@@ -452,10 +452,8 @@ class HJBHowardSolver:
                 if w is not None:
                     socp_data[i] = w
 
-        D_lap = closed_rows(socp_data, lambda w: w["lap_weights"], n)
-        D_grad_central = [
-            closed_rows(socp_data, lambda w, axis=d: w["grad_weights"][axis], n) for d in range(dimension)
-        ]
+        D_lap = closed_rows(socp_data, n)
+        D_grad_central = [closed_rows(socp_data, n, d) for d in range(dimension)]
 
         per_axis_upwind: list[tuple[csr_matrix, csr_matrix]] | None = None
         if self.discretisation == "upwind_per_axis":
