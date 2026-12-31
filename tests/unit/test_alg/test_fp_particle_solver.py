@@ -57,3 +57,9 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     m0[0] = value
     with pytest.raises(error, match=r"M_initial|sampling"):
         _solver(31).solve_fp_system(m0, np.zeros((6, 31)))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="#2412: a level past the horizon")
+def test_a_drift_that_is_a_function_gives_the_time_levels_of_the_problem():
+    solved = _solver(11).solve_fp_system(np.ones(11), drift_field=lambda t, x, m: 0.0 * x[0], show_progress=False)
+    assert len(solved) == 6

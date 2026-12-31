@@ -640,7 +640,8 @@ def _compare_reads(
     batch["x"] = tuple(entries)
     described = f"{name}, on a batch of {count} points"
     try:
-        together = np.asarray(read(**batch), dtype=float)
+        returned = np.asarray(read(**batch))
+        together = returned.astype(float)
     except _UNREADABLE as e:
         raise ValueError(f"{described}, raised {type(e).__name__}: {e}. {guidance}") from e
     together = _coordinates_last(together, shape, d)
@@ -683,16 +684,22 @@ def _compare_reads(
             f"{described}, reads differently together and one at a time: rows of {sizes} values, where each row is "
             f"one value or {width}. {guidance}"
         )
+    of_a_value = guidance
+    if returned.dtype in (np.float32, np.float16):
+        of_a_value = (
+            f"It answers in {returned.dtype}, whose rounding alone can be the difference: compute it in float64, a "
+            f"network with float64 weights (#3319). If it is refused in float64 too, {guidance}"
+        )
     _refuse_unless_equal(
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_together]),
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_alone]),
         described,
-        guidance,
+        of_a_value,
         margin=MARGIN_ON_A_BATCH,
         points=_rows_of(entries, picked),
     )
     if not every_row:
-        _compare_with_others_moved(read, batch, together, fixed, slots, described, guidance, parts, turn)
+        _compare_with_others_moved(read, batch, together, fixed, slots, described, guidance, of_a_value, parts, turn)
 
 
 def _compare_with_others_moved(
@@ -703,6 +710,7 @@ def _compare_with_others_moved(
     slots: Slots,
     described: str,
     guidance: str,
+    of_a_value: str,
     parts: int,
     turn: float,
 ) -> None:
@@ -741,7 +749,7 @@ def _compare_with_others_moved(
             np.ravel(again) if whole else again.reshape(count, -1)[kept],
             np.ravel(together) if whole else together.reshape(count, -1)[kept],
             described,
-            guidance,
+            of_a_value,
             margin=MARGIN_ON_A_BATCH,
             first="with other points moved",
             second="as handed",

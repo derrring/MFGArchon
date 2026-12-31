@@ -18,7 +18,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling import FixedPointIterator, NewtonMFGSolver
+from mfgarchon.alg.numerical.coupling import FictitiousPlayIterator, FixedPointIterator, NewtonMFGSolver
 from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import FPOutputRule
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling, LaplacianCoupling
@@ -288,6 +288,20 @@ def test_a_problems_sources_reach_its_equations(route):
         np.testing.assert_allclose(U_hjb - U, np.broadcast_to(c * (0.3 - t)[:, None], U.shape), atol=1e-8)
         np.testing.assert_allclose(M_hjb, M, atol=1e-8)
         np.testing.assert_allclose(p.geometry.integrate(M_fp) - p.geometry.integrate(M), c * t, atol=1e-8)
+
+
+def _wind(t, x, m):
+    return np.sin(3.0 * x[0]) + t
+
+
+@pytest.mark.parametrize("iterator", [FixedPointIterator, FictitiousPlayIterator])
+@pytest.mark.parametrize("drift", [_wind, np.full((6, 11), 0.5)], ids=["a function", "values"])
+def test_a_drift_that_is_given_moves_the_density_in_place_of_the_controls(iterator, drift):
+    problem = _problem()
+    hjb, fp = HJBFDMSolver(problem), FPFDMSolver(problem)
+    kw = {} if iterator is FictitiousPlayIterator else {"damping": DampingPolicy.constant(1.0)}
+    result = iterator(problem, hjb, fp, drift_field=drift, **kw).solve(max_iterations=1, tolerance=1e-9, verbose=False)
+    np.testing.assert_allclose(result.M, fp.solve_fp_system(problem.m_initial, drift_field=drift), rtol=1e-12)
 
 
 def test_a_nonlocal_operator_reaches_the_hjb_equation():
