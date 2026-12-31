@@ -317,8 +317,8 @@ SOURCE_OF_M = ({"source_term_hjb": lambda t, x, v, m: 2.0 * m}, {"coupling": 2.0
 #: in another order, or off them.
 TERMS = {
     "a density in the source": (*SOURCE_OF_M, "nodes"),
-    "a density in the source, points in another order": (*SOURCE_OF_M, "some nodes"),
-    "a place in the source": ({"source_term_hjb": lambda t, x: _wave(x)}, {"potential": lambda x: _wave(x)}, "off"),
+    "a density in the source, points off the nodes": (*SOURCE_OF_M, "off"),
+    "an array on the grid as the source": ({"source_term_hjb": _wave}, {"potential": lambda x: _wave(x)}, "some nodes"),
     OPERATOR: ({"nonlocal_operator": _wave}, {"source_term_hjb": lambda t, x, v, m: _wave(x) * v}, "some nodes"),
 }
 
@@ -326,8 +326,8 @@ TERMS = {
 @pytest.mark.parametrize("route", ["FixedPoint", "Graph"])
 @pytest.mark.parametrize(("term", "d"), [(term, d) for term in TERMS for d in (1, 2) if (term, d) != (OPERATOR, 2)])
 def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, route, d):
-    """The iterates lie at the grid's nodes, and HJB-GFDM's points need not. Mutants: the points handed beside the nodes'
-    density, or a source that reads no density taken from the nodes."""
+    """The iterates and a source's array lie at the grid's nodes, and HJB-GFDM's points need not. Mutants: the points
+    handed beside the nodes' density, the nearest node's value for a point's, the axes swapped."""
     n, draws = (11, 7)[d - 1], np.random.default_rng(3)
     nodes = np.stack([a.ravel() for a in np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")], axis=-1)
     walls = np.any((nodes == 0.0) | (nodes == 1.0), axis=1)
@@ -343,6 +343,8 @@ def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, 
         slope, potential = given.pop("coupling", 0.0), given.pop("potential", None)
         if "nonlocal_operator" in given:
             given["nonlocal_operator"] = np.diag(_wave(nodes.T))
+        if given.get("source_term_hjb") is _wave:
+            given["source_term_hjb"] = lambda t, x: _wave(nodes.T).reshape((n,) * d)
         hamiltonian = SeparableHamiltonian(
             QuadraticControlCost(), potential=potential, coupling=lambda m: slope * m, coupling_dm=lambda m: slope
         )
