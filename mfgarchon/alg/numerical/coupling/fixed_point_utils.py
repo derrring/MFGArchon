@@ -21,7 +21,7 @@ from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.mfg_logging.solve_log import logged_solve
+from mfgarchon.utils.mfg_logging.solve_log import SolveLog
 
 from .base_mfg import call_handed
 from .coupled_result import MassInvariant
@@ -246,7 +246,7 @@ def verdict_reads_inner_failures(
 
     It also writes the result's ``inner_hjb_failures`` and ``inner_fp_failures``, the records that the verdict read, and
     ``execution_time``, that of the wrapped solve, on every coupled route. The solve runs inside its log
-    (`logged_solve`), whose last record holds the verdict of the result, or the exception that ended the solve.
+    (`SolveLog`), whose last record holds the verdict of the result, or the exception that ended the solve.
     """
 
     def decorate(
@@ -254,7 +254,7 @@ def verdict_reads_inner_failures(
     ) -> Callable[Concatenate[_Solver, _Params], _Result]:
         @functools.wraps(solve)
         def wrapper(self: _Solver, /, *args: _Params.args, **kwargs: _Params.kwargs) -> _Result:
-            with logged_solve() as log:
+            with SolveLog() as log:
                 solvers = hjb_solvers_of(self)
                 refuse_a_shared_solver(solvers, type(self).__name__)
                 fp_solvers = fp_solvers_of(self)
