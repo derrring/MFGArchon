@@ -532,6 +532,9 @@ so is a 1-D periodic grid whose last node is not node 0 again.
 **A velocity of your own, in 1-D.** Average node values to the faces before you hand them to FP-FDM. It also accepts the shape
 `(Nt + 1, N)`, and reads entry $i$ as the face between nodes $i$ and $i + 1$. FVM reads that shape as node values.
 
+**FP-FDM refuses a `potential_field`, a `drift_field` or an `M_initial` of any other shape**, the number of time levels
+included. A `drift_field` that is a function returns node values, `(d, *grid_shape)`; in 1-D `(N,)` or a number too.
+
 **A separable $H$ that is not as the library ships it** is never driven by $-c\,\nabla u$. A solver that evaluates
 `optimal_control` takes it. FP-FDM takes it as a velocity, on a tensor grid that is periodic on every axis or on none, with
 `NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET` or `FLUX` walls, one population above 1-D, with `divergence_upwind` and

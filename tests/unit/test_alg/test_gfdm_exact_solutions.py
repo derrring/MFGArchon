@@ -349,8 +349,10 @@ def test_a_polynomial_solution_is_reproduced(d, walls, inner, stencil):
 SECOND = [(d, walls, "newton", None) for d in (1, 2) for walls in ("no flux", "periodic")]
 SECOND += [(2, walls, "newton", None) for walls in ("periodic in x", "a disc", "a disc with an exit")]
 SECOND += [(1, walls, "howard", None) for walls in ("no flux", "periodic")]
+SECOND += [(1, "periodic", "newton", JointSOCP()), (2, "periodic in x", "newton", JointSOCP())]
 FIRST = [(2, "no flux", "howard", None), (2, "no flux or zero slope", "howard", PositiveQPFan())]
 FIRST += [(2, "Dirichlet", "howard", PositiveQPFan()), (1, "no flux", "its own walls", None)]
+FIRST += [(2, "periodic", "howard", JointSOCP()), (1, "periodic", "upwind_per_axis", None)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), SECOND + FIRST, ids=_name)
@@ -363,7 +365,7 @@ def test_the_solution_converges_at_its_stencils_order(d, walls, inner, stencil):
     observed = np.log2(coarse / fine)
     if (d, walls, inner, stencil) in FIRST:
         assert observed[1] > 0.5, (observed, coarse, fine)
-        assert fine[0] < 0.1, (observed, coarse, fine)
+        assert fine[0] < (0.25 if walls == "periodic" else 0.1), (observed, coarse, fine)
     else:
         assert observed.min() > 1.5, (observed, coarse, fine)
 
@@ -387,6 +389,93 @@ def test_the_two_ends_of_a_periodic_axis_are_one_point(walls):
     np.testing.assert_allclose(solved[0], solved[-1], rtol=0, atol=1e-8)
     if walls == "periodic":
         np.testing.assert_allclose(solved[:, 0], solved[:, -1], rtol=0, atol=1e-8)
+
+
+def _on_the_torus(count, band=0.0, **options):
+    """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points."""
+    if isinstance(options.get("stencil"), JointSOCP):
+        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
+    points = qmc.Sobol(d=2, scramble=True, seed=42).random(count)
+    points = points[np.abs(points[:, 0] - 0.5) < 0.5 - band]
+    torus = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], periodic_dims=(0, 1))
+    return HJBGFDMSolver(_problem(torus), collocation_points=points, newton_tolerance=1e-10, **options), points
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"delta": 0.3, "adaptive_neighborhoods": True, "k_min": 30},
+        {"delta": 0.2, "band": 0.1, "stencil": JointSOCP(max_stencil_enlargements=4)},
+    ],
+    ids=["a larger neighbourhood", "more neighbours for a row"],
+)
+def test_neighbours_that_are_added_come_from_across_the_seam_too(options):
+    solver, points = _on_the_torus(64, **options)
+    assert _solve(solver, "periodic", points)[1] < 0.2
+
+
+@pytest.mark.parametrize("axes", [(0, 1), (0,), (1,)], ids=["a torus", "walled in y", "walled in x"])
+@pytest.mark.parametrize(
+    "options", [{}, {"stencil": JointSOCP()}, {"inner_solver": "howard"}], ids=["least squares", "JointSOCP", "Howard"]
+)
+def test_a_constant_is_kept_where_a_stencil_reaches_past_half_the_period(options, axes):
+    """A neighbour is then in the stencil twice, once by each image, and the point itself can be. A wall's row holds both
+    too, which Howard's step shows: Newton's subtracts the level of u first."""
+    if "stencil" in options:
+        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
+    walls = {} if len(axes) == 2 else {"boundary_conditions": no_flux_bc(dimension=2)}
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=1.0),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], periodic_dims=axes, **walls),
+        conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 3.0 + 0.0 * x[0], T=T),
+        Nt=NT,
+    )
+    scattered = qmc.Sobol(d=2, scramble=True, seed=42).random(16)
+    points = scattered if len(axes) == 2 else _grid_nodes(2, 5)
+    delta = 1.2 if len(axes) == 2 else 0.625
+    solver = HJBGFDMSolver(problem, collocation_points=points, newton_tolerance=1e-10, delta=delta, **options)
+    density = np.ones((NT + 1, len(points)))
+    solved = solver.solve_hjb_system(density, 3.0 * density[0], 0.0 * density)
+    np.testing.assert_allclose(solved, 3.0, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("turn", [0.37, -0.37])
+def test_a_turn_of_a_periodic_axis_turns_the_solution(axis, turn):
+    """`HJBHowardSolver`'s own walls take the value of the nearest point inside, which can lie across the seam."""
+    inside = qmc.Sobol(d=2, scramble=True, seed=5).random(32)
+    s = (np.arange(8) + 0.4) / 8
+    cloud = np.vstack([np.c_[inside[:, 0], 0.05 + 0.9 * inside[:, 1]], np.c_[s, 0 * s], np.c_[s, 0 * s + 1]])
+
+    def solved(points):
+        grid = TensorProductGrid(
+            bounds=[(0.0, 1.0)] * 2,
+            Nx_points=[11, 11],
+            periodic_dims=(axis,),
+            boundary_conditions=no_flux_bc(dimension=2),
+        )
+        provider = HJBGFDMSolver(_problem(grid, volatility=1.0), collocation_points=points, delta=0.45)
+        solver = HJBHowardSolver(provider.problem, provider, alpha_star=lambda t_idx, x, p, m: -p, max_iter=100)
+        return solver.solve_hjb_system(np.ones((NT + 1, len(points))), given)[0]
+
+    given = np.sin(2 * np.pi * cloud[:, 0])
+    turned = np.c_[(cloud[:, 0] + turn) % 1.0, cloud[:, 1]]
+    at_first, then = (solved(points if axis == 0 else points[:, ::-1]) for points in (cloud, turned))
+    np.testing.assert_allclose(then, at_first, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("d", [1, 2])
+def test_a_grid_node_on_the_seam_takes_its_value_from_both_sides(d):
+    """The density is given on the grid and the points have none on the seam. Interpolation of a smooth wave is of second
+    order, and the seam's two nodes are one point."""
+    n = 21
+    points = _grid_nodes(d, n)[(_grid_nodes(d, n) < 1.0).all(axis=1)] + 0.3 / (n - 1)
+    torus = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, periodic_dims=tuple(range(d)))
+    solver = HJBGFDMSolver(_problem(torus, volatility=1.0), collocation_points=points, delta=3.0 / (n - 1))
+    at_the_points = np.sin(2 * np.pi * points[:, 0] + 0.7)
+    on_the_grid = solver._mapper.map_collocation_to_grid(at_the_points)
+    exact = np.sin(2 * np.pi * _grid_nodes(d, n + 1)[:, 0] + 0.7)
+    np.testing.assert_allclose(on_the_grid, exact, rtol=0, atol=0.02)
 
 
 def test_a_strip_that_repeats_its_faces_condition_does_not_take_the_corner():

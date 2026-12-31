@@ -154,10 +154,10 @@ def test_a_drift_that_disagrees_with_itself_at_the_seam_still_gives_one_density_
     2026-09-15; it is 7.6e-16 now] -- so an FP solver was routinely handed exactly this, and any other
     HJB solver that does not close its seam still hands it one.
     """
-    nx, nt = 21, 20
+    nx = 21
     x = np.linspace(0.0, 1.0, nx)
     solver = FPFDMSolver(_problem(nx, sigma=SIGMA))
-    drift = np.tile(0.4 * np.sin(2 * np.pi * x), (nt + 1, 1))
+    drift = np.tile(0.4 * np.sin(2 * np.pi * x), (NT + 1, 1))
     drift[:, -1] = -0.9  # node N-1 is node 0; this says otherwise, and the solver must not believe it
 
     m = np.asarray(solver.solve_fp_system(_datum(x), drift_field=drift))
