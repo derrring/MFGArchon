@@ -250,14 +250,14 @@ gate's `WARN ruff <version> ran, but .pre-commit-config.yaml pins <version>` as 
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`, `@optional_torch`, `@benchmark`, `@experimental` and `@environment`; plus the capability matrix + its self-test | GitHub `nightly.yml` |
 
-**The optional packages whose tests the gate runs.** Without one of them its tests would skip themselves and the run would pass, so the gate refuses to run:
+**The optional packages whose tests the gate runs.** Without one of them its tests skip themselves or take another path, and the suite still passes, so the gate refuses to run:
 
 | Package | What its tests cover |
 |:--------|:---------------------|
 | cvxpy | the monotone stencils of HJB-GFDM, `JointSOCP` among them |
 | gmsh | the meshes that the library generates; a user page makes one too |
 | torch | the torch backend, the particle solver's GPU path, and the operators and the volatility on tensors |
-| jax | a user's functions that are compiled or traced |
+| jax | a user's functions that are compiled or traced, and the semi-Lagrangian solver's JAX path, its default where jax is installed |
 
 **The consequence you must not forget:** a GitHub-green PR has NOT had its tests run. The gate is `scripts/local_ci.sh`, run by the pre-push hook; state its result in the PR. A regression outside `test_core`/`test_backends` will otherwise reach `main` and only surface in nightly.
 

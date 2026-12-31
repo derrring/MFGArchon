@@ -199,6 +199,7 @@ ruff is deliberately absent from the dev group (#2172): its version has one owne
 whichever installer that environment has:
     uv pip install \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
     pip install     \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
+cvxpy, gmsh, torch and jax are optional packages outside the dev group: CONTRIBUTING.md has the install command.
 $(probe_err)
 It is set explicitly, so it is used or nothing is: this does NOT fall back to another interpreter."
 else
@@ -223,6 +224,7 @@ ruff is deliberately absent from the dev group (#2172): its version has one owne
 whichever installer that environment has:
     uv pip install \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
     pip install     \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
+cvxpy, gmsh, torch and jax are optional packages outside the dev group: CONTRIBUTING.md has the install command.
 $(probe_err)"
 fi
 
