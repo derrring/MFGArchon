@@ -215,7 +215,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 A NaN or infinite projection of a finite value is refused by name.
             on_inner_failure: What a time step does whose inner solver returns an iterate that does not solve it. One that
                 raises has left none: a ValueError, a RuntimeError or a LinAlgError becomes a ConvergenceError under either
-                policy, and any other error leaves as it is.
+                policy. A NonFiniteReadError, a NotImplementedError and any other error leave as they are.
                 - 'raise': Raise ConvergenceError (default).
                 - 'record': Keep the iterate, record the step in `inner_solve_failures()`, and warn. A coupled solve
                   sets this for its sweeps and does not report convergence over a recorded step.

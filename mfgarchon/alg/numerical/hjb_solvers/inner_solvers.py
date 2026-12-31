@@ -104,18 +104,19 @@ class HJBStep:
 
     def solved(self, u: NDArray) -> bool:
         """Whether ``u`` solves the step, which is the test that the library applies to what the solver returns. The
-        report of a failed step gives as its steps the different iterates that were tested here, less the first."""
+        report of a failed step gives as its steps the iterates that were tested here, less the first. One that is
+        tested twice in a row counts once."""
         return self._verdict(u)[0]
 
     def failure(self, u: NDArray, t_idx: int, name: str) -> InnerSolveFailure:
         """The report of a step that ``u``, what the inner solver ``name`` returned, does not solve."""
-        _, off_the_walls = self._verdict(u)
+        _, why = self._verdict(u)
         return InnerSolveFailure(
             t_idx=t_idx,
             residual=self.norm(self.residual(u)),
             tolerance=self._bound,
             steps=self._iterates - 1,
-            reason=f"the inner solver {name!r} did not converge{off_the_walls}",
+            reason=f"the inner solver {name!r} did not converge{why}",
             measure="the measure's L2 norm of the step's residual",
         )
 
@@ -128,7 +129,8 @@ class HJBStep:
         return last[1], last[2]
 
     def _judge(self, u: NDArray) -> tuple[bool, str]:
-        """Whether ``u`` solves the step, and how far it is off a wall's value where that is why it does not."""
+        """Whether ``u`` solves the step, and what the report adds where it does not: how far it is off a wall's value, or
+        the error that the matrix raised."""
         F = self.residual(u)
         held, off = base_hjb.walls_hold(
             self._rtol, self._bound, self._measure, u, self.walls, self._wall_values, self._problem
@@ -143,11 +145,11 @@ class HJBStep:
             return base_hjb.solved_to_rounding(
                 self._rtol, self._measure, F, norm, lambda: self._own_matrix(u), u, self.u_next, self._problem
             ), off
-        except Exception:
-            # The matrix cannot be built here, as where the Hamiltonian's `dp` raises, whatever it raises, or is not finite.
-            # A solver that reads the matrix gets the error from `matrix`. One that needs none, or brings its own because of
-            # it, is judged by the bound alone.
-            return False, off
+        except (ValueError, RuntimeError, ArithmeticError) as error:
+            # A computation's failure, as where the Hamiltonian's `dp` is not finite or is not to be had here. A solver that
+            # reads the matrix gets it from `matrix`. One that needs none, or brings its own because of it, is judged by the
+            # bound alone, and the report of a failed step names it. Any other error is one in the caller's code, and leaves.
+            return False, f"{off}, and the library's matrix could not be built there ({type(error).__name__}: {error})"
 
     def _own_matrix(self, u: NDArray) -> sparse.csr_matrix:
         last = self._matrix_at

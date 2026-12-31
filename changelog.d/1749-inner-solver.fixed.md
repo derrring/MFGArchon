@@ -1,1 +1,1 @@
-- **A step of `HJBFDMSolver` whose residual is not finite has failed** (#1749). Where the values overflowed, the bound was infinite too, and the step counted as solved.
+- **A step of `HJBFDMSolver` whose residual is not finite has failed** (#1749). Where the bound was infinite too, the step counted as solved.

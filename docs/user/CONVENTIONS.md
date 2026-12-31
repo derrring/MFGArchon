@@ -1120,8 +1120,8 @@ $$
 A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
 in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
 as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. $J$ is
-the library's own under every inner solver, and not a caller's `jacobian=`. Where it cannot be built, as where `dp` raises,
-$\tau_n$ decides alone.
+the library's own under every inner solver, and not a caller's `jacobian=`. Where it cannot be built, as where `dp` is not
+finite, $\tau_n$ decides alone.
 
 **FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM under every inner solver, before `constraint=` projects
 the step:
