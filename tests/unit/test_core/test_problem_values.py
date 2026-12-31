@@ -21,6 +21,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     DualHamiltonian,
+    HamiltonianBase,
     L1ControlCost,
     QuadraticControlCost,
     SeparableHamiltonian,
@@ -48,6 +49,11 @@ def grid(shape=(11,), bounds=None):
 
 def one(x):
     return np.ones(np.shape(x[0]))
+
+
+class NoPotential(HamiltonianBase):
+    def __call__(self, t, x, p, m):
+        return 0.5 * np.sum(np.atleast_1d(p) ** 2, axis=-1)
 
 
 def components(**given):
@@ -137,6 +143,10 @@ REFUSED = {
     "two grids": (NotImplementedError, "fp_geometry", {"geometry": None, "hjb_geometry": grid(), "fp_geometry": grid((21,))}),
     "HJB's grid alone": (ValueError, "fp_geometry", {"geometry": None, "hjb_geometry": grid()}),
     "a third grid": (ValueError, "fp_geometry", {"hjb_geometry": (g := grid()), "fp_geometry": g}),
+    "a wall, and a Hamiltonian that holds no potential": (
+        NotImplementedError, "NoPotential",
+        {"components": components(hamiltonian=NoPotential()), "state_penalty": lambda x: 5.0 * (x[0] > 0.5)},
+    ),
     "Sigma and A": (ValueError, "diffusion=, volatility=", {"volatility": 0.5, "diffusion": 0.1}),
     "Sigma < 0": (ValueError, "volatility", {"volatility": -1.0}),
     "Sigma < 0, a 0-d array": (ValueError, "volatility", {"volatility": np.array(-1.0)}),
@@ -169,6 +179,16 @@ def test_a_number_of_time_steps_is_a_positive_integer(Nt):
     for door in (by_model, lambda Nt: by_components(Nt=Nt), lambda Nt: problem.solve(Nt=Nt, verbose=False)):
         with pytest.raises(ValueError if type(Nt) is int else TypeError, match=rf"\bNt\b.*{re.escape(repr(Nt))}"):
             door(Nt)
+
+
+def test_the_horizon_and_its_steps_may_be_given_as_one_pair():
+    problem = by_components(T=None, Nt=None, time_domain=(0.4, 4))
+    assert (problem.T, problem.Nt) == (0.4, 4)
+
+
+def test_a_model_that_states_no_volatility_is_not_solved_without_noise():
+    with pytest.raises(TypeError, match="volatility"):
+        by_model(volatility=None)
 
 
 def test_the_boundary_conditions_are_declared_once():

@@ -7,6 +7,7 @@ F enters the HJB equation as the source +dF/dm, read on the density that ends th
 from __future__ import annotations
 
 import functools
+import types
 
 import pytest
 
@@ -127,6 +128,23 @@ def test_a_cost_is_its_integral_against_the_density_that_ends_the_step(bounds, s
         for step, factor in ((0, 1.0), (1, 2.0)):
             read = source(0.1 * step, x, hjb_step=step)
             np.testing.assert_allclose(read, factor * exact + well(x.T), rtol=0, atol=bound)
+
+
+def test_an_energy_that_is_known_at_its_nodes_alone_is_refused_at_other_points():
+    class AtNodes:
+        def bind(self, problem):
+            energy = PotentialCost(well).bind(problem)
+            return types.SimpleNamespace(
+                **{k: getattr(energy, k) for k in ("weights", "energy", "flat_derivative", "second_variation")}
+            )
+
+    source = compose_hjb_source(
+        posed(grid([(0.0, 1.0)], [9]), coupling_cost=AtNodes()), np.ones((3, 9)), np.zeros((3, 9))
+    )
+    x = np.linspace(0.0, 1.0, 9)[:, None]
+    np.testing.assert_allclose(source(0.0, x, hjb_step=0), well(x.T), rtol=0, atol=1e-14)
+    with pytest.raises(NotImplementedError, match="SimpleNamespace"):
+        source(0.0, x[::-1], hjb_step=0)
 
 
 PLANE = [(0.0, 1.0), (0.0, 2.0)]
