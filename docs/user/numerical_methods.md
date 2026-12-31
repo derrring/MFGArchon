@@ -106,6 +106,8 @@ stays first order.
 - **It needs a small cell Péclet number** $|\nabla u|\,h/D$, with $D = \sigma^2/2$: beyond about 2 the centred step can
   oscillate below zero, and the solve stops with an error. At a small volatility that takes a very fine grid.
 - `L1ControlCost` is refused.
+- A volatility tensor that is not a constant diagonal one is refused, and so is a drift given as a function: the density's
+  step is upwind there.
 
 ### Semi-Lagrangian: `SL_LINEAR`, `SL_CUBIC`
 
