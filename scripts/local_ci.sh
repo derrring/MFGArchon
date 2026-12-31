@@ -19,8 +19,8 @@ RELEASE=0
 cd "$(dirname "$0")/.."
 
 
-# The tools are missing: exit 2, which gate_hook.sh tells from a red gate. The pre-push hook runs this script without
-# the project's environment on its PATH, so it is not a rare case.
+# The gate could not measure: exit 2, and the line `GATE CANNOT RUN`, by which gate_hook.sh tells it from a red gate.
+# The pre-push hook may run this script without the project's environment on its PATH, so it is not a rare case.
 cannot_run() {  # environment failure: say what was measured, and exit distinguishably
   printf '\n\033[31mGATE CANNOT RUN\033[0m -- %s\n' "$1"
   # The checks that ran before it still stand.
@@ -65,7 +65,8 @@ probe_err() { [[ -n "$PROBE_ERR_FILE" ]] && tail -5 "$PROBE_ERR_FILE" 2>/dev/nul
 
 # resolved_python <candidate> [with_package]: the absolute path of a candidate that has the tools, else failure.
 # The probe runs in an empty directory with -P, since the source tree in the current directory would answer for a
-# package that is not installed. The token says that Python ran it: `echo` would exit 0 too.
+# package that is not installed. The path is made absolute, since `.venv/bin/python` would not be found from there. The
+# token says that Python ran it: `echo` would exit 0 too.
 resolved_python() {
   local candidate=$1 want_package=${2:-} out modules
   candidate=$(command -v "$candidate" 2>/dev/null) || return 1
@@ -192,7 +193,8 @@ check() {
 }
 
 # .pre-commit-config.yaml owns ruff's version. Another version is a warning: it may format differently, and the run is
-# still worth having. The reader's stderr is shown, since an empty answer turns the warning off.
+# still worth having. The reader's stderr is shown, since an empty answer turns the warning off. `$PWD`, since a
+# relative `$0` no longer resolves after the `cd` above.
 RUFF_PIN=$("${PYS[@]}" -P "$PWD/scripts/update_ruff_version.py" --print-current) || RUFF_PIN=""
 RUFF_HAVE=$("${RUFF[@]}" --version 2>/dev/null | awk '{print $2}')
 if [[ -n "$RUFF_PIN" && -n "$RUFF_HAVE" && "$RUFF_PIN" != "$RUFF_HAVE" ]]; then
@@ -212,7 +214,8 @@ step "Ruff lint (full ruleset, includes tests/ which CI does not)"
 # errors of dependencies without annotations.
 step "MyPy type gate (config subpackage -- mirrors the blocking job in ci.yml)"
 # A control first, since a silenced mypy passes too: a file with a type error that mypy must report. It sees a setting
-# for the whole subpackage, and not one inside another file.
+# for the whole subpackage, and not one inside another file. The probe's name stays fixed, since .gitignore lists it:
+# under another one, a killed run's leftover could be committed.
 # -P for the reason given at RUFF.
 printf '# MUTATED -- local_ci.sh mypy control. A leftover means a gate run was killed; DELETE THIS\n# FILE (rm -f mfgarchon/config/_gate_probe.py): it is untracked and gitignored, so git neither restores\n# nor lists it.\ndef _gate_probe() -> int:\n    x: int = "not an int"\n    return x\n' > "$MYPY_PROBE"
 # Another run on this checkout uses the same path, and may have removed the file.
@@ -298,14 +301,14 @@ step "Fail-fast ratchet"
 "${PYS[@]}" scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 check $? "no new silent fallbacks vs baseline"
 
-# A package that is imported at module level and not declared raises ImportError on a fresh install. A guarded import
-# does not, and is not read.
+# A package that is imported at module level and not declared raises ImportError on a fresh install once no other
+# package brings it. A guarded import does not: it is reported and fails nothing.
 step "Manifest ratchet"
 "${PYS[@]}" scripts/check_manifests.py
 check $? "every unguarded import is declared in pyproject.toml"
 
-# An example that passes a keyword its callee no longer has (#2346). It reads the source, so it covers the examples
-# that nothing runs.
+# An example that passes a keyword its callee no longer has (#2346). It parses the examples and runs none, so it covers
+# those that nothing runs.
 step "Docstring keyword ratchet"
 "${PYS[@]}" scripts/check_docstring_kwargs.py --check-baseline scripts/docstring_kwargs_baseline.json
 check $? "no docstring example newly passes a keyword its callee does not have"
@@ -329,8 +332,9 @@ step "Layering check (a lower layer does not import an upper one)"
 "${PYS[@]}" scripts/check_layering.py --root .
 check $? "every upward import, unresolved owner and dynamic site is listed, and every listed one exists"
 
-# One count for each package that the step above does not check. It fails in both directions. A package that mypy's
-# settings exclude has a status and no count, since its silence is not zero errors.
+# One count for each package that mypy scans, `config` included; the mypy step above gates `config` alone. It fails in
+# both directions. A package that mypy's settings exclude has a status and no count, since its silence is not zero
+# errors.
 step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
