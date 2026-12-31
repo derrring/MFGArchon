@@ -229,6 +229,32 @@ def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> No
         )
 
 
+def _refuse_centered_off_the_implicit_step(advection_scheme: str, path: str) -> None:
+    """A step that is upwind refuses the centered scheme rather than run the upwind one in its place."""
+    if advection_scheme == "divergence_centered":
+        raise NotImplementedError(
+            f"FP-FDM's {path} is upwind and reads no advection_scheme, so 'divergence_centered' would run as "
+            "'divergence_upwind'. The implicit step (a drift from the value function, with a scalar, a field or a "
+            "constant diagonal tensor) has the centered scheme."
+        )
+
+
+def _refuse_another_shape(
+    name: str, given: Any, shapes: dict[str, tuple[int, ...]], last: tuple[int, ...] = ()
+) -> None:
+    """Refuse an array whose shape is none of ``shapes``, each under its name in words: the one check of the arrays that
+    FP-FDM is handed on its grid. Another shape would be read as another problem: fewer levels as a shorter horizon, a
+    velocity without its components as one speed along every axis. ``last`` is the shape with the components last."""
+    shape = np.shape(given)
+    if shape in shapes.values():
+        return
+    takes = " or ".join(f"{words} = {expected}" for words, expected in shapes.items())
+    raise ValueError(
+        f"FPFDMSolver: {name} has shape {shape}; on this grid it is {takes}."
+        + (" Its components come last, as in FPFVMSolver; here they come before the grid." if shape == last else "")
+    )
+
+
 def _diffusion_laplacian(geometry: Any, boundary_conditions: Any) -> sparse.csr_matrix:
     """The Laplacian's matrix for the step that puts it in its system, the one for a callable drift. It adds no
     boundary term, so walls that do not all carry one condition are refused here, and so are types other than no-flux,
@@ -922,8 +948,9 @@ def solve_fp_nd_full_system(
         Must be None when drift_field or velocity_field is provided:
             supplying more than one drift input is ambiguous and raises.
     velocity_field : np.ndarray | None
-        Precomputed velocity field α*(t, x). Shape: (Nt+1, *spatial_shape) for 1D, or (Nt+1, ndim, *spatial_shape) for
-        nD. When provided, used directly without U→α conversion.
+        Precomputed velocity field α*(t, x) at the faces. Shape: (Nt+1, ndim, *spatial_shape) for nD; for 1D
+        (Nt+1, faces) or (Nt+1, nodes), entry i at the face between nodes i and i+1. When provided, used directly
+        without U→α conversion.
     problem : MFGProblem
         The MFG problem definition with geometry and parameters
     boundary_conditions : BoundaryConditions | None
@@ -949,8 +976,8 @@ def solve_fp_nd_full_system(
         - None: Use U_solution_for_drift to compute drift
         - Callable: State-dependent drift α(t, x, m) -> ndarray
           Signature: (t: float, x: list[ndarray], m: ndarray) -> ndarray
-          Returns drift vector field, shape (ndim, N1, N2, ..., Nd)
-          where ndim is spatial dimension.
+          Returns drift vector field at the nodes, shape (ndim, N1, N2, ..., Nd)
+          where ndim is spatial dimension; for 1D (N1,) or a number too.
     drift_free : bool
         The caller handed no drift, so ``U_solution_for_drift`` is zero and forms none: no drift coefficient is
         resolved for a Hamiltonian that is not separable, or for none. A non-zero ``U_solution_for_drift`` with it is
@@ -987,7 +1014,6 @@ def solve_fp_nd_full_system(
     - A: advection operator (full multi-D upwind discretization)
     - D: diffusion operator (full multi-D Laplacian)
     """
-    # Checked before level 0 is written: a run with one time level takes no step.
     _refuse_an_inadmissible_cap(boundary_conditions)
     # Get problem dimensions
     ndim = problem.geometry.dimension
@@ -1069,9 +1095,12 @@ def solve_fp_nd_full_system(
     if use_tensor_diffusion:
         _refuse_flux_off_the_implicit_step(boundary_conditions, "explicit tensor-diffusion step")
         _refuse_cap_off_the_implicit_step(boundary_conditions, "explicit tensor-diffusion step")
+        if not drift_free:
+            _refuse_centered_off_the_implicit_step(advection_scheme, "explicit tensor-diffusion step")
     elif use_callable_drift:
         _refuse_flux_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
         _refuse_cap_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
+        _refuse_centered_off_the_implicit_step(advection_scheme, "explicit step for a callable drift")
 
     # More than one drift input is ambiguous, whichever pair it is: each arm below would drop the others.
     _drift_inputs = [
@@ -1090,8 +1119,19 @@ def solve_fp_nd_full_system(
             f"solve would run on one of them and report nothing about the others (Issue #1632). "
             f"Supply exactly one drift input."
         )
-    # An unconsumed velocity would be dropped, which is harmless only when it is all zeros. A velocity's own number of
-    # time slices sets the length of the solve.
+    Nt = problem.Nt + 1  # the time levels
+    # Each array is named by the argument that FPFDMSolver.solve_fp_system took it under.
+    _refuse_another_shape("M_initial", m_initial_condition, {"grid": shape})
+    if U_solution_for_drift is not None:
+        _refuse_another_shape("potential_field", U_solution_for_drift, {"(Nt + 1, *grid)": (Nt, *shape)})
+    if velocity_field is not None:
+        if ndim == 1:
+            faces = periodic_axis_spans(grid)[0] or shape[0] - 1
+            velocities = {"(Nt + 1, faces)": (Nt, faces), "(Nt + 1, nodes)": (Nt, *shape)}
+        else:
+            velocities = {"(Nt + 1, d, *grid)": (Nt, ndim, *shape)}
+        _refuse_another_shape("drift_field", velocity_field, velocities, last=(Nt, *shape, ndim))
+    # An unconsumed velocity would be dropped, which is harmless only when it is all zeros.
     if velocity_field is not None and not _velocity_is_consumed and np.any(velocity_field):
         _where = _unconsumed
         raise NotImplementedError(
@@ -1106,13 +1146,9 @@ def solve_fp_nd_full_system(
             f"scalar, a per-point or a constant diagonal tensor volatility, whose step reads the velocity."
         )
     if velocity_field is not None:
-        Nt = velocity_field.shape[0]
         # Zero-U dispatcher: a velocity is the only drift input here.
         drift = _DriftDispatcher(drift_field=None, Nt=Nt, spatial_shape=shape, dimension=ndim)
     elif U_solution_for_drift is not None:
-        # Determine timestep count
-        # Use U_solution shape for timestep count (allows flexible input sizes)
-        Nt = U_solution_for_drift.shape[0]
         drift = _DriftDispatcher(
             drift_field=U_solution_for_drift,
             Nt=Nt,
@@ -1120,8 +1156,6 @@ def solve_fp_nd_full_system(
             dimension=ndim,
         )
     elif use_callable_drift:
-        # When using callable drift, get Nt from problem
-        Nt = problem.Nt + 1
         drift = _DriftDispatcher(
             drift_field=drift_field,
             Nt=Nt,
@@ -1151,17 +1185,6 @@ def solve_fp_nd_full_system(
             )
         tensor_base = None
 
-    # Validate input shapes (spatial dimensions must match)
-    assert m_initial_condition.shape == shape, (
-        f"Initial condition shape {m_initial_condition.shape} doesn't match problem shape {shape}"
-    )
-    # Only validate spatial dimensions of U_solution (timestep count is flexible)
-    if U_solution_for_drift is not None:
-        U_spatial_shape = U_solution_for_drift.shape[1:]
-        assert U_spatial_shape == shape, (
-            f"Value function spatial shape {U_spatial_shape} doesn't match problem shape {shape}"
-        )
-
     # The caller's initial density is refused where it is negative, not clipped: a direct call bypasses MFGProblem's
     # check.
     if np.any(m_initial_condition < 0):
@@ -1174,8 +1197,6 @@ def solve_fp_nd_full_system(
     M_solution = np.zeros((Nt, *shape), dtype=np.float64)
     M_solution[0] = initial_density_as_held(m_initial_condition)
 
-    if Nt == 1:  # a drift of one level: no step to take
-        return M_solution
     steps_out: list[dict[str, float]] | None = [] if outflow is not None else None
 
     # Set default boundary conditions: none where every axis wraps, since there is no face to govern.
@@ -1233,15 +1254,17 @@ def solve_fp_nd_full_system(
         reads: dict[str, Any] = {}
         U_current = own_density = limited = None
         if drift.is_callable():
-            # Drift callable signature: (t, x_coords, m) -> drift_array; (N,) in 1-D, (ndim, N1, N2, ...) in n-D.
-            reads["the drift callable"] = drift.evaluate_velocity_at(k, _grid_axes(grid), M_current, dt)
+            velocity = drift.evaluate_velocity_at(k, _grid_axes(grid), M_current, dt)
+            shapes = {"(d, *grid)": (ndim, *shape)} | ({"(nodes,)": shape} if ndim == 1 else {})
+            _refuse_another_shape("the drift callable's value", velocity, shapes, last=(*shape, ndim))
+            reads["the drift callable"] = velocity
         else:
             U_current = drift.get_U_at(k)
             if _velocity_array is None:
                 reads["potential_field"] = U_current
         if _velocity_array is not None:
             # the velocity at each face
-            reads["drift_field"] = _velocity_array[min(k, _velocity_array.shape[0] - 1)]
+            reads["drift_field"] = _velocity_array[k]
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
             if reads_the_density(tensor_base):
@@ -1291,15 +1314,7 @@ def solve_fp_nd_full_system(
             vel_at_k = None
             vel_slice = read.get("drift_field")
             if vel_slice is not None:
-                if vel_slice.ndim == 1:
-                    # 1D face-centered: (Nx-1,) -> [array(Nx-1,)]
-                    vel_at_k = [vel_slice]
-                elif vel_slice.ndim == len(shape):
-                    # nD node-centered: (*shape) -> [(shape,)] per dim (fallback)
-                    vel_at_k = [vel_slice] * ndim
-                else:
-                    # nD: (ndim, *face_shape) -> list of per-dim arrays
-                    vel_at_k = [vel_slice[d] for d in range(ndim)]
+                vel_at_k = [vel_slice] if ndim == 1 else list(vel_slice)
             if use_tensor_diffusion:
                 return solve_timestep_tensor_explicit(
                     M_current,

@@ -12,6 +12,7 @@ The value function, ``sigma``, the velocity and the walls' data all move in time
 from __future__ import annotations
 
 import warnings
+from functools import partial
 
 import pytest
 from test_sl_exact_solutions import BOX, LENGTH, START, _nodes
@@ -770,6 +771,27 @@ REFUSED_BY_THE_SOLVE = {
         "L1ControlCost",
     ),
     "a function of another size": (lambda: _run(volatility=lambda t, x, m: np.ones(4)), ValueError, "volatility"),
+    **{
+        name: (partial(_run, **given), ValueError, token)
+        for name, given, token in (
+            ("a value function that ends early", {"potential_field": np.ones((2, 9))}, "potential_field"),
+            ("a value function that goes on", {"potential_field": np.ones((4, 9))}, "potential_field"),
+            ("a value function on other nodes", {"potential_field": np.ones((3, 8))}, "potential_field"),
+            ("a velocity that ends early", {"drift_field": np.ones((2, 9))}, "drift_field"),
+            ("a velocity that goes on", {"drift_field": np.ones((4, 8))}, "drift_field"),
+            ("a velocity on more nodes", {"drift_field": np.ones((3, 10))}, "drift_field"),
+            ("a velocity on fewer nodes", {"drift_field": np.ones((3, 7))}, "drift_field"),
+            ("a velocity without its components", {"d": 2, "drift_field": np.ones((3, 9, 7))}, "drift_field"),
+            ("a velocity with one component more", {"d": 2, "drift_field": np.ones((3, 3, 9, 7))}, "drift_field"),
+            (
+                "a velocity with its components last",
+                {"d": 2, "drift_field": np.ones((3, 9, 7, 2))},
+                "drift_field.*last",
+            ),
+            ("a function that gives one component of two", {"d": 2, "drift_field": _wind}, "drift callable"),
+            ("an initial density on other nodes", {"start": np.ones(8)}, "M_initial"),
+        )
+    },
     "two drifts": (lambda: _run(drift_field=_wind, potential_field=_steep(0.1)), ValueError, "potential_field"),
     "an initial density below 0": (lambda: _run(start=np.linspace(-0.1, 1.0, 9)), ValueError, "m_initial"),
     "a velocity under the centered scheme": (
@@ -832,6 +854,18 @@ REFUSED_BY_THE_SOLVE = {
         ),
         ValueError,
         "past the step's limit",
+    ),
+    "the centered scheme beside a drift that is a function": (
+        lambda: _run(_own(None, advection_scheme="divergence_centered"), drift_field=_wind),
+        NotImplementedError,
+        "divergence_centered",
+    ),
+    "the centered scheme beside a tensor": (
+        lambda: _run(
+            _own(None, 2, advection_scheme="divergence_centered"), d=2, potential_field=_steep(0.1, (9, 7)), **COUPLED
+        ),
+        NotImplementedError,
+        "divergence_centered",
     ),
     "a flux beside a drift that is a function": (
         lambda: _run(_own(flux_bc(dimension=1, value=0.1)), drift_field=_wind),

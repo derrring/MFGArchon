@@ -324,8 +324,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         drift_field : np.ndarray or callable, optional
             Drift velocity specification:
             - None: Zero drift (pure diffusion)
-            - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, Nx) for 1D or (Nt+1, d, N1, N2, ...) for nD.
-              Entry i along axis d is the velocity through the face between nodes i and i+1. Read by
+            - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, d, N1, N2, ...) for nD, and for 1D (Nt+1, Nx) or
+              (Nt+1, faces). Entry i along axis d is the velocity through the face between nodes i and i+1. Read by
               "divergence_upwind" where the volatility is no tensor or a constant diagonal one; refused
               otherwise unless it is 0.
               Caller computes α* = -∂_p H(x, ∇U, m) for their Hamiltonian:
@@ -334,8 +334,12 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
                 * Quartic H = (1/4)|p|⁴: α* = -sign(∇U) |∇U|^(1/3)
                 * Custom H: Any function of ∇U
             - Callable: Custom drift function α(t, x, m) -> drift_vector
-              Signature: (t: float, x_coords: list, m: ndarray) -> ndarray
+              Signature: (t: float, x_coords: list, m: ndarray) -> ndarray, at the nodes: shape (d, N1, N2, ...),
+              for 1D (Nx,) or a number too. It takes "divergence_upwind".
             Default: None
+        potential_field : np.ndarray, optional
+            The value function u(t,x), shape (Nt+1, Nx) for 1D or (Nt+1, N1, N2, ...) for nD, from which the solver
+            forms the drift -c ∇u. An array of another shape, here or above, is refused.
         volatility : float, np.ndarray, or callable, optional
             The SDE volatility, read by its declared kind:
             - None: Use problem.volatility, with the problem's kind
