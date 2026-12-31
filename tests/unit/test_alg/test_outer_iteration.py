@@ -307,6 +307,21 @@ def test_a_nonlocal_operator_reaches_the_hjb_equation():
     np.testing.assert_allclose(result.U, np.broadcast_to(expected[:, None], result.U.shape), rtol=1e-6)
 
 
+@pytest.mark.parametrize("route", ["Graph", "RegimeSwitching"])
+def test_the_order_of_the_collocation_points_changes_no_exchange(route):
+    """The exchange between two components is an array over the grid's nodes. HJB-GFDM's points at the nodes in another
+    order are the same discretisation."""
+
+    def solve(order):
+        problems = _problems(route)
+        points = np.linspace(0.0, 1.0, 11)[order, None]
+        hjbs = [HJBGFDMSolver(p, collocation_points=points, delta=0.32, newton_tolerance=1e-12) for p in problems]
+        return _fields(_solve(route, problems, hjbs, sweeps=3, exchange=EXCHANGE))
+
+    in_order, mixed = solve(np.arange(11)), solve(np.random.default_rng(3).permutation(11))
+    np.testing.assert_allclose(mixed, in_order, rtol=0, atol=1e-9)
+
+
 def _wave(x):
     return np.cos(3.0 * x[0])
 
@@ -318,7 +333,11 @@ SOURCE_OF_M = ({"source_term_hjb": lambda t, x, v, m: 2.0 * m}, {"coupling": 2.0
 TERMS = {
     "a density in the source": (*SOURCE_OF_M, "nodes"),
     "a density in the source, points off the nodes": (*SOURCE_OF_M, "off"),
-    "an array on the grid as the source": ({"source_term_hjb": _wave}, {"potential": lambda x: _wave(x)}, "some nodes"),
+    "a function of x plus an array on the grid": (
+        {"source_term_hjb": _wave},
+        {"potential": lambda x: 2.0 * _wave(x)},
+        "some nodes",
+    ),
     OPERATOR: ({"nonlocal_operator": _wave}, {"source_term_hjb": lambda t, x, v, m: _wave(x) * v}, "some nodes"),
 }
 
@@ -344,7 +363,7 @@ def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, 
         if "nonlocal_operator" in given:
             given["nonlocal_operator"] = np.diag(_wave(nodes.T))
         if given.get("source_term_hjb") is _wave:
-            given["source_term_hjb"] = lambda t, x: _wave(nodes.T).reshape((n,) * d)
+            given["source_term_hjb"] = lambda t, x: _wave(x) + _wave(nodes.T).reshape((n,) * d)
         hamiltonian = SeparableHamiltonian(
             QuadraticControlCost(), potential=potential, coupling=lambda m: slope * m, coupling_dm=lambda m: slope
         )
