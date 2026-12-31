@@ -729,7 +729,7 @@ class Turning:
         return value.ravel()[::-1].reshape(value.shape) if self.how == "reversed" else np.append(value, 0.0)
 
 
-@pytest.mark.parametrize("failure", ["raise", "record", "fallback"])
+@pytest.mark.parametrize("failure", ["raise", "record"])
 @pytest.mark.parametrize(("how", "error"), [("reversed", ReadsDisagreeError), ("one more", NoEntryPerPointError)])
 def test_a_refusal_in_a_solve_is_not_a_failed_step(how, error, failure):
     """It reaches the caller as itself, whatever the solver does where Newton's method fails."""

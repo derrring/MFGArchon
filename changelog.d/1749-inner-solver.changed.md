@@ -1,0 +1,1 @@
+- **A time step of `HJBFDMSolver` has one stop, for the iterate that is returned** (#1749). A step that is solved to rounding is accepted under a caller's `jacobian` and under the fixed point too, and the fixed point returns the iterate that met the tolerance, where it took one step more.

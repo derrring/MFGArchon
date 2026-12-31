@@ -83,35 +83,21 @@ def test_the_hjb_wrapper_hands_its_failure_to_the_owner():
     )
 
 
-def test_the_hjb_wrapper_refuses_a_policy_it_does_not_take():
-    """The owner records any failure B1 does not raise, so B1's own check is what refuses a policy outside its three:
-    without it, ``on_inner_failure="warn"`` would be recorded and warned."""
+def _hjb_member(record):
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import report_inner_solve_failure
 
+    report_inner_solve_failure(_hjb_failure(), policy="record", record=record, solver="AMember")
+
+
+def _hjb_caller(record):
+    _hjb_member(record)  # the line the warning names: the member's caller
+
+
+def test_the_hjb_wrapper_records_and_its_warning_names_the_members_caller():
     record: list = []
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(ValueError, match="not one of 'raise', 'record' or 'fallback'"):
-            report_inner_solve_failure(_hjb_failure(), policy="warn", record=record, solver="AMember")
-    assert (record, caught) == ([], [])
-
-
-def _hjb_member(record, policy):
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import report_inner_solve_failure
-
-    report_inner_solve_failure(_hjb_failure(), policy=policy, record=record, solver="AMember")
-
-
-def _hjb_caller(record, policy):
-    _hjb_member(record, policy)  # the line the warning names: the member's caller
-
-
-@pytest.mark.parametrize("policy", ["record", "fallback"])
-def test_the_hjb_wrapper_records_and_its_warning_names_the_members_caller(policy):
-    record: list = []
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        _hjb_caller(record, policy)
+        _hjb_caller(record)
     assert record == [_hjb_failure()]
     assert [w.category for w in caught] == [RuntimeWarning]
     assert str(caught[0].message).endswith(

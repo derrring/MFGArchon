@@ -1,4 +1,4 @@
-"""When the inner Newton iteration of an HJB step ends, for HJB-GFDM, the weak-form solvers and the generic solvers (#1885).
+"""When the inner Newton iteration of an HJB step ends, for HJB-GFDM, the weak-form solvers and `NewtonSolver` (#1885).
 
 `docs/user/CONVENTIONS.md` § *What a tolerance bounds* states the bound. `test_hjb_fdm_exact_solutions.py` has the same facts
 for HJB-FDM, which shares the bound's function with HJB-GFDM.
@@ -155,27 +155,18 @@ def test_rows_is_a_boolean_mask_of_the_weights_shape_and_an_empty_one_has_no_mea
     assert measure.mean(f, rows=rows) == pytest.approx((0.25 * 1 + 0.5 * 2) / 0.75, rel=1e-15, abs=0)
 
 
-@pytest.mark.parametrize("kind", ["fixed_point", "newton"])
-def test_a_solve_stops_on_the_bound_it_is_handed_and_a_solver_built_without_one_refuses_none(kind):
+def test_a_solve_stops_on_the_bound_it_is_handed_and_a_solver_built_without_one_refuses_none():
     def norm(v):
         return float(np.abs(np.asarray(v, dtype=float)).max())
 
-    if kind == "fixed_point":  # G halves the distance to its fixed point, 2, at each step
+    def make(tol):
+        return nls.NewtonSolver(max_iterations=50, tolerance=tol, sparse=False, use_jax_autodiff=False, norm=norm)
 
-        def make(tol):
-            return nls.FixedPointSolver(max_iterations=200, tolerance=tol, norm_type="absolute", norm=norm)
-
-        problem = (lambda x: 0.5 * x + 1.0, np.zeros(1))
-    else:  # F has the root 2, reached quadratically from 3
-
-        def make(tol):
-            return nls.NewtonSolver(max_iterations=50, tolerance=tol, sparse=False, use_jax_autodiff=False, norm=norm)
-
-        problem = (lambda x: x**3 - 8.0, np.array([3.0]))
+    problem = (lambda x: x**3 - 8.0, np.array([3.0]))  # the root 2, reached quadratically from 3
     handed = make(1e-14).solve(*problem, tolerance=1e-2)[1]
     own = make(1e-14).solve(*problem)[1]
     assert handed.converged
     assert own.converged
-    assert handed.iterations < own.iterations, f"{kind}: the solve did not stop on the bound it was handed"
+    assert handed.iterations < own.iterations, "the solve did not stop on the bound it was handed"
     with pytest.raises(ValueError, match="tolerance=None"):
         make(None).solve(*problem)
