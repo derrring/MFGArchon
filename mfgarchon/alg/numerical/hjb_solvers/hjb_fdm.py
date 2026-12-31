@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
-from mfgarchon.core.hamiltonian import _population_rows, _ships_convex_in_p
+from mfgarchon.core.hamiltonian import (
+    QuadraticMFGHamiltonian,
+    SeparableHamiltonian,
+    _population_rows,
+    _ships_convex_in_p,
+    _why_not_as_it_ships,
+)
 from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
@@ -25,6 +31,7 @@ from mfgarchon.operators.stencils.finite_difference import (
     NumericalHamiltonian,
     upwind_momentum,
     upwind_momentum_derivatives,
+    upwind_speed,
 )
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.exceptions import ConvergenceError  # exported from hjb_solvers too
@@ -187,6 +194,7 @@ class HJBFDMSolver(BaseHJBSolver):
             inner_solver: What solves the nonlinear equation of each time step: a callable ``inner_solver(step) -> u``,
                 which reads an `HJBStep` and returns its last iterate, or the name of one of the library's at its defaults:
                 - 'newton' (default): `InnerNewton`, which takes the matrix and the linear solve of a caller too
+                - 'policy_iteration': `InnerPolicyIteration`, on the upwind scheme
                 - 'fixed_point': `InnerFixedPoint`
                 The library judges the iterate that comes back by ``newton_tolerance``.
             advection_scheme: How the gradient in H is differenced:
@@ -640,6 +648,21 @@ class HJBFDMSolver(BaseHJBSolver):
                     time=time,
                     cross_density=cross_density,
                 ),
+                control=lambda U: self._rates_at(
+                    U, M_next, wall, lambda V: F(V, u_next), time=time, cross_density=cross_density
+                ),
+                equation=lambda rates: self._step_equation(
+                    rates,
+                    u_next,
+                    M_next,
+                    self._diffusion_per_axis(volatility_at_n, volatility_tensor_at_n),
+                    wall,
+                    g_wall,
+                    time=time,
+                    source_term=source_term,
+                    cross_density=cross_density,
+                ),
+                refuse_without_controls=self._refuse_a_step_without_controls,
                 measure=self.measure,
                 rtol=self.newton_tolerance,
                 bound=base_hjb.hjb_step_threshold(
@@ -689,12 +712,27 @@ class HJBFDMSolver(BaseHJBSolver):
         carry the BC: the momentum is p(b, f), with (b + f) / 2 for the central one, and the second difference is
         (f - b) / h. So the derivative is ``I / dt + sum_axes diag(H_p dp/db + D / h) B + diag(H_p dp/df - D / h) F``,
         with D the diffusion coefficient, and a Dirichlet row is the identity's.
-
-        A ``dp`` that is NaN or infinite at a finite p is refused by name, if the residual is finite: if it is not, the
-        step's own failure stands, and names what the residual read.
         """
-        import scipy.sparse as sparse
+        rates = self._rates_at(U, M, wall, residual, time=time, cross_density=cross_density)
+        D = self._diffusion_per_axis(volatility_at_n, volatility_tensor_at_n)
+        return base_hjb._with_the_walls_rows(self._linear_step(rates, D, time=time), wall)
 
+    def _rates_at(
+        self,
+        U: NDArray,
+        M: NDArray,
+        wall: NDArray,
+        residual: Callable[[NDArray], NDArray],
+        *,
+        time: float,
+        cross_density: NDArray | None,
+    ) -> NDArray:
+        """``(H_p dp/db, -H_p dp/df)`` at U on each axis, (N, d, 2). On the upwind scheme with an H convex in p they are
+        the rates to the left and the right neighbour under the minimising control.
+
+        A ``dp`` that is NaN or infinite at a finite p is refused by name, if the step's ``residual`` is finite: if it is
+        not, the step's own failure stands, and names what the residual read.
+        """
         from mfgarchon.core.hamiltonian import checked_control
 
         gradients = self._compute_gradients_nd(U, time=time)
@@ -704,7 +742,7 @@ class HJBFDMSolver(BaseHJBSolver):
         H_p = checked_control(
             eval_dH_dp_batch(H_class, np.asarray(self.problem.geometry.get_spatial_grid()), m, p, time, cross_density),
             p,
-            reader="HJBFDMSolver._step_jacobian",
+            reader="HJBFDMSolver._rates_at",
             source=H_class,
             m=m,
             method="evaluate_dp",
@@ -715,18 +753,72 @@ class HJBFDMSolver(BaseHJBSolver):
         if self.use_upwind:
             one_sided = self._one_sided_differences_nd(U, time=time)
             weights = [upwind_momentum_derivatives(*one_sided[d], self.numerical_hamiltonian) for d in one_sided]
-        if volatility_tensor_at_n is not None:
-            D = np.asarray(diffusion_from_volatility(np.diag(volatility_tensor_at_n), kind="field"))
-        else:
-            sigma = _volatility_at_n(self.problem, volatility_at_n)
-            D = np.tile(np.ravel(diffusion_from_volatility(sigma, kind="field")), (self.dimension, 1))
+        rates = np.empty((*H_p.shape, 2))
+        for d, (of_backward, of_forward) in enumerate(weights):
+            rates[:, d, 0], rates[:, d, 1] = H_p[:, d] * np.ravel(of_backward), -H_p[:, d] * np.ravel(of_forward)
+        return rates
 
-        J = sparse.identity(U.size, format="csr") / self.dt
+    def _diffusion_per_axis(self, volatility_at_n: float | NDArray | None, volatility_tensor_at_n: Any) -> NDArray:
+        """The diffusion coefficient D, one row per axis, of a number or of one value per node."""
+        if volatility_tensor_at_n is not None:
+            return np.asarray(diffusion_from_volatility(np.diag(volatility_tensor_at_n), kind="field"))[:, None]
+        sigma = _volatility_at_n(self.problem, volatility_at_n)
+        return np.tile(np.ravel(diffusion_from_volatility(sigma, kind="field")), (self.dimension, 1))
+
+    def _linear_step(self, rates: NDArray, D: NDArray, *, time: float) -> sparse.csr_matrix:
+        """``I / dt + sum_axes diag(l + D / h) B - diag(r + D / h) F`` for the rates (l, r), before the walls' rows."""
+        import scipy.sparse as sparse
+
+        A = sparse.identity(rates.shape[0], format="csr") / self.dt
         for d, (backward, forward) in enumerate(self._one_sided_matrices(time)):
-            of_backward, of_forward = (H_p[:, d] * np.ravel(weight) for weight in weights[d])
-            J += sparse.diags(of_backward + D[d] / self.spacing[d]) @ backward
-            J += sparse.diags(of_forward - D[d] / self.spacing[d]) @ forward
-        return base_hjb._with_the_walls_rows(J, wall)
+            A += sparse.diags(rates[:, d, 0] + D[d] / self.spacing[d]) @ backward
+            A -= sparse.diags(rates[:, d, 1] + D[d] / self.spacing[d]) @ forward
+        return A
+
+    def _step_equation(
+        self,
+        rates: NDArray,
+        after: NDArray,
+        M: NDArray,
+        D: NDArray,
+        wall: NDArray,
+        g_wall: NDArray,
+        *,
+        time: float,
+        source_term: NDArray | None,
+        cross_density: NDArray | None,
+    ) -> tuple[sparse.csr_matrix, NDArray]:
+        """``(A, b)`` with A u = b the step to ``after`` under the control that ``rates`` gives. H is its control cost and
+        terms that read no p, so A u - b is at most the step's residual, and equal to it under the control at u."""
+        H = self.problem.hamiltonian_class
+        still = np.zeros(rates.shape[:2])
+        points = np.asarray(self.problem.geometry.get_spatial_grid())
+        without_p = eval_H_batch(H, points, np.ravel(M), still, time, cross_density) - H.control_cost.evaluate(still)
+        axes = range(self.dimension)
+        speeds = [upwind_speed(rates[:, d, 0], rates[:, d, 1], self.numerical_hamiltonian) for d in axes]
+        b = np.ravel(after) / self.dt + H.control_cost.lagrangian(np.column_stack(speeds)) - without_p
+        if source_term is not None:
+            b = b + np.ravel(source_term)
+        # What a wall's flux adds to the differences, which their matrices leave out
+        of_the_walls = self._one_sided_differences_nd(np.zeros(self.shape), time=time)
+        for d, (backward, forward) in of_the_walls.items():
+            b = b - (rates[:, d, 0] + D[d] / self.spacing[d]) * np.ravel(backward)
+            b = b + (rates[:, d, 1] + D[d] / self.spacing[d]) * np.ravel(forward)
+        A = base_hjb._with_the_walls_rows(self._linear_step(rates, D, time=time), wall)
+        return A, np.where(np.ravel(wall), np.ravel(g_wall), b)
+
+    def _refuse_a_step_without_controls(self) -> None:
+        """A step has controls on the upwind scheme, where the equation under each of them is monotone, for a Hamiltonian
+        that is its control cost and terms without p."""
+        why = "advection_scheme is 'gradient_centered', under which the equation of a control is not monotone"
+        if self.use_upwind:
+            why = _why_not_as_it_ships(self.problem.hamiltonian_class, (SeparableHamiltonian, QuadraticMFGHamiltonian))
+        if why is not None:
+            raise NotImplementedError(
+                f"HJBFDMSolver: this step has no controls to iterate on: {why}. A control's running cost is the "
+                "`lagrangian` of the control cost, for a SeparableHamiltonian as the library ships it on the upwind "
+                "scheme. inner_solver='newton' solves the step, and so can an inner_solver(step) -> u of your own."
+            )
 
     def _one_sided_matrices(self, time: float) -> list[tuple[sparse.csr_matrix, sparse.csr_matrix]]:
         """The matrices of `_one_sided_operators`, kept while the BC is the same object."""
