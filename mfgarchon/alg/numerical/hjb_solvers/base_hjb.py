@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
 
-# The Newton solvers' default step budget.
+# The default budget of an inner iteration, a number of steps.
 DEFAULT_NEWTON_MAX_ITERATIONS: int = 30
 #: The inner stop's default relative tolerance.
 DEFAULT_NEWTON_TOLERANCE: float = 1e-6
@@ -83,13 +83,9 @@ def report_inner_solve_failure(
 
     An HJB solver whose iteration exhausts its budget in a step hands the failure here, so the caller gets one answer in
     one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under "record".
-    HJB-FDM raises by itself where Newton raised, and warns by itself when it falls back. The minimisations at each node
-    of HJBSemiLagrangianSolver do not come here.
+    HJB-FDM raises by itself where its inner solver raised. The minimisations at each node of HJBSemiLagrangianSolver do
+    not come here.
     """
-    if policy not in ("raise", "record", "fallback"):
-        raise ValueError(
-            f"{solver}: on_inner_failure is {policy!r}, not one of 'raise', 'record' or 'fallback' (#2644)."
-        )
     message = (
         f"{solver} did not converge at t_idx={failure.t_idx}: {failure.reason} after {failure.steps} step(s), "
         f"residual {failure.residual:.3e} against a tolerance of {failure.tolerance:.3e} ({failure.measure}). The "
@@ -102,8 +98,7 @@ def report_inner_solve_failure(
         solver=solver,
         steps=failure.steps,
         residual=failure.residual,
-        # "fallback" has already retried when a failure reaches here, and records as "record" does.
-        policy="raise" if policy == "raise" else "record",
+        policy=policy,
         record=record,
         on_raise=" To keep the iterate, set on_inner_failure='record' and read inner_solve_failures().",
         on_record=" A coupled solve reads inner_solve_failures() and does not report convergence over it (#1878).",
@@ -440,11 +435,11 @@ def _refuse_a_non_finite_hjb_term(
     source_values: np.ndarray | None,
     source_callable: Callable | None,
     cross_rows: np.ndarray | None = None,
-    solver: str = "HJBFDMSolver's Newton step",
+    solver: str = "HJBFDMSolver's step",
     volatility: Any = None,
     hjb_step: int | None = None,
 ) -> None:
-    """Name the non-finite value that made a Newton step fail, at the step's start state.
+    """Name the non-finite value that made a time step fail, at the step's start state.
 
     A row the residual keeps, its Dirichlet rows imposed, that is non-finite at the start state comes from a value
     the step read there. The first such value is named, in the order the residual assembles them, each re-read as
@@ -461,8 +456,8 @@ def _refuse_a_non_finite_hjb_term(
       (`ComposedHJBSource.parts`), else as ``source_term``.
 
     The first value non-finite at a row the residual keeps is named at the first such row, with its (t, x, p, m). A
-    part that returns one number holds at every row. A row non-finite with every read finite is left to the Newton
-    step's policy. Each read is run through `run_a_naming_read`, one at a time: one that fails with a computation's
+    part that returns one number holds at every row. A row non-finite with every read finite is left to the
+    solver's policy for a failed step. Each read is run through `run_a_naming_read`, one at a time: one that fails with a computation's
     error is not named, and the order goes on.
     """
     bad = np.flatnonzero(~np.isfinite(np.asarray(residual, dtype=float)))
@@ -644,12 +639,12 @@ def refuse_a_non_finite_dp(
     m: np.ndarray,
     dropped: np.ndarray,
     time: float,
-    reader: str = "HJBFDMSolver's Newton step",
+    reader: str = "HJBFDMSolver's step",
 ) -> None:
     """Refuse by name a ``dp`` that is NaN or infinite at a finite ``p``, where the matrix of ``reader`` reads it.
 
     ``H_p`` and ``p`` are (N, d). ``dropped`` marks the nodes whose rows the matrix does not take from ``dp``: the
-    Dirichlet walls in HJB-FDM's Newton step, every boundary node in its linearised operator, none in the weak form,
+    Dirichlet walls in HJB-FDM's step, every boundary node in its linearised operator, none in the weak form,
     whose mass matrix hands each node's ``dp`` to its neighbours. HJB-FDM's step asks only where its residual is finite:
     where it is not, the step's own failure stands, and names what the residual read. The weak form's asks at its first
     correction, where ``p`` is 0."""
@@ -714,7 +709,7 @@ def matrix_of_a_callable(
     if not is_matrix or given.shape != (n, n) or given.dtype.kind not in "biuf":
         returned = type(given).__name__ + (f" of shape {given.shape}, dtype {given.dtype}" if is_matrix else "")
         raise CallableRefusedError(
-            f"HJBFDMSolver: jacobian {getattr(jacobian.fn, '__qualname__', jacobian.fn)!r} returned {returned}. It returns "
+            f"InnerNewton: jacobian {getattr(jacobian.fn, '__qualname__', jacobian.fn)!r} returned {returned}. It returns "
             f"a real matrix of shape ({n}, {n}), scipy.sparse or ndarray: one row per equation and one column per node, "
             f"in C order."
         )
@@ -723,7 +718,7 @@ def matrix_of_a_callable(
         entries = J.tocoo()
         first = np.flatnonzero(~np.isfinite(entries.data))[0]
         refuse_a_non_finite_read(
-            "HJBFDMSolver's Newton step",
+            "InnerNewton",
             f"t={time:g}, row {entries.row[first]}, column {entries.col[first]}",
             {"an entry of the matrix that jacobian returned": entries.data[first]},
         )
@@ -775,13 +770,14 @@ def solved_to_rounding(
     measure: SpatialMeasure,
     residual: np.ndarray,
     residual_norm: float,
-    matrix: sparse.csr_matrix,
+    matrix: Callable[[], sparse.csr_matrix],
     u: np.ndarray,
     u_next: np.ndarray,
     problem: MFGProblem,
 ) -> bool:
     """Whether ``u`` solves the step from U^{n+1}, ``u_next``, although `hjb_step_threshold` refuses it. With F the
-    ``residual`` F_n(u), ||F|| its `hjb_residual_norm`, and J, ``matrix``, the derivative of F_n at u, both must hold:
+    ``residual`` F_n(u), ||F|| its `hjb_residual_norm`, and J, what ``matrix()`` builds, the derivative of F_n at u, both
+    must hold:
 
         |F| <= kappa eps (|J| (|u| + |U^{n+1}|) + |J u - F|)  on every row,  and  ||F|| <= rtol osc(u) / T.
 
@@ -796,12 +792,14 @@ def solved_to_rounding(
     constant, the step stays reported.
 
     Read with the library's own matrix only. A caller's need not be F_n's derivative, and a large one would loosen the
-    first condition.
+    first condition. It is built only where the second condition holds, so an iteration that reads no matrix does not pay
+    for one at every iterate.
     """
-    if residual_norm > rtol * measure.l2_deviation(u) / float(problem.T):
+    if not residual_norm <= rtol * measure.l2_deviation(u) / float(problem.T):  # a NaN included
         return False
-    size, f, v = abs(matrix), np.ravel(residual), np.ravel(u)
-    terms = size @ (np.abs(v) + np.abs(np.ravel(u_next))) + np.abs(matrix @ v - f)
+    J = matrix()
+    size, f, v = abs(J), np.ravel(residual), np.ravel(u)
+    terms = size @ (np.abs(v) + np.abs(np.ravel(u_next))) + np.abs(J @ v - f)
     # The smallest normal number: far from a wall u can be so small that eps times it is 0
     return bool(np.all(np.abs(f) <= ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * terms + np.finfo(float).tiny))
 
@@ -842,12 +840,10 @@ def walls_hold(
 def level_of_a_step(
     residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
 ) -> float:
-    """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
+    """The constant c that a step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
 
     F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
     better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 d D / h^2.
-    The fixed point needs none: at its default relaxation it contracts only where 4 d D / h^2 is below about 1 / dt, and
-    there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
 
     c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: where no flux enters through the walls, c0
     less dt times the mean of H(x, 0, m) - S.

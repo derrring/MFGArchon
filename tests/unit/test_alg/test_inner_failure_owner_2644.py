@@ -30,9 +30,8 @@ def test_a_failure_with_no_record_begun_is_refused_under_record():
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import report_inner_solve_failure
 
     failure = InnerSolveFailure(t_idx=0, residual=1.0, tolerance=1e-6, steps=1, reason="budget exhausted", measure="m")
-    for policy in ("record", "fallback"):
-        with pytest.raises(RuntimeError, match="began none"):
-            report_inner_solve_failure(failure, policy=policy, record=None, solver="AMember")
+    with pytest.raises(RuntimeError, match="began none"):
+        report_inner_solve_failure(failure, policy="record", record=None, solver="AMember")
 
 
 def test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_asked():

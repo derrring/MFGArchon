@@ -489,7 +489,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 | where | what is named |
 |---|---|
 | every `solve_hjb_system` and `solve_fp_system`, before any work | `U_terminal`; `M_initial` |
-| HJB-FDM's Newton step, when it fails | the first non-finite read at the step's start, in this order: $u$, the volatility, the soft wall and the potentials, the densities, the Hamiltonian's value, the sources |
+| HJB-FDM's time step, when it fails | the first non-finite read at the step's start, in this order: $u$, the volatility, the soft wall and the potentials, the densities, the Hamiltonian's value, the sources |
 | HJB-FDM's matrix | a non-finite `dp`, or an entry of the matrix that `jacobian=` returned |
 | the Newton step of HJB-FEM and of the meshless Galerkin solver | a non-finite `dp` at $p = 0$, where its first correction reads it at every node |
 | HJB-FDM with `constraint=` | the obstacle, where a projection reads it. $\mp\infty$ on the side where it does not bind is allowed |
@@ -502,7 +502,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first node where a step's matrix reads it at $p = 0$. Return its value
 there, or leave `dp` out, and the library differences $H$.
 
-**Limits.** A Hamiltonian that is finite at a Newton step's start and not at a later iterate is reported as a failed step
+**Limits.** A Hamiltonian that is finite at a time step's start and not at a later iterate is reported as a failed step
 and not named. So is a read that a naming cannot repeat, such as a callable that raises on it. In 1-D, below a step of
 HJB-FDM that failed and was recorded, the naming reads the terms at $u = 0$ and not at the start, which the failed step can
 leave at any size. A step whose Hamiltonian is finite at $p = 0$ and not elsewhere is recorded there and not named.
@@ -728,7 +728,7 @@ slot.
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
 | `ControlCostBase.optimal_control` / `.lagrangian` | `(p)` / `(alpha)` |
 | `HJBHowardSolver`'s `control_lagrangian` | `(alpha)` |
-| `HJBFDMSolver`'s `jacobian` | `(t, u, m)` |
+| `InnerNewton`'s `jacobian` | `(t, u, m)` |
 | a level set's `velocity`, a sampler's `navigable`, Nitsche's `f` / `u_exact` | `(x)` |
 | `ImplicitHeatSolver`'s `forcing` | `(t, x)` |
 | a variational `lagrangian_func` / `terminal_cost_func` | `(t, x, v, m)` / `(x)` |
@@ -888,7 +888,8 @@ in `_coupling_prev` is state of the outer iteration.
 
 **Three nested loops.** The **outer** loop is the coupling iteration, the **middle** one the time steps, the **inner** one
 Newton's or Howard's within a time step. `max_iterations` and `tolerance` are the outer loop's on `MFGProblem.solve`, the
-coupling iterators and `PicardConfig`. HJB-FDM and HJB-GFDM name Newton's `max_newton_iterations` and `newton_tolerance`.
+coupling iterators and `PicardConfig`. The inner loop's tolerance is `newton_tolerance` on HJB-FDM and HJB-GFDM. Its budget is
+`max_iterations` on HJB-FDM's inner solver, such as `InnerNewton`, and `max_newton_iterations` on HJB-GFDM.
 § *What a tolerance bounds* covers the outer tolerance and Newton's. On another solver `tolerance=` or `tol=` bounds what that
 solver's docstring says.
 
@@ -1108,7 +1109,7 @@ where
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
-**FDM's Newton also stops where $u$ solves the step to rounding:** where, with $J = F_n'(u)$, every row meets the first of these
+**An FDM step is also solved where $u$ solves it to rounding:** where, with $J = F_n'(u)$, every row meets the first of these
 and the residual the second,
 
 $$
@@ -1118,11 +1119,12 @@ $$
 
 A step from a constant $U^{n+1}$ to a wall's value needs it: $\tau_n$ reads $U^{n+1}$ alone, and the residual that rounding leaves
 in the diffusion of $u$ can be above it. A solved step is still reported as failed where rounding is above the second bound too,
-as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. A
-caller's `jacobian=` and the fixed-point path do not have this second way to stop.
+as beside a Dirichlet wall where $u$ has come to rest on a constant, or holds one that is large beside its oscillation. $J$ is
+the library's own under every inner solver, and not a caller's `jacobian=`. Where it cannot be built, as where `dp` raises,
+$\tau_n$ decides alone.
 
-**FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM on Newton's path and on the fixed point's,
-before `constraint=` projects the step:
+**FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM under every inner solver, before `constraint=` projects
+the step:
 
 $$
 |u - g| \;\le\; \frac{T\,\tau_n + \mathrm{rtol}\,\operatorname{osc}(u)}{\lVert 1\rVert} + 100\,\varepsilon\,|g| .
@@ -1140,15 +1142,13 @@ is far from those around it, $u$ at the first points inside can be off by more t
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
-$\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's and GFDM's Newton steps subtract the level $c$ of the
-step before they solve. At a Dirichlet or a Robin wall, in the fixed-point path and in the weak form $c = 0$, and $\rho_n$
-and the bound on each row grow with a constant in $u$.
+$\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's steps and GFDM's Newton steps subtract the level $c$ of
+the step before they solve. At a Dirichlet or a Robin wall and in the weak form $c = 0$, and $\rho_n$ and the bound on each
+row grow with a constant in $u$.
 
 The solve as a whole is not gauge-invariant, in two places: the outer tolerance is relative to $\lVert U\rVert$, and Aitken's
 factor weighs $U$'s corrections by $\lVert U\rVert$.
 
-- **The fixed-point path** stops on the same bound for the iterate $u$ that it measured, and returns
-  $u + \mathrm{relaxation}\,(G(u) - u)$, one step further.
 - **GFDM's measure** is the problem's where its points are the grid's nodes in the grid's order, and otherwise the average over
   its points.
 - **The weak-form Newton path** has its last correction $\delta$ over $\Delta t$ in the residual's place,

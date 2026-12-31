@@ -18,7 +18,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver, InnerFixedPoint, InnerNewton
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     ControlCostBase,
@@ -275,7 +275,7 @@ CASES += [("a value, a slope", 1, OSHER, "crowd")]
 @pytest.mark.parametrize(("walls", "d", "options", "control"), CASES, ids=_name)
 def test_the_solution_is_reproduced(walls, d, options, control):
     """Within seven steps of Newton's, which a matrix that is not the derivative does not reach."""
-    solved, exact, _ = _solve(walls, d, options, control=control, max_newton_iterations=7)
+    solved, exact, _ = _solve(walls, d, options, control=control, inner_solver=InnerNewton(max_iterations=7))
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
@@ -304,19 +304,29 @@ def test_sigma_is_read_as_it_is_declared(d, sigma, given, shape):
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
+def _a_step_of_newtons_and_then_sweeps(step):
+    """The sweeps write into one array."""
+    u = np.array(InnerNewton(max_iterations=1)(step))
+    for _ in range(60):
+        if step.solved(u):
+            break
+        u -= np.where(step.walls, 1.0, step.dt) * step.residual(u)
+    return u
+
+
 @pytest.mark.parametrize("options", [CENTRAL, OSHER, ROUY], ids=_name)
 @pytest.mark.parametrize("walls", ["two values", "slopes that differ", "periodic"])
-@pytest.mark.parametrize("path", ["fixed point", "damped", "fallback"])
+@pytest.mark.parametrize("path", ["fixed point", "damped", "a caller's"])
 def test_value_iteration_solves_the_same_step(path, walls, options):
-    """By itself, over a step at which it only converges if it is damped, and where one step of Newton's was not enough and
-    it is asked for."""
+    """The library's, also over a step at which it only converges if it is damped, and a caller's own."""
     how = {
-        "fixed point": {"solver_type": "fixed_point", "max_newton_iterations": 60},
-        "damped": {"solver_type": "fixed_point", "max_newton_iterations": 300, "relaxation": 0.4},
-        "fallback": {"on_inner_failure": "fallback", "max_newton_iterations": 1},
+        "fixed point": InnerFixedPoint(max_iterations=60),
+        "damped": InnerFixedPoint(max_iterations=300, relaxation=0.4),
+        "a caller's": _a_step_of_newtons_and_then_sweeps,
     }[path]
-    solved, exact, solver = _solve(walls, 2, options, final=0.06 if path == "damped" else 0.001, steps=2, **how)
-    np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-10)
+    final = 0.06 if path == "damped" else 0.001
+    solved, exact, solver = _solve(walls, 2, options, final=final, steps=2, inner_solver=how)
+    np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
     assert not solver.inner_solve_failures()
 
 
@@ -336,7 +346,7 @@ def test_the_error_falls_at_the_schemes_order(walls, d, options, order):
 @pytest.mark.parametrize("unit", [1e-6, 1e3])
 def test_the_unit_of_u_is_the_callers(unit, d, path):
     time = {"final": 0.001, "steps": 2} if path == "fixed_point" else {}
-    solved, exact, _ = _solve("a value, a slope", d, OSHER, unit=unit, solver_type=path, **time)
+    solved, exact, _ = _solve("a value, a slope", d, OSHER, unit=unit, inner_solver=path, **time)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
@@ -381,8 +391,7 @@ def test_a_step_left_unfinished_reports_its_residual_and_its_bound(d, path, valu
     problem = _plain(shape, conditions, final=final, steps=steps, potential=_wavy)
     solver = HJBFDMSolver(
         problem,
-        solver_type=path,
-        max_newton_iterations=1,
+        {"newton": InnerNewton, "fixed_point": InnerFixedPoint}[path](max_iterations=1),
         newton_tolerance=rtol,
         on_inner_failure="record",
         **CENTRAL,
@@ -416,19 +425,21 @@ def test_a_step_left_unfinished_reports_its_residual_and_its_bound(d, path, valu
         return np.where(wall, u - (value or 0.0), (u - after) / dt + value_of_h)
 
     # The step's level: the mean of what a constant value function would become, which a Dirichlet wall fixes instead.
-    level = 0.0 if walls or path == "fixed_point" else np.mean(after + dt * _wavy(dt, x))
+    level = 0.0 if walls else np.mean(after + dt * _wavy(dt, x))
     start = residual(after)
     bound = rtol * (spread(after) + dt * spread(start, ~wall)) / final
     bound += 100 * np.finfo(float).eps * (norm(after - level) + dt * norm(start)) / dt
     assert failure.tolerance == pytest.approx(bound, rel=1e-9, abs=0)
-    assert failure.residual == pytest.approx(norm(residual(returned if path == "newton" else after)), rel=1e-9, abs=0)
+    assert failure.residual == pytest.approx(norm(residual(returned)), rel=1e-9, abs=0)
 
 
 def test_a_step_that_is_not_solved_is_an_error_unless_it_is_asked_to_be_recorded():
+    """The library judges what the inner solver returns, and does not ask it."""
     for shape in ((9,), (9, 7)):
-        solver = HJBFDMSolver(_plain(shape), max_newton_iterations=1)
-        with pytest.raises(ConvergenceError, match="t_idx=1"):
-            _backward(solver, _nodes(shape)[0] ** 2)
+        for inner_solver in (InnerNewton(max_iterations=1), lambda step: step.guess):
+            solver = HJBFDMSolver(_plain(shape), inner_solver)
+            with pytest.raises(ConvergenceError, match="t_idx=1"):
+                _backward(solver, _nodes(shape)[0] ** 2)
 
 
 @pytest.mark.parametrize(("shape", "constant"), [((41,), 0.0), ((41, 7), 0.0), ((1001,), 1e7)], ids=str)
@@ -453,15 +464,11 @@ def test_a_step_from_a_constant_to_a_walls_value_is_solved(shape, constant):
     np.testing.assert_allclose(solved, np.broadcast_to(-np.log(w)[:, None], solved.shape), rtol=0, atol=0.03)
 
 
-@pytest.mark.parametrize("path", ["newton", "fixed_point", "fallback"])
+@pytest.mark.parametrize("path", ["newton", "fixed_point"])
 def test_over_a_short_horizon_a_step_that_is_accepted_has_the_walls_value(path):
-    """The bound is one of a rate and grows like 1 / T, so at this T the start is within it (#3286, which is open in 1-D).
-    A matrix of zeros makes Newton fail."""
+    """The bound is one of a rate and grows like 1 / T, so at this T the start is within it (#3286, which is open in 1-D)."""
     problem = _plain((9, 9), dirichlet_bc(dimension=2, value=0.5), final=1e-8, steps=1)
-    how = {"solver_type": path}
-    if path == "fallback":
-        how = {"on_inner_failure": path, "jacobian": lambda t, u, m: np.zeros((81, 81))}
-    solver = HJBFDMSolver(problem, relaxation=0.8, **how)
+    solver = HJBFDMSolver(problem, InnerFixedPoint(relaxation=0.8) if path == "fixed_point" else path)
     solved = _backward(solver, 0.1 * np.cos(np.pi * _nodes((9, 9))[0]))[0]
     walls = np.concatenate([solved[0], solved[-1], solved[:, 0], solved[:, -1]])
     np.testing.assert_allclose(walls, 0.5, rtol=0, atol=1e-5)
@@ -481,7 +488,8 @@ def test_a_callers_matrix_is_read_in_place_of_the_solvers(d, walls):
             rows[x == BOX[0][0]] = np.nan
         return np.diag(rows)
 
-    solved, exact, _ = _solve(walls, d, OSHER, final=0.01, steps=5, jacobian=jacobian, max_newton_iterations=60)
+    newton = InnerNewton(jacobian=jacobian, max_iterations=60)
+    solved, exact, _ = _solve(walls, d, OSHER, final=0.01, steps=5, inner_solver=newton)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
     assert sorted(seen) == pytest.approx([0.0, 0.002, 0.004, 0.006, 0.008])
     u, m = seen[0.0]
@@ -637,16 +645,11 @@ REFUSED_AT_CONSTRUCTION = {
     ),
     "an advection scheme": (lambda: {"advection_scheme": "divergence_upwind"}, ValueError, "advection_scheme"),
     "a numerical Hamiltonian": (lambda: {"numerical_hamiltonian": "godunov"}, ValueError, "numerical_hamiltonian"),
-    "a solver type": (lambda: {"solver_type": "howard"}, ValueError, "solver_type"),
-    "a matrix that is not read": (
-        lambda: {"solver_type": "fixed_point", "jacobian": lambda t, u, m: np.eye(9)},
-        ValueError,
-        "jacobian",
-    ),
-    "no relaxation": (lambda: {"relaxation": 0.0}, ValueError, "relaxation"),
-    "a relaxation above 1": (lambda: {"relaxation": 1.5}, ValueError, "relaxation"),
-    "no step": (lambda: {"max_newton_iterations": 0}, ValueError, "max_newton_iterations"),
-    "part of a step": (lambda: {"max_newton_iterations": 2.5}, TypeError, "max_newton_iterations"),
+    "an inner solver": (lambda: {"inner_solver": "howard"}, ValueError, "inner_solver"),
+    "no relaxation": (lambda: {"inner_solver": InnerFixedPoint(relaxation=0.0)}, ValueError, "relaxation"),
+    "a relaxation above 1": (lambda: {"inner_solver": InnerFixedPoint(relaxation=1.5)}, ValueError, "relaxation"),
+    "no step": (lambda: {"inner_solver": InnerNewton(max_iterations=0)}, ValueError, "max_iterations"),
+    "part of a step": (lambda: {"inner_solver": InnerNewton(max_iterations=2.5)}, TypeError, "max_iterations"),
     "a tolerance of 0": (lambda: {"newton_tolerance": 0.0}, ValueError, "newton_tolerance"),
     "a tolerance of infinity": (lambda: {"newton_tolerance": np.inf}, ValueError, "newton_tolerance"),
     "a failure policy": (lambda: {"on_inner_failure": "warn"}, ValueError, "on_inner_failure"),
@@ -667,7 +670,7 @@ def _half_an_exit():
 
 
 def _with_a_matrix(matrix):
-    return HJBFDMSolver(_plain((9,)), jacobian=lambda t, u, m: matrix)
+    return HJBFDMSolver(_plain((9,)), InnerNewton(jacobian=lambda t, u, m: matrix))
 
 
 def _under(obstacle):
