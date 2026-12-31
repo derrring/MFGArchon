@@ -79,8 +79,8 @@ class NumericalHamiltonianForm(Protocol):
     one column for each axis. H is a `HamiltonianAtNodes`. What depends on x, such as a viscosity for each node, is an array of
     N rows that g holds.
 
-    **g is consistent,** ``g(H, p, p) = H(p)``, or the scheme solves another equation. The solver evaluates it at momenta of
-    its own when it is built, and refuses one that is not, or whose derivatives are not its own.
+    **g is consistent,** ``g(H, p, p) = H(p)``, or the scheme solves another equation. The solver evaluates it at a few
+    momenta when it is built, and refuses one that is not consistent there.
 
     **Whether g is monotone is the caller's to answer for,** and nothing checks it: g does not fall in a and does not rise in
     b. With the diffusion D on an axis of spacing h that is ``dg/da + D/h >= 0`` and ``-dg/db + D/h >= 0``. Where it fails, a
@@ -97,7 +97,9 @@ class NumericalHamiltonianForm(Protocol):
         """The value at every node, (N,). It reads that node's a and b alone."""
 
     def derivatives(self, H: HamiltonianAtNodes, a: NDArray, b: NDArray) -> tuple[NDArray, NDArray]:
-        """``(dg/da, dg/db)``, (N, d) each."""
+        """``(dg/da, dg/db)``, (N, d) each. Ones that are not exact cost steps and not accuracy, since a step ends by the size
+        of its own residual, and far off they end in a `ConvergenceError`. So a viscosity that reads a and b may be held
+        fixed in them."""
 
 
 class _AtAnUpwindMomentum:
@@ -199,20 +201,16 @@ def the_centered_one() -> CheckedNumericalHamiltonian:
 
 
 def _refuse_one_for_another_equation(g: CheckedNumericalHamiltonian, problem: MFGProblem) -> None:
-    """Refuse a g that is not H where a = b, or whose derivatives are not the slopes of its values.
+    """Refuse a g that is not H where a = b.
 
     A probe, not a proof: every node is read at t = 0, at four momenta, and at the densities in `PROBE_DENSITIES`. A node
-    where H is not finite says nothing. A slope across a kink of g is neither side's, so the derivatives are refused only
-    where more than a tenth of what was compared disagrees."""
+    where H is not finite says nothing."""
     points = np.asarray(problem.geometry.get_spatial_grid(), dtype=float)
     draw = np.random.default_rng(0)
-    step, compared, apart, first = 1e-5, 0, 0, ""
     for density in PROBE_DENSITIES * 2:
-        m = np.full(len(points), density)
-        H = HamiltonianAtNodes(problem.hamiltonian_class, points, m, 0.0)
-        a, b = draw.uniform(-_PROBE_MOMENTUM, _PROBE_MOMENTUM, (2, *points.shape))
-
-        there, wanted, at_rest = g.value(H, a, a), H(a), H(np.zeros_like(a))
+        H = HamiltonianAtNodes(problem.hamiltonian_class, points, np.full(len(points), density), 0.0)
+        p = draw.uniform(-_PROBE_MOMENTUM, _PROBE_MOMENTUM, points.shape)
+        there, wanted, at_rest = g.value(H, p, p), H(p), H(np.zeros_like(p))
         finite = np.isfinite(wanted) & np.isfinite(at_rest)
         rounding = 64 * np.finfo(float).eps * np.max(np.abs(wanted[finite]), initial=0.0)
         allowed = 1e-6 * np.max(np.abs(wanted[finite] - at_rest[finite]), initial=0.0) + rounding
@@ -220,26 +218,7 @@ def _refuse_one_for_another_equation(g: CheckedNumericalHamiltonian, problem: MF
         if wrong.any():
             k = np.argmax(wrong)
             raise ValueError(
-                f"HJBFDMSolver: numerical_hamiltonian {g.name!r} is not consistent: at p={a[k].tolist()}, "
+                f"HJBFDMSolver: numerical_hamiltonian {g.name!r} is not consistent: at p={p[k].tolist()}, "
                 f"x={points[k].tolist()}, m={density}, g(H, p, p) is {there[k]:.6g} and H(p) is {wanted[k]:.6g}. Its scheme "
                 "solves another equation."
             )
-
-        to_a, to_b = draw.choice([-1.0, 1.0], (2, *points.shape))
-        ahead, behind = (g.value(H, a + s * to_a, b + s * to_b) for s in (step, -step))
-        slope, rates = (ahead - behind) / (2 * step), g.rates(H, a, b)
-        said = np.sum(rates[..., 0] * to_a - rates[..., 1] * to_b, axis=1)
-        finite = np.isfinite(slope)
-        off = finite & ~(np.abs(said - slope) <= 1e-3 * np.sum(np.abs(rates), axis=(1, 2)) + rounding / step)
-        compared, apart = compared + int(finite.sum()), apart + int(off.sum())
-        if off.any() and not first:
-            k = np.argmax(off)
-            first = (
-                f"at a={a[k].tolist()}, b={b[k].tolist()}, x={points[k].tolist()}, along {to_a[k].tolist()} in a and "
-                f"{to_b[k].tolist()} in b, they give {said[k]:.6g} and the values {slope[k]:.6g}"
-            )
-    if apart > compared / 10:
-        raise ValueError(
-            f"HJBFDMSolver: derivatives() of numerical_hamiltonian {g.name!r} are not the slopes of its values at {apart} "
-            f"of {compared} probes: {first}."
-        )

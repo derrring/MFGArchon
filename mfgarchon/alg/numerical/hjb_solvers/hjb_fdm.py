@@ -891,7 +891,8 @@ class HJBFDMSolver(BaseHJBSolver):
         """
         The advection part of the HJB step's Jacobian: ``sum_axes diag(dg/da) B + diag(dg/db) F``, for the solver's
         numerical Hamiltonian g and the backward and forward differences a = B U and b = F U. Under
-        ``gradient_centered`` it is that of the central difference.
+        ``gradient_centered`` it is that of the central difference, and under a g of the caller's own it is as exact as the
+        ``derivatives`` given.
 
         Under ``engquist_osher`` and a quadratic control cost the transpose is, on the interior, the operator of an FP-FDM
         with ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
