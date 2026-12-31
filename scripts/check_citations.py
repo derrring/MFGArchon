@@ -921,8 +921,7 @@ def main() -> int:
         say(f"\nwrote baseline {args.write_baseline}")
 
     # `is not None`, not truthiness: `--check-baseline ""` otherwise falls through to exit 0, a
-    # silent pass from a gate. `local_ci.sh` spends a paragraph on this exact shape for
-    # MFG_PYTHON (`+x`, not `:-`) and it was reintroduced here.
+    # silent pass from a gate.
     if args.check_baseline is not None:
         if not args.check_baseline:
             print("CANNOT COMPARE: --check-baseline was given an empty path", file=sys.stderr)

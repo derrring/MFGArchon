@@ -40,7 +40,7 @@ The first version of this checker used a `sentinel_text` literal stored in the J
 instead, and that is not strong enough -- it proves the pattern intersects one hardcoded
 string, never that it still describes the TREE. Measured on 2026-08-12: entry 1's pattern
 had four alternatives of which three were structurally unreachable, because `ruff format`
-(gated at `local_ci.sh:214`) hugs `**` and no file under `mfgarchon/` can contain
+(which the gate checks) hugs `**` and no file under `mfgarchon/` can contain
 `sigma ** 2`. The literal sentinel matched the one live alternative and stayed green while
 12 sites the widened pattern of the day would have seen went uncounted (the pattern was widened
 again later; the entry now stands at 36, so do not read 6 and 18 as a before/after of the same

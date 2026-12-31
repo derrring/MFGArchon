@@ -78,7 +78,7 @@ def test_the_guard_actually_refuses(tmp_path):
     plants over, so it read zero matches and the gate went red on a healthy tree, with a message
     ("the source moved; update the mutation") pointing at a file that was fine.
 
-    The worktree also has to supply the SCRIPT, not just the tree: `local_ci.sh` line 15 is
+    The worktree also has to supply the SCRIPT, not just the tree: `local_ci.sh` starts with
     `cd "$(dirname "$0")/.."`, so it pins its own repo root and ignores the caller's cwd. Passing
     `cwd=` at the old call site was decorative. The `gate package` line in its output is the
     receipt for which tree was actually measured, and the assertions below read it in both
@@ -128,11 +128,10 @@ def test_the_guard_actually_refuses(tmp_path):
     assert "GATE CANNOT RUN" in proc.stdout
 
     # exit 2 and `GATE CANNOT RUN` are shared by the mutation refusal and every ENVIRONMENT refusal,
-    # so skip only on the interpreter ones, by their own wording (`local_ci.sh:183` and `:208`). A
+    # so skip only on the interpreter ones, by their own wording in `local_ci.sh`. A
     # coarser key -- exit code, or `GATE CANNOT RUN` alone, or "no mutation marker" -- would swallow
-    # the defect the next two assertions exist to catch. Measured: this is why the weekly sweep was
-    # red on 2026-08-17, 08-24, 08-31 and 09-07; a runner has no interpreter with the pinned
-    # toolchain, and the test then failed on a missing filename instead of skipping. (#2285)
+    # the defect the next two assertions exist to catch. A runner without the gate's tools has no such
+    # interpreter (#2285).
     if "no interpreter found with" in proc.stdout or "is unusable" in proc.stdout:
         pytest.skip(f"the gate could not resolve an interpreter here:\n{proc.stdout[:400]}")
 
