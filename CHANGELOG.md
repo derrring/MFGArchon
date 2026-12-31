@@ -5,6 +5,105 @@ All notable changes to MFGArchon will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-31
+
+This release corrects wrong answers that v0.22.0 returned without an error, and removes parts that were experimental or that nothing used. Your code needs a change where it uses a removed name, or where an input named below is refused now.
+
+### Answers to compute again
+
+These were wrong with `converged=True`, or with no error:
+
+- **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. Most solves refuse it by name now, or warn of it where the function also reads the density, the control or the gradient. Some reads are still not compared, among them those of the semi-Lagrangian schemes and of `HJBGFDMSolver` on points of your own (`docs/user/CONVENTIONS.md`, *Not compared*), so do not wait for the refusal: on an axis $[a, b]$, write each function of $x$ as a function of $(x - a) \bmod (b - a)$, which has one value there (#2336).
+- **`HJBGFDMSolver` beside an exit** (a Dirichlet wall) whose value is far from the terminal cost, or over a very short horizon: Newton could end on another root of its own equations, or stop before the exit had its value (#3266). The first points beside such an exit can still be wrong (#2610): compare with the default solve.
+- **`HJBGFDMSolver` with `stencil=JointSOCP()` and a potential, or a Hamiltonian of your own, that depends on time**: the default inner solver, Newton, read it at $t = 0$ at every step (#3298).
+- **`HJBGFDMSolver` on a box that is periodic along some axes and has walls along the others**: at the corners it wrote the wall's condition along the periodic axis (#3299). With `inner_solver="howard"` a periodic axis can still give a wrong value function, with no error (#3308): keep the default, `"newton"`.
+- **The default solve in two and three dimensions over a very short horizon**, about as small as `newton_tolerance`: the exit kept the terminal cost, or took a value between the two (#3286). In one dimension the node beside the exit can still be wrong there.
+- **A `Mesh2D` or `Mesh3D` whose `mesh_size`, `holes` or shape was changed after it was meshed**: the old mesh was used (#3114, #3142). Assign the whole value: a change inside it, such as a hole's radius, is still not seen.
+- **`HJBSemiLagrangianSolver` with a `diffusion_method` that it does not know**, such as `"ADI"` or a misspelling: it ran the default, `"adi"` (#3203).
+- **What you computed with `SparseMatrixBuilder`**, which is removed (#2895).
+
+### Failures that were none
+
+- The default solve from a constant terminal cost beside an exit of another value converges (#3259), unless the horizon is so long that `u` comes to rest on a constant (#3260).
+- `FPFDMSolver` takes a tensor volatility beside a `drift_field` that is a function, whatever the control cost.
+
+Some solves that v0.22.0 accepted are now reported as failed, since their walls were off their values or their step was not solved. Raise `max_newton_iterations` of `HJBFDMSolver`, and a small `relaxation` if you gave its fixed point one; hand the solver to `problem.solve(hjb_solver=..., fp_solver=...)` with an `FPFDMSolver`.
+
+### Gone
+
+v0.22.0 is the last release with these. No alias is kept:
+
+- the WENO solver, the common-noise solver with its problem and noise processes, the block iterators, homotopy continuation and FEEC;
+- `mfgarchon.utils.performance.optimization`, `mfgarchon.utils.neural`, `SparseMatrixBuilder`, and helpers that nothing in the library called;
+- `dH_dm`, on a Hamiltonian and on a problem: $\partial H/\partial m$ is `hamiltonian.dm(t, x, p, m)`;
+- `VariationalMFGProblem.convert_to_hamiltonian`, whose Hamiltonian was not the Lagrangian's: write $H$ for your $L$.
+
+The entries below name each one, and what to use instead.
+
+### Changed
+
+- **A function or a handed array with two values at the two ends of a periodic axis is refused** (#2336). The ends are one
+  point. A potential, `state_penalty`, a source or a callable volatility of $t$ and $x$ is refused where it is read on the
+  grid, and a `PotentialCost` when the problem is built (`TwoValuesAtOnePointError`); an initial density, a terminal value
+  or a volatility where a solver is handed it, and an obstacle at the step where it gives them. A function that also takes
+  $m$, $v$ or $p$ warns. Before, a solve used one of the two values or both and reported `converged=True`. A periodic
+  function solves as before, unless it jumps at the two ends, or its terms cancel to rounding over the whole grid at a time
+  when it is read: on an axis $[a, b]$ write it as a function of $(x - a) \bmod (b - a)$.
+- **The tests of the outer iteration and of the particle, HJB-GFDM, semi-Lagrangian, HJB-FDM and FP-FDM solvers follow lists
+  of facts** (#3088): an exact solution, a wrong result that would come without an error, or an input that is refused, with
+  one test per fact. They replace most of the older files.
+- **For contributors: a push that changes only text runs no test suite** (#3088). The rules on committed tests (`tests/ADMISSION.md`) and on pull requests (`.github/PULL_REQUESTS.md`) are rewritten, and the record of which test notices which mutation is removed with its weekly run.
+
+### Removed (BREAKING)
+
+- **`set_mesh_parameters` of `Mesh2D` and `Mesh3D` takes `mesh_size` only** (#3279). `algorithm` and any other keyword were stored in `mesh_algorithm` and `mesh_kwargs` and changed nothing. To mesh with another gmsh algorithm, set the option in a `geometry_func`.
+- **Five experimental parts are removed** (#3269). None is kept behind a stub; v0.22.0 is the last release that has them.
+  - The WENO solver: `HJBWENOSolver`, `WenoVariant`. `HJBFDMSolver` and `HJBSemiLagrangianSolver` solve on the same grids.
+  - The common-noise solver, with the problem and the noise processes it reads: `CommonNoiseMFGSolver`, `CommonNoiseMFGResult`, `StochasticMFGProblem`, `NoiseProcess`, `OrnsteinUhlenbeckProcess`, `CoxIngersollRossProcess`, `GeometricBrownianMotion`, `JumpDiffusionProcess`. No solver of the library takes a common noise now, and a problem class of your own that defines `has_common_noise`, `sample_noise_path` or `create_conditional_problem` is no longer refused: no route reads them.
+  - The block iterators: `BlockIterator`, `BlockJacobiIterator`, `BlockGaussSeidelIterator`, `BlockMethod`, `BLOCK_SOLVERS`. Call `FixedPointIterator(problem, hjb_solver, fp_solver)`, which takes the same `damping=`, or `problem.solve(hjb_solver=..., fp_solver=...)`. The damping adapts by default; `DampingPolicy.constant(0.5)` is what the Jacobi and Gauss–Seidel ones used.
+  - Homotopy continuation: `HomotopyContinuation`, `ContinuationResult`, `BifurcationPoint`.
+  - FEEC: `MixedWeakFormDiscretization`, `RaviartThomasDiscretization`, `SchemeFamily.FEEC`.
+- **The adjoint tools that only the block iterators used are removed**: the package `mfgarchon.alg.numerical.adjoint`, `solve_fp_step_adjoint_mode` of `FPFDMSolver` and of the weak-form FP solvers, `HJBFDMSolver.build_advection_matrix`, and `fp_solve=` and `order=` of `coupled_driver.FixedPointStep`. `HJBFDMSolver.build_linearized_operator` and `FPFDMSolver.build_advection_operator` stay.
+- **`PreallocatedGhostBuffer` no longer takes `order=`**. It gives the ghosts that orders 1 and 2 gave. `geometry=`, `spacing=` and `periods=` are keyword-only now.
+- **Helpers that nothing in the library called are removed** (#1919). None is kept behind a stub; v0.22.0 is the last release that has them.
+  - The base classes of the neural and reinforcement-learning solvers, deleted earlier: `BaseNeuralSolver`, `BaseRLSolver`; `bayesian_neural_network_sampling`; the package `mfgarchon.utils.neural`, with `NormalizationType`.
+  - Second names of one function: `create_ghost_particles_1d`, `create_ghost_particles_nd`, `reflection_kde_1d`, `reflection_kde_nd`. Call `create_ghost_particles` and `reflection_kde`, which take any dimension; in one dimension `bounds=[(xmin, xmax)]`.
+  - The module `mfgarchon.utils.performance.optimization`, with `create_performance_optimizer`, `optimize_mfg_problem_performance`, `SparseMatrixOptimizer`, `AdvancedSparseOperations`, `ParallelSparseOperations`, `MemoryOptimizer`, `ParallelizationHelper` and `AccelerationBackend`. For matrices use `scipy.sparse` and `scipy.sparse.linalg`. To time a method and record its memory use `PerformanceMonitor` and `performance_tracked` of `mfgarchon.utils.performance.monitoring`.
+  - `BackendFactory.benchmark_backends` and `BackendFactory.get_backend_recommendations`. `mfgarchon.backends.get_available_backends()` says what is installed.
+  - Of `mfgarchon.utils.acceleration`: `to_device`, `compute_jacobian_jit`, `finite_difference_1d`, `finite_difference_2d`, `apply_boundary_conditions`, `mass_conservation_constraint`, `create_optimization_schedule`, `vectorized_solve`, `profile_jax_function`, `memory_usage_tracker`. `compute_jacobian` stays; for the rest use JAX itself, and `mfgarchon.operators` for derivatives with boundary conditions.
+- **`HamiltonianBase.dm` is the one $\partial H/\partial m$** (#1919). The other three are removed:
+  - `HamiltonianBase.dH_dm(state)`. Call `hamiltonian.dm(t, x, p, m)`.
+  - The per-point `MFGProblem.dH_dm`, from `MFGComponents`. Call `problem.hamiltonian_class.dm(t, x, p, m)`. A `dH_dm` of your own on a problem is still refused by name: give the derivative in the Hamiltonian, as its `coupling_dm=`.
+  - `NetworkHamiltonian(hamiltonian_dm_func=...)`, which every network solver refused, and `NetworkHamiltonian.has_custom_dm`. `node_potential_func`, `node_interaction_func` and `population_index` are keyword-only now.
+- **`SparseMatrixBuilder` is removed** (#2895). The sign of `build_laplacian` changed with the dimension, and in two and more dimensions its `neumann` gave the matrix of `dirichlet`; `build_gradient` was wrong at the walls, in a way that changed with the dimension. `LaplacianOperator` and `PartialDerivOperator` of `mfgarchon.operators` take the grid's boundary conditions, and their `as_scipy_sparse()` gives the matrix (of a derivative, for a linear `scheme`: `"upwind"` has none).
+- **`VariationalMFGProblem.create_compatible_mfg_problem` and `VariationalMFGSolver.create_comparison_with_hamiltonian` are removed** (#1919), which raised a `TypeError` on every call, **and so is `VariationalMFGProblem.convert_to_hamiltonian`** (#2558), whose Hamiltonian was not the Lagrangian's. Write $H$ for your $L$ and give it to `MFGProblem`.
+- **FP-FDM's helpers that lost mass at a wall** (#2497): `fp_fdm_bc.add_boundary_no_flux_entries`, whose wall row leaked
+  under a drift, and the parameters `scheme` and `mass_conservative` of `compute_advection_from_drift_nd`, whose defaults
+  leaked at a wall. No solver read them so, and nothing replaces them: the solver's own walls keep the mass.
+- **`SparseSolver(preconditioner="jacobi")` is refused**, as is any name but `"ilu"`: no preconditioner was applied for it.
+
+### Fixed
+
+- **A `Mesh2D` or `Mesh3D` whose size or shape is changed is meshed again** (#3114, #3142). `set_mesh_parameters(mesh_size=...)`, `refine_mesh` and an assignment to `mesh_size`, `holes` or an attribute of the shape were ignored once the mesh existed, and a problem was built on the old mesh. `generate_mesh()` now builds a new one, and a problem built without that call is refused. A change inside a value, such as a hole's bounds, is not seen: assign the value again. The `holes` given to the constructor are held as a tuple now, so `append` raises there. With a mesh of your own in `mesh_data` the change is refused.
+- **A polygon that lists a point twice is refused** (#3279), such as a closed ring: give it without its last point.
+- **An error while a mesh is drawn or built no longer breaks the later meshes of the process** (#3279).
+- **HJB-FDM's Newton also stops where a step's residual is rounding and within `newton_tolerance` of `u`'s own oscillation** (#3259).
+  A constant terminal cost beside an exit of another value now converges, unless `u` comes to rest on a constant. An answer can move
+  within what `newton_tolerance` allows.
+- **HJB-GFDM beside a Dirichlet exit no longer returns another root of a step** (#3266): its line search refused the Newton step
+  that solves the walls, and the value function could be wrong by more than its range with `converged=True`. Its stop now asks
+  each Dirichlet wall for its value, over a short horizon too.
+- **A step of HJB-GFDM whose line search finds no step is reported as failed** (#2380). It took the smallest step instead.
+- **Above 1-D, HJB-FDM no longer accepts a step whose exit is off its value** (#3286). Over a horizon $T$ about as small as
+  `newton_tolerance`, a solve could return the terminal value on the exit, or one between the two, with `converged=True`. A
+  fixed point with a small `relaxation`, and Newton where the exit lies below the values beside it, can now report a step
+  that they returned in silence: raise `max_newton_iterations`, and `relaxation` for the fixed point.
+- **A potential `V(t, x)` is read at the step's time under `JointSOCP`** (#3298). With `inner_solver="newton"` the residual read it at $t = 0$ at every step, and the solve returned a wrong value function without an error. The default stencils and `inner_solver="howard"` were not affected.
+- **`HJBGFDMSolver` takes no wall's normal from a periodic axis** (#3299). At a corner of a box with periodic axes and walls, one condition for all walls wrote $\partial_x u = 0$ along the periodic axis where the wall is in $y$, and the solve could return a wrong value function without an error. With `use_ghost_nodes=True` a condition given wall by wall was affected too. Under `inner_solver="howard"` a periodic axis is still read without its period (#3308).
+- **`HJBSemiLagrangianSolver` refuses a `diffusion_method` that it does not know** (#3203). Another name, such as `"ADI"` or a misspelling, ran the default `"adi"` without an error. What you computed under such a name is the default's result.
+- **`FPFDMSolver` takes a tensor volatility beside a `drift_field` that is a function, whatever the control cost.** It
+  refused the solve when the problem's control cost was not quadratic, though such a solve reads no drift from the cost.
+
 ## [0.22.0] - 2026-12-29
 
 MFGArchon solves mean field games: a backward Hamilton–Jacobi–Bellman equation for the value function `U`, coupled to a forward Fokker–Planck equation for the density `M`. This release settles what the library's inputs mean and what its answers measure. Code written for v0.21.0 needs changes, and an answer computed with it is to be computed again.

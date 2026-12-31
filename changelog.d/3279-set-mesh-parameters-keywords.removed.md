@@ -1,1 +1,0 @@
-- **`set_mesh_parameters` of `Mesh2D` and `Mesh3D` takes `mesh_size` only** (#3279). `algorithm` and any other keyword were stored in `mesh_algorithm` and `mesh_kwargs` and changed nothing. To mesh with another gmsh algorithm, set the option in a `geometry_func`.

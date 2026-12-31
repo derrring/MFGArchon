@@ -1,0 +1,4 @@
+- **Parameters that the GFDM and semi-Lagrangian parts took and did not read are removed** (#1919).
+  - `TaylorOperator(weight_scale=)`, also through `UpwindOperator` and `create_operator`, and the attribute of that name. Leave it out; the kernel's length is `delta`. What follows `weight_function` is keyword-only, so that an old positional call is refused rather than read one place off. `HJBGFDMSolver(weight_scale=)` stays.
+  - `grid_shape` of `interpolate_value_rbf_fallback`. Leave it out.
+  - `NeighborhoodBuilder` requires its `boundary_handler`: without one, under `adaptive_neighborhoods`, it counted a boundary point's deep neighbours toward a point that is not the domain's centre in 2-D and failed in 1-D and 3-D. Its `domain_bounds`, read only for that, is removed.

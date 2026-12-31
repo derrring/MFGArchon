@@ -1625,12 +1625,10 @@ def solve_timestep_tensor_explicit(
                 f"tensor_field array must have shape (d, d) or (*shape, d, d), "
                 f"got shape {tensor_field.shape} for ndim={ndim}"
             )
-
-        # Validate PSD
-        if judge:
-            CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
     else:
         raise TypeError(f"tensor_field must be np.ndarray or callable, got {type(tensor_field)}")
+    if judge:
+        CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
 
     # Compute the tensor diffusion term d_i d_j(D_ij m), div(D grad m) for a constant D. Sigma is the SDE volatility;
     # the diffusion operator needs the PDE diffusion tensor D = (1/2) Sigma Sigma^T (docs/user/CONVENTIONS.md §

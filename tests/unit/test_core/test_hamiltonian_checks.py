@@ -6,13 +6,17 @@ Hamiltonian's, a solve returns the answer to no problem, and no error. Each row 
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
+from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
-from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, HJBSemiLagrangianSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.geometry import TensorProductGrid
@@ -24,7 +28,7 @@ from mfgarchon.utils.validation import ValidationError
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
-T = 0.5
+T = 0.7
 
 
 def _build(hamiltonian, d=1, **terms):
@@ -126,6 +130,15 @@ def _on_a_part(self, t, x, p, m):
     return 0.5 * np.asarray(p)[0] ** 2 - 0.0 * m
 
 
+def _large_at_the_wall(size):
+    """A value with ``size`` added at x = 0, for the methods of `_of`."""
+
+    def value(self, t, x, p, m):
+        return hm.SeparableHamiltonian.__call__(self, t=t, x=x, p=p, m=m) + np.where(np.asarray(x[0]) == 0, size, 0.0)
+
+    return {"__call__": value}
+
+
 def _first_row(value, p):
     return np.broadcast_to(value[:1], value.shape)
 
@@ -142,6 +155,17 @@ TWO_HAMILTONIANS = {
     "a dp's second component": (_altered("dp", _second), 2, r"dH_dp\[1\]"),
     "a dm": (_altered("dm", _off), 1, "dH_dm"),
     "a dm that is right at m = 1": (_altered("dm", lambda value, p: -2.0 + 0.0 * value), 1, "dH_dm"),
+    "a dm that is right at m = 0.5": (_altered("dm", lambda value, p: -1.0 + 0.0 * value), 1, "dH_dm"),
+    "a control where the components have both signs": (
+        _altered("optimal_control", _off, lambda t, x, p, m: np.ndim(p) == 1 and p[0] * p[-1] < 0),
+        2,
+        r"optimal_control\[0\]",
+    ),
+    "a control at an end of the second axis": (
+        _altered("optimal_control", _off, lambda t, x, p, m: np.ndim(p) == 1 and x[1] == 1 and x[0] == 0.5),
+        2,
+        "optimal_control",
+    ),
     "a value that dp does not follow": (
         _altered("__call__", lambda h, p: h + 0.5 * np.sum(p**2, axis=-1)),
         1,
@@ -170,7 +194,8 @@ TWO_HAMILTONIANS = {
         "optimal_control",
     ),
     **{
-        f"a control where {name}": (_altered("optimal_control", _off, _where(condition)), 1, "optimal_control")
+        f"a {called} where {name}": (_altered(method, _off, _where(condition)), 1, named)
+        for called, method, named in (("control", "optimal_control", "optimal_control"), ("dp", "dp", "dH_dp"))
         for name, condition in {
             "p < 0": lambda t, x, p, m: p < 0,
             "p > 0": lambda t, x, p, m: p > 0,
@@ -180,7 +205,9 @@ TWO_HAMILTONIANS = {
             "x is at the left wall": lambda t, x, p, m: x == 0,
             "x is at the right wall": lambda t, x, p, m: x == 1,
             "x is at the centre": lambda t, x, p, m: x == 0.5,
+            "x is between them": lambda t, x, p, m: x not in (0, 0.5, 1),
             "m < 1": lambda t, x, p, m: m < 1,
+            "m = 1": lambda t, x, p, m: m == 1,
         }.items()
     },
 }
@@ -213,6 +240,43 @@ MISREAD = {
         1,
         ReadsDisagreeError,
         "evaluate_H",
+    ),
+    "a value a solver reads otherwise at one point": (
+        _door("evaluate_H", lambda h: h + 1e-3, lambda state: np.ndim(state.p) == 1),
+        1,
+        ReadsDisagreeError,
+        "evaluate_H",
+    ),
+    "a value of the first row's momentum, after t = 0": (
+        _altered("__call__", _first_row, lambda t, x, p, m: np.ndim(p) == 2 and t > 0),
+        1,
+        ReadsDisagreeError,
+        "evaluate_H",
+    ),
+    "a dp of the first row's, beside a value of 1e6 at one node": (
+        _of(_large_at_the_wall(1e6) | {"dp": lambda self, t, x, p, m: np.asarray(p)[0] * np.ones_like(p)}),
+        1,
+        ReadsDisagreeError,
+        "evaluate_dp",
+    ),
+    "a dp a solver reads otherwise where the value is infinite": (
+        _of(
+            _large_at_the_wall(np.inf)
+            | {
+                "evaluate_dp": lambda self, state: (
+                    hm.SeparableHamiltonian.evaluate_dp(self, state) * (1 + (np.asarray(state.x)[..., :1] == 0))
+                )
+            }
+        ),
+        1,
+        ReadsDisagreeError,
+        "evaluate_dp",
+    ),
+    "a dp a solver reads otherwise at t = T": (
+        _door("evaluate_dp", _slightly_off, lambda state: state.t == T),
+        1,
+        ReadsDisagreeError,
+        "evaluate_dp",
     ),
     "a dp a solver reads otherwise at one point": (
         _door("evaluate_dp", _slightly_off, lambda state: np.ndim(state.p) == 1),
@@ -314,6 +378,26 @@ def test_a_domain_of_scattered_nodes_is_checked_too():
             )
 
 
+class _KeepsTheAxis(hm.SeparableHamiltonian):
+    """Its control sums the last axis and keeps it: p's shape at a point and on an (N, 1) batch, which a problem reads,
+    and one value for the (N,) momenta of a line of faces or particles."""
+
+    def optimal_control(self, t, x, p, m):
+        return -np.sum(np.asarray(p), axis=-1, keepdims=True)
+
+
+@pytest.mark.parametrize(
+    "solver", [FPFVMSolver, functools.partial(FPParticleSolver, num_particles=50)], ids=["FVM", "particles"]
+)
+def test_a_solver_refuses_a_control_in_another_shape_than_the_momenta_it_handed(solver):
+    """The construction of the problem accepts it, and one value would move every face or particle alike."""
+    u = np.tile(np.linspace(0.0, 1.0, 11) ** 2, (5, 1))
+    with pytest.raises(ValueError, match=r"_KeepsTheAxis\.optimal_control was handed"):
+        solver(_build(_KeepsTheAxis(hm.QuadraticControlCost()))).solve_fp_system(
+            np.ones(11), potential_field=u, show_progress=False
+        )
+
+
 def _near(x, at):
     return np.isclose(np.asarray(x[0], dtype=float), at).astype(float)
 
@@ -334,8 +418,16 @@ class _DropsTheWallOnABatch(hm.SeparableHamiltonian):
 
 @pytest.mark.parametrize(
     ("kind", "at", "error"),
-    [(_DropsTheWall, 0.0, ValidationError), (_DropsTheWallOnABatch, 0.7, ReadsDisagreeError)],
-    ids=["a value that drops it", "a batch that drops it, at a node that no other check reads"],
+    [
+        (_DropsTheWall, 0.0, ValidationError),
+        (_DropsTheWall, 0.7, ValidationError),
+        (_DropsTheWallOnABatch, 0.7, ReadsDisagreeError),
+    ],
+    ids=[
+        "a value that drops it",
+        "a value that drops it at a node that no other check reads",
+        "a batch that drops it, at a node that no other check reads",
+    ],
 )
 def test_a_soft_wall_that_a_hamiltonian_does_not_read_is_refused(kind, at, error):
     """`state_penalty` goes into the Hamiltonian's potential, which a value written out by its user need not read (#2002)."""
@@ -428,6 +520,12 @@ NOT_AS_SHIPPED = {
     "a cost with a method of its own": lambda: hm.SeparableHamiltonian(
         _with_its_own("lagrangian", lambda alpha: np.sum(np.asarray(alpha) ** 2, axis=-1))
     ),
+    "a cost with a control set of its own": lambda: hm.SeparableHamiltonian(
+        _with_its_own("effective_domain", lambda: (-0.25, 0.25))
+    ),
+    "a Hamiltonian that a crowd divides": lambda: hm.CongestionHamiltonian(
+        hm.QuadraticControlCost(), congestion_factor=lambda m: 1.0 + m
+    ),
     "a Hamiltonian that holds a cost": _Carries,
 }
 
@@ -439,6 +537,15 @@ def test_a_cost_does_not_stand_for_a_hamiltonian_that_is_not_as_shipped(name):
     with pytest.raises(NotImplementedError):
         fp_drift_coefficient(problem)
     assert problem.lagrangian_class is None
+
+
+def test_what_the_library_ships_stands_for_itself():
+    """The class with a coefficient c is a separable one, and a drift coefficient is a quadratic cost's alone."""
+    shipped = _build(hm.QuadraticMFGHamiltonian(2.0))
+    assert isinstance(shipped.lagrangian_class, hm.SeparableLagrangian)
+    assert fp_drift_coefficient(shipped) == 2.0
+    with pytest.raises(NotImplementedError, match="L1ControlCost"):
+        fp_drift_coefficient(_build(hm.SeparableHamiltonian(hm.L1ControlCost())))
 
 
 def test_a_smoothed_cost_is_judged_by_the_cost_inside():
@@ -468,6 +575,22 @@ READERS = {
         inner_solver="howard",
         stencil=PositiveQPFan(),
     ),
+    "a solver that reads the weight": lambda: HJBFDMSolver(
+        _build(_Plain(hm.QuadraticControlCost()))
+    )._control_cost_lambda(),
+    "a fan, given an l1 cost": lambda: HJBGFDMSolver(
+        _build(hm.SeparableHamiltonian(hm.L1ControlCost()), 2),
+        collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
+        delta=0.4,
+        inner_solver="howard",
+        stencil=PositiveQPFan(),
+    ),
+    "the guarded fan, given an l1 cost": lambda: HJBHowardSolver(
+        _build(hm.SeparableHamiltonian(hm.QuadraticControlCost())),
+        stencil_provider=None,
+        discretisation="guarded_fan",
+        control_cost=hm.L1ControlCost(),
+    ),
     "the guarded fan": lambda: HJBHowardSolver(
         _build(hm.SeparableHamiltonian(hm.QuadraticControlCost())),
         stencil_provider=None,
@@ -479,5 +602,5 @@ READERS = {
 
 @pytest.mark.parametrize("name", list(READERS))
 def test_a_solver_that_reads_the_cost_refuses_one_that_does_not_stand_for_the_hamiltonian(name):
-    with pytest.raises((NotImplementedError, ValueError), match="_Plain"):
+    with pytest.raises((NotImplementedError, ValueError), match=r"_Plain|a L1ControlCost"):
         READERS[name]()
