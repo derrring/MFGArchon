@@ -1,0 +1,1 @@
+- **`HJBFDMSolver(inner_solver=...)` takes what solves the nonlinear equation of a time step** (#1749): a name, `InnerNewton(...)`, `InnerFixedPoint(...)`, or a function `inner_solver(step) -> u` of your own. `InnerNewton(linear_solve=...)` takes the linear solve of a Newton step, such as a Krylov method. The library judges the iterate that comes back, whatever solved it.

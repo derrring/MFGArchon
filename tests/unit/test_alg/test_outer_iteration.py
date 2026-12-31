@@ -27,7 +27,7 @@ from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, InnerNewton
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
@@ -246,7 +246,7 @@ def test_data_that_vary_along_one_axis_give_the_1d_solve(route, axis):
     def solve(grid, a):
         # Two populations off a 1-D grid are refused by name
         problems = [problem(k, grid, a) for k in range(1 if route == "MultiPopulation" else 2)]
-        hjbs = [HJBFDMSolver(p, newton_tolerance=1e-13, max_newton_iterations=60) for p in problems]
+        hjbs = [HJBFDMSolver(p, InnerNewton(max_iterations=60), newton_tolerance=1e-13) for p in problems]
         fps = [FPFDMSolver(p) for p in problems]
         if route == "Graph, Laplacian":
             coupling = LaplacianCoupling(np.ones((2, 2)) - np.eye(2), kappa=0.3)
@@ -447,7 +447,7 @@ def test_a_solve_is_not_converged_over_an_inner_step_that_failed(route):
     loop = NEWTON_PHASE if kw else route
     problems = _problems(loop)
     for failing in (None, *range(len(problems))):
-        hjbs = [HJBFDMSolver(p, max_newton_iterations=1 if k == failing else 30) for k, p in enumerate(problems)]
+        hjbs = [HJBFDMSolver(p, InnerNewton(max_iterations=1 if k == failing else 30)) for k, p in enumerate(problems)]
         result = _solve(loop, problems, hjbs, sweeps=2, tolerance=1e12, **kw)
         assert result.converged is (failing is None), (failing, result.metadata["convergence_reason"])
         assert bool(result.metadata["inner_hjb_failures"]) is (failing is not None)
@@ -635,7 +635,7 @@ def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
         "a bad value": {"fps": [_fp(p, lambda M, call: M * np.nan if call > 1 else M) for p in problems]},
         "a failed inner step": {
             "tolerance": 1e12,
-            "hjbs": [HJBFDMSolver(p, max_newton_iterations=1) for p in problems],
+            "hjbs": [HJBFDMSolver(p, InnerNewton(max_iterations=1)) for p in problems],
         },
         "an exception": {"iteration_callback": lambda *args: 1 / 0},
     }[stop]

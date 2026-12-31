@@ -81,8 +81,7 @@ def _jacobian(sparse: bool, epsilon: float = 1e-7) -> np.ndarray:
     return np.asarray(J.toarray() if sparse else J)
 
 
-# Both branches ship: hjb_fdm.py builds its solver with sparse=True, and the sparse
-# assembly is a separate code path from the dense one.
+# The sparse assembly, the default, is a separate code path from the dense one.
 @pytest.mark.parametrize("sparse", [False, True])
 def test_the_jacobian_at_a_tie_reports_both_branches_not_one(sparse):
     """The kink row's two live columns must carry the mean of the branch slopes, 0.5.

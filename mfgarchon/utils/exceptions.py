@@ -98,9 +98,9 @@ class InnerSolveFailure:
 
     ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
     ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
-    size of the last step, a policy change, a fixed-point step's residual at the iterate it started from), so a
-    reader compares ``residual`` with its own ``tolerance`` and never with another solver's. ``steps`` is how many
-    solver steps the returned iterate is from the start, and ``reason`` says why the solve stopped.
+    size of the last step, a policy change), so a reader compares ``residual`` with its own ``tolerance`` and never
+    with another solver's. ``steps`` is how many steps the solve took, which HJB-FDM reads from the iterates that
+    its inner solver tested (`HJBStep.solved`), and ``reason`` says why the solve stopped.
     """
 
     t_idx: int
@@ -113,8 +113,7 @@ class InnerSolveFailure:
 
 #: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
 #: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its solvers for
-#: its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed Newton
-#: step with value iteration and records if that fails too; on HJB-FDM's fixed point it records as "record" does.
+#: its sweeps and reads the record at its verdict.
 INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")
 
 

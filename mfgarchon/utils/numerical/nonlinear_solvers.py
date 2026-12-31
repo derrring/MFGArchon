@@ -1,5 +1,5 @@
 """
-Solvers of a nonlinear system in an array of any shape: `FixedPointSolver` for x = G(x), `NewtonSolver` for F(x) = 0.
+Newton's method for F(x) = 0 in an array of any shape, `NewtonSolver`.
 
 The caller gives the norm that the stop reads: a residual that lives on a measure is not bounded by the Euclidean norm
 of its entries.
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import time
 import warnings
-from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -47,8 +46,7 @@ class SolverInfo:
         residual: The last residual, in the solver's norm
         residual_history: The residual of each iteration
         solver_time: The solve's time in seconds
-        extra: What the solver adds by name: ``jacobian_evals`` for Newton, and ``reason`` and ``detail`` when Newton
-            stops early
+        extra: What the solver adds by name: ``jacobian_evals``, and ``reason`` and ``detail`` when it stops early
     """
 
     def __init__(
@@ -72,35 +70,6 @@ class SolverInfo:
         return f"SolverInfo({status}, iterations={self.iterations}, residual={self.residual:.2e})"
 
 
-class NonlinearSolver(ABC):
-    """
-    The interface: ``x, info = solver.solve(func, x0)``, with x of the shape of x0.
-
-    ``func`` is the map G for `FixedPointSolver`, which solves x = G(x), and the residual F for `NewtonSolver`, which
-    solves F(x) = 0.
-    """
-
-    @abstractmethod
-    def solve(
-        self,
-        func: Callable[[NDArray], NDArray],
-        x0: NDArray,
-        **kwargs: Any,
-    ) -> tuple[NDArray, SolverInfo]:
-        """
-        Solve the system that ``func`` defines, from ``x0``.
-
-        Args:
-            func: The map or the residual
-            x0: The start, an array of any shape or a scalar
-            **kwargs: The solver's own arguments
-
-        Returns:
-            x: The last iterate, of the shape of x0
-            info: How the solve ended
-        """
-
-
 def _solve_bound(tolerance: float | None, own: float | None, solver: str) -> float:
     """The bound one solve's norm test reads: the one it is handed, else the solver's own; a solver built with
     ``tolerance=None`` and handed none is refused."""
@@ -111,131 +80,7 @@ def _solve_bound(tolerance: float | None, own: float | None, solver: str) -> flo
     return own
 
 
-class FixedPointSolver(NonlinearSolver):
-    """
-    Damped fixed-point iteration for x = G(x):
-
-        x^{k+1} = (1-ω) x^k + ω G(x^k),    ω in (0, 1]
-
-    ω = 1 is the undamped iteration. A smaller ω converges for some maps on which the undamped iteration does not; it
-    is slower where both converge to the same point monotonically.
-
-    Example:
-        >>> import numpy as np
-        >>> solver = FixedPointSolver(relaxation=0.8, tolerance=1e-6, norm=np.linalg.norm)
-        >>> x, info = solver.solve(np.cos, x0=0.5)
-        >>> info.converged, round(x, 4)
-        (True, 0.7391)
-    """
-
-    def __init__(
-        self,
-        relaxation: float = 1.0,
-        max_iterations: int = 100,
-        tolerance: float | None = 1e-6,
-        norm_type: Literal["relative", "absolute"] = "relative",
-        *,
-        norm: Callable[[NDArray], float],
-    ):
-        """
-        Args:
-            relaxation: The damping factor ω
-            max_iterations: The largest number of iterations
-            tolerance: The bound on the residual ||G(x) - x||, or None for a solver that is handed its bound at each
-                solve
-            norm_type: 'relative' divides the residual by ||x||; 'absolute' does not
-            norm: The norm of ``G(x) - x``, an array shaped like ``x0``. It is required: a caller whose residual lives
-                on a measure, or is a scaled copy of the quantity its tolerance bounds, says so here.
-        """
-        if not 0 < relaxation <= 1.0:
-            raise ValueError(f"relaxation must be in (0,1], got {relaxation}")
-        if max_iterations < 1:
-            raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
-        if tolerance is not None and tolerance <= 0:
-            raise ValueError(f"tolerance must be > 0, got {tolerance}")
-
-        self.relaxation = relaxation
-        self.max_iterations = max_iterations
-        self.tolerance = tolerance
-        self.norm_type = norm_type
-        self.norm_of = norm
-
-    def solve(  # type: ignore[override]
-        self,
-        G: Callable[[NDArray], NDArray],
-        x0: NDArray,
-        *,
-        tolerance: float | None = None,
-        holds: Callable[[NDArray], bool] | None = None,
-    ) -> tuple[NDArray, SolverInfo]:
-        """
-        Iterate from ``x0`` until the residual is at most the tolerance.
-
-        Args:
-            G: The map, from an array shaped like ``x0`` to another
-            x0: The start, an array of any shape or a scalar
-            tolerance: This solve's bound on the residual, in place of the solver's own. A solver built with
-                ``tolerance=None`` refuses a solve that hands it none.
-            holds: A condition on the iterate that the stop asks beside the bound, read at each one
-
-        Returns:
-            x: The last iterate, of the shape of x0
-            info: How the solve ended
-        """
-        import time
-
-        bound = _solve_bound(tolerance, self.tolerance, "FixedPointSolver")
-        start_time = time.time()
-        # An array, also for a scalar x0
-        x_current = np.asarray(x0, dtype=float).copy()
-        original_shape = np.asarray(x0).shape
-        is_scalar = original_shape == ()
-
-        residual_history = []
-
-        for iteration in range(self.max_iterations):
-            x_new = G(x_current)
-
-            x_updated = (1 - self.relaxation) * x_current + self.relaxation * x_new
-
-            # The residual of x = G(x) is ||G(x) - x||, whatever the damping. The change of the iterate, ||x_updated -
-            # x_current||, is the residual times ω: bounding that would call any iterate converged once ω is small
-            # enough.
-            diff = x_new - x_current
-            residual_abs = self.norm_of(diff)
-
-            if self.norm_type == "relative":
-                residual = residual_abs / (self.norm_of(x_current) + 1e-10)
-            else:
-                residual = residual_abs
-
-            residual_history.append(float(residual))
-
-            if (holds is None or holds(x_current)) and residual <= bound:
-                solver_time = time.time() - start_time
-                result = x_updated.item() if is_scalar else x_updated
-                return result, SolverInfo(
-                    converged=True,
-                    iterations=iteration + 1,
-                    residual=residual,
-                    residual_history=residual_history,
-                    solver_time=solver_time,
-                )
-
-            x_current = x_updated
-
-        solver_time = time.time() - start_time
-        result = x_current.item() if is_scalar else x_current
-        return result, SolverInfo(
-            converged=False,
-            iterations=self.max_iterations,
-            residual=residual_history[-1] if residual_history else float("inf"),
-            residual_history=residual_history,
-            solver_time=solver_time,
-        )
-
-
-class NewtonSolver(NonlinearSolver):
+class NewtonSolver:
     """
     Newton's method for F(x) = 0, with a backtracking line search:
 
@@ -268,6 +113,7 @@ class NewtonSolver(NonlinearSolver):
         use_jax_autodiff: bool | Literal["auto"] = "auto",
         *,
         norm: Callable[[NDArray], float],
+        linear_solve: Callable[[Any, NDArray, NDArray], NDArray] | None = None,
     ):
         """
         Args:
@@ -291,6 +137,8 @@ class NewtonSolver(NonlinearSolver):
                 - "auto" (default): JAX where it is installed
 
                 If JAX cannot trace F, the solve warns and goes on with finite differences.
+            linear_solve: ``linear_solve(J, b, x0) -> x``, an x near x0 with J x = b, for the linear system of each
+                step, with b, x0 = 0 and x flat. None is a direct solve
         """
         if max_iterations < 1:
             raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
@@ -307,6 +155,7 @@ class NewtonSolver(NonlinearSolver):
         self.line_search = line_search
         self.divergence_tolerance = divergence_tolerance
         self.epsilon = finite_diff_epsilon
+        self.linear_solve = linear_solve
 
         if use_jax_autodiff is True and not _JAX_AVAILABLE:
             raise ImportError("JAX is required for autodiff Jacobian but not installed")
@@ -317,7 +166,7 @@ class NewtonSolver(NonlinearSolver):
 
         self._jax_jacobian_fn: Any = None
 
-    def solve(  # type: ignore[override]
+    def solve(
         self,
         F: Callable[[NDArray], NDArray],
         x0: NDArray,
@@ -407,7 +256,9 @@ class NewtonSolver(NonlinearSolver):
         original_shape: tuple,
     ) -> NDArray:
         """Solve J·δx = rhs, and give δx the shape of the iterate."""
-        if sparse.issparse(J):
+        if self.linear_solve is not None:
+            delta_x_flat = self.linear_solve(J, rhs, np.zeros_like(rhs))
+        elif sparse.issparse(J):
             delta_x_flat = spsolve(J, rhs)
         else:
             delta_x_flat = np.linalg.solve(J, rhs)
