@@ -86,13 +86,23 @@ class RegimeSwitchingConfig:
     def stationary_distribution(self) -> NDArray:
         """The stationary distribution, pi @ Q = 0 with sum(pi) = 1, of shape (K,).
 
-        It is unique where the chain is irreducible. Where it is not, one of them is returned, and nothing says so.
+        Raises
+        ------
+        ValueError
+            If Q is singular in no direction, so not a generator, or in several: the chain then has several closed sets
+            of regimes, each with a stationary distribution of its own.
         """
         from scipy.linalg import null_space
 
         ns = null_space(self.transition_matrix.T)
         if ns.shape[1] == 0:
             msg = "Generator matrix has no null space — check validity"
+            raise ValueError(msg)
+        if ns.shape[1] > 1:
+            msg = (
+                f"transition_matrix has {ns.shape[1]} closed sets of regimes, and a stationary distribution on each: the "
+                "chain ends in the one that it enters, so its start decides which"
+            )
             raise ValueError(msg)
         pi = ns[:, 0].real
         pi = pi / pi.sum()

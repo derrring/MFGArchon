@@ -676,6 +676,18 @@ def test_a_pair_of_which_one_half_cuts_the_step_is_not_dual():
     assert check_solver_duality(*_pair(problem, **whole)).status == DualityStatus.DISCRETE_DUAL
 
 
+def test_the_density_of_a_pair_takes_the_steps_that_the_value_was_asked_to_take():
+    """The speed grows along the foot, so that the foot of a whole step is not that of a step cut in parts."""
+    problem, asked = _solver(HJB).problem, {"cfl_target": 0.25}
+    spike, value = np.eye(9)[2], np.tile(-5.0 * np.linspace(0.0, 1.0, 9) ** 2, (3, 1))
+    pair, alone, by_default = (
+        fp.solve_fp_system(spike, potential_field=value)
+        for fp in (_pair(problem, **asked)[1], FP(problem, **asked), FP(problem))
+    )
+    np.testing.assert_array_equal(pair, alone)
+    assert np.abs(alone - by_default).max() > 0.01
+
+
 def _solver(half, *, shape=(9,), walls=None, cost=None, volatility=0.3, kind=None, grid=None, **options):
     d = len(shape)
     given = {"volatility": volatility} | ({"volatility_kind": kind} if kind else {})

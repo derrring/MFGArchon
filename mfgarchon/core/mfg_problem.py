@@ -987,7 +987,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         elif mode == "default":
             # The default: [0, 1] with 51 intervals, 52 points
             warnings.warn(
-                "No spatial domain specified. Using default 1D domain: [0, 1] with 51 points.",
+                "No spatial domain specified. Using default 1D domain: [0, 1] with 51 intervals.",
                 UserWarning,
                 stacklevel=2,
             )
