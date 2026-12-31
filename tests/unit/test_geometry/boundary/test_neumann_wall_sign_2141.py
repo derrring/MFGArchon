@@ -1,9 +1,6 @@
-"""The two applicators the SL solver holds impose the same inhomogeneous Neumann value. #2141
+"""`FDMApplicator` and `InterpolationApplicator` impose the same inhomogeneous Neumann value. #2141
 
-FIXED. `HJBSemiLagrangianSolver.__init__` builds two of them and uses each at a different
-point: `bc_applicator = FDMApplicator(...)` for the ghost-cell work, and
-`interp_bc_applicator = InterpolationApplicator(...)` for post-interpolation enforcement (#636).
-Handed the same `neumann_bc(value=g)`, before #2141:
+FIXED. Handed the same `neumann_bc(value=g)`, before #2141:
 
     FDMApplicator             imposed du/dn = -g at the low wall        <- the sign arm, fixed first
     InterpolationApplicator   ignored g entirely: g=0 and g=0.7 BIT-IDENTICAL   <- the value arm, fixed second
@@ -15,8 +12,7 @@ ghost path in `a0f40fe1`; this file's two implementations had drifted apart.
 
 The value-drop arm read the segment's value in `enforce_values` and dropped it at the
 `_enforce_boundary_1d` dispatch, which called `enforce_neumann_value_nd` with a literal 0.0; it now
-passes g and the spacing, and the SL call site passes its grid spacing, where g is 0: HJB-SL refuses
-any other value.
+passes g and the spacing.
 
 The sign arm was reached through the public API before the fix -- not only in this file. Measured
 at `aad4aecd` on a 9-point 2-D grid, `HJBFDMSolver.solve_hjb_system` with `neumann_bc(value=0.7)`
