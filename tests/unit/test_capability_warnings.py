@@ -78,8 +78,8 @@ def test_a_cell_records_what_the_library_said():
     cm = _load()
 
     def noisy():
-        warnings.warn("HJB inner Newton did not converge at t_idx=3: residual 6.6e+05", RuntimeWarning, stacklevel=1)
-        warnings.warn("HJB inner Newton did not converge at t_idx=4: residual 1.2e+05", RuntimeWarning, stacklevel=1)
+        warnings.warn("HJBFDMSolver did not converge at t_idx=3: residual 6.6e+05", RuntimeWarning, stacklevel=1)
+        warnings.warn("HJBFDMSolver did not converge at t_idx=4: residual 1.2e+05", RuntimeWarning, stacklevel=1)
         return "PASS", {"all_finite": True}
 
     with pytest.MonkeyPatch.context() as mp:
@@ -210,7 +210,7 @@ def test_the_shipped_baseline_records_that_the_inner_newton_now_converges():
     said = cell["artifact"]["library_said"]
 
     assert any("initial density mass" in k for k in said), f"the harness no longer records this cell's warnings: {said}"
-    newton = {k: v for k, v in said.items() if "inner Newton did not converge" in k}
+    newton = {k: v for k, v in said.items() if "did not converge at t_idx" in k}
     assert not newton, f"inner-Newton non-convergence is back on the smoke fixture (#1878): {newton}"
 
     assert cell["artifact"]["picard_converged"] is False, (

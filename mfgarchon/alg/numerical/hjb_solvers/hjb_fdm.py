@@ -351,17 +351,8 @@ class HJBFDMSolver(BaseHJBSolver):
         # The BC and the matrices `_one_sided_matrices` built under it
         self._one_sided_matrices_of: tuple[Any, list] | None = None
 
-        self._laplacian_op: object | None = None
-
         # A condition this solver cannot honour is refused here; each solve reads the conditions again.
         self._validate_bc_support(self.get_boundary_conditions())
-
-    def _get_laplacian_op(self):
-        """The Laplacian of the diffusion term, built once."""
-        if self._laplacian_op is None:
-            bc = self.get_boundary_conditions()
-            self._laplacian_op = laplacian_operator(self.problem.geometry, bc=bc)
-        return self._laplacian_op
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
         """Log the diffusive CFL number D dt / dx² where it is above 0.5: the first time at INFO, then at DEBUG, since
@@ -488,6 +479,7 @@ class HJBFDMSolver(BaseHJBSolver):
         # Nt intervals
         n_time_points = self.problem.Nt + 1
         expected_shape = (n_time_points, *self.shape)
+        M_density, U_final = np.asarray(M_density), np.asarray(U_final)
         if M_density.shape != expected_shape:
             raise ValueError(f"M_density shape {M_density.shape} != {expected_shape}")
         if U_final.shape != self.shape:
@@ -650,10 +642,7 @@ class HJBFDMSolver(BaseHJBSolver):
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
             # from, U at t_{n+1}, the data or the density. It is named here, each term read again as it is assembled. A
             # residual that is non-finite only at a later iterate is not named, and the failure goes to the owner's
-            # policy (#2993). Nor is one after a step that failed and was recorded: the iterate it left can be so large
-            # that H overflows there, which says nothing of the data.
-            if any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ()):
-                return
+            # policy (#2993).
             solver = f"HJBFDMSolver's {'Newton' if self.solver_type == 'newton' else 'fixed-point'} step"
             refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})
             name_the_terms_at_the_start(solver)
@@ -664,7 +653,13 @@ class HJBFDMSolver(BaseHJBSolver):
             # The step's own evaluation at its start state, run again. Newton's handler below takes a ValueError or
             # RuntimeError from it as a failed step, so the same error here decides nothing, and the step's own failure
             # stands. A refusal of a callable is neither, and leaves the step.
-            evaluated = run_a_naming_read(lambda: hamiltonian_at(U_guess))
+            #
+            # After a step that failed and was recorded, u = 0 stands for the start: the iterate that step left can be
+            # so large that H overflows there, which says nothing of the data, and a datum that is not finite is so at
+            # u = 0 too.
+            after_a_failure = any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ())
+            start = np.zeros_like(U_guess) if after_a_failure else U_guess
+            evaluated = run_a_naming_read(lambda: hamiltonian_at(start))
             if evaluated is None:
                 return
             gradients, H_values = evaluated
@@ -1050,11 +1045,8 @@ class HJBFDMSolver(BaseHJBSolver):
             H_convective = eval_H_batch(H_class, x_grid, m_grid, p_grid, time, cross_density)
 
             sigma = _volatility_at_n(self.problem, volatility_at_n)
-            # The kept operator reads its BC at its own `time`: it is set to this step's, or a time-dependent value
-            # would be read at the time the operator was built, while the gradient reads the step's.
-            laplacian = self._get_laplacian_op()
-            laplacian.time = time
-            lap_u = laplacian(U).ravel()
+            bc = self.get_boundary_conditions()
+            lap_u = laplacian_operator(self.problem.geometry, bc=bc, time=time)(U).ravel()
             # A per-point D comes on the grid's shape; the Laplacian is flat.
             D = np.ravel(diffusion_from_volatility(sigma, kind="field"))
             H_values_flat = H_convective - (D if D.size > 1 else D.item()) * lap_u
