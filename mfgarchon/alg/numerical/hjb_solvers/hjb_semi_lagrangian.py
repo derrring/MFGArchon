@@ -333,11 +333,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.dt = problem.dt
             self.dx = np.array(self.grid.get_grid_spacing())
             self._grid_shape = tuple(self.grid.get_grid_shape())
-            self._num_points_total = int(np.prod(self._grid_shape))
             self.x_grid = None
 
             adi_ok, adi_msg = check_adi_compatibility(self._volatility)
-            self._adi_compatible = adi_ok
             if not adi_ok:
                 logger.warning(
                     f"Diffusion tensor not ADI-compatible: {adi_msg}. "
@@ -873,7 +871,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 logger.debug(f"Solving time step {n}/{Nt_points - 2}")
 
             m_step = density_the_hjb_step_reads(M_density, n)
-            u_prev_idx = min(n, Nt_points - 1)
 
             # The DPP and canonical-CS steps trace no explicit characteristic, and are not cut.
             if not self.substeps_characteristics:
@@ -888,7 +885,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 U_solution[n] = self._solve_timestep_semi_lagrangian(
                     U_solution[n + 1],
                     m_step,
-                    U_coupling_prev[u_prev_idx],
                     n,
                 )
                 if source_term is not None:
@@ -901,7 +897,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     U_current = self._solve_timestep_semi_lagrangian_with_dt(
                         U_current,
                         m_step,
-                        U_coupling_prev[u_prev_idx],
                         n,
                         dt_substep,
                     )
@@ -986,7 +981,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self,
         U_next: np.ndarray,
         M_next: np.ndarray,
-        U_prev_picard: np.ndarray,
         time_idx: int,
     ) -> np.ndarray:
         """
@@ -996,7 +990,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             U_next: Value function at the later end of the step, shape (Nx,) or (N1, ..., Nd). A flat array is
                 accepted in nD.
             M_next: Density the step reads, same shape
-            U_prev_picard: Not read
             time_idx: The step's index n
 
         Returns:
@@ -1097,7 +1090,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self,
         U_next: np.ndarray,
         M_next: np.ndarray,
-        U_prev_picard: np.ndarray,
         time_idx: int,
         dt: float,
     ) -> np.ndarray:
@@ -1107,7 +1099,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Args:
             U_next: Value function at the later end of the sub-step
             M_next: Density the step reads
-            U_prev_picard: Not read
             time_idx: Index of the whole step
             dt: Length of the sub-step
 
@@ -1835,7 +1826,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                             U_values,
                             x_query,
                             grid_coords,
-                            grid_shape,
                             rbf_kernel=self.rbf_kernel,
                         )
                     except Exception as rbf_error:
