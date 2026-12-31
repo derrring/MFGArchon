@@ -580,26 +580,31 @@ class HJBFDMSolver(BaseHJBSolver):
                 # data. At u = 0 the volatility, the potentials, the densities and the source are read as they are.
                 start = np.zeros_like(U_guess)
             refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": start})
+            points = self.problem.geometry.get_spatial_grid()
+
+            def at_the_start() -> tuple[NDArray, NDArray, NDArray]:
+                """H - (σ²/2) Δu, the momenta, and H alone: a diffusion that overflows is no read of H's."""
+                gradients, value = hamiltonian_at(start)
+                p = np.stack([np.ravel(gradients[d]) for d in range(self.dimension)], axis=-1)
+                H = self.problem.hamiltonian_class
+                return value, p, eval_H_batch(H, points, np.ravel(M_next), p, time, cross_density)
+
             # The step's own evaluation at its start state, run again. The handler below takes a ValueError or RuntimeError
             # from it as a failed step, so the same error here decides nothing, and the step's own failure stands. A
             # refusal of a callable is neither, and leaves the step.
-            evaluated = run_a_naming_read(lambda: hamiltonian_at(start))
+            evaluated = run_a_naming_read(at_the_start)
             if evaluated is None:
                 return
-            gradients, H_values = evaluated
-            rhs = H_values if source_term is None else H_values - source_term
-            momenta = np.stack(
-                [np.ravel(gradients[d]) if d in gradients else np.zeros(U_guess.size) for d in range(self.dimension)],
-                axis=-1,
-            )
+            value, momenta, H_values = evaluated
+            rhs = value if source_term is None else value - source_term
             _refuse_a_non_finite_hjb_term(
                 np.where(wall, 0.0, rhs).ravel(),
                 self.problem,
                 time,
-                self.problem.geometry.get_spatial_grid(),
+                points,
                 momenta,
                 np.asarray(M_next, dtype=float).ravel(),
-                np.asarray(H_values, dtype=float).ravel(),
+                np.ravel(H_values),
                 None if source_term is None else np.asarray(source_term, dtype=float).ravel(),
                 source_callable,
                 cross_density,

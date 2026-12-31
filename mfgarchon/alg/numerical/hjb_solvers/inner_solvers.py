@@ -127,6 +127,9 @@ class HJBStep:
             self._rtol, self._bound, self._measure, u, self.walls, self._wall_values, self._problem
         )
         norm = self.norm(F)
+        if not np.isfinite(norm):
+            # Where the iterate or the data overflow, so does each bound, and says nothing
+            return False, off
         if not held or norm <= self._bound:
             return held, off
         try:

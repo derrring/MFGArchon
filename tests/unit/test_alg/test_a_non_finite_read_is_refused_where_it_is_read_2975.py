@@ -806,7 +806,7 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
         )
 
 
-# --- Class 2, a naming does not refuse what main returned (#2981's review 4: X14, X20). ---
+# --- Class 2, a naming refuses no value that the step did not read as non-finite: X14, X20. ---
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
@@ -836,18 +836,20 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
 
 
 def _x14(overflow):
-    """1-D HJB-FDM, whose start-state residual overflows from finite reads: U at T a zigzag, so -D U_xx is 1e308 at every other row, and a constant potential 1e308 against its twin's 0. Under
-    "record" both return the same U."""
+    """1-D HJB-FDM, whose start-state residual overflows from finite reads: U at T a zigzag, so -D U_xx is 1e308 at every
+    other row, and a constant potential 1e308. No step can be solved, and under "record" each keeps the iterate it starts
+    from, which is U at T. The twin is that U."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
     sigma = 10.0
-    level = 1e308 if overflow else 0.0
+    terminal = 1e308 * 0.1**2 / (4 * sigma**2 / 2) * (-1.0) ** np.arange(11)
+    if not overflow:
+        return np.tile(terminal, (6, 1))
     problem = _problem(
-        {"potential": lambda t, x: np.full(np.shape(np.asarray(x[0], dtype=float)), level)},
+        {"potential": lambda t, x: np.full(np.shape(np.asarray(x[0], dtype=float)), 1e308)},
         model_kw={"volatility": sigma},
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
     )
-    terminal = 1e308 * 0.1**2 / (4 * sigma**2 / 2) * (-1.0) ** np.arange(11)
     solver = HJBFDMSolver(problem, advection_scheme="gradient_centered", on_inner_failure="record")
     return solver.solve_hjb_system(M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 11)))
 
@@ -918,10 +920,9 @@ def _x20_solve(nan, boundary):
     ],
 )
 def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
-    """Class 2, a naming does not refuse what main returned (#2981's review 4). Where the step discards the NaN, the
-    solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: the 1-D naming
-    handed the residual for H's value (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
-    an x_min-only wall tells apart (X20). In HJB-SL no step writes a wall value (#3304), so a NaN at a wall node enters
+    """A naming refuses no value that the step did not read as non-finite: the solve returns its twin's bytes. A naming that
+    takes H with the diffusion for H's value refuses the one that overflows (X14), and one without the Dirichlet wall rows
+    masked, or masked transposed, which an x_min-only wall tells apart, the NaN that a wall's row discards (X20). In HJB-SL no step writes a wall value (#3304), so a NaN at a wall node enters
     the result, and the step's result check refuses it. An infinite potential at the last step
     stays infinite in the result with no NaN beside it, so the check must refuse an infinity as well as a NaN. Naming
     the read behind it is #2993."""
