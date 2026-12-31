@@ -90,13 +90,14 @@ class RegimeSwitchingConfig:
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. A rate counts however small it is. Also if Q is singular in no direction, so not a
-            generator.
+            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
+            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
+            up to row sums of 1e-10.
         """
         from scipy.linalg import null_space
         from scipy.sparse.csgraph import connected_components
 
-        moves = np.asarray(self.transition_matrix) > 0
+        moves = ~(np.asarray(self.transition_matrix) <= 0)  # a NaN counts, and `null_space` refuses it
         count, group = connected_components(moves, connection="strong")
         source, target = np.nonzero(moves)
         left = np.unique(group[source[group[source] != group[target]]])
