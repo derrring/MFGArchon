@@ -78,8 +78,6 @@ def compute_advection_from_drift_nd(
     drift: np.ndarray,
     geometry: CartesianGrid,
     bc: BoundaryConditions | None,
-    scheme: str = "upwind",
-    mass_conservative: bool = False,
 ) -> np.ndarray:
     """
     Compute advection term div(alpha * m) of the drift alpha handed.
@@ -96,12 +94,6 @@ def compute_advection_from_drift_nd(
     bc : BoundaryConditions or None
         The conditions on the faces of the axes ``geometry`` does not declare periodic. None is refused unless every
         axis is periodic.
-    scheme : str, optional
-        Advection scheme: "upwind" (default) or "centered"
-    mass_conservative : bool, optional
-        If True (upwind only), use the discretely-conservative finite-volume divergence that zeroes the advective flux
-        through no-flux walls, so a density driven against a wall by strong drift does not leak mass. Default False
-        takes the node-based divergence upwinded by the sign of the velocity.
 
     Returns
     -------
@@ -111,8 +103,8 @@ def compute_advection_from_drift_nd(
     Notes
     -----
     The drift is used as handed. `drift_from_value_function` gives the one of a value function, -λ∇U. The operator is
-    AdvectionOperator's divergence form ∇·(vm), upwinded by the velocity (not Godunov). In an explicit time step it has
-    a CFL limit, which reads `advective_outflow_rate`.
+    AdvectionOperator's finite-volume divergence ∇·(vm), upwinded by the velocity at the faces, with no flux through a
+    wall. In an explicit time step it has a CFL limit, which reads `advective_outflow_rate`.
     """
     from mfgarchon.operators import advection_operator
 
@@ -121,9 +113,9 @@ def compute_advection_from_drift_nd(
         geometry,
         _velocity_field(drift, M.shape),
         bc=bc,
-        scheme=scheme,
-        form="divergence",  # Conservative form: ∇·(vm)
-        mass_conservative=mass_conservative,
+        scheme="upwind",
+        form="divergence",
+        mass_conservative=True,
     )
 
     # Apply operator

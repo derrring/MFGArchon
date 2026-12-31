@@ -4,7 +4,7 @@
 It answers one question by hand: would these tests notice if this fact were wrong?
 
     python scripts/test_discrimination.py --help                     # the names of the mutations
-    python scripts/test_discrimination.py diffusion_scalar_2x tests/unit/test_alg/test_fp_fdm_solver.py
+    python scripts/test_discrimination.py diffusion_scalar_2x tests/unit/test_alg/test_fp_fdm_exact_solutions.py
 
 The test paths are relative to the repository root. The tests run twice in a scratch copy of the working tree, which is
 deleted at the end: first unchanged, where they must pass, then with the mutation, up to the first failure. Nothing is

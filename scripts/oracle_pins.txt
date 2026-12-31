@@ -119,42 +119,44 @@ pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::te
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_pair_of_which_one_half_cuts_the_step_is_not_dual
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
-# density (an explicit FP BC, m = g). Each cell's oracle compares the returned density with an exact one and asserts
-# its wall nodes; `test_fp_fdm_bc_oracles_2512.py` records the rival each of its fixtures separates. The exit and
-# density oracles are drift-free; the no-flux and periodic ones take the drift through `potential_field`.
-oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_fp_fdm_absorbs_a_shared_exit_and_matches_the_decaying_mode[21-10-0.001]
-oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_fp_fdm_absorbs_a_shared_exit_and_matches_the_decaying_mode[41-40-0.0003]
-oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_the_2d_exit_absorbs_and_matches_the_decaying_modes
-oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py::test_a_time_dependent_dirichlet_wall_is_read_at_each_level[1]
-oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py::test_a_time_dependent_dirichlet_wall_is_read_at_each_level[2]
+# density (an explicit FP BC, m = g). Each cell's oracle is an exact solution of the scheme's own equations, at every
+# node and level, with a drift that is not zero at the walls.
+oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-1-upwind]
+oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-1-centered]
+oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-2-upwind]
+oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-2-centered]
+oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-1-upwind]
+oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-1-centered]
+oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
+oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-centered]
 # The Neumann cells list their routing pin, the shared refusal (#2512, row B3) and the NO_FLUX oracle they solve as,
 # so they are met only while it is, and the refusal of a NEUMANN of FP-FDM's own.
-oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_minus]
-oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_plus]
+oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-upwind]
+oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-centered]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_zero_solves_as_zero_flux[fdm-1d]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings[fdm-1d]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_fdm_refuses_a_neumann_of_its_own[1]
-oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_minus]
-oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_plus]
+oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-upwind]
+oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-centered]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_zero_solves_as_zero_flux[fdm-2d]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings[fdm-2d]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_fdm_refuses_a_neumann_of_its_own[2]
-oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_minus]
-oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_plus]
-oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_minus]
-oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_plus]
-oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]
-oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]
-# The flux cells (#2581): J.n = -q in at x_min and +q out at x_max under a constant drift, NO_FLUX on y; the
-# exact steady profile at first order, and the drift dropped at the wall (a Neumann condition on m) as the rival.
-oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_a_prescribed_flux_holds_the_steady_profile_at_its_order[fdm_1d]
-oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_the_flux_read_with_the_drift_dropped_at_the_wall_misses[fdm_1d]
-oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_a_prescribed_flux_holds_the_steady_profile_at_its_order[fdm_2d]
-oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_the_flux_read_with_the_drift_dropped_at_the_wall_misses[fdm_2d]
-# The capped-exit cells (#2581, PR 2a): a manufactured solution on the saturated branch, J.n = c with m > 0 at the exit
-# and a drift into it, at first order, the record's rate c |exit| at every step, and the absorbing exit as the rival.
-oracle fp_fdm/capped_exit_1d         tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_saturated_branch_converges_at_the_steps_order[1]
-oracle fp_fdm/capped_exit_2d         tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_saturated_branch_converges_at_the_steps_order[2]
+oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-upwind]
+oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-centered]
+oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-upwind]
+oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-centered]
+oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-1-upwind]
+oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-1-centered]
+oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-2-upwind]
+oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-2-centered]
+# The flux cells (#2581).
+oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-1-upwind]
+oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-1-centered]
+oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-2-upwind]
+oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-2-centered]
+# The capped-exit cells (#2581): J.n = c with m > 0 at some of the exit's nodes, m = 0 with less leaving at others.
+oracle fp_fdm/capped_exit_1d         tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[a capped exit, a flux-1-upwind]
+oracle fp_fdm/capped_exit_2d         tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[a capped exit-2-upwind]
 
 # FP-FEM: 14 cells. Dirichlet is two cells, as for every FP family that declares it: the shared exit and the explicit
 # route's prescribed density (#2532), whose route is pinned below. The density cells' oracle is drift-free and exact to
@@ -603,7 +605,7 @@ row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_parti
 #   `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `HJBFDMSolver.build_linearized_operator`;
 # - a BC object replaced after construction is row B9's.
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
-row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py
+row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-2-gradient_centered-tilted]
 # Row B3: RegimeSwitchingIterator's fallback reads the FP solver's owner path (#2529).
