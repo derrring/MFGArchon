@@ -1016,6 +1016,11 @@ def _why_the_cost_is_not_as_it_ships(held: Any, cost: type | tuple[type, ...]) -
     return None
 
 
+def _shipped_costs() -> tuple[type, ...]:
+    """The control costs that the library ships."""
+    return (QuadraticControlCost, L1ControlCost, BoundedControlCost, _MoreauYosidaControlCost)
+
+
 def why_the_cost_is_not_the_hamiltonians(hamiltonian: Any, cost: type | tuple[type, ...] | None = None) -> str | None:
     """Why ``hamiltonian``'s control cost is not known to stand for it, or ``None`` when it is.
 
@@ -1023,10 +1028,15 @@ def why_the_cost_is_not_the_hamiltonians(hamiltonian: Any, cost: type | tuple[ty
     Hamiltonian's own methods reads it only for a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a cost
     of ``cost`` (default: every cost class the library ships), exactly as the library ships them
     (`_why_not_as_it_ships`). The semi-Lagrangian DPP path, GFDM's Howard and `PositiveQPFan` read it."""
-    costs = (
-        (QuadraticControlCost, L1ControlCost, BoundedControlCost, _MoreauYosidaControlCost) if cost is None else cost
-    )
+    costs = _shipped_costs() if cost is None else cost
     return _why_not_as_it_ships(hamiltonian, classes=(SeparableHamiltonian, QuadraticMFGHamiltonian), cost=costs)
+
+
+def _ships_convex_in_p(hamiltonian: Any) -> bool:
+    """Whether ``hamiltonian`` is convex in p because the library ships it so (`_why_not_as_it_ships`): one of its
+    classes with one of its control costs. ``CongestionHamiltonian`` is where c(m) > 0, which it asks of its user."""
+    classes = (SeparableHamiltonian, QuadraticMFGHamiltonian, CongestionHamiltonian)
+    return _why_not_as_it_ships(hamiltonian, classes=classes, cost=_shipped_costs()) is None
 
 
 def _why_not_as_it_ships(
