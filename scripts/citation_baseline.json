@@ -1,7 +1,7 @@
 {
   "_comment": "Ratchet for `path.py:NNN` citations whose named symbol is no longer near the cited line (#2102). `drifted` lists WHICH claims are drifted, keyed on the resolved target file, the cited line, and the symbols the prose names beside it; `counts` pins how many, because neither catches what the other does. Both are bidirectional: a new drifted citation is a regression and a fixed one is progress that must be recorded here. `adjudicable` may not SHRINK -- deleting the symbol name from beside a citation would otherwise lower `drifted` and read as an improvement. Regenerate with --write-baseline.",
   "_measured_at": {
-    "head_when_written": "aef667cde-dirty",
+    "head_when_written": "6a6e8d3e4-dirty",
     "window": 12
   },
   "counts": {
@@ -10,7 +10,7 @@
     "anchored": 0,
     "drifted": 1,
     "missing": 61,
-    "unadjudicable": 24
+    "unadjudicable": 12
   },
   "drifted": [
     "tests/unit/test_alg/test_solver_bc_support_census_1975.py -> mfgarchon/alg/numerical/network_solvers/fp_network.py:588 [HJBNetworkSolver]"
