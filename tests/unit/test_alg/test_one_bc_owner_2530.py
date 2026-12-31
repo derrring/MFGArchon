@@ -214,8 +214,8 @@ def test_a_point_cloud_declares_none_so_the_components_bc_is_the_bc():
 
 
 def test_a_components_bc_on_a_network_is_refused_where_the_graph_owns_node_bcs():
-    """A graph geometry's node BCs are its own (#1471): the owner returns them, None included (pinned in
-    test_network_hamiltonian_pinning.py), and a continuum BC in components is refused rather than dropped."""
+    """A graph geometry's node BCs are its own (#1471): the owner returns them, None included, and a continuum
+    BC in components is refused rather than dropped."""
     pytest.importorskip("igraph")
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
     from tests.conftest import network_model_form

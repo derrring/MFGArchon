@@ -443,3 +443,10 @@ def test_a_neumann_of_its_own_is_refused_2d():
     with pytest.raises(NotImplementedError, match=OWN_REFUSAL):
         FPFVMSolver(problem, boundary_conditions=neumann_bc(dimension=2))
     FPFVMSolver(problem, boundary_conditions=no_flux_bc(dimension=2))
+
+
+def test_a_solve_with_no_density_given_starts_from_the_problems():
+    grid, problem = _problem(1, 11, 4, no_flux_bc(dimension=1))
+    problem = problem.with_conditions(Conditions(m_initial=lambda x: 0.5 + x[0], u_terminal=lambda x: 0.0, T=T))
+    solved = FPFVMSolver(problem).solve_fp_system(None, potential_field=np.zeros((5, 11)), show_progress=False)
+    np.testing.assert_allclose(solved[0], 0.5 + grid.coordinates[0], rtol=1e-14)
