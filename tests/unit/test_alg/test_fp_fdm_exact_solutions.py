@@ -409,18 +409,19 @@ def _sweeps(A, b, x0):
 
 
 @pytest.mark.parametrize(
-    ("walls", "d", "how", "linear_solve"),
+    ("walls", "d", "how"),
     [
-        (walls, d, how, None)
+        (walls, d, how)
         for walls, d in CASES
         for how in ("upwind", "centered", "velocity")
         if how != "centered" or "capped" not in walls
     ]
-    + [(walls, d, "upwind", _sweeps) for walls, d in CASES if d < 3]
-    + [(walls, d, "a function", _sweeps) for walls in ("no flux", "periodic") for d in (1, 2)],
+    + [(walls, d, "upwind, by sweeps") for walls, d in CASES if d < 3]
+    + [(walls, d, "a function, by sweeps") for walls in ("no flux", "periodic") for d in (1, 2)],
 )
-def test_the_density_is_reproduced(walls, d, how, linear_solve):
-    _, solved, exact = _solve(walls, d, how, linear_solve=linear_solve)
+def test_the_density_is_reproduced(walls, d, how):
+    how, by, _ = how.partition(", by sweeps")
+    _, solved, exact = _solve(walls, d, how, linear_solve=_sweeps if by else None)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
