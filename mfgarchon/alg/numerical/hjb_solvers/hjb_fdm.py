@@ -211,8 +211,9 @@ class HJBFDMSolver(BaseHJBSolver):
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
             max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30. Above 1-D, Newton
                 takes its steps in full where H is a library class with a library control cost, on 'gradient_upwind' and
-                without ``jacobian``. Elsewhere a line search shortens them, and beside a Dirichlet exit far below
-                ``u_terminal`` a step can need hundreds.
+                without ``jacobian``; elsewhere a line search shortens them. Beside a Dirichlet exit far below
+                ``u_terminal`` a time step can need about one iteration per node of an axis where the noise is small, and
+                hundreds with the line search: raise the budget there.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
                 once its residual's L2 norm under the problem's measure is at most the bound given there and, above 1-D, each
                 Dirichlet wall has its value (`base_hjb.walls_hold`). Default 1e-6.
