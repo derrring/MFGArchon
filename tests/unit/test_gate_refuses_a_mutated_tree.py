@@ -78,7 +78,7 @@ def test_the_guard_actually_refuses(tmp_path):
     plants over, so it read zero matches and the gate went red on a healthy tree, with a message
     ("the source moved; update the mutation") pointing at a file that was fine.
 
-    The worktree also has to supply the SCRIPT, not just the tree: `local_ci.sh` line 15 is
+    The worktree also has to supply the SCRIPT, not just the tree: `local_ci.sh` starts with
     `cd "$(dirname "$0")/.."`, so it pins its own repo root and ignores the caller's cwd. Passing
     `cwd=` at the old call site was decorative. The `gate package` line in its output is the
     receipt for which tree was actually measured, and the assertions below read it in both

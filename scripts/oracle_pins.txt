@@ -4,9 +4,11 @@
 # A line is `<kind> <label> <target>`. A target is one of:
 #   - a pytest node ID;
 #   - a test file: every test collected from it must pass;
-#   - `slow:` and one of these two, for tests marked slow. The regular gate does not run them: the label stays unmet there and
-#     nothing fails. Under `scripts/local_ci.sh --release` they must pass (#3057);
-#   - `-`, a part that no test holds yet. A comment above it names the issue whose fix closes it, or the cell that it awaits.
+#   - `slow:` and one of these two, for tests marked slow. A slow test that the regular gate did not run leaves the label unmet
+#     and fails nothing; every other test of the target is judged as usual. Under `scripts/local_ci.sh --release` they must
+#     all pass (#3057);
+#   - `-`, a part that no test holds yet. For a cell or a pin, a comment above it names the issue whose fix closes it, or the
+#     cell that it awaits.
 # A label is met when it has a target, no `-`, and each of its targets passed.
 #
 # Kinds:
@@ -28,7 +30,7 @@
 #   - A cell that solves as another one, bit for bit, lists that cell's targets and the test that says so. While the other cell
 #     has a `-`, it has one too, and the PR that meets the other cell removes both.
 
-# HJB-FDM, under the default scheme. `coverage` is the refusal of the type that has no cell.
+# HJB-FDM, under the default scheme. `coverage` is the refusal of Robin.
 oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-1-default-even]
 oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[two values-1-default-even]
 oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-2-default-even]
@@ -71,7 +73,7 @@ pin    hjb_fem/whole_file     tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.p
 pin    hjb_fem/boundary_tags  tests/unit/test_alg/test_fem_boundary_tags_2540.py
 
 # HJB-SL, on its default configuration, the HJB half of SL_LINEAR, with a step that is taken whole and one that is cut. A
-# Neumann wall is served at slope 0 only, as the no-flux wall. `coverage` is the refusal of the types that have no cell.
+# Neumann wall is served at slope 0 only, as the no-flux wall. `coverage` is the refusal of Dirichlet and of Robin.
 # `whole_file` names tests and not the file, which holds strict xfails (#2504).
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
@@ -272,8 +274,8 @@ pin    fp_fvm_sl/whole_file    tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_251
 
 # Meshless Galerkin, on the configuration that the pair's factory builds. The test file's docstring says which parts are not
 # met and why: #3071 the quadrature rule, #3072 the lumped nodal gradient, #3070 the dense assembly, #2672 what the array
-# holds, #3060 negative values. `below_order` and `negative` record the size of what is missed. Neumann and reflecting solve as
-# no flux.
+# holds, #3060 negative values. `below_order` and `negative` turn red once a missed part is met, and their message says what to
+# change here. Neumann and reflecting solve as no flux.
 experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-41]
 experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-81]
 experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-161]
@@ -455,8 +457,8 @@ oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py:
 # ROBIN(alpha=0, beta=1), the one Robin that HJB-GFDM writes a row for: the x_max wall of these cases.
 oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-each face its own-newton-NoneType]
 oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-NoneType]
-# The other discretisations, between no-flux walls in 2-D. Under Howard the advection is a first-order upwind stencil there,
-# another equation than Newton's. JointSOCP needs cvxpy.
+# The other discretisations, in 2-D with a no-flux wall among the faces. Under Howard the advection is a first-order upwind
+# stencil, another equation than Newton's. JointSOCP needs cvxpy.
 oracle hjb_gfdm/no_flux_2d_none_howard        tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-howard-NoneType]
 oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-JointSOCP]
 oracle hjb_gfdm/no_flux_2d_joint_socp_howard  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-a channel-howard-JointSOCP]

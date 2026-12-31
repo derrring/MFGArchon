@@ -122,10 +122,10 @@ def test_entering_through_a_symlink_is_not_a_refusal(tmp_path):
 def test_the_tool_invocations_are_not_shadowable_from_the_tree(tmp_path):
     """The regression this change was reworked to avoid, and the reason the path is an array.
 
-    `local_ci.sh` invokes ruff, mypy and pytest as `-P -m`, and its own comment says `-P` is
-    load-bearing: `-m` puts CWD at the front of `sys.path`, CWD is the repository root, so a `ruff/`
-    package committed there shadows the linter and the gate reports GREEN over unlinted files while
-    `gate ruff : ruff 0.16.0` sits in the pasted tail as forged evidence.
+    `local_ci.sh` invokes ruff, mypy and pytest as `-P -m`: `-m` puts CWD at the front of
+    `sys.path`, CWD is the repository root, so a `ruff/` package committed there shadows the linter
+    and the gate reports GREEN over unlinted files while `gate ruff : ruff 0.16.0` sits in the
+    pasted tail as forged evidence.
 
     `-P` removes CWD. It does **not** remove `PYTHONPATH`. An exported `PYTHONPATH=$PWD` therefore
     puts the root back and disarms that guard -- measured, a planted package answered `-P -m ruff`,
@@ -156,8 +156,7 @@ def test_the_tool_invocations_are_not_shadowable_from_the_tree(tmp_path):
 
 def test_every_gate_line_reaches_the_pasted_tail():
     """Counted, not matched against literals: a label added to the head only, or dropped from the
-    tail only, lands at one occurrence and fires here. Nothing checked any of these before -- not
-    even `gate interpreter`, whose own comment calls it the only tell for a forged interpreter.
+    tail only, lands at one occurrence and fires here. `gate interpreter` is among them.
     """
     labels = GATE_LINE.findall(GATE.read_text())
     assert labels, "no `gate <label> :` lines found -- the pattern is wrong, not the gate"
