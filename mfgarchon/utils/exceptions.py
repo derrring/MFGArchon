@@ -94,7 +94,7 @@ class ConvergenceError(MFGSolverError, RuntimeError):
 
 @dataclass(frozen=True)
 class InnerSolveFailure:
-    """A time step whose nonlinear solve returned something that is not a root.
+    """A time step whose solve stopped short of its tolerance.
 
     ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
     ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
@@ -111,7 +111,7 @@ class InnerSolveFailure:
     measure: str
 
 
-#: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
+#: What a solver does when an inner solve stops without converging. "raise", the default, refuses the iterate.
 #: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its solvers for
 #: its sweeps and reads the record at its verdict.
 INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")

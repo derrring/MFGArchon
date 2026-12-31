@@ -18,6 +18,8 @@ import pytest
 from test_sl_exact_solutions import BOX, LENGTH, START, _nodes
 
 import numpy as np
+import scipy.sparse as sparse
+from scipy.sparse.linalg import spsolve, spsolve_triangular
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
@@ -310,7 +312,7 @@ def _drift(how, nodes, levels, unit):
     return {"potential_field": np.stack([_value(t, nodes) for t in levels])}
 
 
-def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", unit=1.0, steps=5, final=0.2):
+def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", unit=1.0, steps=5, final=0.2, **options):
     """The solver, the density at every time level, and the exact one."""
     shape = (6, 5, 4) if d == 3 else (9, 7)[:d]
     dt, nodes, levels = final / steps, _nodes(shape), [k * final / steps for k in range(steps + 1)]
@@ -383,7 +385,8 @@ def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", un
     # A velocity is moved with as it is, under a cost from which none is formed from the value function.
     cost = L1ControlCost(control_cost=1.0) if "potential_field" not in drift else None
     problem = _problem(shape, shared, final=final, steps=steps, cost=cost, **of_problem)
-    solver = FPFDMSolver(problem, **own, **({"advection_scheme": "divergence_centered"} if how == "centered" else {}))
+    options |= {"advection_scheme": "divergence_centered"} if how == "centered" else {}
+    solver = FPFDMSolver(problem, **own, **options)
     densities = np.stack([exact(t, nodes) for t in levels])
     # The caller's initial density is kept, where a wall holds another one too.
     densities[0] += unit * scheme.on([VALUE], nodes)
@@ -395,6 +398,16 @@ def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", un
 CASES = [(walls, d) for walls in WALLS for d in (1, 2, 3) if ("capped" not in walls) or (d == 1) == ("flux" in walls)]
 
 
+def _sweeps(A, b, x0):
+    """The solution, but for the nodes whose density a row gives: a wall's, and the repeated end of a periodic axis. It
+    writes into its start."""
+    lower, upper = sparse.tril(A, format="csr"), sparse.triu(A, 1, format="csr")
+    x = x0
+    for _ in range(200):
+        x[:] = spsolve_triangular(lower, b - upper @ x)
+    return x + ((np.diff(A.indptr) == 1) | (A.diagonal() == 1.0))
+
+
 @pytest.mark.parametrize(
     ("walls", "d", "how"),
     [
@@ -402,10 +415,13 @@ CASES = [(walls, d) for walls in WALLS for d in (1, 2, 3) if ("capped" not in wa
         for walls, d in CASES
         for how in ("upwind", "centered", "velocity")
         if how != "centered" or "capped" not in walls
-    ],
+    ]
+    + [(walls, d, "upwind, by sweeps") for walls, d in CASES if d < 3]
+    + [(walls, d, "a function, by sweeps") for walls in ("no flux", "periodic") for d in (1, 2)],
 )
 def test_the_density_is_reproduced(walls, d, how):
-    _, solved, exact = _solve(walls, d, how)
+    how, by, _ = how.partition(", by sweeps")
+    _, solved, exact = _solve(walls, d, how, linear_solve=_sweeps if by else None)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
@@ -613,12 +629,17 @@ def test_a_volatility_that_grows_with_the_density_gives_barenblatts_solution():
     assert np.abs(at_end - barenblatt(x, end)).sum() / 50 < 0.05
 
 
+def _the_start(A, b, x0):
+    return x0
+
+
 def _bump(shape, height=1.0):
     return 0.2 + height * np.exp(-20 * sum((x - np.mean(x)) ** 2 for x in _nodes(shape)))
 
 
 def test_a_step_that_does_not_reach_its_density_is_an_error_unless_it_is_asked_to_be_recorded():
-    """No density solves the step: sigma is large where m is above 1, and there m falls below it."""
+    """No density solves the first: sigma is large where m is above 1, and there m falls below it. The second has a linear
+    solve that solves nothing."""
     for shape in ((9,), (9, 7)):
         solver = FPFDMSolver(_problem(shape, no_flux_bc(dimension=len(shape)), final=0.1, steps=1))
         jumps = {"volatility": lambda t, x, m: np.where(m > 1.0, 3.0, 0.01)}
@@ -628,6 +649,10 @@ def test_a_step_that_does_not_reach_its_density_is_an_error_unless_it_is_asked_t
         solved = solver.solve_fp_system(_bump(shape), **jumps)
         assert np.all(np.isfinite(solved))
         assert [failure.t_idx for failure in solver.inner_solve_failures()] == [1]
+    solver = _own(None, linear_solve=_the_start)
+    solver.on_inner_failure = "record"
+    solver.solve_fp_system(_bump((9,)))
+    assert [failure.t_idx for failure in solver.inner_solve_failures()] == [1, 2]
 
 
 @pytest.mark.filterwarnings("default")
@@ -764,7 +789,39 @@ def _growing_tensor(t, x, m):
 
 COUPLED = {"volatility": np.array([[0.3, 0.1], [0.1, 0.3]]), "volatility_kind": "tensor"}
 MOVING = np.ones((3, 2, 9, 7))
+
+
+def _two_populations(fp):
+    problems = [fp.problem] * 2
+    return MultiPopulationIterator(MultiPopulationProblem(problems), [HJBFDMSolver(p) for p in problems], [fp, fp])
+
+
+def _of_a_wall_at_1(A, b, x0):
+    """The other rows hold for a density of 1 at the exit, where the exit's own row gives 0."""
+    return spsolve(A, b + (np.diff(A.indptr) == 1) * A.diagonal())
+
+
 REFUSED_BY_THE_SOLVE = {
+    "a linear solve that is 1e-9 off": (
+        lambda: _run(_own(None, linear_solve=lambda A, b, x0: (1 + 1e-9) * spsolve(A, b))),
+        ConvergenceError,
+        "linear_solve",
+    ),
+    "one solver with a linear solve for two populations": (
+        lambda: _two_populations(_own(None, linear_solve=_the_start)).solve(max_iterations=1),
+        ValueError,
+        "FP solver",
+    ),
+    "a linear solve that returns its start, beside a drift that is a function": (
+        lambda: _run(_own(None, linear_solve=_the_start), start=_bump((9,)), drift_field=_wind),
+        ConvergenceError,
+        "linear_solve",
+    ),
+    "a linear solve for another density at the exit": (
+        lambda: _run(_own(_segments(1, x_max={"bc_type": VALUE, "value": 0.0}), linear_solve=_of_a_wall_at_1)),
+        ConvergenceError,
+        "linear_solve",
+    ),
     "a value function under a cost that gives it no drift": (
         lambda: _run(_own(None, cost=L1ControlCost(control_cost=1.0)), potential_field=_steep(0.1)),
         NotImplementedError,

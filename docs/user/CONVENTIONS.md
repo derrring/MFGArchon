@@ -1054,6 +1054,8 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   - *Not yet met (#2429, #3067):* some particle and KDE diagnostics still use `np.sum(m) * dx`.
 - **Mass conservation needs the boundary condition and a conservative discretisation.** Between no-flux walls and on a
   periodic domain the divergence-form schemes, FVM and the semi-Lagrangian solver conserve mass to rounding, that clip aside.
+  With a caller's `linear_solve=`, FP-FDM conserves it to 1e-10 of the mass over the solve, beside an allowance for rounding
+  that grows as $1/\Delta x^2$.
   With an exit, the mass lost equals the accumulated flux through it. Discrete adjointness is another property.
 - **`FPParticleSolver` rescales its density estimate.** Under `kde_normalization="all"` every level holds the initial mass times
   the share of the particles still inside. By default a level is multiplied by that share and by one factor, fixed at the first

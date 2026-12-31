@@ -270,11 +270,11 @@ class BaseMFGSolver(ABC):
 
 
 class InnerSolveRecord:
-    """What a solver whose time step iterates says of a step that stops without a root."""
+    """What a solver says of a time step whose solve stops short of its tolerance."""
 
     @property
     def on_inner_failure(self) -> str:
-        """What this solver does when an inner nonlinear solve stops without converging: "raise" (the default) or
+        """What this solver does when an inner solve stops without converging: "raise" (the default) or
         "record", see ``INNER_FAILURE_POLICIES``. A coupled solve sets "record" for its sweeps."""
         return getattr(self, "_on_inner_failure", "raise")
 
@@ -291,7 +291,7 @@ class InnerSolveRecord:
         self._inner_solve_failures: list[InnerSolveFailure] | None = []
 
     def inner_solve_failures(self) -> tuple[InnerSolveFailure, ...] | None:
-        """The time steps of this solver's latest solve whose nonlinear solve did not converge.
+        """The time steps of this solver's latest solve whose inner solve did not converge.
 
         ``None`` means nothing is recorded: this solver does not track its inner solves, or it has not solved yet. A
         coupling loop can certify nothing from it either way. An empty tuple means every step it solved converged.

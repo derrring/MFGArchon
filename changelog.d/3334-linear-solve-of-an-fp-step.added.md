@@ -1,0 +1,1 @@
+- **`FPFDMSolver(problem, linear_solve=...)` solves the linear systems of its time steps with the caller's `linear_solve(A, b, x0) -> x`** (#3334), as `InnerNewton` does for the value function. A step whose answer is not exact enough goes by `on_inner_failure`. The default stays a direct solve.

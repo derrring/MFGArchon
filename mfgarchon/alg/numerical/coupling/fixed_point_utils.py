@@ -131,8 +131,8 @@ def read_inner_solve_failures(solver: object) -> object:
 
 
 def refuse_a_shared_solver(solvers: Iterable[object], coupler: str, equation: str = "HJB") -> None:
-    """Refuse one solver object whose time step iterates in several slots of a coupled solve: every HJB solver, and an FP
-    solver whose volatility reads the density (``iterates_in_a_step``).
+    """Refuse one solver object that can record a failed step in several slots of a coupled solve: every HJB solver, and
+    an FP solver whose step can miss its stop (``iterates_in_a_step``).
 
     A solver's record is of its latest solve, so an object that fills two nodes or regimes would report the last
     one's only, and the failed steps of the others would not be seen. The check is by identity, of the objects

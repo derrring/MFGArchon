@@ -39,8 +39,15 @@ from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror, share
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.geometry.protocols.topology import periodic_axes
-from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, evaluate_solver_source, point_tuple
+from mfgarchon.types.callable_protocols import (
+    VOLATILITY_SLOTS,
+    CallableRefusedError,
+    _remembered,
+    evaluate_solver_source,
+    point_tuple,
+)
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise, mass_fabricated_by_clip
+from mfgarchon.utils.numerical.linear_solve import LinearSolve, checked_linear_solve, name_of
 from mfgarchon.utils.numerical.mass_fabrication_gate import MAX_CLIP_MASS_FABRICATION, refuse_what_a_flux_takes_negative
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
 from mfgarchon.utils.pde_coefficients import (
@@ -593,10 +600,86 @@ def reads_the_density(volatility: Any) -> bool:
     return callable(volatility) and "m" in _remembered(volatility, VOLATILITY_SLOTS, "volatility").passes
 
 
-#: The bounds of `_at_its_own_density`: the linear solves a step may take, and the L1 error its stop leaves in the density
-#: over the horizon, relative to the mass, where the stop is not `_DiffusionOfTheDensity.rounding`'s.
+#: The linear solves that a step of `_at_its_own_density` may take.
 OWN_DENSITY_PASSES = 100
-OWN_DENSITY_RTOL = 1e-10
+#: The L1 error, relative to the mass, that one iteration in each step may leave in the density over a whole solve:
+#: `_at_its_own_density`, or a caller's linear solve. A step that has both has it twice.
+STEP_RTOL = 1e-10
+
+
+def _allowed_residual(mass: float, horizon: float, terms: float) -> float:
+    """The L1 norm of a step's residual at which its iteration may stop: the step's part of `STEP_RTOL`, by its length in
+    the horizon. The errors of the steps add up where a step does not expand the L1 distance of two densities, which is on
+    the upwind scheme, where the drift does not read m and sigma(m)^2 m does not fall. Beside it stands an allowance for
+    the rounding of ``terms``, the L1 norm of what the residual is the sum of, which grows as 1 / dx^2."""
+    return STEP_RTOL * mass / horizon + 100.0 * np.finfo(float).eps * terms
+
+
+def _solve_directly(A: Any, b: np.ndarray, x0: np.ndarray) -> np.ndarray:
+    return sparse.linalg.spsolve(A, b)
+
+
+def _judged(
+    linear_solve: LinearSolve,
+    level: int,
+    *,
+    weights: np.ndarray,
+    spans: tuple[int | None, ...],
+    shape: tuple[int, ...],
+    horizon: float,
+    policy: str,
+    record: list[InnerSolveFailure] | None,
+) -> LinearSolve:
+    """A caller's ``linear_solve`` for the systems of the step to ``level``, with what it returns judged by
+    `_allowed_residual`. ``policy`` and ``record`` are `mfgarchon.utils.exceptions.report_inner_failure`'s.
+
+    The unknowns that a row gives are taken from it: a row with its diagonal alone, as a Dirichlet wall's, and the
+    repeated endpoint of a periodic axis, which is the node it repeats. An error there would spread over the domain by more
+    than its residual shows, and by more on a finer grid. In the other rows of an upwind step no entry off the diagonal is
+    positive, and in the grid's weights w a column sums to w / dt or more. So dt times the L1 norm of the residual bounds the
+    L1 error of the density. Under the centered scheme it bounds that of the mass. A step can solve several systems, for a
+    flux, a capped exit or a volatility of m, and reports the first one that misses."""
+    solve = checked_linear_solve(linear_solve, "FPFDMSolver")
+    nodes = np.arange(weights.size, dtype=float).reshape(shape)
+    same_as = shared_at_repeated_endpoints(nodes, spans, shape).ravel().astype(np.intp)
+    # The two ends of a periodic axis are one node, with the cells of both
+    cells = np.bincount(same_as, weights=weights, minlength=weights.size)
+    reported = False
+
+    def judged(A: Any, b: np.ndarray, x0: np.ndarray) -> np.ndarray:
+        nonlocal reported
+        A = A.tocsr()
+        if not (np.all(np.isfinite(A.data)) and np.all(np.isfinite(b))):
+            return _solve_directly(A, b, x0)  # it has no solution, and the time loop names the read that entered it
+        x = solve(A.copy(), b.copy(), x0.copy())
+        if not np.all(np.isfinite(x)):
+            raise CallableRefusedError(
+                f"FPFDMSolver: linear_solve {name_of(linear_solve)!r} returned {np.sum(~np.isfinite(x))} value(s) that are "
+                f"not finite in the step to t_idx={level}, for a system that is."
+            )
+        given = np.diff(A.indptr) == 1
+        x = np.where(given, b / A.diagonal(), x)[same_as]
+        residual = float(cells @ np.abs(A @ x - b))
+        allowed = _allowed_residual(float(cells @ np.abs(x)), horizon, float(cells @ (abs(A) @ np.abs(x))))
+        if not residual <= allowed < math.inf and not reported:
+            reported = True
+            reason, measure = "the caller's linear solve is not exact enough", "the L1 norm of A x - b"
+            report_inner_failure(
+                InnerSolveFailure(level, residual, allowed, 1, reason, measure),
+                f"FPFDMSolver: linear_solve {name_of(linear_solve)!r} left a residual of {residual:.3e} in the step to "
+                f"t_idx={level}, and {allowed:.3e} is allowed ({measure}): the steps of a solve share an error of "
+                f"{STEP_RTOL:.0e} of the mass. Lower the tolerance it solves to, and see whether it reports a success.",
+                solver="FPFDMSolver",
+                steps=1,
+                residual=residual,
+                policy=policy,
+                record=record,
+                on_raise=" To keep the step as it is, set on_inner_failure='record'.",
+                on_record=" A coupled solve does not report convergence over it.",
+            )
+        return x
+
+    return judged
 
 
 class _DiffusionOfTheDensity:
@@ -713,9 +796,9 @@ def _at_its_own_density(
     six passes, which finds the few directions that this leaves out.
 
     The residual is ``laplacian`` applied to the line's error, in L1. Where f does not fall and the advection is upwind, a
-    step does not expand the L1 distance of two densities, so the errors of the steps add up, and the stop shares
-    `OWN_DENSITY_RTOL` between them. A residual that no longer falls also stops within the volatility's own rounding,
-    `_DiffusionOfTheDensity.rounding`, and what is left of it there is not bounded by `OWN_DENSITY_RTOL`.
+    step does not expand the L1 distance of two densities, and the stop is `_allowed_residual`. A residual that no longer
+    falls also stops within the volatility's own rounding, `_DiffusionOfTheDensity.rounding`, and what is left of it there
+    is not bounded by `STEP_RTOL`.
 
     An iterate can be negative: the volatility is read at 0 there. A step that does not end takes D at its last iterate,
     which keeps the mass and the sign, and says so in ``missed``. None there, on a failure-path re-run, makes one pass."""
@@ -746,8 +829,7 @@ def _at_its_own_density(
             reason = "the volatility is not finite at a density the iteration reached"
             residual, bound = math.inf, 0.0
             break
-        rounding = 100.0 * np.finfo(float).eps * size(abs(laplacian) @ np.abs(flux_next).ravel())
-        bound = OWN_DENSITY_RTOL * size(m_next) / horizon + rounding
+        bound = _allowed_residual(size(m_next), horizon, size(abs(laplacian) @ np.abs(flux_next).ravel()))
         if residual <= bound:
             return m_next
         gap, stalled, last = m_next - m, residual > 0.9 * last, residual
@@ -786,6 +868,7 @@ def solve_timestep_explicit_with_drift(
     source_term: np.ndarray | None = None,
     cached_laplacian: Any | None = None,  # pre-computed Laplacian sparse matrix
     own_density: Callable[..., np.ndarray] | None = None,  # `_at_its_own_density`, for a volatility that reads it
+    linear_solve: LinearSolve = _solve_directly,
 ) -> np.ndarray:
     """
     Solve one timestep using semi-implicit scheme with direct drift.
@@ -851,13 +934,13 @@ def solve_timestep_explicit_with_drift(
 
         def linear_step(e: np.ndarray, c: np.ndarray) -> np.ndarray:
             c = shared_at_repeated_endpoints(c, spans, shape)
-            return sparse.linalg.spsolve(with_ito(unit, e), b_rhs + unit @ c.ravel())
+            return linear_solve(with_ito(unit, e), b_rhs + unit @ c.ravel(), M_current.ravel())
 
         M_star = own_density(linear_step, unit)
     elif varying_sigma:
         unit = _diffusion_laplacian(geometry, boundary_conditions)
         A_diffusion = with_ito(unit, np.asarray(diffusion_from_volatility(sigma_arr, kind="field")))
-        M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
+        M_star = linear_solve(A_diffusion, b_rhs, M_current.ravel()).reshape(shape)
     else:
         # Scalar (or uniform-array) sigma: unit mass-conservative Laplacian scaled by the scalar D.
         scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(volatility)
@@ -868,7 +951,7 @@ def solve_timestep_explicit_with_drift(
         else:
             L_matrix = _diffusion_laplacian(geometry, boundary_conditions)
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
-        M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
+        M_star = linear_solve(A_diffusion, b_rhs, M_current.ravel()).reshape(shape)
 
     # Step 2: explicit advection by the drift handed. The boundary conditions are passed, since AdvectionOperator reads
     # none as periodic, and the divergence is the conservative one, so that mass driven against a no-flux wall does not
@@ -927,6 +1010,7 @@ def solve_fp_nd_full_system(
     on_inner_failure: str = "raise",
     inner_failures: list[InnerSolveFailure] | None = None,
     warned_of_a_falling_flux: list[float] | None = None,
+    linear_solve: LinearSolve | None = None,
 ) -> np.ndarray:
     """
     Solve multi-dimensional FP equation using full-dimensional sparse linear system.
@@ -983,11 +1067,14 @@ def solve_fp_nd_full_system(
         resolved for a Hamiltonian that is not separable, or for none. A non-zero ``U_solution_for_drift`` with it is
         refused.
     on_inner_failure, inner_failures : str, list
-        What a step does that does not reach the density its volatility reads (`_at_its_own_density`): "raise", or
-        "record" into ``inner_failures``, by `mfgarchon.utils.exceptions.report_inner_failure`.
+        What a step does that does not reach the density its volatility reads (`_at_its_own_density`), or whose
+        ``linear_solve`` is not exact enough (`_judged`): "raise", or "record" into ``inner_failures``, by
+        `mfgarchon.utils.exceptions.report_inner_failure`.
     warned_of_a_falling_flux : list, optional
         The time at which `_warn_where_the_flux_falls` has warned. A caller that hands its own list is warned once for
         that list; None warns once for this call.
+    linear_solve : callable, optional
+        ``linear_solve(A, b, x0) -> x`` for each linear system of the steps, judged by `_judged`. None is a direct solve.
 
     Returns
     -------
@@ -1097,6 +1184,12 @@ def solve_fp_nd_full_system(
         _refuse_cap_off_the_implicit_step(boundary_conditions, "explicit tensor-diffusion step")
         if not drift_free:
             _refuse_centered_off_the_implicit_step(advection_scheme, "explicit tensor-diffusion step")
+        if linear_solve is not None:
+            raise NotImplementedError(
+                "FPFDMSolver: linear_solve= would not be read, since the step of this volatility tensor is explicit and "
+                "solves no linear system. Leave it out, or give a volatility that the implicit step takes: a number, one "
+                "sigma per point, or a constant diagonal tensor without a callable drift."
+            )
     elif use_callable_drift:
         _refuse_flux_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
         _refuse_cap_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
@@ -1240,6 +1333,18 @@ def solve_fp_nd_full_system(
     solves_for_its_density = not use_tensor_diffusion and reads_the_density(sigma_base)
     measure = problem.spatial_measure() if solves_for_its_density else None
     warned = [] if warned_of_a_falling_flux is None else warned_of_a_falling_flux
+    judged = None
+    if linear_solve is not None:
+        judged = partial(
+            _judged,
+            linear_solve,
+            weights=np.asarray(grid.measure_weights(), dtype=float).ravel(),
+            spans=periodic_axis_spans(grid),
+            shape=shape,
+            horizon=float(problem.T),
+            policy=on_inner_failure,
+            record=inner_failures,
+        )
 
     # Time evolution loop (forward in time)
     for k in timestep_range:
@@ -1312,7 +1417,9 @@ def solve_fp_nd_full_system(
         ) -> np.ndarray:
             """Step k on ``read``: the tensor's explicit step, the explicit step of a callable drift with scalar
             diffusion, or the implicit step of the MFG-coupled mode (a velocity or U; any other volatility). ``judge``
-            is False on a failure-path re-run, which skips the step's admissibility checks and hands no ``missed``."""
+            is False on a failure-path re-run, which skips the step's admissibility checks, hands no ``missed`` and solves
+            directly."""
+            solve = judged(k + 1) if judge and judged is not None else _solve_directly
             vel_at_k = None
             vel_slice = read.get("drift_field")
             if vel_slice is not None:
@@ -1353,6 +1460,7 @@ def solve_fp_nd_full_system(
                     source_term=read.get("source_term"),
                     cached_laplacian=_cached_laplacian,
                     own_density=own_density,
+                    linear_solve=solve,
                 )
             # MFG-coupled mode: a drift from U or a velocity, and one D per node or per axis - implicit solver
             return solve_timestep_full_nd(
@@ -1376,6 +1484,7 @@ def solve_fp_nd_full_system(
                 judge=judge,
                 volatility_kind="tensor" if is_per_axis else None,
                 own_density=own_density,
+                linear_solve=solve,
             )
 
         missed: list[InnerSolveFailure] = []
@@ -1711,6 +1820,7 @@ def solve_timestep_full_nd(
     judge: bool = True,
     volatility_kind: str | None = None,
     own_density: Callable[..., np.ndarray] | None = None,
+    linear_solve: LinearSolve = _solve_directly,
 ) -> np.ndarray:
     """
     Solve one timestep of the full nD FP equation, for the level at ``time``: the time at which a Dirichlet value is
@@ -1760,6 +1870,9 @@ def solve_timestep_full_nd(
     own_density : callable, optional
         `_at_its_own_density` with its keywords, for a volatility that reads the density: the step then solves for the
         density that the volatility is read at. None takes ``volatility`` as it is.
+    linear_solve : callable, optional
+        ``linear_solve(A, b, x0) -> x`` for each linear system of the step, a direct solve by default. This function does
+        not judge what it returns.
 
     Returns
     -------
@@ -1993,7 +2106,7 @@ def solve_timestep_full_nd(
     # where the clip would fabricate mass the flux decides, with the post-step guard's weights; otherwise a step whose
     # own clip is past the guard's threshold is the guard's, which decides the step with the flux as it decides any.
     # Upwind's matrix is an M-matrix (w^T A = w^T/dt), so an inflow's part is non-negative in exact arithmetic;
-    # spsolve's round-off negatives are measured on the step that holds them.
+    # the linear solve's own negatives are measured on the step that holds them.
     flux_sources = _flux_sources(boundary_conditions, grid, shape, spacing, time)
     has_flux = flux_sources is not None and bool(np.any(flux_sources))
 
@@ -2032,8 +2145,8 @@ def solve_timestep_full_nd(
         # reads them: one solve a pass, two with a FLUX wall, and the last pass's are the step's.
         while capped_exits:
             A_step, b_step = _with_capped_rows(A_matrix, b_kept, walls, held, capped, capped_exits)
-            m_next_flat = sparse.linalg.spsolve(A_step, b_step)
-            m_flux = sparse.linalg.spsolve(A_step, flux_sources) if has_flux else None
+            m_next_flat = linear_solve(A_step, b_step, m_flat)
+            m_flux = linear_solve(A_step, flux_sources, np.zeros(N_total)) if has_flux else None
             m_full = m_next_flat + m_flux if has_flux else m_next_flat
             through = (held - walls @ m_full) * weights  # mass per unit time through each Dirichlet node's walls
             # The switch is part of the step. Its outflow at a capped node reads that node's wall row (sigma, U or the face
@@ -2055,9 +2168,9 @@ def solve_timestep_full_nd(
             capped.extend(over)
 
         if m_next_flat is None:
-            m_next_flat = sparse.linalg.spsolve(A_step, b_step)
+            m_next_flat = linear_solve(A_step, b_step, m_flat)
         if has_flux and m_flux is None:
-            m_flux = sparse.linalg.spsolve(A_step, flux_sources)
+            m_flux = linear_solve(A_step, flux_sources, np.zeros(N_total))
         return m_next_flat, m_flux, capped, walls, held
 
     if own_density is None:

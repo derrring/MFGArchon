@@ -11,6 +11,7 @@ from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.numerical.linear_solve import refuse_what_is_no_callable
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from .base_fp import BaseFPSolver
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mfgarchon.geometry.base import CartesianGrid
+    from mfgarchon.utils.numerical.linear_solve import LinearSolve
 
 
 # Advection schemes: the divergence form div(v*m), centred or upwind.
@@ -106,6 +108,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         problem: Any,
         boundary_conditions: BoundaryConditions | None = None,
         advection_scheme: AdvectionScheme = "divergence_upwind",
+        *,
+        linear_solve: LinearSolve | None = None,
     ) -> None:
         """
         Initialize FDM solver for Fokker-Planck equations.
@@ -124,6 +128,17 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             Scheme names:
             - "divergence_centered": div(v*m), centered flux. Mass-conservative (telescoping).
             - "divergence_upwind": div(v*m), upwind flux. Mass-conservative (telescoping). [DEFAULT]
+        linear_solve : callable, optional
+            ``linear_solve(A, b, x0) -> x``, an x near x0 with A x = b, for each linear system of a step. A is a
+            scipy.sparse CSR matrix, and b, x0 and x have shape (N,). x0 is the density of the step before, and 0 for the
+            part of a step that a FLUX wall adds. None (default) is a direct solve, whose cost grows fast above two
+            dimensions.
+
+            What it returns is the density, so the step judges it: its L1 error is held to the step's share, by dt, of
+            1e-10 of the mass, beside an allowance for rounding that grows as 1 / dx^2. An iterative method needs a relative
+            tolerance below 1e-10 / Nt for that. A step that is less exact goes by `on_inner_failure`. The nodes of a
+            Dirichlet wall and the repeated end of a periodic axis are set by the library. Under "divergence_centered" it is
+            the error of the mass that is held to this, and the density's can be larger.
         """
 
         super().__init__(problem)
@@ -135,6 +150,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         from .fp_fdm_time_stepping import _resolve_and_validate_scheme
 
         self.advection_scheme = _resolve_and_validate_scheme(advection_scheme)
+        refuse_what_is_no_callable(linear_solve, "FPFDMSolver: linear_solve", "(A, b, x0) -> x")
+        self.linear_solve = linear_solve
 
         # Problem dimension
         self.dimension = self._detect_dimension()
@@ -161,7 +178,10 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
 
     @property
     def iterates_in_a_step(self) -> bool:
-        """Whether a step solves for the density that the problem's volatility reads, by an iteration."""
+        """Whether a step can miss its stop, and be recorded: its linear solve is the caller's, or it solves for the density
+        that the problem's volatility reads, by an iteration."""
+        if self.linear_solve is not None:
+            return True
         volatility, kind = resolve_volatility_override(None, None, problem=self.problem, consumer="FPFDMSolver")
         return kind != "tensor" and reads_the_density(volatility)
 
@@ -496,6 +516,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
                     on_inner_failure=self.on_inner_failure,
                     inner_failures=self._inner_solve_failures,
                     warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+                    linear_solve=self.linear_solve,
                 )
             else:
                 raise TypeError(f"drift_field must be np.ndarray or Callable, got {type(drift_field)}")
@@ -551,6 +572,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
                 on_inner_failure=self.on_inner_failure,
                 inner_failures=self._inner_solve_failures,
                 warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+                linear_solve=self.linear_solve,
             )
 
         return _solve_fp_nd_full_system(
@@ -571,6 +593,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             on_inner_failure=self.on_inner_failure,
             inner_failures=self._inner_solve_failures,
             warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+            linear_solve=self.linear_solve,
         )
 
     def _fresh_outflow_record(self) -> dict[str, np.ndarray]:

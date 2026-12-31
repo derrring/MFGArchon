@@ -23,6 +23,7 @@ from mfgarchon.types.callable_protocols import (
 )
 from mfgarchon.utils.exceptions import InnerSolveFailure
 from mfgarchon.utils.numerical import NewtonSolver
+from mfgarchon.utils.numerical.linear_solve import checked_linear_solve, name_of, real_array, refuse_what_is_no_callable
 
 from . import base_hjb
 
@@ -204,17 +205,6 @@ def _read_only(values: NDArray) -> NDArray:
     return view
 
 
-def real_array(value: Any, shape: tuple[int, ...], said: str) -> NDArray:
-    """``value`` as doubles where it is a real array of ``shape``. Anything else is refused, ``said`` naming what gave
-    it."""
-    if not isinstance(value, np.ndarray) or value.shape != shape or value.dtype.kind not in "iuf":
-        what = type(value).__name__
-        if isinstance(value, np.ndarray):
-            what = f"an array of shape {value.shape}, dtype {value.dtype}"
-        raise CallableRefusedError(f"{said} {what}, and a real NumPy array of shape {shape} is read there.")
-    return value.astype(float, copy=False)
-
-
 @dataclass(frozen=True, kw_only=True)
 class InnerNewton:
     """
@@ -256,14 +246,14 @@ class InnerNewton:
             object.__setattr__(
                 self, "_bound", bind_user_callable(self.jacobian, JACOBIAN_SLOTS, role="jacobian of InnerNewton")
             )
-        _refuse_what_is_no_callable(self.linear_solve, "InnerNewton: linear_solve", "(A, b, x0) -> x")
+        refuse_what_is_no_callable(self.linear_solve, "InnerNewton: linear_solve", "(A, b, x0) -> x")
 
     def __call__(self, step: HJBStep) -> NDArray:
         newton = NewtonSolver(
             max_iterations=self.max_iterations,
             tolerance=None,
             norm=step.norm,
-            linear_solve=_checked_linear_solve(self.linear_solve, "InnerNewton"),
+            linear_solve=None if self.linear_solve is None else checked_linear_solve(self.linear_solve, "InnerNewton"),
         )
         # A full step can raise the residual on the way, as where a wall's value first reaches the nodes beside it. In 1-D
         # a line search would lose steps that full ones solve, for a user's own H and on the centered scheme.
@@ -315,11 +305,16 @@ class InnerPolicyIteration:
 
     def __post_init__(self) -> None:
         base_hjb.checked_inner_budget(self.max_iterations, "max_iterations", "InnerPolicyIteration")
-        _refuse_what_is_no_callable(self.linear_solve, "InnerPolicyIteration: linear_solve", "(A, b, x0) -> x")
-        _refuse_what_is_no_callable(self.improve, "InnerPolicyIteration: improve", "(step, u, control) -> control")
+        refuse_what_is_no_callable(self.linear_solve, "InnerPolicyIteration: linear_solve", "(A, b, x0) -> x")
+        refuse_what_is_no_callable(self.improve, "InnerPolicyIteration: improve", "(step, u, control) -> control")
 
     def __call__(self, step: HJBStep) -> NDArray:
-        solve = _checked_linear_solve(self.linear_solve, "InnerPolicyIteration") or (lambda A, b, x0: spsolve(A, b))
+        direct = self.linear_solve is None
+        solve = (
+            (lambda A, b, x0: spsolve(A, b))
+            if direct
+            else checked_linear_solve(self.linear_solve, "InnerPolicyIteration")
+        )
         improve = self.improve or (lambda step, u, control: step.control(u))
         # Taken before the start is judged, so that a step without controls is refused whatever its data are
         u, control = step.guess, step.control(step.guess)
@@ -371,21 +366,6 @@ INNER_SOLVERS: dict[str, type] = {
 }
 
 
-def _refuse_what_is_no_callable(value: Any, said: str, form: str) -> None:
-    if value is not None and not callable(value):
-        raise TypeError(f"{said} is {value!r}; it takes a callable {form}.")
-
-
-def _checked_linear_solve(
-    linear_solve: Callable[[sparse.csr_matrix, NDArray, NDArray], NDArray] | None, owner: str
-) -> Callable[[sparse.csr_matrix, NDArray, NDArray], NDArray] | None:
-    """``linear_solve`` with its return checked, or None for None."""
-    if linear_solve is None:
-        return None
-    name = getattr(linear_solve, "__name__", type(linear_solve).__name__)
-    return lambda A, b, x0: real_array(linear_solve(A, b, x0), b.shape, f"{owner}: linear_solve {name!r} returned")
-
-
 def checked_inner_solver(inner_solver: Any, solver: str) -> Callable[[HJBStep], NDArray]:
     """The callable that ``inner_solver=`` names or is; anything else is refused by name."""
     if isinstance(inner_solver, str) and inner_solver in INNER_SOLVERS:
@@ -402,4 +382,4 @@ def checked_inner_solver(inner_solver: Any, solver: str) -> Callable[[HJBStep], 
 def inner_solver_name(inner_solver: Callable[[HJBStep], NDArray]) -> str:
     """What a report calls ``inner_solver``: its name in `INNER_SOLVERS`, or the function's or the class's own."""
     names = {built_in: name for name, built_in in INNER_SOLVERS.items()}
-    return names.get(type(inner_solver)) or getattr(inner_solver, "__name__", type(inner_solver).__name__)
+    return names.get(type(inner_solver)) or name_of(inner_solver)
