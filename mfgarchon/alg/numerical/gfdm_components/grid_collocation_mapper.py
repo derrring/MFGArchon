@@ -18,8 +18,8 @@ class GridCollocationMapper:
     Handles grid-to-collocation and collocation-to-grid interpolation for GFDM.
 
     - Grid → Collocation: multilinear, scipy's RegularGridInterpolator
-    - Collocation → Grid: linear on the Delaunay triangulation of the collocation points (on the sorted points in 1D),
-    and the nearest point's value outside their convex hull
+    - Collocation → Grid: linear on the Delaunay triangulation of the collocation points, or of ``cloud`` where it is
+    given (on the sorted points in 1D), and the nearest point's value outside their convex hull
 
     Both directions work on the grid's axes, its node coordinates per dimension. Given only bounds, the axes are
     uniform, ``np.linspace(lo, hi, n)``, which is a uniform grid's own; a graded grid passes its axes.
