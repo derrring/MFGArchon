@@ -17,6 +17,7 @@ import logging
 import warnings
 
 import pytest
+import skfem
 
 import numpy as np
 from scipy.special import erf
@@ -24,18 +25,15 @@ from scipy.special import erf
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.base_mfg import hjb_solve_kwargs
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
+from mfgarchon.alg.numerical.fem import HJBFEMSolver
+from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
+from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.config import MFGSolverConfig, PicardConfig
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
-
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
-
-from mfgarchon.alg.numerical.fem import HJBFEMSolver  # noqa: E402
-from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver  # noqa: E402
-from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata  # noqa: E402
 
 
 def _V(x):

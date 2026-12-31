@@ -39,14 +39,6 @@ except ImportError:
     NETWORKX_AVAILABLE = False
     nx = None
 
-try:
-    import igraph as ig
-
-    IGRAPH_AVAILABLE = True
-except ImportError:
-    IGRAPH_AVAILABLE = False
-    ig = None
-
 logger = get_logger(__name__)
 
 
@@ -990,8 +982,7 @@ def create_network(
         num_nodes: Number of nodes, for RANDOM and SCALE_FREE. GRID reads it for a side that is not given, ``width`` =
             int(sqrt(num_nodes)) and ``height`` = num_nodes // width, so 7 gives a grid of 6 nodes. CUSTOM takes the
             size of its graph
-        backend_preference: The graph backend to build with where none of the two that the size calls for is
-            installed; for CUSTOM, the one recorded with the network
+        backend_preference: Recorded with the network; it does not choose the backend that builds it
         **kwargs: For GRID ``width``, ``height``, ``periodic``; for RANDOM ``connection_prob``; for SCALE_FREE
             ``num_edges_per_node``; for CUSTOM ``graph`` or ``adjacency_matrix``, and ``node_positions``. Another name
             is ignored

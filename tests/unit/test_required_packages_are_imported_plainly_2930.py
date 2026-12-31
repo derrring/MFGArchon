@@ -304,7 +304,7 @@ print("TREE:" + mfgarchon.__file__)
 
 #: The required packages whose absence is already Python's own error at `import mfgarchon`. #2930's later stages add
 #: theirs as their guards go.
-FAILS_AT_IMPORT = ["psutil"]
+FAILS_AT_IMPORT = ["igraph", "psutil"]
 
 
 def _import_without(absent: str) -> subprocess.CompletedProcess:

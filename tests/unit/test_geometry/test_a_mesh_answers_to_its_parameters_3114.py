@@ -22,7 +22,6 @@ def test_a_changed_parameter_gives_a_new_mesh():
     """A mesh that exists was returned after a change of its size or its shape, and a problem was built on it. A mesh
     that was put into ``mesh_data`` came from no parameter, so the change is refused."""
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
     mesh = Mesh2D(mesh_size=0.5)
     coarse = mesh.generate_mesh()
     assert mesh.generate_mesh() is coarse
@@ -56,7 +55,6 @@ def test_a_polygon_that_lists_a_point_twice_is_refused():
     """A closed ring was meshed with two nodes at its first point and an element of no area between them. The second
     ring's ends differ by rounding."""
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
     angles = np.linspace(0.0, 2.0 * np.pi, 7)
     for ring, last in (([*SQUARE, SQUARE[0]], 4), (np.column_stack([np.cos(angles), np.sin(angles)]), 6)):
         with pytest.raises(ValueError, match=rf"vertices\[{last}\]"):

@@ -18,18 +18,17 @@ EOC note: this is a *new FEM scheme* path; it does not touch the byte-identical
 from __future__ import annotations
 
 import pytest
+import skfem
 
 import numpy as np
 
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
-
-from mfgarchon.alg.numerical.fem.assembly import (  # noqa: E402
+from mfgarchon.alg.numerical.fem.assembly import (
     apply_dirichlet_bc,
     assemble_mass,
     assemble_stiffness,
     create_basis,
 )
-from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem, skfem_to_meshdata  # noqa: E402
+from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem, skfem_to_meshdata
 
 
 def _quad_mesh(n: int) -> skfem.Mesh:

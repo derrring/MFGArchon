@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+import skfem
 
 import numpy as np
 from scipy.sparse.linalg import spsolve
@@ -33,11 +34,6 @@ from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 
 if TYPE_CHECKING:
     from scipy import sparse
-
-# scikit-fem is needed only for the FEM solver classes (imported lazily inside tests); the
-# module-level mfgarchon imports above are skfem-independent. importorskip skips the whole file
-# (and thus the lazy FEM imports) when scikit-fem is unavailable.
-skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
 
 # Manufactured 1D problem on [0, 1]:  u*(x) = sin(2x),  -D u'' = 4 D sin(2x).
 # Outward normal is -1 at x=0 and +1 at x=1, so du/dn = -u'(0) at the left end, +u'(1) at the right.

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, ClassVar
 
+import igraph
+
 import numpy as np
 from scipy.sparse import csr_matrix
 
@@ -122,19 +124,10 @@ class IGraphBackend(AbstractNetworkBackend):
 
     def __init__(self):
         super().__init__()
-        try:
-            import igraph as ig
-
-            self.ig = ig
-            self.available = True
-        except ImportError:
-            self.ig = None
-            self.available = False
+        self.available = True
 
     def create_graph(self, num_nodes: int, directed: bool = False, **kwargs) -> Any:
-        if not self.available or self.ig is None:
-            raise BackendNotAvailableError("igraph not available")
-        return self.ig.Graph(n=num_nodes, directed=directed)
+        return igraph.Graph(n=num_nodes, directed=directed)
 
     def add_edges(
         self,
@@ -418,9 +411,6 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
         self.backends = self._initialize_backends()
         self.available_backends = [bt for bt, backend in self.backends.items() if backend.available]
 
-        if not self.available_backends:
-            raise NetworkBackendError("No network backends available. Install igraph, networkit, or networkx.")
-
         # Issue warnings for missing recommended backends
         self._check_backend_availability()
 
@@ -435,13 +425,6 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
 
     def _check_backend_availability(self):
         """Check backend availability and issue helpful warnings."""
-        if NetworkBackendType.IGRAPH not in self.available_backends:
-            warnings.warn(
-                "igraph not available. Install with: pip install igraph\n"
-                "igraph provides excellent performance for most network operations.",
-                ImportWarning,
-            )
-
         if NetworkBackendType.NETWORKIT not in self.available_backends:
             warnings.warn(
                 "networkit not available. Install with: pip install networkit\n"
@@ -515,16 +498,8 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
         # Combine preferences
         candidates = operation_preferences.get(operation_type, size_preferences)
 
-        # Choose first available backend from preferences
-        for backend_type in candidates:
-            if backend_type in self.available_backends:
-                return backend_type
-
-        # Fallback to any available backend
-        if self.preferred_backend in self.available_backends:
-            return self.preferred_backend
-
-        return self.available_backends[0]
+        # The first that is installed: every list holds igraph
+        return next(backend_type for backend_type in candidates if backend_type in self.available_backends)
 
     def get_backend(self, backend_type: NetworkBackendType) -> AbstractNetworkBackend:
         """Get backend instance."""

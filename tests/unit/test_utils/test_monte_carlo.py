@@ -233,11 +233,9 @@ def test_quasi_mc_sampler_halton():
     size is 0.052-0.132 over those seeds, and its minimum over 2000 draws is 0.041.
 
     This also closes a live fail-silent path: ``_init_sequence_generator`` sets
-    ``scipy_available = False`` and ``sample()`` then falls back to UniformMCSampler, while
-    ``importorskip("scipy")`` does not check ``scipy.stats.qmc``. That fallback scores 0.118 at
-    this seed -- 3x the threshold -- and today passes this test unchanged.
+    ``scipy_available = False`` where ``scipy.stats.qmc`` does not import, and ``sample()`` then
+    falls back to UniformMCSampler, which scores 0.118 at this seed, 3x the threshold.
     """
-    pytest.importorskip("scipy")
 
     domain = [(0.0, 1.0)]
     config = MCConfig(num_samples=50, seed=42)
@@ -265,7 +263,6 @@ def test_quasi_mc_sampler_latin_hypercube():
     wired to this branch gives 86/83 and 84/86 -- so this separates the LHS branch from every
     neighbour it could be confused with.
     """
-    pytest.importorskip("scipy")
 
     domain = [(0.0, 1.0), (0.0, 1.0)]
     config = MCConfig(num_samples=100, seed=42)
@@ -283,7 +280,6 @@ def test_quasi_mc_sampler_latin_hypercube():
 @pytest.mark.unit
 def test_quasi_mc_sampler_custom_domain():
     """Test quasi-MC sampler with custom domain."""
-    pytest.importorskip("scipy")
 
     domain = [(-2.0, 2.0), (5.0, 15.0)]
     config = MCConfig(num_samples=100, seed=42)
@@ -441,7 +437,6 @@ def test_monte_carlo_integrate_stratified():
 @pytest.mark.unit
 def test_monte_carlo_integrate_quasi():
     """Test MC integration with quasi-Monte Carlo."""
-    pytest.importorskip("scipy")
 
     def integrand(x):
         return x[:, 0] ** 2

@@ -255,7 +255,6 @@ def test_an_operator_that_holds_a_problems_wall_is_refused_as_an_input(made):
 
 @pytest.mark.parametrize("handed", ["the components", "the components' H", "the problem's H"])
 def test_a_second_problem_on_another_network_reads_its_own(handed):
-    pytest.importorskip("igraph")
     from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
@@ -452,7 +451,8 @@ def test_a_binding_that_is_handed_over_is_the_problems_own():
 
 
 def test_a_solvers_binding_on_the_nodes_of_another_mesh_is_refused():
-    skfem = pytest.importorskip("skfem")
+    import skfem
+
     from mfgarchon.alg.numerical.fem import HJBFEMSolver
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D

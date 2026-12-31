@@ -72,7 +72,6 @@ def _grid_problem(c: float):
 @pytest.mark.parametrize("c", _CONSTANTS)
 def test_the_picard_branch_agrees_with_the_analytic_constant_hamiltonian(c):
     """u(0) = -c*T, and the wrong sign returns +c*T. Exactly -1x, so the assertion can be tight."""
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
     solver = HJBFEMSolver(_mesh_problem(c), order=1)
@@ -102,7 +101,6 @@ def test_the_two_branches_of_one_method_solve_the_same_equation(c):
     Asserting each against the analytic value separately would also catch #2023, but this pins the
     stronger property: whatever the convention is, one method must not have two of them.
     """
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
     solver = HJBFEMSolver(_mesh_problem(c), order=1)
@@ -126,7 +124,6 @@ def test_the_weak_form_family_agrees_with_the_reference_fdm_solver(c):
     """Cross-implementation, because a shared convention error inside one family would pass the
     two tests above. `HJBFDMSolver` is the suite's reference HJB discretization and does not share
     this assembly code."""
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver

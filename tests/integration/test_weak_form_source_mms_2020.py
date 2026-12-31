@@ -101,7 +101,6 @@ def _problem(ne, nt):
 
 
 def _hjb_error(ne, nt, steady, use_newton):
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
     problem = _problem(ne, nt)
@@ -124,7 +123,6 @@ def _hjb_error(ne, nt, steady, use_newton):
 
 
 def _fp_error(ne, nt, steady):
-    pytest.importorskip("skfem", reason="scikit-fem required for the weak-form FEM solvers")
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
 
     problem = _problem(ne, nt)

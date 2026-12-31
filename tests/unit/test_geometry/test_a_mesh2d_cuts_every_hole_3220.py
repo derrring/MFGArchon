@@ -19,7 +19,6 @@ def test_a_mesh2d_refuses_the_holes_it_does_not_cut():
     """Of two holes, the one that no branch read or that lies outside was left out with no word, and a key that nothing
     read was ignored. A custom domain's hole was left out after a warning."""
     pytest.importorskip("gmsh")
-    pytest.importorskip("meshio")
     for second in (
         {"type": "ellipse", "center": (0.8, 0.8), "radius": 0.1},
         {"type": "circle", "center": (3.0, 3.0), "radius": 0.1},
