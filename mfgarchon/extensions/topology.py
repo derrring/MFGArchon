@@ -270,9 +270,8 @@ class NetworkHamiltonian(HamiltonianBase):
         """dH/dm at node x, which is -df/dm since the coupling enters H as -f.
 
         It is exact for the default congestion, ``-m_own[node]``. For a custom ``node_interaction_func`` it is a
-        central difference in entry ``node`` of the density it is given, which in a stacked density is population
-        0's whatever ``population_index`` is. A custom ``hamiltonian_func`` is not differentiated (#1545). No network
-        solver calls this method.
+        central difference in this population's entry at ``node``, in one density or in the populations' stacked. A custom
+        ``hamiltonian_func`` is not differentiated (#1545). No network solver calls this method.
         """
         node = self._node(x, "dm")
         if self._node_interaction is None:
