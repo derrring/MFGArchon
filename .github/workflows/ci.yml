@@ -1,15 +1,11 @@
 name: CI/CD Pipeline
-#
-# Consolidated workflow combining quality and performance checks
-# Lightweight on PRs; a release adds the integration and build jobs
-# Optimized for cost efficiency with manual fallback options
-#
+# The checks of every pull request. A release adds the integration and the build jobs.
+# The full test suite does not run here: the local gate runs it (AGENTS.md, *CI shape*).
 
 on:
-  # Lightweight checks on every PR: no paths filter, so no PR goes without them (#1659)
+  # No paths filter, so that no pull request goes without them (#1659).
   pull_request:
 
-  # Full checks on main branch pushes
   push:
     branches: [main]
     paths:
@@ -20,11 +16,9 @@ on:
       - '.pre-commit-config.yaml'
       - 'scripts/update_ruff_version.py'   # decides which ruff this workflow installs
 
-  # A release adds the integration and build jobs. Its full suite is `scripts/local_ci.sh --release`, run before the tag
   release:
     types: [published]
 
-  # Manual trigger for full validation
   workflow_dispatch:
     inputs:
       run_performance_tests:
@@ -38,7 +32,6 @@ env:
   CACHE_VERSION: v1
 
 jobs:
-  # === PHASE 0: Quick Validation (Fail Fast) ===
   quick-checks:
     name: Quick Validation (Syntax & Format)
     runs-on: ubuntu-latest
@@ -58,12 +51,8 @@ jobs:
       timeout-minutes: 2
       run: |
         python -m pip install --upgrade pip
-        # Read the pin from .pre-commit-config.yaml rather than restating it here. A bare
-        # `pip install ruff` took whatever was newest, so this job silently drifted off the
-        # version everyone else runs: ruff 0.16.0 shipped markdown formatting and this check
-        # went red on four README files nobody had touched, on every open PR at once.
-        # `|| RUFF_VERSION=""` matters: the runner shell is `bash -e {0}`, so a failing
-        # substitution would abort here and the guard below would never print anything.
+        # The version is read where it is pinned: the newest ruff may format differently from everybody else's.
+        # `|| RUFF_VERSION=""`: the shell stops at a failing command, and the message below would not be printed.
         RUFF_VERSION=$(python scripts/update_ruff_version.py --print-current) || RUFF_VERSION=""
         if [ -z "$RUFF_VERSION" ]; then
           echo "::error::could not read the ruff pin from .pre-commit-config.yaml"
@@ -83,8 +72,7 @@ jobs:
       timeout-minutes: 1
       run: |
         echo "Checking code formatting..."
-        # Whole repo, matching scripts/local_ci.sh. Covering only mfgarchon/ let an unformatted
-        # file reach main through a PR that was green here and green locally (#2114).
+        # The whole repository, as in scripts/local_ci.sh.
         ruff format --check .
         echo "✅ Formatting valid"
 
@@ -101,26 +89,21 @@ jobs:
         echo "Checking for NEW fail-fast violations (broad/bare except, silent pass, hasattr) vs baseline..."
         python scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 
-    # 3 s, pure text over the package. Here rather than nightly: the local gate is authoritative, but this
-    # is the only mechanical backstop if someone pushes with --no-verify. Exit 2 (its own patterns no longer
-    # match the tree) fails the step just like exit 1, which is intended -- a broken instrument is not a clean
-    # result.
+    # Here too, since a push with --no-verify passes the local gate by. Its exit 2, that the check itself is broken,
+    # fails the step like exit 1.
     - name: Single-source ratchet (no new site restating a single-owner quantity)
       timeout-minutes: 1
       run: |
         echo "Checking that no quantity with one owner gained another implementation..."
         python scripts/check_single_source.py --baseline scripts/single_source_baseline.json
 
-    # The layering rule's one owner, as in scripts/local_ci.sh (#2938; user ruling, 2026-11-12): a lower layer of
-    # mfgarchon does not import an upper one. About 1.5 s of AST over the package, with no package imports.
+    # A lower layer of mfgarchon does not import an upper one (AGENTS.md, *Layers*).
     - name: Layering check (a lower layer does not import an upper one)
       timeout-minutes: 1
       run: |
         echo "Checking that no lower layer of mfgarchon imports an upper one..."
         python scripts/check_layering.py --root .
 
-  # === PHASE 1: Import Validation ===
-  # Note: Ruff formatting, linting, and MyPy checks run in modern_quality.yml workflow
   import-validation:
     name: Import Validation
     runs-on: ubuntu-latest
@@ -142,12 +125,6 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -e . --group dev
-        # 16 test files invoke `scripts/local_ci.sh`, which needs ruff; ruff is not in the dev
-        # group because its version has one owner read at runtime (#2172). Same shape as
-        # ci.yml's quick-checks job. Reading the owner is why no call site is a pin of its own.
-        RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
-        if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
-        pip install "ruff==$RUFF_PIN"
 
     - name: Quick import test
       timeout-minutes: 1
@@ -159,22 +136,20 @@ jobs:
       timeout-minutes: 2
       run: |
         echo "Type-checking mfgarchon/config (blocking gate)..."
-        # Scoped to config + --follow-imports=silent on purpose: raw mypy on
-        # config pulls 1800+ transitive errors from un-annotated deps otherwise.
+        # `--follow-imports=silent` leaves out the errors of dependencies without annotations. local_ci.sh runs the
+        # same.
         mypy mfgarchon/config --follow-imports=silent
         echo "✅ config type-checks clean"
 
   test-suite:
-    # NOT the test suite. This runs a smoke subset only; the authoritative
-    # full run is scripts/local_ci.sh (see CLAUDE.md, "CI shape"). Naming it
-    # "Test Suite" made a green check read as "your tests passed", which is false.
+    # The name says that it is a subset, so that a green check does not read as "the tests passed".
     name: Smoke subset (NOT the full suite)
     runs-on: ubuntu-latest
     needs: import-validation
     timeout-minutes: 20
 
     strategy:
-      fail-fast: true  # Stop on first failure
+      fail-fast: true
 
     steps:
     - name: Checkout code
@@ -191,9 +166,7 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -e . --group dev
-        # 16 test files invoke `scripts/local_ci.sh`, which needs ruff; ruff is not in the dev
-        # group because its version has one owner read at runtime (#2172). Same shape as
-        # ci.yml's quick-checks job. Reading the owner is why no call site is a pin of its own.
+        # Every job that runs pytest installs the pinned ruff; test_install_commands_name_real_extras_2167.py checks it.
         RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
         if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
         pip install "ruff==$RUFF_PIN"
@@ -204,11 +177,6 @@ jobs:
         echo "Testing package imports..."
         python -c "import mfgarchon; print('✅ Package imports successfully')"
 
-    # A SMOKE subset, not the full suite. The full run is the local gate
-    # (scripts/local_ci.sh, ~2.5 min) plus nightly.yml. Measured 2026-07-19: the
-    # full suite is ~141 s locally and exceeded the 25-min step budget here --
-    # coverage accounts for 1.5x, the runner itself for the rest. Online execution
-    # of the full suite was buying latency, not signal.
     - name: Smoke tests (fast subset; the full suite is the local gate + nightly)
       timeout-minutes: 12
       env:
@@ -216,16 +184,10 @@ jobs:
         OPENBLAS_NUM_THREADS: 1
         MKL_NUM_THREADS: 1
       run: |
-        # tests/unit/test_config is gone: #2227 kept only oracle-backed, mutation-killing,
-        # defect-pinning and instrument-guarding tests, and none of that directory qualified.
-        # Naming a path git no longer tracks makes pytest collect NOTHING and report
-        # "no tests ran" -- which is how this was found, and it is invisible locally because
-        # a stale __pycache__ leaves the directory present in a working tree.
-        # tests/unit/test_backends runs here since #1659; a test that needs torch skips on the
-        # test itself (importorskip), not by a workflow flag.
+        # Name only directories that git tracks: with a missing one pytest collects nothing.
         pytest tests/unit/test_core tests/unit/test_backends -v \
           -n auto \
-          -m "not slow and not optional_torch and not benchmark and not experimental and not environment" \
+          -m "$(cat scripts/ci_markers.txt)" \
           --junitxml=junit.xml -o junit_family=legacy --maxfail=10 \
           --durations=10
 
@@ -237,12 +199,11 @@ jobs:
         files: ./junit.xml
         fail_ci_if_error: false
 
-  # === PHASE 3: Performance & Memory Validation ===
   performance-check:
     name: Performance & Memory Validation
     runs-on: ubuntu-latest
-    needs: test-suite  # Wait for tests to pass before performance checks
-    timeout-minutes: 15  # Timeout for performance checks
+    needs: test-suite
+    timeout-minutes: 15
     if: ${{ github.event.inputs.run_performance_tests != 'false' }}
 
     steps:
@@ -279,23 +240,19 @@ jobs:
         import psutil
         import os
 
-        # Default Hamiltonian for tests (Issue #673)
         H = SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
             coupling=lambda m: m,
             coupling_dm=lambda m: 1.0,
         )
 
-        # Resource monitoring
         process = psutil.Process(os.getpid())
         initial_memory = process.memory_info().rss / 1024 / 1024  # MB
 
-        # Create problem with modern API (TensorProductGrid + explicit components)
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[26], boundary_conditions=no_flux_bc(dimension=1))
         components = MFGComponents(hamiltonian=H, m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2), u_terminal=lambda x: 0.0)
         problem = MFGProblem(geometry=domain, T=1.0, Nt=15, diffusion=0.5, components=components)
 
-        # Create config
         config = MFGSolverConfig()
 
         final_memory = process.memory_info().rss / 1024 / 1024  # MB
@@ -315,17 +272,17 @@ jobs:
             print(f'✅ Memory usage efficient: {memory_used:.1f} MB')
         "
 
-  # === PHASE 4: Integration Tests (Release Only) ===
+  # On a release, or started by hand.
   integration-tests:
     name: Integration Testing
     runs-on: ubuntu-latest
     needs: [import-validation]
-    timeout-minutes: 30  # Timeout for integration tests (includes slow tests)
+    timeout-minutes: 30
     if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
 
     strategy:
       matrix:
-        python-version: ['3.12']  # Package requires Python >=3.12
+        python-version: ['3.12']
 
     steps:
     - name: Checkout code
@@ -354,19 +311,16 @@ jobs:
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, QuadraticControlCost
         import time
 
-        # Default Hamiltonian for tests (Issue #673)
         H = SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
             coupling=lambda m: m,
             coupling_dm=lambda m: 1.0,
         )
 
-        # Create problem with modern API (TensorProductGrid + explicit components)
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
         components = MFGComponents(hamiltonian=H, m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2), u_terminal=lambda x: 0.0)
         problem = MFGProblem(geometry=domain, T=1.0, Nt=10, diffusion=0.5, components=components)
 
-        # Test problem.solve() API
         print('Testing problem.solve() API...')
         start_time = time.time()
         result = problem.solve()
@@ -376,12 +330,12 @@ jobs:
         print('🎉 All integration tests passed!')
         "
 
-  # === PHASE 5: Build Validation (Release Only) ===
+  # On a release only.
   build-validation:
     name: Build & Distribution
     runs-on: ubuntu-latest
     needs: [import-validation]
-    timeout-minutes: 15  # Timeout for build validation
+    timeout-minutes: 15
     if: ${{ github.event_name == 'release' }}
 
     steps:
@@ -418,7 +372,6 @@ jobs:
         import mfgarchon
         print(f'✅ Successfully imported mfgarchon version {mfgarchon.__version__}')
 
-        # Quick smoke test with modern API (TensorProductGrid + explicit components)
         from mfgarchon import MFGProblem
         from mfgarchon.core.mfg_components import MFGComponents
         from mfgarchon.geometry import TensorProductGrid

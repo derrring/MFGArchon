@@ -1,65 +1,15 @@
 #!/usr/bin/env python3
-"""Ratchet on restated quantities: how many sites compute something that has one owner.
+"""Count the places that compute a quantity which has one owner, and fail when a count changes.
 
-The axiom's single-source rule triggers on "the same quantity, convention, or dispatch
-decision restated in >= 2 places", and three owners were named by hand
-(`diffusion_from_volatility`, `fp_drift_coefficient`, and since #1894 `hjb_residual_norm`).
-Nothing measured whether the restatements were growing. This does: each registry entry
-records how many sites currently restate a quantity, and the check fails in BOTH
-directions -- growth is a regression, shrink is progress that must be written down.
+`single_source_baseline.json` names each quantity, its owner, a search pattern and the number of places found. More of
+them is a regression: call the owner. Fewer is progress, to be recorded with `--write-baseline`.
 
-Why every entry carries a sentinel, and why it is a live site
--------------------------------------------------------------
-A broken search pattern returns 0 hits, and 0 hits reads exactly like clean code. That
-is not hypothetical: `% *Nx\\b` and `np\\.roll\\b` both returned 0 from `git grep -E` on
-this machine on 2026-08-11, because that grep does not implement `\\b` -- the true counts
-were 18 and 18.
+A pattern that no longer fits the code finds nothing, which reads like clean code. So each entry names a function,
+`sentinel_symbol` in `sentinel_file`, whose body must contain a match. Choose one that stays when the other places are
+removed; it need not be the owner. A place respelled elsewhere is not seen: the count falls, and the diff of the
+baseline shows it.
 
-So each entry names a `sentinel_file` and a `sentinel_symbol` -- a `def` inside it whose body
-MUST contain a match. Naming the symbol rather than only the file is what makes the anchor
-checkable: the second review found that entry 1's sole match in its sentinel file, then
-`pde_coefficients.py` and since #2938's stage 2d `utils/numerical/volatility.py`, sits in
-`diffusion_from_volatility_torch`, not in `diffusion_from_volatility`, which its `owner` field
-names. The primary owner's body computes on a local `arr` (`0.5 * arr**2`), invisible to any
-sigma-anchored pattern, so a file-level sentinel was being held up by a duplicate -- and
-consolidating that duplicate, which is exactly what the ratchet exists to encourage, would
-have bricked the entry.
-
-Pick a symbol that survives the consolidation the entry is pushing for. `owner` says where the
-quantity SHOULD come from; `sentinel_symbol` says which body is load-bearing for the
-measurement. They are usually the same and for entry 1 they are not, which is a fact about the
-registry that the check now forces into the open instead of leaving in prose.
-
-What the sentinel does NOT catch: drift that leaves the anchor alone. Respelling every site
-outside `sentinel_symbol` still lowers the count, and the operator can still record that with
-`--write-baseline`. That path is not silent -- it exits 1 first, reddens both gates, and the
-baseline diff is reviewable -- but it is a smaller guarantee than "the sentinel closes
-laundering", which is what an earlier version of this docstring claimed.
-
-The first version of this checker used a `sentinel_text` literal stored in the JSON
-instead, and that is not strong enough -- it proves the pattern intersects one hardcoded
-string, never that it still describes the TREE. Measured on 2026-08-12: entry 1's pattern
-had four alternatives of which three were structurally unreachable, because `ruff format`
-(which the gate checks) hugs `**` and no file under `mfgarchon/` can contain
-`sigma ** 2`. The literal sentinel matched the one live alternative and stayed green while
-12 sites the widened pattern of the day would have seen went uncounted (the pattern was widened
-again later; the entry now stands at 36, so do not read 6 and 18 as a before/after of the same
-measurement). Worse, respelling the counted sites to the ruff-canonical
-`0.5 * sigma**2` -- which removes nothing -- dropped the count 6 -> 0, printed SHRANK, and
-the tool instructed the operator to run `--write-baseline`, after which the entry read
-clean forever. A live-site sentinel closes THAT drift, which was total: it took the anchor
-with it, so the same edit now raises InstrumentError instead of reporting progress. It does
-not close partial drift -- see the paragraph above.
-
-Either sentinel condition failing exits 2 (instrument broken), never 0 and never 1.
-
-Comments and strings are stripped before matching, via `tokenize`. `check_fail_fast.py`
-records the same trap from the other side: its regex era counted `hasattr` mentions
-inside docstrings as calls, 40 of 164. Here the noise is heavier -- 6 of the 18 `% Nx`
-hits are prose about the periodic fallback, not the fallback. f-string bodies need their
-own handling: on Python 3.12+ they tokenize as FSTRING_MIDDLE rather than STRING, so
-blanking only `tokenize.STRING` leaves their text visible to the matcher -- which counted
-`pde_coefficients.py:330`, a log message, as a site.
+Comments and strings are not searched. Exit codes: 0 unchanged, 1 a count changed, 2 the check could not measure.
 """
 
 import argparse
@@ -74,8 +24,7 @@ from pathlib import Path
 
 DEFAULT_BASELINE = Path(__file__).with_name("single_source_baseline.json")
 
-# Instrument failures. Kept distinct from a count change so a broken pattern can never be
-# mistaken for a clean tree by a caller reading the exit code.
+# 2 is a verdict about the check, and never about the code.
 EXIT_OK = 0
 EXIT_COUNT_CHANGED = 1
 EXIT_INSTRUMENT_BROKEN = 2
@@ -105,9 +54,7 @@ def code_only_lines(path: Path) -> list[str]:
         tokens = list(tokenize.generate_tokens(readline))
     except (tokenize.TokenError, SyntaxError, IndentationError) as exc:
         raise InstrumentError(f"cannot tokenize {path}: {exc}") from exc
-    # FSTRING_MIDDLE carries the literal text of an f-string on Python 3.12+, where an
-    # f-string is no longer one STRING token. Its interpolated `{...}` expressions arrive as
-    # ordinary NAME/OP tokens and are real code, so they are correctly left alone.
+    # The text of an f-string has a token type of its own. The expressions inside its braces are code and stay.
     blank_types = {tokenize.COMMENT, tokenize.STRING}
     fstring_middle = getattr(tokenize, "FSTRING_MIDDLE", None)
     if fstring_middle is not None:
@@ -138,12 +85,7 @@ def _symbol_line_range(path: Path, symbol: str, entry_name: str) -> tuple[int, i
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (OSError, UnicodeDecodeError, SyntaxError) as exc:
         raise InstrumentError(f"{entry_name}: cannot parse sentinel file {path}: {exc}") from exc
-    # Every definition of the name, not the first: `ast.walk` is breadth-first, so with a name
-    # defined more than once it hands back whichever node the traversal reached first --
-    # module-level before a method, then source order. Taking that silently would let the anchor
-    # land in a dead duplicate while the check still printed OK, which is round 2's own defect
-    # (an instrument propped up by a duplicate) recurring one level down. 136 files under
-    # mfgarchon/ define some name more than once, so the ambiguity is not hypothetical.
+    # All definitions of the name: with two of them, the first one found may be the wrong one.
     found = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == symbol]
     if len(found) == 1:
         node = found[0]
@@ -178,9 +120,6 @@ def scan_files(root: Path, include: list[str], exclude: list[str]) -> list[Path]
 def measure(entry: dict, root: Path) -> tuple[int, list[str]]:
     """Site count and site list for one registry entry, after both sentinel checks."""
     name = entry.get("name", "<unnamed entry>")
-    # A registry key typo would otherwise surface as an uncaught KeyError, and an uncaught
-    # exception exits 1 -- which this module's own contract reserves for "the count changed", a
-    # verdict about the tree. A malformed entry is an instrument failure and must exit 2.
     missing = [k for k in ("name", "pattern", "include", "sentinel_file", "sentinel_symbol", "count") if k not in entry]
     if missing:
         raise InstrumentError(f"{name}: registry entry is missing required field(s): {', '.join(missing)}")

@@ -1,23 +1,11 @@
 name: Nightly Full Test Suite
 
-# The ONLY automatic full-suite run in the project. Since #1656 moved the
-# authoritative gate local (scripts/local_ci.sh), this is the backstop for a
-# developer who pushed without it, and the only tier that runs @slow at all.
-#
-# It had never completed a run: 0 successes in 108 (98 cancelled, 10 failure)
-# between 2026-04-03 and 2026-07-19. Causes, all fixed here (#1658):
-#   - the suite ran SERIALLY -- no -n auto, unlike ci.yml and local_ci.sh
-#   - --maxfail=10 aborted at ~2.5% of the suite, before tests/unit/ was reached
-#   - it installed a ".[dev,numerical]" extra that pyproject.toml never declared,
-#     so cvxpy was absent and the SOCP test burned a maxfail slot on ImportError
-#   - nothing reported a failure anywhere, so 3.5 months of red went unnoticed
+# The full suite with @slow, for a push that did not pass the local gate (scripts/local_ci.sh).
 
 on:
   schedule:
-    # Run at 03:00 UTC daily (11:00 CST)
-    - cron: '0 3 * * *'
+    - cron: '0 3 * * *'  # 03:00 UTC, 11:00 CST
 
-  # Allow manual trigger
   workflow_dispatch:
 
 env:
@@ -30,15 +18,8 @@ permissions:
 jobs:
   full-test-suite:
     runs-on: ubuntu-latest
-    # Sharded by top-level directory. Measured 2026-07-20 on an M-series Mac with
-    # -n auto: the @slow subset alone is 32m33s, and tests/integration holds 85 of
-    # its 138 tests. Unsharded, removing --maxfail merely trades "aborts early" for
-    # "hits the wall and cancels" -- both give zero completed runs, which is the
-    # state this workflow was in for 3.5 months.
-    #
-    # Shards run in parallel, so wall-clock is the slowest shard, not the sum.
-    # fail-fast is off: this tier reports every failure, so one red shard must not
-    # cancel the others.
+    # One job for each directory of tests/, since the suite with @slow does not fit one job's time.
+    # fail-fast is off, so that every failure is reported.
     strategy:
       fail-fast: false
       matrix:
@@ -61,29 +42,20 @@ jobs:
       with:
         python-version: ${{ env.PYTHON_VERSION }}
 
-    # `numba` is here, and torch is still NOT. WITHOUT numba this environment cannot import 20 modules: 19 under the frozen
-    # paradigms (CLAUDE.md), and `backends/numba_backend.py`, which raises a deliberate ImportError
-    # without it. That twentieth is LIVE library, so the backstop tier could not read the library
-    # end to end -- measured on b88b4781. Installing numba leaves the 19 frozen ones. torch stays out: it is a 2 GB
-    # wheel on a tier that already deselects `optional_torch`, and tests/unit/test_backends/'s
-    # torch tests skip on importorskip.
+    # Without torch, a large wheel: the marker set leaves out `optional_torch`, and the backends' torch tests skip.
+    # With numba: test_optional_backends_are_not_imported_eagerly.py checks its case only where it is installed.
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install -e ".[numerical]" --group dev numba
-        # 16 test files invoke `scripts/local_ci.sh`, which needs ruff; ruff is not in the dev
-        # group because its version has one owner read at runtime (#2172). Same shape as
-        # ci.yml's quick-checks job. Reading the owner is why no call site is a pin of its own.
+        # The gate's tests run ruff, whose version is read where it is pinned (#2172).
         RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
         if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
         pip install "ruff==$RUFF_PIN"
-        # Positive control for #1658: `.[dev,numerical]` once resolved to nothing for 3.5 months
-        # and the only observable was a SOCP ImportError inside the suite. A skip-based design
-        # removes that observable, so the install has to prove itself here instead.
+        # The tests of cvxpy skip where it is absent, so its absence has to show here (#1658).
         python -c "import cvxpy; print('cvxpy', cvxpy.__version__)"
 
     - name: Assert the shard matrix covers every tests/ subdirectory
-      # A tests/ subdirectory that no shard names fails the run instead of quietly going uncovered.
       run: |
         python - <<'PYEOF'
         import pathlib, sys, yaml
@@ -104,21 +76,14 @@ jobs:
     - name: Run ${{ matrix.shard.name }} shard (including slow tests)
       id: suite
       env:
-        # xdist saturates the cores; per-process BLAS parallelism would oversubscribe.
+        # xdist uses every core already.
         OMP_NUM_THREADS: 1
         OPENBLAS_NUM_THREADS: 1
         MKL_NUM_THREADS: 1
       run: |
-        # No --maxfail: this tier exists to report EVERY failure, not to stop at
-        # the first ten. The old --maxfail=10 aborted at ~2.5% of the suite, so
-        # every @slow test in the repo went unexecuted -- not merely a subset.
-        #
-        # The --ignore line removes nothing: tests/unit/test_visualization tracks only
-        # __init__.py. It was a deliberate deferral (the maintainer's call, 2026-07-20,
-        # that the area was not mature enough to gate on), and it stays as #1659's
-        # record; #1659 moved tests/unit/test_backends into every tier. A platform-specific
-        # failure should be a skip marker ON THE TEST, where it is visible, rather than a
-        # workflow flag that removes tests from every tier.
+        # No --maxfail: every failure is reported.
+        # A test that fails on one platform only is skipped on the test, and not left out here.
+        # --ignore: that directory holds no test.
         pytest ${{ matrix.shard.path }} -v \
           -n auto \
           --ignore=tests/unit/test_visualization/ \
@@ -136,19 +101,12 @@ jobs:
         flags: nightly-${{ matrix.shard.name }}
         fail_ci_if_error: false
 
-  # The capability matrix is a real solve, so it is not in the PR tier and not in a
-  # shard (the shard matrix would run it 4x). Its own model, check_fail_fast.py, runs
-  # both locally and in ci.yml; without this job the matrix ran ONLY in
-  # scripts/local_ci.sh, so a capability regression pushed without the local gate
-  # surfaced in no tier at all -- the "call sites outside CI" gap of #1714.
-  #
-  # --self-test is here for the same reason: it is the control that proves the mass
-  # oracles are load-bearing, and until now nothing invoked it, so nothing would ever
-  # report that the control had gone inert.
+  # Coupled solves against external oracles, so not among the checks of a pull request. The self-test shows that the
+  # oracles of the mass turn red under a planted drift.
   capability-matrix:
     name: nightly (capability matrix)
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # measured ~41 s (matrix) + ~77 s (self-test) locally
+    timeout-minutes: 30
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python
@@ -165,7 +123,7 @@ jobs:
     - name: Self-test (the mass oracles must go red under injected drift)
       run: python scripts/capability_matrix.py --self-test
 
-  # Solves that take minutes, so neither the PR tier nor the regular local gate runs them (#3024).
+  # Minutes, so neither the pull request's checks nor the regular local gate run them (#3024).
   examples:
     name: nightly (examples)
     runs-on: ubuntu-latest
@@ -184,17 +142,11 @@ jobs:
     - name: Every script and notebook under examples/ runs to its end
       run: python scripts/check_doc_pages.py --examples
 
-  # Notification runs ONCE, after all shards, rather than per-shard. Per-shard it races:
-  # three concurrent failures each read an empty issue list and each create one, leaving two
-  # orphans open forever -- "de-duplicated on title" would only have held from night two.
-  #
-  # Deliberately NOT gated on `github.event_name == 'schedule'`. Gating it there means the
-  # path cannot be exercised by a manual workflow_dispatch, so a bug in it would surface only
-  # on a real scheduled failure -- silently, which is the defect this whole workflow fixes.
+  # Once, after all jobs: one for each shard would open an issue each. It runs after a manual start too, so that it can
+  # be tried without a failing night.
   notify-on-failure:
     needs: [full-test-suite, capability-matrix, examples]
-    # NOT `failure()`: a shard that blows the timeout is reported `cancelled`, not `failed`,
-    # and `failure()` is false for a cancelled dependency -- which was 98 of 108 historical runs.
+    # Not `failure()`: a job that runs out of time is `cancelled`, for which that is false.
     if: >-
       ${{ always() && (needs.full-test-suite.result != 'success'
           || needs.capability-matrix.result != 'success'
@@ -222,14 +174,12 @@ jobs:
             '',
             `Run (see which shards are red): ${url}`,
             '',
-            'This tier is the only automatic full-suite run and the only tier that executes',
-            '`@slow` tests at all -- #1656 moved the authoritative gate local. A failure here',
-            'means either a real regression the local gate missed, or someone pushed without',
-            'running `./scripts/local_ci.sh`.',
+            'This is the only automatic run of the whole suite, `@slow` included. The local gate, which',
+            'leaves `@slow` out, may not see what failed here.',
             '',
             'Reproduce locally:',
             '```bash',
-            './scripts/local_ci.sh',
+            './scripts/local_ci.sh --release',
             '```',
             '',
             'De-duplicated on title: subsequent failures comment here rather than opening new',
@@ -253,16 +203,10 @@ jobs:
             });
           }
 
-  # The closing edge. notify-on-failure had only an opening one: it filed or commented when a run
-  # was not green and did nothing when one was, so every issue it created outlived its own cause
-  # until a human swept it. #1703 sat open at `priority: high` through eight consecutive green
-  # nightlies for exactly that reason (Issue #1806).
+  # Closes the issue of the job above once a night is green (#1806).
   resolve-on-success:
     needs: [full-test-suite, capability-matrix, examples]
-    # Requires every dependency to be literally 'success'. NOT `success()` and not "the absence of
-    # failure": notify-on-failure documents why -- a shard that blows the timeout reports
-    # `cancelled`, and treating not-failed as green would close the issue on the runs that most
-    # need it open.
+    # Each result by name, for the reason given there: a cancelled job is not a green one.
     if: >-
       ${{ needs.full-test-suite.result == 'success'
           && needs.capability-matrix.result == 'success'

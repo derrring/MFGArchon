@@ -1,28 +1,16 @@
-# A close that takes the last open carrier of a backlog blocker label, or the last open member of a
-# backlog family, opens a notice. `scripts/family_queue.py --closed` decides; this file only runs it.
+# A close that takes the last open carrier of a backlog blocker label, or the last open member of a backlog family,
+# opens a notice. `scripts/family_queue.py --closed` decides; this file only runs it. Every other close is silent,
+# since a notice on each would say nothing.
 #
-# Not a notice on every close. Measured 2026-09-24 over issues created or closed 2026-08-22 to
-# 2026-09-21 (search API): 207 opened and 140 closed, peaking at 45 events on 2026-09-05. A line on
-# every close is scenery -- a signal that fires identically every time carries no information. The
-# sub-event happened once in that window: #1991 took the last `blocks: no-convergence-obligation` on
-# 2026-09-13, and nothing noticed for eight days while the family it unblocks sat with eleven open
-# members.
-#
-# No loop guard is needed and none is written: a notice carries no `family:` or `blocks:` label, so
-# closing it produces no event. That is a property of the design rather than a check, which is why it
-# is stated here instead of coded.
+# A notice carries no `family:` or `blocks:` label, so closing one opens no other.
 
 name: A backlog family emptied
 
 on:
   issues:
     types: [closed]
-  # `issues:` events always read the workflow definition from the DEFAULT branch, unlike
-  # `pull_request`. So this file cannot run at all until it is merged -- there is no branch on which
-  # to verify it, and the merge is the act that makes it live. Measured: `gh run list` returns
-  # `404 ... not found on the default branch`. This dispatch is the only route to exercising it with
-  # a chosen issue after the merge, and it prints without posting unless `post` is set, so replaying
-  # an old close does not open a notice for it.
+  # On a close, the default branch's version of this file runs, so a change to it runs only once it is merged. Started by
+  # hand, it runs from the chosen branch, takes a chosen issue, and prints without posting unless `post` is set.
   workflow_dispatch:
     inputs:
       issue:
@@ -48,9 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The instrument before its answer. This is the ONLINE half of the self-test: it asserts that
-      # the order file's labels exist. The local gate runs the offline half, which drives the
-      # decision itself, and deliberately not this one, because that gate makes no network call.
+      # The online half of the self-test, that the order file's labels exist. The local gate, which makes no network
+      # call, runs the other half.
       - name: Self-test the instrument
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -71,11 +58,10 @@ jobs:
             python3 scripts/family_queue.py --closed "$ISSUE"
           fi
 
-      # A run that fails -- a transient API error, a self-test red -- would otherwise lose its event with
-      # only a red run to show for it, and this workflow exists because the event is rare enough to miss
-      # (review of #2395, NF3). One open notice collects every failed run, with the issue to replay.
+      # A failed run has lost its event, and such an event is rare. One open notice collects every failed run, with the
+      # issue to replay.
       - name: Report that the trigger itself failed
-        # Only where a notice could have been posted: a failed dry-run dispatch writes nothing (review of #2395).
+        # Only where a notice could have been posted.
         if: failure() && (github.event_name == 'issues' || inputs.post)
         uses: actions/github-script@v9
         env:
