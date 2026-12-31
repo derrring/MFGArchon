@@ -532,6 +532,9 @@ so is a 1-D periodic grid whose last node is not node 0 again.
 **A velocity of your own, in 1-D.** Average node values to the faces before you hand them to FP-FDM. It also accepts the shape
 `(Nt + 1, N)`, and reads entry $i$ as the face between nodes $i$ and $i + 1$. FVM reads that shape as node values.
 
+**FP-FDM refuses a `potential_field`, a `drift_field` or an `M_initial` of any other shape**, the number of time levels
+included. A `drift_field` that is a function returns node values, `(d, *grid_shape)`; in 1-D `(N,)` or a number too.
+
 **A separable $H$ that is not as the library ships it** is never driven by $-c\,\nabla u$. A solver that evaluates
 `optimal_control` takes it. FP-FDM takes it as a velocity, on a tensor grid that is periodic on every axis or on none, with
 `NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET` or `FLUX` walls, one population above 1-D, with `divergence_upwind` and
@@ -822,9 +825,9 @@ first. Three doors differ:
 - a callable vector drift above 1-D returns `(d, *grid_shape)` for FP-FDM and `(N, d)` for the particle solver.
 
 **How close is the same.** Two reads agree within $10^{-8}$ of their value plus $10^{-10}$ of the largest value compared, and
-never less than $10^{-12}$. A sum or a BLAS product rounds differently on a batch than on a row. An interpolant with very
-large weights can be refused for its rounding: a cubic `RBFInterpolator` through noisy data is, and a little `smoothing`
-settles it.
+never less than $10^{-12}$. A sum or a BLAS product rounds differently on a batch than on a row. A body is to compute in
+`float64`: a network with `float32` weights can be refused for its rounding. An interpolant with very large weights can be
+refused for its rounding too: a cubic `RBFInterpolator` through noisy data is, and a little `smoothing` settles it.
 
 **What this does not catch.**
 
@@ -967,10 +970,11 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   written like that: one whose terms cancel to rounding on the whole grid, as the difference of two waves can at one time,
   and one that jumps at the two ends, as the sign of $\sin 2\pi x$ does on $[0, 1]$, where rounding picks the side.
 
-  *Not compared:* a function read at one node at a time, as HJB-SL reads a potential above 1-D, or at points other than
-  the nodes, such as faces and particles; one that returns an array of Python objects; a Lagrangian, a coupling or a
-  terminal cost of your own class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value
-  that you hand one beside `Model(terminal_coupling=)`.
+  *Not compared:* a function read at one node at a time, as HJB-SL reads the Hamiltonian above 1-D, and in 1-D in a step
+  that it cuts into sub-steps, or at points other than the grid's nodes in their order, such as faces, particles and a
+  cloud of your own; one that returns an array of Python objects; a Lagrangian, a coupling or a terminal cost of your own
+  class; an array of $m$, $u$ or a drift over time that you hand a solver, and a terminal value that you hand one beside
+  `Model(terminal_coupling=)`.
 
 *Not yet met:* several internals bind `Nx` to a point count (#2429), and some docstrings write a shape with it (#2236).
 

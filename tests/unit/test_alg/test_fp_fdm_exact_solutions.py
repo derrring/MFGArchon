@@ -12,6 +12,7 @@ The value function, ``sigma``, the velocity and the walls' data all move in time
 from __future__ import annotations
 
 import warnings
+from functools import partial
 
 import pytest
 from test_sl_exact_solutions import BOX, LENGTH, START, _nodes
@@ -101,9 +102,13 @@ def _sigma(t, x, m):
 
 
 def _matrix(t, x, m, across=0.12):
-    """Symmetric, and with no two entries alike."""
-    d, s = len(x), _sigma(t, x, m)
-    return [[s * ((1.0, 0.7, 0.8)[i] if i == j else across * (i + j)) for j in range(d)] for i in range(d)]
+    """Symmetric, no two entries alike. Off the diagonal they are 0 at the first node, and in 2-D never above 0."""
+    d, s, across = len(x), _sigma(t, x, m), across * np.sin(_angle(0, x) / 2) ** 2
+
+    def entry(i, j):
+        return s * ((1.0, 0.7, 0.8)[i] if i == j else across * (i + j) * (-1) ** (i + j))
+
+    return [[entry(i, j) for j in range(d)] for i in range(d)]
 
 
 def _moved(x, i, h):
@@ -266,7 +271,7 @@ def _reads(sigma, t, x, m):
         return np.diag((0.3, 0.5, 0.4)[:d])
     t, m = (t if "function" in sigma or "each level" in sigma else 0.0), m if "of m" in sigma else 0.0
     if sigma == "a tensor":
-        return _matrix(t, [np.array(low) for low in START[:d]], m)
+        return _matrix(t, [np.array(low + 0.2) for low in START[:d]], m)
     if "tensor" in sigma or sigma == "a diagonal for each node":
         return _matrix(t, x, m, across=0.12 * ("tensor" in sigma))
     s = 0.3 + 0.2 * t if sigma == "a function of t" else _sigma(t, x, m)
@@ -411,7 +416,8 @@ SCALARS = ["a number", "a function", "a function of t", "a field", "a field for 
 @pytest.mark.parametrize(
     ("d", "sigma", "how"),
     [(d, sigma, "upwind") for d in (1, 2) for sigma in SCALARS]
-    + [(2, "a diagonal", "upwind"), (2, "a diagonal", "centered"), (3, "a diagonal", "upwind")],
+    + [(2, "a diagonal", how) for how in ("upwind", "centered", "velocity")]
+    + [(3, "a diagonal", "upwind")],
 )
 def test_sigma_is_read_as_it_is_declared(d, sigma, how, whose):
     _, solved, exact = _solve("a density, a flux", d, how, sigma=sigma, whose=whose)
@@ -435,7 +441,8 @@ TENSOR_CASES += [("periodic", "a function", "a tensor, a function of m")]
 @pytest.mark.parametrize("d", [2, 3])
 @pytest.mark.parametrize(("walls", "how", "sigma"), TENSOR_CASES)
 def test_a_tensor_is_stepped_from_the_density_before(walls, how, sigma, d):
-    _, solved, exact = _solve(walls, d, how, sigma=sigma, steps=20)
+    """With steps near the longest that is taken, so a limit that is too short refuses them."""
+    _, solved, exact = _solve(walls, d, how, sigma=sigma, steps={2: 6, 3: 4}[d])
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
@@ -529,6 +536,18 @@ def test_a_solve_records_what_leaves_through_a_capped_exit(walls):
     leaves = final / steps * (rate.reshape(steps, -1) @ along)
     np.testing.assert_allclose(np.diff(solver._boundary_outflow["exit"]), leaves, rtol=0, atol=1e-10)
     assert 0 < np.count_nonzero(held) < held.size
+
+
+def test_each_exit_has_its_own_record():
+    """A free exit beside a capped one, whose cap binds: together they hold the mass that has left."""
+    solver = FPFDMSolver(
+        _problem((9,), no_flux_bc(dimension=1), final=0.2),
+        boundary_conditions=_segments(1, x_min={"bc_type": VALUE, "value": 0.0}, x_max=_capped()),
+    )
+    solved = solver.solve_fp_system(np.ones(9), potential_field=_steep(1.0))
+    record = solver._boundary_outflow
+    np.testing.assert_allclose(record["x_max"], CAP * np.array([0.0, 0.1, 0.2]), rtol=1e-12)
+    np.testing.assert_allclose(solved @ solver.problem.geometry.measure_weights() + sum(record.values()), LENGTH[0])
 
 
 @pytest.mark.parametrize("level", [0.0, 1e-20])
@@ -642,13 +661,16 @@ def _capped(cap=CAP, value=0.0):
     return {"bc_type": VALUE, "value": value, "flux_capacity": cap}
 
 
+SHAPE = (9, 7, 6)
+
+
 def _own(conditions, d=1, cost=None, **options):
-    problem = _problem((9, 7)[:d], no_flux_bc(dimension=d), cost=cost)
+    problem = _problem(SHAPE[:d], no_flux_bc(dimension=d), cost=cost)
     return FPFDMSolver(problem, boundary_conditions=conditions, **options)
 
 
 def _shared(conditions, d=1, **setting):
-    return FPFDMSolver(_problem((9, 7)[:d], conditions, **setting))
+    return FPFDMSolver(_problem(SHAPE[:d], conditions, **setting))
 
 
 def _graded():
@@ -669,9 +691,11 @@ def _graded():
     )
 
 
-def _channel():
-    walls = _segments(2, y_min={"bc_type": FLAT}, y_max={"bc_type": FLAT})
-    grid = TensorProductGrid(bounds=list(BOX[:2]), Nx_points=[9, 7], periodic_dims=(0,), boundary_conditions=walls)
+def _channel(d=2):
+    """With walls across its last axis alone."""
+    walls = _segments(d, **{f"{'xyz'[d - 1]}_{end}": {"bc_type": FLAT} for end in ("min", "max")})
+    around = {"periodic_dims": tuple(range(d - 1)), "boundary_conditions": walls}
+    grid = TensorProductGrid(bounds=list(BOX[:d]), Nx_points=list(SHAPE[:d]), **around)
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0)), volatility=0.3),
         domain=grid,
@@ -684,6 +708,7 @@ def _channel():
 REFUSED_AT_CONSTRUCTION = {
     "steps that differ": (_graded, ValueError, "TensorProductGrid"),
     "a grid periodic along one axis": (_channel, NotImplementedError, "periodic"),
+    "a grid periodic along two axes of three": (lambda: _channel(3), NotImplementedError, "periodic"),
     "a scheme": (lambda: _own(None, advection_scheme="gradient_upwind"), ValueError, "gradient_upwind"),
     "a flux that is shared": (lambda: _shared(flux_bc(dimension=1, value=0.1)), ValueError, "FLUX|flux_bc"),
     "a slope that is shared": (lambda: _shared(neumann_bc(dimension=1, value=0.5)), NotImplementedError, "NEUMANN"),
@@ -720,7 +745,7 @@ def test_a_solver_that_would_solve_another_problem_is_refused(case):
 def _run(solver=None, d=1, start=None, **given):
     """A solve from a density of 1, with no drift if it is given none."""
     solver = _own(None, d) if solver is None else solver
-    return solver.solve_fp_system(np.ones((9, 7)[:d]) if start is None else start, **given)
+    return solver.solve_fp_system(np.ones(SHAPE[:d]) if start is None else start, **given)
 
 
 def _wind(t, x, m):
@@ -746,6 +771,21 @@ REFUSED_BY_THE_SOLVE = {
         "L1ControlCost",
     ),
     "a function of another size": (lambda: _run(volatility=lambda t, x, m: np.ones(4)), ValueError, "volatility"),
+    **{
+        name: (partial(_run, **given), ValueError, token)
+        for name, given, token in (
+            ("a value function that ends early", {"potential_field": np.ones((2, 9))}, "potential_field"),
+            ("a value function that goes on", {"potential_field": np.ones((4, 9))}, "potential_field"),
+            ("a value function on other nodes", {"potential_field": np.ones((3, 10))}, "potential_field"),
+            ("a velocity that ends early", {"drift_field": np.ones((2, 9))}, "drift_field"),
+            ("a velocity that goes on", {"drift_field": np.ones((4, 8))}, "drift_field"),
+            ("a velocity on more nodes", {"drift_field": np.ones((3, 10))}, "drift_field"),
+            ("a velocity without its components", {"d": 2, "drift_field": np.ones((3, 9, 7))}, "drift_field"),
+            ("a velocity with one component more", {"d": 2, "drift_field": np.ones((3, 3, 9, 7))}, "drift_field"),
+            ("a function that gives one component of two", {"d": 2, "drift_field": _wind}, "drift callable"),
+            ("an initial density on one axis of two", {"d": 2, "start": np.ones(7)}, "M_initial"),
+        )
+    },
     "two drifts": (lambda: _run(drift_field=_wind, potential_field=_steep(0.1)), ValueError, "potential_field"),
     "an initial density below 0": (lambda: _run(start=np.linspace(-0.1, 1.0, 9)), ValueError, "m_initial"),
     "a velocity under the centered scheme": (
@@ -773,30 +813,58 @@ REFUSED_BY_THE_SOLVE = {
         lambda: _run(
             _shared(no_flux_bc(dimension=2), 2, final=0.01),
             d=2,
-            volatility=lambda t, x, m: np.diag([0.3, -0.3]),
+            volatility=lambda t, x, m: np.diag([0.3, -0.3 if abs(x[1] - np.mean(BOX[1])) < 0.01 else 0.3]),  # midway
             volatility_kind="tensor",
         ),
         ValueError,
         "semi-?definite|eigenvalue",
     ),
+    # Each is 2 to 5% longer than the longest step, and inside a limit that lacks one of its terms.
     "a step past the tensor's limit": (
-        lambda: _run(d=2, volatility=10 * COUPLED["volatility"], volatility_kind="tensor"),
+        lambda: _run(_shared(no_flux_bc(dimension=2), 2, final=0.21), d=2, **COUPLED),
+        ValueError,
+        "past the step's limit",
+    ),
+    "a step past the tensor's limit in 3-D": (
+        lambda: _run(
+            _shared(no_flux_bc(dimension=3), 3, final=0.148),
+            d=3,
+            volatility=0.2 * np.eye(3) + 0.1,
+            volatility_kind="tensor",
+        ),
         ValueError,
         "past the step's limit",
     ),
     "a step past the limit of the drift beside a tensor": (
         lambda: _run(
-            _shared(no_flux_bc(dimension=2), 2, final=0.01), d=2, potential_field=_steep(100.0, (9, 7)), **COUPLED
+            _shared(no_flux_bc(dimension=2), 2, final=0.01), d=2, potential_field=_steep(13.4, (9, 7)), **COUPLED
         ),
         ValueError,
         "past the step's limit",
     ),
     "a step past the limit of a tensor that grows with m": (
         lambda: _run(
-            _shared(no_flux_bc(dimension=2), 2, final=0.06), d=2, volatility=_growing_tensor, volatility_kind="tensor"
+            _shared(no_flux_bc(dimension=2), 2, final=0.03), d=2, volatility=_growing_tensor, volatility_kind="tensor"
         ),
         ValueError,
         "past the step's limit",
+    ),
+    "the centered scheme beside a drift that is a function": (
+        lambda: _run(_own(None, advection_scheme="divergence_centered"), drift_field=_wind),
+        NotImplementedError,
+        "divergence_centered",
+    ),
+    "the centered scheme beside a tensor": (
+        lambda: _run(
+            FPFDMSolver(
+                _problem(SHAPE[:2], no_flux_bc(dimension=2), final=0.01), advection_scheme="divergence_centered"
+            ),
+            d=2,
+            potential_field=_steep(0.1, (9, 7)),
+            **COUPLED,
+        ),
+        NotImplementedError,
+        "divergence_centered",
     ),
     "a flux beside a drift that is a function": (
         lambda: _run(_own(flux_bc(dimension=1, value=0.1)), drift_field=_wind),

@@ -16,7 +16,7 @@ from mfgarchon.alg.numerical.gfdm_components import (
     NeighborhoodBuilder,
     PositiveQPFan,
 )
-from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator
+from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator, closed_rows
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
     assemble_hjb_jacobian_diag,
@@ -28,7 +28,7 @@ from mfgarchon.geometry.boundary.applicator_base import DiscretizationType
 from mfgarchon.geometry.boundary.bc_utils import _describe_bc_value
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as_stored, wrapped_axes
 from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
-from mfgarchon.geometry.boundary.types import BCSegment, BCType, BoundaryFace, segment_robin_coefficients
+from mfgarchon.geometry.boundary.types import BCSegment, BCType, segment_robin_coefficients
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
 from mfgarchon.geometry.protocols.topology import SupportsPeriodic, periodic_axes
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
@@ -164,61 +164,35 @@ class HJBGFDMSolver(BaseHJBSolver):
         """GFDM, for the boundary layer."""
         return DiscretizationType.GFDM
 
-    _neighborhood_builder: NeighborhoodBuilder | None = None
-
     @property
     def neighborhoods(self) -> dict:
         """Each point's neighbours, by point index (`NeighborhoodBuilder`)."""
-        if self._neighborhood_builder is not None:
-            return self._neighborhood_builder.neighborhoods
-        try:
-            return self._neighborhoods
-        except AttributeError:
-            return {}
+        return self._neighborhood_builder.neighborhoods
 
     @neighborhoods.setter
     def neighborhoods(self, value: dict) -> None:
         """Replace the neighbourhoods."""
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.neighborhoods = value
-        else:
-            self._neighborhoods = value
+        self._neighborhood_builder.neighborhoods = value
 
     @property
     def taylor_matrices(self) -> dict:
         """Each point's Taylor matrices, by point index; None where it has fewer neighbours than derivatives."""
-        if self._neighborhood_builder is not None:
-            return self._neighborhood_builder.taylor_matrices
-        try:
-            return self._taylor_matrices
-        except AttributeError:
-            return {}
+        return self._neighborhood_builder.taylor_matrices
 
     @taylor_matrices.setter
     def taylor_matrices(self, value: dict) -> None:
         """Replace the Taylor matrices."""
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.taylor_matrices = value
-        else:
-            self._taylor_matrices = value
+        self._neighborhood_builder.taylor_matrices = value
 
     @property
     def adaptive_stats(self) -> dict:
         """What ``adaptive_neighborhoods`` enlarged."""
-        if self._neighborhood_builder is not None:
-            return self._neighborhood_builder.adaptive_stats
-        try:
-            return self._adaptive_stats
-        except AttributeError:
-            return {"n_adapted": 0, "adaptive_enlargements": [], "max_delta_used": 0.0}
+        return self._neighborhood_builder.adaptive_stats
 
     @adaptive_stats.setter
     def adaptive_stats(self, value: dict) -> None:
         """Replace the statistics."""
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.adaptive_stats = value
-        else:
-            self._adaptive_stats = value
+        self._neighborhood_builder.adaptive_stats = value
 
     def __init__(
         self,
@@ -458,12 +432,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             self._llf_l_H = None  # type: ignore[assignment]
             self._llf_sigma_eff = None
 
-        self._current_point_idx = 0
-
         self.adaptive_neighborhoods = adaptive_neighborhoods
         self.max_delta_multiplier = max_delta_multiplier
-
-        self._n_spatial_grid_points = self._compute_n_spatial_grid_points()
 
         self.domain_bounds = self._get_domain_bounds()
 
@@ -490,9 +460,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         self._use_ghost_nodes = use_ghost_nodes
 
         self._use_wind_dependent_bc = use_wind_dependent_bc
-
-        # Read by nothing here: the handler has its own
-        self._wind_bc_hyperviscosity = 0.0
 
         if self._use_ghost_nodes and self._use_local_coordinate_rotation:
             warnings.warn(
@@ -587,9 +554,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         self.multi_indices = self._gfdm_operator.multi_indices
         self.n_derivatives = len(self.multi_indices)
 
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.multi_indices = self.multi_indices
-            self._neighborhood_builder.n_derivatives = self.n_derivatives
+        self._neighborhood_builder.multi_indices = self.multi_indices
+        self._neighborhood_builder.n_derivatives = self.n_derivatives
 
         # The grid's node counts per axis
         self._output_spatial_shape = tuple(self.problem.geometry.get_grid_shape())
@@ -605,6 +571,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 collocation_points=collocation_points,
                 grid_shape=self._output_spatial_shape,
                 grid_axes=grid_axes,
+                cloud=self._gfdm_operator.points_with_images(),
             )
             grid_nodes = np.stack([g.ravel() for g in np.meshgrid(*grid_axes, indexing="ij")], axis=1)
             self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, grid_nodes)
@@ -612,39 +579,23 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self.llf_augmentation:
             self._llf_sigma_eff = self._compute_llf_sigma_eff()
 
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.build_neighborhood_structure()
-        else:
-            self._build_neighborhood_structure()
+        self._neighborhood_builder.build_neighborhood_structure()
 
-        if self._boundary_handler is not None:
-            self._boundary_handler.neighborhoods = self.neighborhoods
+        self._boundary_handler.neighborhoods = self.neighborhoods
 
         # Before the Taylor matrices are built, since this adds points to the neighbourhoods
         if self._use_ghost_nodes:
-            if self._boundary_handler is not None:
-                # By each point's own type, so with mixed conditions a wall is mirrored and a Dirichlet exit is not.
-                self._boundary_handler.apply_ghost_nodes_to_neighborhoods(
-                    bc_type_for_point=self._get_bc_type_for_point,
-                )
-            else:
-                self._apply_ghost_nodes_to_neighborhoods()
+            # By each point's own type, so with mixed conditions a wall is mirrored and a Dirichlet exit is not.
+            self._boundary_handler.apply_ghost_nodes_to_neighborhoods(
+                bc_type_for_point=self._get_bc_type_for_point,
+            )
         elif self._use_local_coordinate_rotation:
-            if self._boundary_handler is not None:
-                self._boundary_handler.apply_local_coordinate_rotation()
-            else:
-                self._apply_local_coordinate_rotation()
+            self._boundary_handler.apply_local_coordinate_rotation()
 
         # Which rows a point enters, for the sparse Jacobian
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.build_reverse_neighborhoods()
-        else:
-            self._build_reverse_neighborhoods()
+        self._neighborhood_builder.build_reverse_neighborhoods()
 
-        if self._neighborhood_builder is not None:
-            self._neighborhood_builder.build_taylor_matrices()
-        else:
-            self._build_taylor_matrices()
+        self._neighborhood_builder.build_taylor_matrices()
 
         self._joint_socp_stencils = None
         if isinstance(stencil, JointSOCP):
@@ -674,6 +625,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 obstacle_sdf=obstacle_sdf,
                 visibility_samples=visibility_samples,
                 visibility_margin=visibility_margin,
+                cloud=self._gfdm_operator.points_with_images(),
             )
             stencils = self._joint_socp_stencils
             stats = stencils.stats
@@ -910,11 +862,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 )
         return rows
 
-    def _compute_n_spatial_grid_points(self) -> int:
-        """The number of the grid's nodes."""
-        grid_shape = self.problem.geometry.get_grid_shape()
-        return int(np.prod(grid_shape))
-
     def _get_boundary_condition_property(self, property_name: str) -> Any:
         """A property of the boundary conditions, or None where there is no condition, no such property, or mixed
         conditions have no single value for it.
@@ -994,18 +941,16 @@ class HJBGFDMSolver(BaseHJBSolver):
         self._preclassify_boundary_points()
 
     def _preclassify_boundary_points(self) -> None:
-        """Match every boundary point to its segment, its face and its normal, under mixed conditions.
+        """Match every boundary point to its segment and its normal, under mixed conditions.
 
-        - ``self._bc_face_per_point[i]``: the BoundaryFace the point lies on.
         - ``self._bc_segment_per_point[i]``: the BCSegment that applies to ``i``.
-        - ``self._bc_normal_per_point[i]``: the outward unit normal the owner gives with that face: the face's own
-          where the faces are read from a box, the SDF's normal at the point where they are read from
+        - ``self._bc_normal_per_point[i]``: the outward unit normal the owner gives with the point's face: the face's
+          own where the faces are read from a box, the SDF's normal at the point where they are read from
           ``domain_sdf`` (``BoundaryConditions.face_segments_at_point``).
 
         A point on no face, or that no segment holds, is an error here and not a zero Jacobian row found during the
         solve. A uniform condition needs no match.
         """
-        self._bc_face_per_point: dict[int, BoundaryFace] = {}
         self._bc_segment_per_point: dict[int, BCSegment] = {}
         self._bc_normal_per_point: dict[int, np.ndarray] = {}
 
@@ -1047,9 +992,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             # The normal at a corner: the first face, in face order, whose segment at the point writes the row the
             # point's segment writes. The point's segment is one of the readings, so one matches. The owner gives the
             # normal with the face, so on a curved domain_sdf it is the SDF's, not the face axis.
-            face, normal = next((f, n) for f, seg, n in readings if _same_bc_row(seg, segment))
+            normal = next(n for _, seg, n in readings if _same_bc_row(seg, segment))
 
-            self._bc_face_per_point[i] = face
             self._bc_segment_per_point[i] = segment
             self._bc_normal_per_point[i] = normal
 
@@ -1228,7 +1172,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         # The wind-dependent rule needs this gradient, so it cannot choose the ghosts' values here: they are the
         # mirrors'.
-        if self._use_ghost_nodes and self._boundary_handler is not None:
+        if self._use_ghost_nodes:
             ghost_to_mirror = {}
             for ghost_info in self._boundary_handler.ghost_node_map.values():
                 ghost_to_mirror.update(ghost_info["ghost_to_mirror"])
@@ -1253,81 +1197,40 @@ class HJBGFDMSolver(BaseHJBSolver):
         Build the sparse matrices of the gradient and the Laplacian over the cloud: ``D_grad[d] @ u`` and
         ``D_lap @ u``.
 
-        A row holds the weights of the point's real neighbours, and closes on minus their sum, so it is 0 on a
-        constant. On a periodic axis a neighbour can enter twice, once a stencil reaches past half the period: the row
-        then keeps one image's weight while the sum has both, and it is not 0 on a constant. The weights of ghost
-        neighbours are left out, so a ghost counts as the point itself and not as its mirror (#3085). A point with no
-        stencil has a zero row.
+        A row is 0 on a constant (`closed_rows`). A ghost counts there as the point itself and not as its mirror
+        (#3085).
         """
-        from scipy.sparse import lil_matrix
-
         n = self.n_points
-        d = self.dimension
-
-        D_grad_lil = [lil_matrix((n, n)) for _ in range(d)]
-        D_lap_lil = lil_matrix((n, n))
+        stencils: dict[int, dict] = {}
 
         lcr_boundary_set = set()
-        if self._use_local_coordinate_rotation and self._boundary_handler is not None:
+        if self._use_local_coordinate_rotation:
             lcr_boundary_set = set(self._boundary_handler.boundary_rotations.keys())
 
         for i in range(n):
             if i in lcr_boundary_set:
-                if self._neighborhood_builder is not None:
-                    boundary_rotations = self._boundary_handler.boundary_rotations if self._boundary_handler else None
-                    weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(i, boundary_rotations)
-                else:
-                    weights = self._compute_derivative_weights_from_taylor(i)
+                weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(
+                    i, self._boundary_handler.boundary_rotations
+                )
             else:
                 # The builder's weights, since its neighbourhoods are the ones the solver reads and may be enlarged;
                 # where the stencil is the operator's own, they are the operator's.
-                if self._neighborhood_builder is not None:
-                    weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(i)
-                    if weights is None:
-                        weights = self._gfdm_operator.get_derivative_weights(i)
-                else:
+                weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(i)
+                if weights is None:
                     weights = self._gfdm_operator.get_derivative_weights(i)
 
             if weights is None:
                 continue
 
-            neighbor_indices = weights["neighbor_indices"]
-            grad_weights = weights["grad_weights"]  # (d, n_neighbors)
-            lap_weights = weights["lap_weights"]  # (n_neighbors,)
-
-            # The joint SOCP's weights at the interior nodes. A boundary node keeps the least-squares weights, and its
-            # row is replaced by its BC row before any solve reads it.
+            # The joint SOCP's weights at the interior nodes, with their own neighbours, which enlargement may have added
+            # to. A boundary node keeps the least-squares weights, and its row is replaced by its BC row before any
+            # solve reads it.
             if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(i):
-                socp_weights = self._joint_socp_stencils.get_weights_dict(i)
-                if socp_weights is not None:
-                    # The weights come with their own neighbours, which enlargement may have added to.
-                    neighbor_indices = socp_weights["neighbor_indices"]
-                    lap_weights = socp_weights["lap_weights"]
-                    grad_weights = socp_weights["grad_weights"]
-                    assert grad_weights.shape[1] == len(neighbor_indices) == len(lap_weights), (
-                        f"JointSOCP stencil weight/index length mismatch at point {i}: "
-                        f"grad {grad_weights.shape}, lap {len(lap_weights)}, "
-                        f"neighbors {len(neighbor_indices)} (Issue #1106 enlargement contract)"
-                    )
+                weights = self._joint_socp_stencils.get_weights_dict(i)
+            stencils[i] = weights
 
-            for dim in range(d):
-                real_grad_sum = 0.0
-                for k, j in enumerate(neighbor_indices):
-                    if j >= 0:
-                        D_grad_lil[dim][i, j] = grad_weights[dim, k]
-                        real_grad_sum += grad_weights[dim, k]
-                center_weight = -real_grad_sum
-                D_grad_lil[dim][i, i] += center_weight
-
-            real_lap_sum = 0.0
-            for k, j in enumerate(neighbor_indices):
-                if j >= 0:
-                    D_lap_lil[i, j] = lap_weights[k]
-                    real_lap_sum += lap_weights[k]
-            D_lap_lil[i, i] += -real_lap_sum
-
-        self._D_grad = [D.tocsr() for D in D_grad_lil]
-        self._D_lap = D_lap_lil.tocsr()
+        self._D_grad = [closed_rows(stencils, n, axis) for axis in range(self.dimension)]
+        self._D_lap = closed_rows(stencils, n)
 
     def _compute_derivatives_vectorized(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
@@ -1361,8 +1264,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             an interior point are its weights', and the second derivatives are shifted equally so that their trace is
             that Laplacian.
         """
-        self._current_point_idx = point_idx
-
         neighborhood = self.neighborhoods[point_idx]
         has_ghost = neighborhood.get("has_ghost", False)
 
@@ -1380,12 +1281,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         u_center = u_values[point_idx]
 
         if self._use_ghost_nodes:
-            if self._boundary_handler is not None:
-                u_neighbors = self._boundary_handler.get_values_with_ghosts(
-                    u_values, neighbor_indices, point_idx=point_idx
-                )
-            else:
-                u_neighbors = self._get_values_with_ghosts(u_values, neighbor_indices, point_idx=point_idx)
+            u_neighbors = self._boundary_handler.get_values_with_ghosts(u_values, neighbor_indices, point_idx=point_idx)
         else:
             # A neighbour outside the cloud, at a Neumann or no-flux point, takes the point's own value.
             u_neighbors = np.array([u_values[idx] if idx >= 0 else u_center for idx in neighbor_indices])  # type: ignore[attr-defined]
@@ -1445,11 +1341,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             derivatives[beta] = derivative_coeffs[k]
 
         # Back from the rotated axes
-        if (
-            self._use_local_coordinate_rotation
-            and self._boundary_handler is not None
-            and point_idx in self._boundary_handler.boundary_rotations
-        ):
+        if self._use_local_coordinate_rotation and point_idx in self._boundary_handler.boundary_rotations:
             derivatives = self._boundary_handler.rotate_derivatives_back(
                 derivatives, self._boundary_handler.boundary_rotations[point_idx]
             )
@@ -1767,7 +1659,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 if j < 0:
                     continue  # a ghost
                 val = np.dot(dH_dp, grad_weights[:, k]) - diffusion_coeff * lap_weights[k]
-                jacobian[i, j] = val
+                jacobian[i, j] += val  # an index can come twice, once by each image across a periodic axis
 
             center_grad_weight = -np.sum(grad_weights, axis=1)
             center_lap_weight = -np.sum(lap_weights)
@@ -1824,10 +1716,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         bc_enum = self._BC_STR_TO_ENUM[bc_str]
         if legacy_normals is not None and local_idx < len(legacy_normals):
             normal = legacy_normals[local_idx]
-        elif self._boundary_handler is not None:
-            normal = self._boundary_handler.compute_outward_normal(i)
         else:
-            normal = self._compute_outward_normal(i)
+            normal = self._boundary_handler.compute_outward_normal(i)
         segment = (
             self.boundary_conditions.uniform_segment
             if isinstance(self.boundary_conditions, BoundaryConditions)
@@ -1897,7 +1787,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         return (
             bc_enum in (BCType.NEUMANN, BCType.NO_FLUX)
             and self._use_ghost_nodes
-            and self._boundary_handler is not None
             and i in self._boundary_handler.ghost_node_map
         )
 
@@ -2015,18 +1904,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         The row is ``Σ_j (normal · grad_weights_j) (u_j - u_i)``, from the point's gradient stencil, rotated where
         use_local_coordinate_rotation rotated it. The value is the segment's, or 0 with no segment.
         """
-        if (
-            self._use_local_coordinate_rotation
-            and self._boundary_handler is not None
-            and point_idx in self._boundary_handler.boundary_rotations
-        ):
-            if self._neighborhood_builder is not None:
-                boundary_rotations = self._boundary_handler.boundary_rotations
-                weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(
-                    point_idx, boundary_rotations
-                )
-            else:
-                weights = self._compute_derivative_weights_from_taylor(point_idx)
+        if self._use_local_coordinate_rotation and point_idx in self._boundary_handler.boundary_rotations:
+            weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(
+                point_idx, self._boundary_handler.boundary_rotations
+            )
         else:
             weights = self._gfdm_operator.get_derivative_weights(point_idx)
 
@@ -2045,7 +1926,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         for k, j in enumerate(neighbor_indices):
             if j >= 0 and j != point_idx:
                 w = sum(normal[d] * grad_weights[d, k] for d in range(dimension))
-                new_row[j] = w
+                new_row[j] += w  # an index can come twice, once by each image across a periodic axis
                 center_weight -= w
         new_row[point_idx] = center_weight
 

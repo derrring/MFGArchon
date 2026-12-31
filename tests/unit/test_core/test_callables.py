@@ -127,6 +127,7 @@ def test_a_hamiltonian_that_does_not_read_p_is_refused():
         (A[:, None], 1, (A,)),
         (np.array(0.3), 1, (np.array(0.3),)),
         (np.stack([A, B], axis=-1), 2, (A, B)),
+        (np.stack([A[:2], B[:2]], axis=-1), 2, (A[:2], B[:2])),
         (np.array([0.1, 0.6]), 2, (np.array(0.1), np.array(0.6))),
         (
             np.arange(12.0).reshape(3, 2, 2),
@@ -135,7 +136,16 @@ def test_a_hamiltonian_that_does_not_read_p_is_refused():
         ),
         ((A, B), 2, (A, B)),
     ],
-    ids=["a line", "a column", "one number", "rows of points", "one point", "a grid of points", "a tuple"],
+    ids=[
+        "a line",
+        "a column",
+        "one number",
+        "rows of points",
+        "two points",
+        "one point",
+        "a grid of points",
+        "a tuple",
+    ],
 )
 def test_points_become_one_entry_per_coordinate(points, dimension, axes):
     got = cp.coordinate_tuple(points, dimension)

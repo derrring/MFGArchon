@@ -632,9 +632,15 @@ def _compare_reads(
     batch["x"] = tuple(entries)
     described = f"{name}, on a batch of {count} points"
     try:
-        together = np.asarray(read(**batch), dtype=float)
+        returned = np.asarray(read(**batch))
+        together = returned.astype(float)
     except _UNREADABLE as e:
         raise ValueError(f"{described}, raised {type(e).__name__}: {e}. {guidance}") from e
+    if returned.dtype in (np.float32, np.float16):
+        guidance = (
+            f"It answers in {returned.dtype}, whose rounding alone can be the difference: compute it in float64, a "
+            f"network with float64 weights (#3319). Otherwise, {guidance}"
+        )
     together = _coordinates_last(together, shape, d)
     fixed = together.ndim > 0 and together.size != 1 and together.shape[: len(shape)] != shape
     if fixed and not slots.fixed_return:

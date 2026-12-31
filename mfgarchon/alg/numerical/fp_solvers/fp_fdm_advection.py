@@ -51,26 +51,7 @@ def drift_from_value_function(U: np.ndarray, coupling_coefficient: float, geomet
 
 def _velocity_field(drift: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     """``drift`` as one component per axis, ``(ndim, *shape)``."""
-    ndim = len(shape)
-    if ndim == 1:
-        # 1D: drift is scalar field
-        if drift.ndim == 1:
-            return np.expand_dims(drift, axis=0)  # (1, N)
-        if drift.ndim == 2 and drift.shape[0] == 1:
-            return drift
-        return np.expand_dims(drift.ravel(), axis=0)
-    # nD: drift should be vector field (ndim, N1, N2, ...)
-    if drift.ndim == ndim + 1 and drift.shape[0] == ndim:
-        return drift
-    if drift.ndim == ndim:
-        # Scalar drift applied to first dimension only (simplified case)
-        velocity_field = np.zeros((ndim, *shape))
-        velocity_field[0] = drift
-        return velocity_field
-    raise ValueError(
-        f"Drift shape {drift.shape} incompatible with {ndim}D grid. "
-        f"Expected ({ndim}, ...) for vector drift or (...) for scalar drift."
-    )
+    return drift.reshape(1, -1) if len(shape) == 1 else drift
 
 
 def compute_advection_from_drift_nd(

@@ -380,7 +380,9 @@ def _held_by_the_step(fp, shape):
     for seed, shift in ((1, 0.0), (2, 5.0)):
         m0 = np.random.default_rng(seed).uniform(0.5, 2.0, size=shape) + shift
         U = np.random.default_rng(seed + 10).normal(size=(NT + 1, *shape)) * 0.01
-        outs.append(np.asarray(fp.solve_fp_system(m0, U, show_progress=False), dtype=float).reshape(NT + 1, -1))
+        outs.append(
+            np.asarray(fp.solve_fp_system(m0, potential_field=U, show_progress=False), dtype=float).reshape(NT + 1, -1)
+        )
     a, b = outs
     held = {}
     for n in range(1, NT + 1):

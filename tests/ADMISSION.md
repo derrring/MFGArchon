@@ -42,8 +42,8 @@ seed without effect, a change to the caller's own data, or a budget that is not 
   each, and delete the rest by file. Do not judge assertion by assertion. The PR lists the facts and the tests kept, not the
   tests deleted. References to a deleted name are corrected in the same PR.
 - **The user decides** the deletion of a target of `scripts/oracle_pins.txt`, unless another target of the same row stays.
-- **The number of tests is held to a baseline** (`scripts/check_test_count.py`). A PR that moves it records it. The third PR in a
-  row that raises it goes to the user (user ruling, 2026-12-16).
+- **The number of tests is compared with `main`'s** by the gate (`scripts/check_test_count.py`), which prints the change. The
+  third PR in a row that raises it goes to the user (user ruling, 2026-12-16).
 
 ## Where a test lives
 
