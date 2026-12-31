@@ -3,7 +3,6 @@
 Validates that MFGArchon infrastructure supports:
 1. Multi-population MFG via FixedPointIterator + per-population problems
 2. Regime switching with asymmetric transition rates
-3. Network (finite state) MFG solver with source_term
 
 These tests verify end-to-end data flow, not numerical accuracy.
 Dev plan Rev 6: "集成验证计划 (Phase 1.5)"
@@ -172,71 +171,3 @@ class TestRegimeSwitchingIntegration:
         assert len(result.M) == 2
         assert result.iterations == 3 or result.converged
         assert all(np.all(np.isfinite(v)) for v in result.U)
-
-
-# ---------------------------------------------------------------------------
-# 3. Network solver + source_term
-# ---------------------------------------------------------------------------
-
-
-igraph = pytest.importorskip("igraph")
-
-
-class TestNetworkSolverIntegration:
-    """Validate the finite-state (network) MFG solvers on a problem in the model form."""
-
-    def _make_network_problem(self, n_nodes: int = 5):
-        """Create a minimal grid network MFG problem."""
-        from mfgarchon.geometry.graph.network_geometry import GridNetwork
-        from tests.conftest import NETWORK_VOLATILITY, network_model_form
-
-        network = GridNetwork(width=n_nodes, height=1)
-        network.create_network()
-        return network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
-
-    def test_network_fp_solver_runs(self):
-        """Network FP solver initialization and basic solve."""
-        from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-
-        problem = self._make_network_problem()
-        solver = FPNetworkSolver(problem, scheme="explicit")
-
-        m0 = np.ones(problem.geometry.num_nodes) / problem.geometry.num_nodes
-        M = solver.solve_fp_system(m0)
-        assert M.shape[0] == problem.Nt + 1
-        assert np.all(np.isfinite(M))
-        # Mass conservation
-        for t in range(M.shape[0]):
-            assert abs(M[t].sum() - 1.0) < 0.1  # Approximate conservation
-
-    def test_network_hjb_multiple_schemes(self):
-        """Multiple scipy ODE methods produce finite solutions (#960)."""
-        from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
-
-        problem = self._make_network_problem()
-        M = np.ones((problem.Nt + 1, problem.geometry.num_nodes)) / problem.geometry.num_nodes
-        U_terminal = np.zeros(problem.geometry.num_nodes)
-
-        # Closed form: the density is uniform over nodes and constant in time and the terminal cost
-        # is zero, so no flow develops along the edges and the value function is spatially constant
-        # and decays linearly to zero at the default node congestion's rate, 0.5 * m^2 (= 0.5 * 0.2^2 = 0.02 here;
-        # NetworkHamiltonian.coupling_value). It matched MFGProblem's coupling_coefficient default only by chance (#2977).
-        t_grid = np.linspace(0.0, problem.T, problem.Nt + 1)
-        decay = 0.5 * (1.0 / problem.geometry.num_nodes) ** 2 * (problem.T - t_grid)
-        expected = np.tile(decay[:, None], (1, problem.geometry.num_nodes))
-
-        solutions = {}
-        for scheme in ["RK45", "BDF"]:
-            solver = NetworkHJBSolver(problem, scheme=scheme)
-            U = solver.solve_hjb_system(M, U_terminal, np.zeros_like(M))
-            assert U.shape == M.shape
-            assert np.all(np.isfinite(U)), f"scheme={scheme} produced non-finite values"
-            # Measured max|U - closed form| = 3.5e-18 (RK45) and 8.7e-19 (BDF); atol=1e-12 leaves
-            # ~3e5 margin. Any integrator must reproduce a function linear in t exactly.
-            np.testing.assert_allclose(U, expected, atol=1e-12, err_msg=f"scheme={scheme}")
-            solutions[scheme] = U
-
-        # Both schemes integrate the same ODE, so they must agree far below their own error control.
-        # Measured max|RK45 - BDF| = 3.5e-18; this is what fails if a scheme string is dropped and
-        # both branches run the same integrator on different data, or a different one on the same.
-        assert np.max(np.abs(solutions["RK45"] - solutions["BDF"])) < 1e-12

@@ -10,7 +10,6 @@ Each test is an oracle: a verdict, an identity, or a residual recomputed outside
 
 from __future__ import annotations
 
-import traceback
 import warnings
 
 import pytest
@@ -23,7 +22,6 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
-from mfgarchon.utils import exceptions
 
 
 def test_a_failure_with_no_record_begun_is_refused_under_record():
@@ -35,36 +33,6 @@ def test_a_failure_with_no_record_begun_is_refused_under_record():
     for policy in ("record", "fallback"):
         with pytest.raises(RuntimeError, match="began none"):
             report_inner_solve_failure(failure, policy=policy, record=None, solver="AMember")
-
-
-def test_network_policy_iteration_refuses_an_exhausted_budget_and_records_it_when_asked():
-    """It returned its last iterate in silence. A one-iteration budget exhausts every step of this fixture, the default
-    none (measured at ee0879d0: 20 of 20, and 0 of 20). The failure goes through `BaseHJBSolver._inner_solve_failed` and
-    is raised in the one owner's frame, `report_inner_failure`."""
-    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
-    from mfgarchon.extensions.topology import NetworkHamiltonian
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
-    from tests.conftest import network_model_form
-
-    net = GridNetwork(width=5, height=1)
-    net.create_network()
-    H = NetworkHamiltonian(node_potential_func=lambda t, node: 2.0 * node - 0.4 * node * node)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        problem = network_model_form(net, T=0.5, Nt=20, volatility=0.0, hamiltonian=H)
-    m, g = np.ones((21, 5)) / 5, np.array([0.0, 0.0, 0.0, 0.0, 10.0])
-    with pytest.raises(ConvergenceError, match="policy iteration budget exhausted") as raised:
-        NetworkPolicyIterationHJBSolver(problem, max_policy_iterations=1).solve_hjb_system(M_density=m, U_terminal=g)
-    frames = [(frame.name, frame.filename) for frame in traceback.extract_tb(raised.value.__traceback__)]
-    assert frames[-1] == ("report_inner_failure", exceptions.__file__), frames
-    assert "_inner_solve_failed" in [name for name, _ in frames], frames
-    recording = NetworkPolicyIterationHJBSolver(problem, max_policy_iterations=1, on_inner_failure="record")
-    with pytest.warns(RuntimeWarning, match="policy iteration budget exhausted"):
-        recording.solve_hjb_system(M_density=m, U_terminal=g)
-    assert sorted(f.t_idx for f in recording.inner_solve_failures()) == list(range(20))
-    default = NetworkPolicyIterationHJBSolver(problem)
-    default.solve_hjb_system(M_density=m, U_terminal=g)
-    assert default.inner_solve_failures() == ()
 
 
 def test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_asked():

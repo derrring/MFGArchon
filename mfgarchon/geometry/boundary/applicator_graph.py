@@ -937,6 +937,22 @@ class GraphApplicator(BaseGraphApplicator):
             _refuse_a_time_read_into_rows(bc._reader, f"NodeBC {bc.name!r}: value")
         return bc.get_value(node, t)
 
+    def held_values(self, t: float | None = None) -> dict[int, float]:
+        """
+        The nodes at which a condition holds the value function, DIRICHLET and ABSORBING ones, each with its value.
+
+        A solver writes them as rows of its system. A CUSTOM rule reads the field, so only `apply_hjb` applies it.
+
+        Args:
+            t: Current time, needed by a value that reads t
+        """
+        return {
+            node: self._value_of(bc, node, t, False)
+            for bc in self._node_bcs
+            if bc.bc_type in (GraphBCType.DIRICHLET, GraphBCType.ABSORBING)
+            for node in self._resolve_nodes(bc)
+        }
+
     def apply_hjb(
         self,
         u: NDArray[np.floating],

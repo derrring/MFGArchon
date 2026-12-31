@@ -158,17 +158,19 @@ class NetworkHamiltonian(HamiltonianBase):
         except (TypeError, ValueError) as error:
             raise type(error)(f"NetworkHamiltonian.{method}: {error}") from None
 
+    def _own_start(self, m: np.ndarray) -> int:
+        """Where this population's nodes start in ``m``, one density or the populations' stacked."""
+        N = self.num_nodes
+        return 0 if len(m) == N else self.population_index * N
+
     def _extract_own_density(self, m: np.ndarray) -> np.ndarray:
         """Extract this population's density from stacked m_all.
 
         If m has length N (single population), return as-is.
         If m has length K*N (stacked multi-population), extract slice.
         """
-        N = self.num_nodes
-        if len(m) == N:
-            return m
-        k = self.population_index
-        return m[k * N : (k + 1) * N]
+        start = self._own_start(m)
+        return m[start : start + self.num_nodes]
 
     def __call__(self, t, x, p, m):
         """Evaluate H at node x with density m and costate p.
@@ -268,9 +270,8 @@ class NetworkHamiltonian(HamiltonianBase):
         """dH/dm at node x, which is -df/dm since the coupling enters H as -f.
 
         It is exact for the default congestion, ``-m_own[node]``. For a custom ``node_interaction_func`` it is a
-        central difference in entry ``node`` of the density it is given, which in a stacked density is population
-        0's whatever ``population_index`` is. A custom ``hamiltonian_func`` is not differentiated (#1545). No network
-        solver calls this method.
+        central difference in this population's entry at ``node``, in one density or in the populations' stacked. A custom
+        ``hamiltonian_func`` is not differentiated (#1545). No network solver calls this method.
         """
         node = self._node(x, "dm")
         if self._node_interaction is None:
@@ -281,6 +282,7 @@ class NetworkHamiltonian(HamiltonianBase):
         eps = 1e-7
         m_plus = m_arr.copy()
         m_minus = m_arr.copy()
-        m_plus[node] += eps
-        m_minus[node] -= eps
+        own = self._own_start(m_arr) + node
+        m_plus[own] += eps
+        m_minus[own] -= eps
         return -(self.coupling_value(x=node, m=m_plus, t=t) - self.coupling_value(x=node, m=m_minus, t=t)) / (2.0 * eps)

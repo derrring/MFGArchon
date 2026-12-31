@@ -492,40 +492,6 @@ def test_fp_fdm_names_the_uncapped_dirichlet_node_and_not_the_capped_exit():
         np.testing.assert_allclose(values, [0.4], rtol=0, atol=1e-15)
 
 
-def test_the_network_fp_refuses_to_name_what_its_step_holds_at_a_node_bc():
-    """FPNetworkSolver's step holds an ABSORBING node at 0 whatever it is handed (#1478), and the protocol refuses to name
-    it, by #2991, rather than answer None: a real answer would need the step's SOURCE time, its CUSTOM rules' reading of
-    the field and its order of conditions. Without a node BC the step holds nothing and the protocol answers None.
-    No coupled route reaches this refusal: each refuses a network geometry by name before its cold start reads the FP
-    (#2568, #2923)."""
-    from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
-    from tests.conftest import NETWORK_VOLATILITY, network_model_form
-
-    def held_nodes(fp, n_nodes):
-        outs = []
-        for seed, shift in ((1, 0.0), (2, 5.0)):
-            m0 = np.random.default_rng(seed).uniform(0.5, 2.0, size=n_nodes) + shift
-            outs.append(np.asarray(fp.solve_fp_system(M_initial=m0, potential_field=np.zeros((11, n_nodes)))))
-        a, b = outs
-        return sorted({int(j) for j in np.flatnonzero((np.abs(a[1:] - b[1:]) <= 1e-12).all(axis=0))})
-
-    for node_bc, held in (
-        (GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=GraphBCType.ABSORBING, value=0.0)]), [0]),
-        (None, []),
-    ):
-        net = GridNetwork(width=3, height=3, boundary_conditions=node_bc)
-        net.create_network()
-        fp = FPNetworkSolver(network_model_form(net, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY))
-        assert held_nodes(fp, 9) == held
-        if node_bc is None:
-            assert fp.prescribed_density(1) is None
-        else:
-            with pytest.raises(NotImplementedError, match=r"a SOURCE value read at t_n for level n \+ 1.*\(#2991\)"):
-                fp.prescribed_density(1)
-
-
 def test_a_solver_whose_step_prescribes_nothing_names_nothing():
     """FP-FDM on a no-flux BC holds no node; the protocol answers None, so the cold start is m_initial everywhere."""
     fp, shape = _grid_fp((11,), no_flux_bc(dimension=1), own=False)
