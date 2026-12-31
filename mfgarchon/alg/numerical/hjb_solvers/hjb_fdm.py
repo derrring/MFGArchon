@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
+from mfgarchon.core.hamiltonian import _ships_convex_in_p
 from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
@@ -208,7 +209,11 @@ class HJBFDMSolver(BaseHJBSolver):
                   Jacobian there is a Clarke element.
                 The two differ only at a discrete local maximum along an axis.
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
-            max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30.
+            max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30. Above 1-D, Newton
+                takes its steps in full where H is a library class with a library control cost, on 'gradient_upwind' and
+                without ``jacobian``; elsewhere a line search shortens them. Beside a Dirichlet exit far below
+                ``u_terminal`` a time step can need about one iteration per node of an axis where the noise is small, and
+                hundreds with the line search: raise the budget there.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
                 once its residual's L2 norm under the problem's measure is at most the bound given there and, above 1-D, each
                 Dirichlet wall has its value (`base_hjb.walls_hold`). Default 1e-6.
@@ -300,11 +305,6 @@ class HJBFDMSolver(BaseHJBSolver):
             None if jacobian is None else bind_user_callable(jacobian, JACOBIAN_SLOTS, role="HJBFDMSolver jacobian")
         )
 
-        self._newton_config = {
-            "max_iterations": self.max_newton_iterations,
-            "tolerance": self.newton_tolerance,
-        }
-
         self.dimension = self._detect_dimension()
         if self.dimension == 1:
             self.hjb_method_name = "FDM"
@@ -341,11 +341,17 @@ class HJBFDMSolver(BaseHJBSolver):
                     sparse=True,
                     norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
                 )
+                # On the upwind scheme, with the solver's own matrix and an H convex in p, Newton's step is a step of
+                # policy iteration on a monotone operator: no diffusion has a cross term, since a solve refuses a
+                # tensor that is not diagonal. Taken in full it converges from any start, and the residual can rise on
+                # the way, as where a wall's value first reaches the nodes beside it. Elsewhere nothing says that full
+                # steps converge, and the line search shortens them.
+                if self.use_upwind and self._jacobian is None and _ships_convex_in_p(problem.hamiltonian_class):
+                    self.nonlinear_solver.line_search = False
+                    self.nonlinear_solver.divergence_tolerance = np.inf
 
         # The BC and the matrices `_one_sided_matrices` built under it
         self._one_sided_matrices_of: tuple[Any, list] | None = None
-
-        self._bc_warning_emitted: bool = False
 
         self._laplacian_op: object | None = None
 

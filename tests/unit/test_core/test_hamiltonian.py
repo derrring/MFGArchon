@@ -192,6 +192,25 @@ def test_a_cost_that_is_smooth_is_its_own_smoothing():
     assert hamiltonian.regularize(EPS) is hamiltonian
 
 
+@pytest.mark.parametrize(
+    "make", [hm.SeparableHamiltonian, functools.partial(hm.CongestionHamiltonian, congestion_factor=lambda m: 1.0 + m)]
+)
+def test_a_smoothed_hamiltonian_is_a_copy_with_another_cost(make):
+    """The class, a term it adds and its population stay, and the Hamiltonian that was smoothed keeps its own cost."""
+    kind = getattr(make, "func", make)
+    dearer = type("Dearer", (kind,), {"__call__": lambda self, t, x, p, m: kind.__call__(self, t, x, p, m) + 5.0})
+    make = functools.partial(dearer, **getattr(make, "keywords", {}))
+    h, p, at = make(L1, population_index=1), np.array([1.1]), {"t": 0.0, "x": (0.2,), "m": 0.8}
+    smoothed = h.regularize(EPS)
+    assert h.control_cost is L1
+    assert smoothed.population_index == 1
+    assert smoothed(p=p, **at) == pytest.approx(
+        h(p=p, **at)
+        + (smoothed.control_cost.evaluate(p) - L1.evaluate(p)) / (1.8 if kind is hm.CongestionHamiltonian else 1.0),
+        abs=1e-14,
+    )
+
+
 # --- The Hamiltonians -----------------------------------------------------------------------------------------------
 
 
@@ -448,19 +467,20 @@ def test_a_hamiltonians_lagrangian_is_the_one_it_came_from(d):
 # --- What is refused ------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("d", [1, 2])
+@pytest.mark.parametrize("far", [[20.0], [-20.0], [20.0, 0.1], [0.1, -20.0]], ids=str)
 @pytest.mark.parametrize("method", ["optimal_control", "proximal"])
-def test_a_search_that_stops_at_the_stand_in_box_is_refused(method, d):
+def test_a_search_that_stops_at_the_stand_in_box_is_refused(method, far):
     """With no control set declared the search runs in a stand-in box. A maximiser on its edge is the box's, in one
     component as in both; the same box, declared, is the control set."""
-    far = np.array([20.0, 0.1])[:d]
+    far = np.array(far)
+    k = int(np.argmax(np.abs(far)))
     find = {
         "optimal_control": lambda lagrangian: lagrangian.optimal_control(p=far, **AT),
         "proximal": lambda lagrangian: lagrangian.proximal(0.6, -far, **AT),
     }[method]
     with pytest.raises(ValueError, match="control_bounds"):
         find(Drifting())
-    assert find(Drifting((-10.0, 10.0)))[0] == pytest.approx(-10.0, abs=1e-4)
+    assert find(Drifting((-10.0, 10.0)))[k] == pytest.approx(-10.0 * np.sign(far[k]), abs=1e-4)
 
 
 class Undeclared(Drifting):
@@ -604,21 +624,25 @@ REFUSED = {
     },
     "two weights": (lambda: hm.QuadraticControlCost(1.0, lambda_=2.0), ValueError, "lambda_"),
     "a bound of 0": (lambda: hm.BoundedControlCost(1.0, max_control=0.0), ValueError, "max_control"),
+    "a bound of -1": (lambda: hm.BoundedControlCost(1.0, max_control=-1.0), ValueError, "max_control"),
     "a bound of NaN": (lambda: hm.BoundedControlCost(1.0, max_control=np.nan), ValueError, "max_control"),
     "c = 0": (lambda: hm.QuadraticMFGHamiltonian(0.0), ValueError, "coupling_coefficient"),
+    "c = -1": (lambda: hm.QuadraticMFGHamiltonian(-1.0), ValueError, "coupling_coefficient"),
     "c = NaN": (lambda: hm.QuadraticMFGHamiltonian(np.nan), ValueError, "coupling_coefficient"),
     "c infinite": (lambda: hm.QuadraticMFGHamiltonian(np.inf), ValueError, "coupling_coefficient"),
     "population True": (lambda: hm.SeparableHamiltonian(L1, population_index=True), TypeError, "population_index"),
     "population 1.0": (lambda: hm.SeparableHamiltonian(L1, population_index=1.0), TypeError, "population_index"),
     "population -1": (lambda: hm.SeparableHamiltonian(L1, population_index=-1), ValueError, "population_index"),
     "smoothing by 0": (lambda: L1.regularize(0.0), ValueError, "epsilon"),
+    "smoothing by -0.3": (lambda: L1.regularize(-EPS), ValueError, "epsilon"),
     "a smoothing with no name": (lambda: L1.regularize(EPS, method="huber"), ValueError, "huber"),
     "a smoothing in 2-D with no proximal": (
         lambda: NoProximal().regularize(EPS).dp(np.ones((3, 2))),
         NotImplementedError,
         "NoProximal",
     ),
-    "a proximal outside its set": (lambda: Wide().regularize(EPS).dp(np.full((3, 2), 9.0)), ValueError, "Wide"),
+    "a proximal below its set": (lambda: Wide().regularize(EPS).dp(np.full((3, 2), 9.0)), ValueError, "Wide"),
+    "a proximal above its set": (lambda: Wide().regularize(EPS).dp(np.full((3, 2), -9.0)), ValueError, "Wide"),
     "a Hamiltonian that defines no smoothing": (
         lambda: SaysNothing().regularize(EPS),
         NotImplementedError,

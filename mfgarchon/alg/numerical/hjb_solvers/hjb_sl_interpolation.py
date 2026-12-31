@@ -195,7 +195,6 @@ def interpolate_value_rbf_fallback(
     U_values: np.ndarray,
     x_query: np.ndarray,
     grid_coordinates: tuple[np.ndarray, ...],
-    grid_shape: tuple[int, ...],
     rbf_kernel: str = "thin_plate_spline",
 ) -> float:
     """
@@ -205,7 +204,6 @@ def interpolate_value_rbf_fallback(
         U_values: Value function on grid
         x_query: Query point, shape (dimension,)
         grid_coordinates: Tuple of 1D coordinate arrays for each dimension
-        grid_shape: Shape of the grid
         rbf_kernel: A kernel of scipy's RBFInterpolator that needs no shape parameter, such as 'thin_plate_spline'.
         'multiquadric' and 'gaussian' need one, which is not passed, and raise.
 

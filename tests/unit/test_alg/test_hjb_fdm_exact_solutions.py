@@ -288,7 +288,7 @@ def _moving(t, x, m):
 
 
 GIVEN = [(d, _sigma, "the solve's function", None) for d in (1, 2)]
-GIVEN += [(d, (0.4, 0.4)[:d], "the solve's number", None) for d in (1, 2)]
+GIVEN += [(d, (s, s)[:d], "the solve's number", None) for d in (1, 2) for s in (0.4, 0.0)]
 GIVEN += [(d, _still, f"the {whose}'s field", None) for d in (1, 2) for whose in ("problem", "solve")]
 GIVEN += [(d, _moving, "the problem's fields", None) for d in (1, 2)]
 GIVEN += [(d, (0.3, 0.5, 0.4)[:d], f"the {whose}'s matrix", None) for d in (2, 3) for whose in ("problem", "solve")]
@@ -585,6 +585,16 @@ TILTED = {
     "but at the first point": lambda x, p, m: 0.7 * (x[0] - START[0]) * p[..., 0],
     "but at one density": lambda x, p, m: 0.7 * (m - 0.5) * p[..., 0],
 }
+
+
+def test_a_hamiltonian_that_is_not_convex_stays_below_its_walls():
+    """Where u is largest the upwind momentum is 0, and H(0) = 0, so the scheme's u is nowhere above its walls and its start.
+    The steps that a convex H takes in full end at 9.7 here, with no error."""
+    hamiltonian = _Tilted(lambda x, p, m: -np.sum(p**4, axis=-1) / 256)
+    walls = dirichlet_bc(dimension=2, value=6.0)
+    solver = HJBFDMSolver(_plain((11, 11), walls, hamiltonian=hamiltonian, final=0.5, volatility=0.2))
+    x = _nodes((11, 11))
+    assert np.max(_backward(solver, 0.1 * (np.cos(np.pi * x[0]) + np.cos(np.pi * x[1])))) <= 6.0 + 1e-6
 
 
 @pytest.mark.parametrize("where", TILTED)

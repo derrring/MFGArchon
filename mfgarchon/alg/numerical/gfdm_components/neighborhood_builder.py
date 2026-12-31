@@ -15,7 +15,6 @@ import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.spatial.distance import cdist
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -68,8 +67,8 @@ class NeighborhoodBuilder:
         GFDM operator instance for base neighborhoods
     use_local_coordinate_rotation : bool
         Whether LCR is enabled (affects Taylor matrix construction)
-    boundary_handler : BoundaryHandler | None
-        BoundaryHandler instance for deep neighbor counting (optional)
+    boundary_handler : BoundaryHandler
+        Counts the deep neighbors of a boundary point
 
     Attributes
     ----------
@@ -130,7 +129,7 @@ class NeighborhoodBuilder:
     ...     multi_indices=multi_indices,
     ...     gfdm_operator=operator,
     ...     use_local_coordinate_rotation=False,
-    ...     boundary_handler=None
+    ...     boundary_handler=handler,
     ... )
     >>>
     >>> # Build neighborhoods and Taylor matrices
@@ -162,7 +161,7 @@ class NeighborhoodBuilder:
         multi_indices: list[tuple[int, ...]],
         gfdm_operator: Any,
         use_local_coordinate_rotation: bool,
-        boundary_handler: BoundaryHandler | None = None,
+        boundary_handler: BoundaryHandler,
         obstacle_sdf: Callable[..., NDArray[np.float64]] | None = None,
         visibility_samples: int = 10,
         visibility_margin: float = 0.0,
@@ -242,11 +241,8 @@ class NeighborhoodBuilder:
         """
         self.neighborhoods = {}
 
-        # Pairwise distances, for the enlargement
-        if self.adaptive_neighborhoods:
-            distances = cdist(self.collocation_points, self.collocation_points)
-        else:
-            distances = None
+        # What the enlargement searches
+        cloud, cloud_indices = self._gfdm_operator.points_with_images()
 
         # Deep neighbors: at least k_deep at a depth of min_depth_fraction * delta or more
         min_depth_fraction = 0.3
@@ -272,21 +268,15 @@ class NeighborhoodBuilder:
             is_boundary = i in boundary_set
 
             needs_depth_adaptation = False
-            if is_boundary and self.adaptive_neighborhoods and distances is not None:
+            if is_boundary and self.adaptive_neighborhoods:
                 min_depth = min_depth_fraction * self.delta
-                if self._boundary_handler is not None:
-                    deep_count = self._boundary_handler.count_deep_neighbors(i, base_neighborhood["points"], min_depth)
-                else:
-                    deep_count = self._count_deep_neighbors_fallback(i, base_neighborhood["points"], min_depth)
+                deep_count = self._boundary_handler.count_deep_neighbors(i, base_neighborhood["points"], min_depth)
                 needs_depth_adaptation = deep_count < k_deep
 
-            needs_adaptation = (
-                self.adaptive_neighborhoods
-                and distances is not None
-                and (n_neighbors < self.k_min or needs_depth_adaptation)
-            )
+            needs_adaptation = self.adaptive_neighborhoods and (n_neighbors < self.k_min or needs_depth_adaptation)
 
             if needs_adaptation:
+                distances = np.linalg.norm(cloud - self.collocation_points[i], axis=1)
                 neighbor_indices = base_neighborhood["indices"].copy()
                 neighbor_points = base_neighborhood["points"].copy()
                 neighbor_distances = base_neighborhood["distances"].copy()
@@ -302,10 +292,7 @@ class NeighborhoodBuilder:
                 deep_count = 0
                 if is_boundary:
                     min_depth = min_depth_fraction * delta_current
-                    if self._boundary_handler is not None:
-                        deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
-                    else:
-                        deep_count = self._count_deep_neighbors_fallback(i, neighbor_points, min_depth)
+                    deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
 
                 count_ok = real_neighbor_count >= self.k_min
                 depth_ok = (not is_boundary) or (deep_count >= k_deep)
@@ -314,40 +301,33 @@ class NeighborhoodBuilder:
                     delta_multiplier *= 1.2
                     delta_current = self.delta * delta_multiplier
 
-                    neighbor_mask = distances[i, :] < delta_current
-                    neighbor_indices = np.where(neighbor_mask)[0]
+                    near = np.where(distances < delta_current)[0]
 
-                    if self._obstacle_sdf is not None and len(neighbor_indices) > 0:
+                    if self._obstacle_sdf is not None and len(near) > 0:
                         from mfgarchon.geometry.visibility import filter_visible_neighbors
 
-                        expanded_points = self.collocation_points[neighbor_indices]
                         vis_mask = filter_visible_neighbors(
                             self.collocation_points[i],
-                            expanded_points,
+                            cloud[near],
                             self._obstacle_sdf,
                             n_samples=self._visibility_samples,
                             margin=self._visibility_margin,
                         )
-                        neighbor_indices = neighbor_indices[vis_mask]
+                        near = near[vis_mask]
 
-                    real_neighbor_count = len(neighbor_indices)
+                    neighbor_indices, neighbor_points = cloud_indices[near], cloud[near]
+                    neighbor_distances = distances[near]
+                    real_neighbor_count = len(near)
                     was_adapted = True
 
                     if is_boundary:
-                        neighbor_points_temp = self.collocation_points[neighbor_indices]
                         min_depth = min_depth_fraction * delta_current
-                        if self._boundary_handler is not None:
-                            deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points_temp, min_depth)
-                        else:
-                            deep_count = self._count_deep_neighbors_fallback(i, neighbor_points_temp, min_depth)
+                        deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
 
                     count_ok = real_neighbor_count >= self.k_min
                     depth_ok = (not is_boundary) or (deep_count >= k_deep)
 
                 if was_adapted:
-                    neighbor_points = self.collocation_points[neighbor_indices]
-                    neighbor_distances = distances[i, neighbor_indices]
-
                     # Put the ghost particles back
                     if base_neighborhood.get("has_ghost", False):
                         ghost_particles, ghost_distances = self._gfdm_operator._create_ghost_particles(i)
@@ -809,55 +789,3 @@ class NeighborhoodBuilder:
             "grad_weights": grad_weights,
             "lap_weights": lap_weights,
         }
-
-    def _count_deep_neighbors_fallback(self, point_idx: int, neighbor_points: np.ndarray, min_depth: float) -> int:
-        """
-        Fallback for counting deep neighbors when BoundaryHandler is not available.
-
-        A "deep" neighbor lies at least min_depth from the boundary point toward the point (the mean of the axes'
-        minima, the mean of their maxima), which stands in for the normal here and is not the domain's center.
-
-        Parameters
-        ----------
-        point_idx : int
-            Index of boundary point
-        neighbor_points : np.ndarray
-            Neighbor collocation points, shape (n_neighbors, dimension)
-        min_depth : float
-            Minimum depth required (distance into interior)
-
-        Returns
-        -------
-        int
-            Number of deep neighbors
-        """
-        center_point = self.collocation_points[point_idx]
-
-        # The mean over the axes of (min, max), which is not the center, as what the inward normal points to
-        domain_center = np.mean(list(self.domain_bounds), axis=0)
-        inward_normal = domain_center - center_point
-        inward_normal_mag = np.linalg.norm(inward_normal)
-        if inward_normal_mag > 1e-12:
-            inward_normal /= inward_normal_mag
-        else:
-            # At the center there is no direction: every neighbor counts as deep
-            return len(neighbor_points)
-
-        deep_count = 0
-        for neighbor in neighbor_points:
-            offset = neighbor - center_point
-            depth = np.dot(offset, inward_normal)
-            if depth >= min_depth:
-                deep_count += 1
-
-        return deep_count
-
-    @property
-    def domain_bounds(self) -> list[tuple[float, float]]:
-        """The collocation points' bounding box."""
-        bounds = []
-        for d in range(self.dimension):
-            x_min = np.min(self.collocation_points[:, d])
-            x_max = np.max(self.collocation_points[:, d])
-            bounds.append((x_min, x_max))
-        return bounds
