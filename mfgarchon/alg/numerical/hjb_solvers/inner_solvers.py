@@ -110,8 +110,9 @@ class HJBStep:
         least 0, at which it moves to the left and to the right neighbour. At a local maximum of u it can move to both,
         which one velocity does not say.
 
-        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly. Their running cost is
-        the control cost's `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in
+        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly, and under a numerical
+        Hamiltonian of the caller's own only if it has a ``running_cost``. Their running cost is the control cost's
+        `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in
         the library's (`ControlCostBase.effective_domain`). Another step is refused by name, here and in `equation`."""
         self._refuse_without_controls()
         return self._control(self._on_the_grid(u, "control"))
@@ -122,7 +123,8 @@ class HJBStep:
         admits, reached at ``control(u)``.
 
         A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 + r^2)
-        for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can exceed F(u)."""
+        for the rates l and r, l + r under 'rouy_tourin', and what the ``running_cost`` of a caller's own numerical Hamiltonian
+        makes of them. That is not checked, and beyond it A u - b can exceed F(u)."""
         self._refuse_without_controls()
         rates = real_array(control, (self.guess.size, self.guess.ndim, 2), "step.equation(control) was handed")
         if not np.all(rates >= 0):

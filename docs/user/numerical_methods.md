@@ -202,7 +202,9 @@ assert result.converged
   centered scheme and other Hamiltonians, a subclass and `CongestionHamiltonian` among them, are refused.
 - `InnerFixedPoint`, or `"fixed_point"`, is a damped fixed-point iteration, and `relaxation` its damping. It needs no
   matrix, and it converges only when the time step is small for the grid.
-- `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
+- `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`. The default pair is
+  discretely adjoint, between the walls, under `"engquist_osher"` with a quadratic control cost, and in general not under
+  another numerical Hamiltonian or another cost.
 
 **Your own linear solve.** Newton's default is a direct solve, whose cost grows fast with the number of nodes above two
 dimensions. An iterative one is a function `linear_solve(A, b, x0)` that returns an `x` near `x0` with `A x = b`:
@@ -265,6 +267,64 @@ hjb_solver = HJBFDMSolver(problem, inner_solver=InnerPolicyIteration(max_iterati
 A control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
 left and to the right neighbour, neither below 0. With a cost whose controls are bounded, keep its speed on each axis within
 the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`.
+
+**Your own numerical Hamiltonian.** On each axis a step has two differences of the value function, `a` to the left and `b` to
+the right, and `numerical_hamiltonian=` says which value it reads for $H(\nabla u)$ from them. The two named ones evaluate $H$
+at an upwind momentum. That is monotone for an $H$ that is even in each component of the momentum and does not fall as one
+grows, and another $H$ is refused. A cost whose axes are coupled has such an $H$, and Lax and Friedrichs' numerical
+Hamiltonian serves it:
+
+```python
+from mfgarchon.core.hamiltonian import HamiltonianBase
+
+A = np.array([[1.0, 0.6], [0.6, 0.8]])
+
+class Coupled(HamiltonianBase):
+    """p.A.p / 2 - m / 2"""
+
+    def __call__(self, t, x, p, m):
+        return np.einsum("...i,ij,...j->...", p, A, p) / 2 - m / 2
+
+    def dp(self, t, x, p, m):
+        return p @ A
+
+class LaxFriedrichs:
+    def __init__(self, theta):
+        self.theta = theta
+
+    def __call__(self, H, a, b):
+        return H((a + b) / 2) - np.sum(self.theta * (b - a), axis=1) / 2
+
+    def derivatives(self, H, a, b):
+        slope = H.dp((a + b) / 2)
+        return (slope + self.theta) / 2, (slope - self.theta) / 2
+
+crossed = MFGProblem(
+    model=Model(hamiltonian=Coupled(), volatility=0.3),
+    domain=TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[17, 17], periodic_dims=(0, 1)),
+    conditions=Conditions(
+        m_initial=lambda x: 1 + 0.5 * np.cos(2 * np.pi * x[0]) * np.cos(2 * np.pi * x[1]),
+        u_terminal=lambda x: 0.2 * np.cos(2 * np.pi * x[0]),
+        T=0.5,
+    ),
+    Nt=16,
+)
+hjb_solver = HJBFDMSolver(crossed, numerical_hamiltonian=LaxFriedrichs(theta=2.0))
+result = crossed.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(crossed), verbose=False)
+assert result.converged
+```
+
+- `a` and `b` have shape `(N, d)`, one row for each node of the grid in C order. `H(p)` is the problem's Hamiltonian at those
+  nodes, at the time and the densities of the step, and `H.dp(p)` its gradient. A `theta` that varies in space is an array
+  of `N` rows.
+- `g(H, p, p)` is `H(p)`, or the scheme solves another equation, and `derivatives` returns the pair $\partial g/\partial a$ and
+  $\partial g/\partial b$. The solver compares both with values of `g` when it is built, and refuses a `g` that fails.
+- **That it is monotone is yours to ensure, and nothing checks it.** With $D = \sigma^2/2$ and the spacing $h$, no entry of
+  $\partial g/\partial a + D/h$ and $-\partial g/\partial b + D/h$ may be negative: here `theta` is at least the largest
+  $\lvert\partial H/\partial p\rvert$ in the solution, less $2D/h$. Below that a step can have no solution, or one that
+  oscillates where its gradient jumps. A larger `theta` smooths more.
+- For policy iteration it needs a third method, `running_cost(L, left, right)`: the cost of moving to the two neighbours at
+  those rates, where `L(speed)` is the control cost's `lagrangian`.
 
 **Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
 an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:

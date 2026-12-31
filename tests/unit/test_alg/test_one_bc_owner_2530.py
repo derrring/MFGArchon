@@ -247,14 +247,9 @@ def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved(scheme):
         dimension=2, value=0.7
     )  # a BC handed to the solver, which outranks the grid's
     U = _x_field((9, 9))
-    if scheme == "gradient_centered":
-        got = solver._compute_gradients_nd(U, time=0.0)[0]
-        on_own = gradient_operator(grid, scheme="central", time=0.0, bc=solver.get_boundary_conditions())[0](U)
-        on_grid = gradient_operator(grid, scheme="central", time=0.0, bc=grid.get_boundary_conditions())[0](U)
-    else:
-        got = solver._one_sided_differences_nd(U, time=0.0)[0][0]
-        on_own = gradient_operator(grid, scheme="backward", time=0.0, bc=solver.get_boundary_conditions())[0](U)
-        on_grid = gradient_operator(grid, scheme="backward", time=0.0, bc=grid.get_boundary_conditions())[0](U)
+    got = solver._one_sided_differences_nd(U, time=0.0)[0][0]
+    on_own = gradient_operator(grid, scheme="backward", time=0.0, bc=solver.get_boundary_conditions())[0](U)
+    on_grid = gradient_operator(grid, scheme="backward", time=0.0, bc=grid.get_boundary_conditions())[0](U)
     assert not np.allclose(on_own, on_grid)
     np.testing.assert_allclose(got, on_own)
 
