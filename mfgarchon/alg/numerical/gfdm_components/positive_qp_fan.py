@@ -1,6 +1,6 @@
 """The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())``.
 
-Both are built once per cloud, for its interior nodes, and each row is admitted by a certificate, never by a
+Both are built for the interior nodes of a cloud, and each row is admitted by a certificate, never by a
 solver's status:
 
 - **The Laplacian row** of a node is the positive P2 row: ``min ||L||^2`` subject to ``A^T L = e_lap`` and
@@ -537,7 +537,8 @@ class PositiveQPFanOperator:
         nodes, nearest = (np.array(list(of), dtype=int) for of in (self.copy_rows.keys(), self.copy_rows.values()))
         ones = np.ones(len(nodes))
         copies = csr_matrix((np.r_[ones, -ones], (np.r_[nodes, nodes], np.r_[nodes, nearest])), shape=(n, n))
-        return StencilRows(laplacian=self.laplacian, fans=self.fans, normal_derivative=copies, folded=self.mirrored)
+        folded = np.r_[self.mirrored, nodes]
+        return StencilRows(laplacian=self.laplacian, fans=self.fans, normal_derivative=copies, folded=folded)
 
     @staticmethod
     def _mirror(

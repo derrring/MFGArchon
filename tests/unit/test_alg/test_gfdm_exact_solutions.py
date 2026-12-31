@@ -688,6 +688,13 @@ REFUSED_AT_CONSTRUCTION = {
         ValueError,
         "laplacian",
     ),
+    "a caller's slope at a wall of the other sign": (
+        _own_fit_but(
+            lambda rows: {"normal_derivative": csr_matrix(np.diag(np.r_[1.0, np.zeros(19), -1.0])) @ rows.gradient[0]}
+        ),
+        ValueError,
+        "normal_derivative",
+    ),
     "a caller's stencil without a slope at a wall": (_own_fit_but(_no_row_at_the_walls), ValueError, "slope"),
     "a caller's stencil beside a parameter of the fit": (
         {"stencil": _own_fit, "taylor_order": 3},

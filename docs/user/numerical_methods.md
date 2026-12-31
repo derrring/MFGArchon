@@ -163,7 +163,7 @@ assert result.converged
 - **Beside a Dirichlet exit, compare the answer with the default solve's.** Where the exit's value is far from the values
   around it, the value function at the first points inside can be wrong while `result.converged` is true (#2610).
 - **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
-  not shrink with the points. A point whose neighbours are too few for its fit is refused.
+  not shrink with the points. A point whose neighbours do not determine the derivatives that a step reads there is refused.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
@@ -172,7 +172,7 @@ assert result.converged
   its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).
 
 **Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
-the parabola through the three nearest points, wherever the points are:
+the parabola through the three nearest points:
 
 ```python
 from scipy.sparse import csr_matrix
@@ -204,8 +204,8 @@ assert result.converged
 - `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
   `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
 - The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
-- **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient that is not exact on
-  linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is for rows that are
+- **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient or a normal derivative
+  that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is for rows that are
   consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
 - **That the scheme is monotone is yours to ensure,** unless you give `fans`. They are the sectors around each point in which
   policy iteration looks for its control, in two dimensions with `inner_solver="howard"`. A stencil with them is refused

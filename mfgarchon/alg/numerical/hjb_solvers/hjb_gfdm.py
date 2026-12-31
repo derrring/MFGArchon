@@ -191,8 +191,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     @property
     def rows(self) -> StencilRows:
-        """The stencil that the steps read. ``rows.gradient[k] @ u`` is du/dx_k and ``rows.laplacian @ u`` is Delta u, where
-        `StencilRows` says which rows are read."""
+        """The stencil in use. ``rows.gradient[k] @ u`` is du/dx_k and ``rows.laplacian @ u`` is Delta u, at the nodes whose
+        rows `StencilRows` says are read. Newton's step reads them, and Howard's with fans; without fans Howard's takes one-sided
+        differences from the same weights in d >= 2."""
         return self._rows
 
     def __init__(
@@ -702,6 +703,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         self._positive_qp_fan: PositiveQPFanOperator | None = None
         self._cached_derivative_weights: list | None = None
         self._install_rows()
+        self._rows_are_for: BoundaryConditions | None = self.boundary_conditions
 
     def _install_rows(self) -> None:
         """Build the stencil's rows for the walls as they are now, check them, and give them to the steps."""
@@ -710,14 +712,16 @@ class HJBGFDMSolver(BaseHJBSolver):
         for axis, period in periodic_axes(self._collocation_geometry).items():
             periods[axis] = period
         places, node = (a.copy() for a in self._images)
-        for handed in (points, periods, places, node):  # the check reads them after a caller's function has
+        walls = [
+            BoundaryNode(i, segment, np.array(normal, dtype=float))
+            for i, _, segment, normal in self._classified_boundary_points()
+        ]
+        # The check reads them after a caller's function has
+        for handed in (points, periods, places, node, *(wall.normal for wall in walls)):
             handed.flags.writeable = False
         cloud = Cloud(
             points=points,
-            boundary=tuple(
-                BoundaryNode(i, segment, np.array(normal, dtype=float))
-                for i, _, segment, normal in self._classified_boundary_points()
-            ),
+            boundary=tuple(walls),
             periods=periods,
             points_with_images=(places, node),
         )
@@ -737,7 +741,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 "fans, or use inner_solver='newton'."
             )
         self._rows = rows
-        self._rows_are_for = self.boundary_conditions
 
     def _fitted_rows(self, cloud: Cloud) -> StencilRows:
         """The rows of the least-squares fit, and `JointSOCP`'s at the interior nodes where that is the stencil."""
@@ -749,9 +752,9 @@ class HJBGFDMSolver(BaseHJBSolver):
             weights = None
             if placed is not None and placed.has_stencil(i):
                 weights = placed.get_weights_dict(i)
-            elif i in rotations or of_the_equation[i]:
+            elif i in rotations or (of_the_equation[i] and self.inner_solver != "howard"):
                 # The solver's own neighbourhoods, which may be enlarged or turned or hold ghosts. None where they are the
-                # operator's
+                # operator's, which are those that Howard's method reads
                 weights = builder.compute_derivative_weights_from_taylor(i, rotations)
             if weights is None:
                 weights = self._gfdm_operator.get_derivative_weights(i)
@@ -1006,13 +1009,15 @@ class HJBGFDMSolver(BaseHJBSolver):
         live_bc = self.get_boundary_conditions()
         if live_bc is None or live_bc is self._rows_are_for:
             return
+        self._rows_are_for = None  # until the new walls have their rows: a solve after a refusal starts here again
         self.boundary_conditions = live_bc
         # create_bc_config reads the handler's own reference. The normals are the geometry's, and stay.
         self._boundary_handler.boundary_conditions = live_bc
         self._bc_config = self._boundary_handler.create_bc_config()
         self._preclassify_boundary_points()
-        # The walls' rows are the stencil's too
-        self._install_rows()
+        if len(self.boundary_indices):  # the walls' rows are the stencil's too
+            self._install_rows()
+        self._rows_are_for = live_bc
 
     def _preclassify_boundary_points(self) -> None:
         """Match every boundary point to its segment and its normal, under mixed conditions.
@@ -1798,8 +1803,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _keeps_pde_row(self, i: int, bc_enum: BCType) -> bool:
         """Whether boundary point ``i``, classified ``bc_enum``, keeps its PDE row rather than taking the BC's: a
-        NEUMANN or NO_FLUX point under ghost nodes. The Newton writer, `_value_form_bc_rows` and the stop's PDE
-        rows (`_pde_rows`) all read it here."""
+        NEUMANN or NO_FLUX point under ghost nodes. `_value_form_bc_rows` and `_pde_rows` read it here."""
         return (
             bc_enum in (BCType.NEUMANN, BCType.NO_FLUX)
             and self._use_ghost_nodes

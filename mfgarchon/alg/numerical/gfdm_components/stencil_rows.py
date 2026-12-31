@@ -129,15 +129,17 @@ class StencilRows:
         positive weight at its own node and none at another. None: no sign is refused, and the scheme need not be monotone.
     normal_derivative
         ``normal_derivative @ u`` is the outward normal derivative, which equals the condition's value. None is
-        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use.
+        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use, and `PositiveQPFan`'s are the difference to a
+        node inside, not divided by the distance.
     exact
-        Whether the rows are exact on polynomials, the gradient's of degree 1 and the Laplacian's of degree 2, which is then
-        checked, with the vector to a neighbour's nearest image. False is for rows that are consistent without being so, as
+        Whether the rows are exact on polynomials, the gradient's and the normal derivative's of degree 1 and the Laplacian's
+        of degree 2, which is then checked, with the vector to a neighbour's nearest image. False is for rows that are consistent without being so, as
         of radial basis functions: that they are is then the caller's word, and a constant is checked alone.
     folded
-        The nodes, by index, whose rows are exact on functions alone that meet a condition folded into them. Beside a wall it
-        is that the normal derivative is 0, where a mirror image's weight is added to its node's. On a periodic axis it is
-        the period, where the row reaches half of it or more. They are checked on a constant alone.
+        The nodes, by index, whose rows are exact on functions alone that meet a condition folded into them. At a wall it is
+        that the normal derivative is 0: a mirror image's weight is added to its node's, or the wall takes the value of a node
+        inside. On a periodic axis it is the period, where the row reaches half of it or more. They are checked on a constant
+        alone.
     """
 
     laplacian: Any
@@ -220,10 +222,8 @@ def checked_rows(
         checks: list[tuple[str, Any, dict[tuple[int, ...], Any], NDArray]] = [
             (f"gradient[{k}]", G, {(j,): float(j == k) for j in axes}, inside) for k, G in enumerate(gradient or ())
         ]
-        if given.normal_derivative is None:
-            checks.append(
-                ("normal . gradient", normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded))
-            )
+        name = "normal . gradient" if given.normal_derivative is None else "normal_derivative"
+        checks.append((name, normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded)))
         checks.append(("laplacian", laplacian, {(j,): 0.0 for j in axes}, inside))
         checks.append(("laplacian", laplacian, {(j, k): 2.0 * (j == k) for j in axes for k in range(j, d)}, inside))
         for name, A, wanted, nodes in checks:
@@ -282,7 +282,8 @@ def _matrix(value: Any, n: int, said: str) -> csr_matrix:
     A.eliminate_zeros()
     if not np.all(np.isfinite(A.data)):
         raise ValueError(f"{said} has a weight that is not finite.")
-    A.data.flags.writeable = False
+    for part in (A.data, A.indices, A.indptr):
+        part.flags.writeable = False
     return A
 
 

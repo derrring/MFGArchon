@@ -1274,9 +1274,10 @@ finite-difference gradients of one coexist.
 `StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
 x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
 
-**A row that a step reads is 0 on a constant, exact on linear functions in the gradient, and exact on quadratic ones in the
-Laplacian.** Any other is refused, whichever construction gave it. `exact=False` says that the rows are consistent without
-being exact, and `folded` names those that a condition is folded into. Both are checked on a constant alone.
+**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
+on quadratic ones in the Laplacian.** Any other is refused, whichever construction gave it. `exact=False` says that the rows
+are consistent without being exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at
+a wall, which are a difference not divided by the distance. Both are checked on a constant alone.
 
 ### A shared Dirichlet condition
 
