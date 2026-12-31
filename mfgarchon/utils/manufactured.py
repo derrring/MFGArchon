@@ -276,10 +276,11 @@ def hjb_source(
     one the solver integrates rather than a re-implementation that could drift from it.
 
     The source reads the pair's own ``m`` at ``t``. An HJB solver hands a source defined in the library the step that
-    reads it, ``hjb_step``, which this one takes and does not use: it holds no density iterate to take a level of.
+    reads it, ``hjb_step``, and its map from the grid's nodes to its points, ``from_nodes``. This one takes them and does
+    not use them: it holds no iterate, and is exact at every point.
     """
 
-    def source(t: float, x: NDArray, *, hjb_step: int | None = None) -> NDArray:
+    def source(t: float, x: NDArray, *, hjb_step: int | None = None, from_nodes: Any = None) -> NDArray:
         pts = _points(x)
         n, dim = pts.shape
         diffusion_tensor = _diffusion_tensor(volatility, dim, volatility_kind)

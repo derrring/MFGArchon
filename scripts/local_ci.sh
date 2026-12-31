@@ -10,9 +10,8 @@
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
 #         ./scripts/local_ci.sh --text     # --fast, the user pages and the tests that read README; gate_hook.sh
 #                                          # chooses it for a push that changes only text
-#         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
-# The full gate also needs cvxpy, igraph and scikit-fem, without which a test module skips itself (probe_modules). It runs
-# the user pages, and docs/user/mesh_domains.md generates a mesh: gmsh.
+#         ./scripts/local_ci.sh --release  # the full gate with @slow (#3057)
+# What each needs to import is in probe_modules.
 set -uo pipefail
 
 FAST=0
@@ -104,10 +103,12 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # `yaml` is listed because the workflow-integrity step needs it. The package does not import it:
 # `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
 # lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
-# The suite's run needs the packages without which a whole test module skips itself: the suite passes over such a skip.
+# The suite's run needs the optional packages that a test skips itself without, since the suite passes over a skip:
+# AGENTS.md says what each one's tests cover. igraph and skfem are required packages that tests still skip without.
+# The user pages need gmsh: docs/user/mesh_domains.md generates a mesh.
 probe_modules() {
-  if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, igraph, skfem'
-  elif [[ $TEXT -eq 1 ]]; then printf 'yaml, numpy, pytest, xdist'
+  if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, gmsh, torch, jax, igraph, skfem'
+  elif [[ $TEXT -eq 1 ]]; then printf 'yaml, numpy, pytest, xdist, gmsh'
   else printf 'yaml'; fi
 }
 
@@ -198,6 +199,7 @@ ruff is deliberately absent from the dev group (#2172): its version has one owne
 whichever installer that environment has:
     uv pip install \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
     pip install     \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
+cvxpy, gmsh, torch and jax are optional packages outside the dev group: CONTRIBUTING.md has the install command.
 $(probe_err)
 It is set explicitly, so it is used or nothing is: this does NOT fall back to another interpreter."
 else
@@ -222,6 +224,7 @@ ruff is deliberately absent from the dev group (#2172): its version has one owne
 whichever installer that environment has:
     uv pip install \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
     pip install     \"ruff==\$(python scripts/update_ruff_version.py --print-current)\"
+cvxpy, gmsh, torch and jax are optional packages outside the dev group: CONTRIBUTING.md has the install command.
 $(probe_err)"
 fi
 
@@ -266,24 +269,7 @@ PYS=(env "PYTHONPATH=$PWD${PYTHONPATH:+:$PYTHONPATH}" "$PY")
 printf 'gate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"
 printf 'gate ruff        : %s\n' "$("${RUFF[@]}" --version 2>&1)"
 printf 'gate mypy        : %s\n' "$("$PY" -P -m mypy --version 2>/dev/null || echo unknown)"
-# --release runs the @slow tests. HJB-GFDM's joint_socp cells need cvxpy; gmsh is for #3057 item 3's
-# non-rectangular mesh cell, which runs under this mode (#3057, the ruling of 2026-12-07), and no cell in
-# oracle_pins.txt needs it yet. Both are imported in the gate's interpreter, not only found, so a broken install
-# refuses here rather than skipping a test later. A cell whose dependency does not import would skip, and the
-# release check fails a skip, so the run would end red for an environment reason; this says so before anything is
-# measured. It installs nothing (#3057). The last line the import prints is read, so output from an import cannot
-# read as a failure, and a crash before it prints reads as one.
 if [[ $RELEASE -eq 1 ]]; then
-  imported=$("$PY" -P -c '
-import importlib
-bad = []
-for name in ("cvxpy", "gmsh"):
-    try:
-        importlib.import_module(name)
-    except Exception as exc:
-        bad.append(f"{name} ({type(exc).__name__}: {exc})")
-print("; ".join(bad) or "ok")' 2>/dev/null | tail -n 1)
-  [[ "$imported" == "ok" ]] || cannot_run "--release needs cvxpy and gmsh to import in $PY; did not import: ${imported:-the import check printed nothing}"
   # The commit a release verdict is about, and whether the tree is that commit: measured here, before the first step,
   # and again when the run ends. A git that fails is reported as failed, not as a clean tree.
   gate_commit() {
@@ -297,7 +283,7 @@ print("; ".join(bad) or "ok")' 2>/dev/null | tail -n 1)
     fi
   }
   GATE_COMMIT="$(gate_commit)"
-  printf 'gate mode        : --release (@slow included; cvxpy and gmsh import)\n'
+  printf 'gate mode        : --release (@slow included)\n'
   printf 'gate commit      : %s\n' "$GATE_COMMIT"
   printf 'gate mode        : a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
 fi
@@ -667,7 +653,6 @@ if [[ $FAST -eq 0 || $TEXT -eq 1 ]]; then
   # by nothing: test_tensor_grid_docstring_examples.py (#1638) and test_docstring_examples_2346.py (#2346) run some, and
   # the docstring-keyword ratchet above sees a keyword an example passes that its callee does not accept.
   step "The user pages run"
-  "$PY" -P -c 'import gmsh' 2>/dev/null || cannot_run "the user pages need gmsh to import in $PY: docs/user/mesh_domains.md generates a mesh"
   "${PYS[@]}" scripts/check_doc_pages.py
   check $? "every python block of the user pages runs, in page order"
 

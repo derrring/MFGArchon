@@ -1,7 +1,7 @@
 """The sources that a problem declares, composed for its solvers.
 
 `compose_hjb_source` and `compose_fp_source` read the problem's source fields and return a closure of (t, x), the HJB
-one with the keyword ``hjb_step``, for ``solve_hjb_system(source_term=...)`` and
+one with the keywords ``hjb_step`` and ``from_nodes``, for ``solve_hjb_system(source_term=...)`` and
 ``solve_fp_system(source_term=...)``, or None when the problem declares none. The coupled solvers compose here, except
 `GraphMFGSolver`, which adds the problem's sources to its coupling's.
 
@@ -29,13 +29,14 @@ from mfgarchon.core.mfg_problem import (
     problem_coupling_binding,
 )
 
-from .graph_coupling import _get_time_slice
+from .graph_coupling import _get_time_slice, read_where_the_iterates_lie
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
 
+    from mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper import GridCollocationMapper
     from mfgarchon.core.mfg_problem import MFGProblem
 
 
@@ -102,6 +103,7 @@ def _problem_hjb_source_terms(
     reader: str | None = None,
     *,
     hjb_step: int,
+    from_nodes: GridCollocationMapper | None = None,
 ) -> dict[str, NDArray]:
     """The parts of a problem's HJB source, those it declares, by name.
 
@@ -110,6 +112,8 @@ def _problem_hjb_source_terms(
     - ``"nonlocal"``: ``nonlocal_operator @ v_t``
 
     They are inserted in this order, and every consumer sums them in it, so that two routes agree to the bit.
+    ``from_nodes`` is the solver's map to ``x`` where the iterates lie at the grid's nodes and ``x`` elsewhere: the source
+    and the operator are evaluated at the nodes then (`read_where_the_iterates_lie`), and the coupling cost at ``x``.
 
     ``m`` is the density that HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever time the solver
     evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: t_n in HJB-FDM,
@@ -125,12 +129,16 @@ def _problem_hjb_source_terms(
     needs_m = "source_term_hjb" in fields or "coupling_cost" in fields
     m_t = density_the_hjb_step_reads(m_current, hjb_step) if needs_m else None
     if "source_term_hjb" in fields:
-        out["source"] = _call_problem_source(problem, "source_term_hjb", t=t, x=x, m=m_t, v=v_t)
+
+        def source(at: NDArray) -> NDArray:
+            return _call_problem_source(problem, "source_term_hjb", t=t, x=at, m=m_t, v=v_t)
+
+        out["source"] = read_where_the_iterates_lie(source, x, from_nodes)
     if "coupling_cost" in fields:
         bound = coupling_binding_for(problem, binding, reader)
         out["coupling"] = _coupling_part(bound.energy, bound.nodes, m_t, x, t)
     if "nonlocal_operator" in fields:
-        out["nonlocal"] = problem.nonlocal_operator @ v_t
+        out["nonlocal"] = read_where_the_iterates_lie(lambda at: problem.nonlocal_operator @ v_t, x, from_nodes)
     return out
 
 
@@ -190,20 +198,26 @@ class ComposedHJBSource:
     ) -> None:
         self._problem, self._m, self._u, self._binding, self._reader = problem, m_current, u_current, binding, reader
 
-    def parts(self, t: float, x: Any, *, hjb_step: int) -> dict[str, NDArray]:
+    def parts(self, t: float, x: Any, *, hjb_step: int, from_nodes: Any = None) -> dict[str, NDArray]:
         """The parts at ``(t, x)`` in step ``hjb_step``, by the problem's field name: ``source_term_hjb``,
         ``coupling_cost``, ``nonlocal_operator``, those the problem declares. ``x`` as a call reads it:
         `evaluate_solver_source` calls a closure the library composed with the solver's own x."""
         raw = _problem_hjb_source_terms(
-            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader, hjb_step=hjb_step
+            self._problem,
+            self._m,
+            self._u,
+            t,
+            x,
+            self._problem.dt,
+            self._binding,
+            self._reader,
+            hjb_step=hjb_step,
+            from_nodes=from_nodes,
         )
         return {self._FIELDS[key]: value for key, value in raw.items()}
 
-    def __call__(self, t: float, x: NDArray, *, hjb_step: int) -> NDArray:
-        parts = _problem_hjb_source_terms(
-            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader, hjb_step=hjb_step
-        )
-        terms = list(parts.values())
+    def __call__(self, t: float, x: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
+        terms = list(self.parts(t, x, hjb_step=hjb_step, from_nodes=from_nodes).values())
         return sum(terms) if terms else np.zeros(x.shape[0])
 
 
