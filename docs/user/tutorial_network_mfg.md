@@ -77,10 +77,10 @@ with_an_exit.create_network()
 ```
 
 An `ABSORBING` node is an exit: the FP solver holds its density at 0 after the initial level, and policy iteration holds
-its value at `value` before $T$, as at a `DIRICHLET` node; the row at $T$ is `U_terminal`. The other nodes read a held
-value within the same step. A `CUSTOM` rule is applied to the solved values, so the other nodes read its result one step
-later. A value or rule that takes `t` is read at the time of the level it is written on. The solvers read the conditions
-from the geometry when they apply them. `NetworkHJBSolver` applies none, and refuses a geometry that has any.
+its value at `value` before $T$, as at a `DIRICHLET` node; the row at $T$ is `U_terminal`. The other nodes' values read a
+held value within the same step. A `CUSTOM` rule is applied to the solved values, so the other nodes read its result one
+step later, an error of first order in $\Delta t$. A value or rule that takes `t` is read at the time of the level it is
+written on. The solvers read the conditions from the geometry when they apply them. `NetworkHJBSolver` applies none, and refuses a geometry that has any.
 
 ## Solving
 

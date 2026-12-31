@@ -73,7 +73,8 @@ def coupling(t, m, own):
 
 
 def network(kind=None, given=0.0, *, node=0):
-    net = CustomNetwork(csr_matrix(W))
+    # An edge's two weights differ by one rounding, as they do in a matrix that was computed
+    net = CustomNetwork(csr_matrix(np.triu(W) + np.nextafter(np.tril(W), 2.0 * np.tril(W))))
     if kind is not None:
         what = {"rule": given} if kind is GraphBCType.CUSTOM else {"value": given}
         net.set_boundary_conditions(GraphBCConfig(node_bcs=[NodeBC(nodes=[node], bc_type=kind, **what)]))
@@ -190,7 +191,7 @@ def test_policy_iteration_solves_each_implicit_step(own, kind, sigma):
 
     def potential(t, node):
         left = (value(t) - value(t + DT)) / DT + control_part(value(t)) + diffusion * (L @ value(t))
-        off = 50.0 if held and node == 0 else 0.0
+        off = -50.0 if held and node == 0 else 0.0
         return float((left - coupling(t, density(t + DT), own))[node]) + off
 
     H = NetworkHamiltonian(node_potential_func=potential, node_interaction_func=crowd if own else None)
