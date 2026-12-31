@@ -90,13 +90,14 @@ pin    hjb_fem/boundary_tags  tests/unit/test_alg/test_fem_boundary_tags_2540.py
 
 # HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half), with a step that is
 # taken whole and one that is cut. It honours only a Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0
-# solves as no-flux; in 1-D where the step is cut, #3304), its refusal pin and its dimension's no_flux targets. `coverage`
-# is the refusal of the types without a cell. The file holds known defects as strict xfails (#2504, #3304), which a target
+# solves as no-flux), its refusal pin and its dimension's no_flux targets. `coverage`
+# is the refusal of the types without a cell. The file holds known defects as strict xfails (#2504), which a target
 # that is a whole file does not allow, so `whole_file` names the tests of it that no cell lists: the two halves' feet and
 # the pair.
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-1-3.0]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-1-0.02]
 oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, a slope]
 oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-whole-tensor-quadratic-default]
 oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-cut-tensor-quadratic-default]

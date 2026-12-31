@@ -34,6 +34,7 @@ from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
     updated_iterate_stop,
     verdict_reads_inner_failures,
 )
+from mfgarchon.alg.numerical.coupling.graph_coupling import read_where_the_iterates_lie
 from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
 from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget, validate_tolerance
@@ -279,8 +280,8 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         dt_k = self._problems[k].dt
         Nt_k = self._problems[k].Nt
 
-        def source(t: float, x: NDArray, *, hjb_step: int) -> NDArray:
-            s = np.zeros(x.shape[0])
+        def switching(t: float, points: NDArray) -> NDArray:
+            s = np.zeros(points.shape[0])
             n = min(round(t / dt_k), Nt_k) if dt_k > 0 else 0
             for j in range(K):
                 if j != k:
@@ -294,8 +295,12 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                     # The cross term sum_j Q[k,j] (v^k - v^j) is on the left of -v^k_t + H^k - D Lap v^k + cross = 0,
                     # and the solver subtracts its source from that side, so source = -cross.
                     s -= Q[k, j] * (u_k_n - u_j_n)
+            return s
+
+        def source(t: float, x: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
+            s = read_where_the_iterates_lie(lambda points: switching(t, points), x, from_nodes)
             if problem_source is not None:
-                s = s + problem_source(t, x, hjb_step=hjb_step)
+                s = s + problem_source(t, x, hjb_step=hjb_step, from_nodes=from_nodes)
             return s
 
         return source

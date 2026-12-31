@@ -19,6 +19,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
+from mfgarchon.config import MFGSolverConfig, PicardConfig
 from mfgarchon.core.coupling_costs import CombinedCost, InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import (
     L1ControlCost,
@@ -314,6 +315,26 @@ def test_a_problem_with_one_input_changed_is_the_fresh_build_of_all_of_them(name
     for left_out in ("source_term_hjb", "source_term_fp", "nonlocal_operator", "state_penalty_scale"):
         less = {k: v for k, v in beside.items() if k != left_out}
         assert np.abs(solved(by_model(**changed, **less)) - fresh).max() > 1e-4
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"scheme": "fvm_upwind"},
+        {"config": MFGSolverConfig(picard=PicardConfig(max_iterations=1))},
+        {"tolerance": 0.5},
+        {"tolerance": 0.5, "absolute_tolerance": 1e-3},
+    ],
+    ids=["scheme", "config", "tolerance", "absolute_tolerance"],
+)
+def test_a_solve_on_another_number_of_steps_takes_each_of_its_settings(given):
+    def solved(problem, **given):
+        return np.ravel(problem.solve(verbose=False, **given).U)
+
+    fresh = by_model(Nt=8)
+    expected = solved(fresh, **given)
+    np.testing.assert_array_equal(solved(by_model(), Nt=8, **given), expected)
+    assert np.abs(solved(fresh, **dict(list(given.items())[:-1])) - expected).max() > 1e-8
 
 
 # ---- a coupling cost bound to another problem ------------------------------------------------------------------------

@@ -52,8 +52,8 @@ def H():
     return SeparableHamiltonian(QuadraticControlCost(1.0), potential=V)
 
 
-def grid(n=21):
-    return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1))
+def grid(bounds=(0.0, 1.0)):
+    return TensorProductGrid(bounds=[bounds], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
 
 
 def problem(**given):
@@ -95,11 +95,11 @@ def before_a_volatility_had_a_kind(state):
 
 
 def before_a_problem_had_a_geometry(state):
-    return {**state, "geometry": None, "xmin": 0.0, "xmax": 1.0, "Nx": 20}
+    return {**state, "geometry": None, "xmin": -0.5, "xmax": 1.0, "Nx": 20}
 
 
 def before_a_problem_had_a_geometry_by_axes(state):
-    return {**state, "geometry": None, "xmin": [0.0], "xmax": [1.0], "Nx": [20]}
+    return {**state, "geometry": None, "xmin": [-0.5], "xmax": [1.0], "Nx": [20]}
 
 
 @pytest.mark.parametrize(
@@ -109,8 +109,8 @@ def before_a_problem_had_a_geometry_by_axes(state):
         (before_the_problem_held_its_operators, {"state_penalty": wall, "state_penalty_scale": 5.0}),
         (before_a_volatility_had_a_kind, {}),
         (before_a_volatility_had_a_kind, {"volatility": np.linspace(0.2, 0.4, 21), "volatility_kind": "field"}),
-        (before_a_problem_had_a_geometry, {}),
-        (before_a_problem_had_a_geometry_by_axes, {}),
+        (before_a_problem_had_a_geometry, {"geometry": grid((-0.5, 1.0))}),
+        (before_a_problem_had_a_geometry_by_axes, {"geometry": grid((-0.5, 1.0))}),
     ],
 )
 def test_a_problem_of_an_earlier_layout_solves_as_it_was_saved(earlier, given):
@@ -136,6 +136,8 @@ def test_a_problem_of_the_models_form_loads_from_an_earlier_layout():
         domain=grid(),
         conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5),
         Nt=10,
+        state_penalty=wall,
+        state_penalty_scale=5.0,
     )
     state = now.__getstate__()
     state["components"] = copy.copy(state["components"])

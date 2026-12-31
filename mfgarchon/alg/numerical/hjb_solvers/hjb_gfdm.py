@@ -573,8 +573,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 grid_axes=grid_axes,
                 cloud=self._gfdm_operator.points_with_images(),
             )
-            grid_nodes = np.stack([g.ravel() for g in np.meshgrid(*grid_axes, indexing="ij")], axis=1)
-            self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, grid_nodes)
+            self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, self._mapper.nodes)
         self._measure = self._collocation_measure()
         if self.llf_augmentation:
             self._llf_sigma_eff = self._compute_llf_sigma_eff()
@@ -2172,6 +2171,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         n_time_points = M_density.shape[0]
 
         self._output_spatial_shape = M_density.shape[1:]
+        is_meshfree_input = self._density_is_at_collocation_points(M_density)
 
         # S is the only term a caller adds. V and f(m) are the Hamiltonian's and enter through it, on Newton's path and
         # on Howard's.
@@ -2179,12 +2179,20 @@ class HJBGFDMSolver(BaseHJBSolver):
         if source_term is not None:
             _dt = self.problem.T / self.problem.Nt
             _x = self.collocation_points
+            from_nodes = None if is_meshfree_input else self._grid_mapper()
 
             def _source_at(n: int, _dt: float = _dt, _x: np.ndarray = _x) -> np.ndarray:
                 # h_eval adds its source to the left-hand side, `-u_t + H + additive_source - D lap u = 0`, and S stands
                 # on the right, so additive_source = -S.
                 s_n = np.asarray(
-                    evaluate_solver_source(source_term, t=n * _dt, x=_x, dimension=self.problem.dimension, hjb_step=n),
+                    evaluate_solver_source(
+                        source_term,
+                        t=n * _dt,
+                        x=_x,
+                        dimension=self.problem.dimension,
+                        hjb_step=n,
+                        from_nodes=from_nodes,
+                    ),
                     dtype=float,
                 )
                 # Refused rather than reshaped: a 2-D array in another point order has the right size and gives a
@@ -2202,8 +2210,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 return -s_n
 
             self._mms_source_fn = _source_at
-
-        is_meshfree_input = self._density_is_at_collocation_points(M_density)
 
         self._solve_sigma = self._resolve_sigma_for_solve(
             volatility,

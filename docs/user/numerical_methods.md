@@ -165,7 +165,6 @@ assert result.converged
 - **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
   not shrink with the points. The library warns when it leaves a point with too few neighbours.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
-- On a 2-D grid a problem with `source_term_hjb` is refused.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
 - **`inner_solver="howard"`** solves a step by policy iteration, `HJBHowardSolver`, in place of Newton's method. It needs a

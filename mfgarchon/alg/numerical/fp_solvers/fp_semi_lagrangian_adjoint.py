@@ -49,7 +49,7 @@ from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.operators.differential.constructors import require_uniform_grid
-from mfgarchon.operators.differential.gradient import value_gradient
+from mfgarchon.operators.differential.gradient import reflected_value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -385,7 +385,7 @@ class FPSLSolver(BaseFPSolver):
                 )
             return values
 
-        # Refuse a BC that does not hold axis by axis here, ahead of the first velocity: `value_gradient` refuses a
+        # Refuse a BC that does not hold axis by axis here, ahead of the first velocity: the gradient of U refuses a
         # half-periodic geometry too, but its message is about an axis and not about this solver.
         self._axis_operations()
 
@@ -431,7 +431,8 @@ class FPSLSolver(BaseFPSolver):
         """Compute the optimal-control drift alpha* = -grad(U) / control_cost for 1D.
 
         ``grad(U)`` is the HJB half's: the geometry's central operator, and at a non-periodic wall the second-order
-        one-sided difference of U. The two halves must agree there or the pair's feet differ at the wall.
+        one-sided difference of U, or 0 where that would drive the control out. The two halves must agree there or the
+        pair's feet differ at the wall.
 
         The coefficient is ``fp_drift_coefficient``'s, 1/control_cost.
         """
@@ -452,7 +453,8 @@ class FPSLSolver(BaseFPSolver):
 
         The geometry's central operator, whose ghosts at ``time`` carry U's boundary conditions -- the
         geometry's, not this solver's ``boundary_conditions`` override, which is m's. On a non-periodic
-        domain every wall node then takes the one-sided difference of U, as the HJB half's control does.
+        domain every wall node then takes the one-sided difference of U, or 0 (`reflected_value_gradient`), as the HJB
+        half's control does.
         """
         from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
 
@@ -462,7 +464,7 @@ class FPSLSolver(BaseFPSolver):
                 f"FPSLSolver differentiates U with TensorProductGrid's gradient operator (#2439); got "
                 f"{type(geometry).__name__}"
             )
-        return value_gradient(geometry, U, time)
+        return reflected_value_gradient(geometry, U, time)
 
     def _adjoint_sl_step_1d(
         self,

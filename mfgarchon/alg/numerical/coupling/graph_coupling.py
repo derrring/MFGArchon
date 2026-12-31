@@ -13,7 +13,7 @@ no space at a node is `NetworkHJBSolver`'s.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+    from mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper import GridCollocationMapper
+
 
 @runtime_checkable
 class GraphCouplingOperator(Protocol):
@@ -34,7 +36,8 @@ class GraphCouplingOperator(Protocol):
     A source is ``(t, x) -> NDArray``, the ``source_term`` of `BaseHJBSolver.solve_hjb_system` and
     `BaseFPSolver.solve_fp_system`. A closure that the library's couplings return takes x as the solver's array of
     points, and the HJB one also ``hjb_step``, the step that reads it, from which it takes the densities
-    (`density_the_hjb_step_reads`). A closure of your own reads x as a coordinate tuple and is not handed the step
+    (`density_the_hjb_step_reads`), and ``from_nodes``, the solver's map from the grid's nodes to those points
+    (`read_where_the_iterates_lie`). A closure of your own reads x as a coordinate tuple and is handed neither
     (`evaluate_solver_source`).
 
     `AdjacencyCoupling` and `LaplacianCoupling` implement it.
@@ -59,7 +62,7 @@ class GraphCouplingOperator(Protocol):
         Returns:
             source_term(t, x) -> the source's N values at the solver's N points x, a 1-D array in the geometry's
             order of its points (`IterationState.level_at_points`). The library's couplings return one that takes
-            ``hjb_step`` as well
+            ``hjb_step`` and ``from_nodes`` as well
         """
         ...
 
@@ -162,22 +165,25 @@ class AdjacencyCoupling:
         alpha = self._alpha
         custom = self._coupling_hjb
 
-        def source(t_eval: float, x: NDArray, *, hjb_step: int) -> NDArray:
-            Nx = x.shape[0]
-            s = np.zeros(Nx)
-            for j in range(len(values)):
-                if j == i or A_row[j] == 0:
-                    continue
-                v_i = _get_time_slice(values[i], t_eval, dt)
-                v_j = _get_time_slice(values[j], t_eval, dt)
-                m_j = density_the_hjb_step_reads(densities[j], hjb_step)
-                if custom is not None:
-                    s += A_row[j] * custom(t=t_eval, i=i, j=j, v_j=v_j, m_j=m_j)
-                else:
-                    v_i, v_j = _at_points(v_i), _at_points(v_j)
-                    n = min(len(v_i), len(v_j), Nx)
-                    s[:n] += A_row[j] * alpha * (v_i[:n] - v_j[:n])
-            return s
+        def source(t_eval: float, x: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
+            def at(points: NDArray) -> NDArray:
+                Nx = points.shape[0]
+                s = np.zeros(Nx)
+                for j in range(len(values)):
+                    if j == i or A_row[j] == 0:
+                        continue
+                    v_i = _get_time_slice(values[i], t_eval, dt)
+                    v_j = _get_time_slice(values[j], t_eval, dt)
+                    m_j = density_the_hjb_step_reads(densities[j], hjb_step)
+                    if custom is not None:
+                        s += A_row[j] * custom(t=t_eval, i=i, j=j, v_j=v_j, m_j=m_j)
+                    else:
+                        v_i, v_j = _at_points(v_i), _at_points(v_j)
+                        n = min(len(v_i), len(v_j), Nx)
+                        s[:n] += A_row[j] * alpha * (v_i[:n] - v_j[:n])
+                return s
+
+            return read_where_the_iterates_lie(at, x, from_nodes)
 
         return source
 
@@ -255,16 +261,20 @@ class LaplacianCoupling:
         L_row = self._L[i]
         kappa = self._kappa
 
-        def source(t_eval: float, x: NDArray, *, hjb_step: int) -> NDArray:  # it reads no density
-            Nx = x.shape[0]
-            s = np.zeros(Nx)
-            for j in range(len(values)):
-                if L_row[j] == 0:
-                    continue
-                v_j = _at_points(_get_time_slice(values[j], t_eval, dt))
-                n = min(len(v_j), Nx)
-                s[:n] += kappa * L_row[j] * v_j[:n]
-            return s
+        # It reads no density, so it does not use the step
+        def source(t_eval: float, x: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
+            def at(points: NDArray) -> NDArray:
+                Nx = points.shape[0]
+                s = np.zeros(Nx)
+                for j in range(len(values)):
+                    if L_row[j] == 0:
+                        continue
+                    v_j = _at_points(_get_time_slice(values[j], t_eval, dt))
+                    n = min(len(v_j), Nx)
+                    s[:n] += kappa * L_row[j] * v_j[:n]
+                return s
+
+            return read_where_the_iterates_lie(at, x, from_nodes)
 
         return source
 
@@ -291,6 +301,21 @@ class LaplacianCoupling:
             return s
 
         return source
+
+
+def read_where_the_iterates_lie(
+    evaluate: Callable[[NDArray], Any], x: NDArray, from_nodes: GridCollocationMapper | None
+) -> Any:
+    """``evaluate`` as one value per row of ``x``, an HJB solver's points, or the one number it returns.
+
+    A term that reads the density or u, or an array over the grid, is evaluated where they lie: at ``x``, or, where the
+    solver hands its map ``from_nodes``, at the grid's nodes, whose values are then taken to ``x``. The solver says which,
+    since it alone knows: its points can be as many as the nodes and lie elsewhere or in another order.
+    """
+    values = evaluate(x if from_nodes is None else from_nodes.nodes)
+    if np.size(values) == 1:
+        return values
+    return np.ravel(values) if from_nodes is None else from_nodes.map_grid_to_collocation(np.ravel(values))
 
 
 def _at_points(level: NDArray) -> NDArray:

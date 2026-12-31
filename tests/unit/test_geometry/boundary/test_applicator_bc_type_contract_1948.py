@@ -120,8 +120,7 @@ _APPLICATORS = [
         _RADIAL,
     ),
     (
-        # No `apply` at all -- `enforce_values` is this applicator's only imposition entry point,
-        # and it is the one `HJBSemiLagrangianSolver` calls on its `interp_bc_applicator`. Driving
+        # No `apply` at all -- `enforce_values` is this applicator's only imposition entry point. Driving
         # it through `apply` would measure an absent method rather than the class.
         "InterpolationApplicator",
         InterpolationApplicator,
