@@ -51,8 +51,9 @@ class HJBStep:
         level: A constant that the library took out of ``u_next`` and ``guess``, and adds to the answer. F reads u
             through its differences, so it is the same step with less rounding. A solver that needs the value function
             itself reads ``u + level``.
-        convex: Whether F is the largest of the linear steps under each control, and each of them is monotone. Newton's
-            step is then a step of policy iteration, and full steps converge from any start.
+        convex: True where the library knows that F is the largest of the linear steps under each control, and each of
+            them monotone. Newton's step is then a step of policy iteration, and full steps converge from any start. A
+            Hamiltonian class of your own gives False.
     """
 
     def __init__(
@@ -77,7 +78,8 @@ class HJBStep:
         self.time, self.dt, self.level, self.convex = time, float(problem.dt), level, convex
         self._problem, self._measure, self._rtol, self._bound = problem, measure, rtol, bound
         self._wall_values, self._evaluate, self._assemble = wall_values, residual, matrix
-        # What was computed last, each beside a copy of its iterate: a solver may write into the array it passed
+        # What was computed last, each beside a copy of its iterate: a solver may write into the array it passed. A reader
+        # takes the pair once, since another thread of the solver's can replace it.
         self._residual_at: tuple[NDArray, NDArray] | None = None
         self._matrix_at: tuple[NDArray, sparse.csr_matrix] | None = None
         self._judged: tuple[NDArray, bool, str] | None = None
@@ -87,9 +89,10 @@ class HJBStep:
     def residual(self, u: NDArray) -> NDArray:
         """F(u), on the grid's shape."""
         u = self._on_the_grid(u, "residual")
-        if self._residual_at is None or not _same(self._residual_at[0], u):
-            self._residual_at = (u.copy(), _read_only(self._evaluate(u)))
-        return self._residual_at[1]
+        last = self._residual_at
+        if last is None or not _same(last[0], u):
+            last = self._residual_at = (u.copy(), _read_only(self._evaluate(u)))
+        return last[1]
 
     def matrix(self, u: NDArray) -> sparse.csr_matrix:
         """F'(u), (N, N) with its nodes in C order. The row of a Dirichlet node is the identity's."""
@@ -101,24 +104,28 @@ class HJBStep:
 
     def solved(self, u: NDArray) -> bool:
         """Whether ``u`` solves the step, which is the test that the library applies to what the solver returns. The
-        report of a failed step counts the iterates that were tested here."""
-        u = self._on_the_grid(u, "solved")
-        if self._judged is None or not _same(self._judged[0], u):
-            self._iterates += 1
-            self._judged = (u.copy(), *self._judge(u))
-        return self._judged[1]
+        report of a failed step gives as its steps the different iterates that were tested here, less the first."""
+        return self._verdict(u)[0]
 
     def failure(self, u: NDArray, t_idx: int, name: str) -> InnerSolveFailure:
         """The report of a step that ``u``, what the inner solver ``name`` returned, does not solve."""
-        self.solved(u)
+        _, off_the_walls = self._verdict(u)
         return InnerSolveFailure(
             t_idx=t_idx,
             residual=self.norm(self.residual(u)),
             tolerance=self._bound,
             steps=self._iterates - 1,
-            reason=f"the inner solver {name!r} did not converge{self._judged[2]}",
+            reason=f"the inner solver {name!r} did not converge{off_the_walls}",
             measure="the measure's L2 norm of the step's residual",
         )
+
+    def _verdict(self, u: NDArray) -> tuple[bool, str]:
+        u = self._on_the_grid(u, "solved")
+        last = self._judged
+        if last is None or not _same(last[0], u):
+            self._iterates += 1
+            last = self._judged = (u.copy(), *self._judge(u))
+        return last[1], last[2]
 
     def _judge(self, u: NDArray) -> tuple[bool, str]:
         """Whether ``u`` solves the step, and how far it is off a wall's value where that is why it does not."""
@@ -136,15 +143,17 @@ class HJBStep:
             return base_hjb.solved_to_rounding(
                 self._rtol, self._measure, F, norm, lambda: self._own_matrix(u), u, self.u_next, self._problem
             ), off
-        except (ArithmeticError, ValueError, RuntimeError, CallableRefusedError):
-            # The Hamiltonian has no `dp` to build it from. A solver that reads the matrix gets the error from `matrix`, and
-            # one that needs none, or brings its own because of it, is judged by the bound alone.
+        except Exception:
+            # The matrix cannot be built here, as where the Hamiltonian's `dp` raises, whatever it raises, or is not finite.
+            # A solver that reads the matrix gets the error from `matrix`. One that needs none, or brings its own because of
+            # it, is judged by the bound alone.
             return False, off
 
     def _own_matrix(self, u: NDArray) -> sparse.csr_matrix:
-        if self._matrix_at is None or not _same(self._matrix_at[0], u):
-            self._matrix_at = (u.copy(), self._assemble(u))
-        return self._matrix_at[1]
+        last = self._matrix_at
+        if last is None or not _same(last[0], u):
+            last = self._matrix_at = (u.copy(), self._assemble(u))
+        return last[1]
 
     def _on_the_grid(self, u: Any, reader: str) -> NDArray:
         return real_array(u, self.guess.shape, f"step.{reader}(u) was handed")

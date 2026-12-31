@@ -99,8 +99,8 @@ class InnerSolveFailure:
     ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
     ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
     size of the last step, a policy change), so a reader compares ``residual`` with its own ``tolerance`` and never
-    with another solver's. ``steps`` is how many solver steps the returned iterate is from the start, and ``reason``
-    says why the solve stopped.
+    with another solver's. ``steps`` is how many steps the solve took, which HJB-FDM counts by the different iterates
+    that its inner solver tested, and ``reason`` says why the solve stopped.
     """
 
     t_idx: int

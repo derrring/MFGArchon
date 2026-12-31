@@ -456,9 +456,9 @@ def _refuse_a_non_finite_hjb_term(
       (`ComposedHJBSource.parts`), else as ``source_term``.
 
     The first value non-finite at a row the residual keeps is named at the first such row, with its (t, x, p, m). A
-    part that returns one number holds at every row. A row non-finite with every read finite is left to the
-    solver's policy for a failed step. Each read is run through `run_a_naming_read`, one at a time: one that fails with a computation's
-    error is not named, and the order goes on.
+    part that returns one number holds at every row. A row non-finite with every read finite is left to the solver's
+    policy for a failed step. Each read is run through `run_a_naming_read`, one at a time: one that fails with a
+    computation's error is not named, and the order goes on.
     """
     bad = np.flatnonzero(~np.isfinite(np.asarray(residual, dtype=float)))
     if bad.size == 0:

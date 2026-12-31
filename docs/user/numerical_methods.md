@@ -219,7 +219,7 @@ assert result.converged
 A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
 
 **Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
-an array on the grid's shape. This one takes the fixed point where Newton's method fails:
+an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:
 
 ```python
 def newton_or_fixed_point(step):

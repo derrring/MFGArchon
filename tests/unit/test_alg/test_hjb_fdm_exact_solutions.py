@@ -434,9 +434,11 @@ def test_a_step_left_unfinished_reports_its_residual_and_its_bound(d, path, valu
 
 
 def test_a_step_that_is_not_solved_is_an_error_unless_it_is_asked_to_be_recorded():
-    """The library judges what the inner solver returns, and does not ask it."""
+    """The library judges what the inner solver returns, and does not ask it. A linear solve that returns its start leaves
+    Newton's method there."""
+    still = InnerNewton(linear_solve=lambda A, b, x0: x0)
     for shape in ((9,), (9, 7)):
-        for inner_solver in (InnerNewton(max_iterations=1), lambda step: step.guess):
+        for inner_solver in (InnerNewton(max_iterations=1), lambda step: step.guess, still):
             solver = HJBFDMSolver(_plain(shape), inner_solver)
             with pytest.raises(ConvergenceError, match="t_idx=1"):
                 _backward(solver, _nodes(shape)[0] ** 2)
