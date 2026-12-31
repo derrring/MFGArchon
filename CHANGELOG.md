@@ -16,14 +16,16 @@ These were wrong with `converged=True`, or with no error:
 - **A periodic axis and a function with two values at its two ends**, which are one point: such as the potential $V(x) = x$ on $[0, 1]$. Most solves refuse it by name now, or warn of it where the function also reads the density, the control or the gradient. Some reads are still not compared, among them those of the semi-Lagrangian schemes and of `HJBGFDMSolver` on points of your own (`docs/user/CONVENTIONS.md`, *Not compared*), so do not wait for the refusal: on an axis $[a, b]$, write each function of $x$ as a function of $(x - a) \bmod (b - a)$, which has one value there (#2336).
 - **`HJBGFDMSolver` beside an exit** (a Dirichlet wall) whose value is far from the terminal cost, or over a very short horizon: Newton could end on another root of its own equations, or stop before the exit had its value (#3266). The first points beside such an exit can still be wrong (#2610): compare with the default solve.
 - **`HJBGFDMSolver` with `stencil=JointSOCP()` and a potential, or a Hamiltonian of your own, that depends on time**: the default inner solver, Newton, read it at $t = 0$ at every step (#3298).
-- **`HJBGFDMSolver` on a box that is periodic along some axes and has walls along the others**: at the corners it wrote the wall's condition along the periodic axis (#3299).
+- **`HJBGFDMSolver` on a box that is periodic along some axes and has walls along the others**: at the corners it wrote the wall's condition along the periodic axis (#3299). With `inner_solver="howard"` a periodic axis can still give a wrong value function, with no error (#3308): keep the default, `"newton"`.
 - **The default solve in two and three dimensions over a very short horizon**, about as small as `newton_tolerance`: the exit kept the terminal cost, or took a value between the two (#3286). In one dimension the node beside the exit can still be wrong there.
 - **A `Mesh2D` or `Mesh3D` whose `mesh_size`, `holes` or shape was changed after it was meshed**: the old mesh was used (#3114, #3142). Assign the whole value: a change inside it, such as a hole's radius, is still not seen.
+- **`HJBSemiLagrangianSolver` with a `diffusion_method` that it does not know**, such as `"ADI"` or a misspelling: it ran the default, `"adi"` (#3203).
 - **What you computed with `SparseMatrixBuilder`**, which is removed (#2895).
 
 ### Failures that were none
 
 - The default solve from a constant terminal cost beside an exit of another value converges (#3259), unless the horizon is so long that `u` comes to rest on a constant (#3260).
+- `FPFDMSolver` takes a tensor volatility beside a `drift_field` that is a function, whatever the control cost.
 
 Some solves that v0.22.0 accepted are now reported as failed, since their walls were off their values or their step was not solved. Raise `max_newton_iterations` of `HJBFDMSolver`, and a small `relaxation` if you gave its fixed point one; hand the solver to `problem.solve(hjb_solver=..., fp_solver=...)` with an `FPFDMSolver`.
 
@@ -47,11 +49,9 @@ The entries below name each one, and what to use instead.
   $m$, $v$ or $p$ warns. Before, a solve used one of the two values or both and reported `converged=True`. A periodic
   function solves as before, unless it jumps at the two ends, or its terms cancel to rounding over the whole grid at a time
   when it is read: on an axis $[a, b]$ write it as a function of $(x - a) \bmod (b - a)$.
-- **The outer iteration's tests follow a list of 23 facts** (#3088): one test per fact, run on every route that has a
-  loop of its own. No solver code changes.
-- **The particle solver's tests follow a list of 18 facts** (#3088). A fact has one test, and a second one where a wrong
-  change passes the first. The convergence tests check the order and a stated accuracy of the density, and no longer
-  compare each reading with a recorded one. No solver code changes.
+- **The tests of the outer iteration and of the particle, HJB-GFDM, semi-Lagrangian, HJB-FDM and FP-FDM solvers follow lists
+  of facts** (#3088): an exact solution, a wrong result that would come without an error, or an input that is refused, with
+  one test per fact. They replace most of the older files.
 - **For contributors: a push that changes only text runs no test suite** (#3088). The rules on committed tests (`tests/ADMISSION.md`) and on pull requests (`.github/PULL_REQUESTS.md`) are rewritten, and the record of which test notices which mutation is removed with its weekly run.
 
 ### Removed (BREAKING)
@@ -77,6 +77,9 @@ The entries below name each one, and what to use instead.
   - `NetworkHamiltonian(hamiltonian_dm_func=...)`, which every network solver refused, and `NetworkHamiltonian.has_custom_dm`. `node_potential_func`, `node_interaction_func` and `population_index` are keyword-only now.
 - **`SparseMatrixBuilder` is removed** (#2895). The sign of `build_laplacian` changed with the dimension, and in two and more dimensions its `neumann` gave the matrix of `dirichlet`; `build_gradient` was wrong at the walls, in a way that changed with the dimension. `LaplacianOperator` and `PartialDerivOperator` of `mfgarchon.operators` take the grid's boundary conditions, and their `as_scipy_sparse()` gives the matrix (of a derivative, for a linear `scheme`: `"upwind"` has none).
 - **`VariationalMFGProblem.create_compatible_mfg_problem` and `VariationalMFGSolver.create_comparison_with_hamiltonian` are removed** (#1919), which raised a `TypeError` on every call, **and so is `VariationalMFGProblem.convert_to_hamiltonian`** (#2558), whose Hamiltonian was not the Lagrangian's. Write $H$ for your $L$ and give it to `MFGProblem`.
+- **FP-FDM's helpers that lost mass at a wall** (#2497): `fp_fdm_bc.add_boundary_no_flux_entries`, whose wall row leaked
+  under a drift, and the parameters `scheme` and `mass_conservative` of `compute_advection_from_drift_nd`, whose defaults
+  leaked at a wall. No solver read them so, and nothing replaces them: the solver's own walls keep the mass.
 - **`SparseSolver(preconditioner="jacobi")` is refused**, as is any name but `"ilu"`: no preconditioner was applied for it.
 
 ### Fixed
@@ -96,7 +99,10 @@ The entries below name each one, and what to use instead.
   fixed point with a small `relaxation`, and Newton where the exit lies below the values beside it, can now report a step
   that they returned in silence: raise `max_newton_iterations`, and `relaxation` for the fixed point.
 - **A potential `V(t, x)` is read at the step's time under `JointSOCP`** (#3298). With `inner_solver="newton"` the residual read it at $t = 0$ at every step, and the solve returned a wrong value function without an error. The default stencils and `inner_solver="howard"` were not affected.
-- **`HJBGFDMSolver` takes no wall's normal from a periodic axis** (#3299). At a corner of a box with periodic axes and walls, one condition for all walls wrote $\partial_x u = 0$ along the periodic axis where the wall is in $y$, and the solve could return a wrong value function without an error. With `use_ghost_nodes=True` a condition given wall by wall was affected too.
+- **`HJBGFDMSolver` takes no wall's normal from a periodic axis** (#3299). At a corner of a box with periodic axes and walls, one condition for all walls wrote $\partial_x u = 0$ along the periodic axis where the wall is in $y$, and the solve could return a wrong value function without an error. With `use_ghost_nodes=True` a condition given wall by wall was affected too. Under `inner_solver="howard"` a periodic axis is still read without its period (#3308).
+- **`HJBSemiLagrangianSolver` refuses a `diffusion_method` that it does not know** (#3203). Another name, such as `"ADI"` or a misspelling, ran the default `"adi"` without an error. What you computed under such a name is the default's result.
+- **`FPFDMSolver` takes a tensor volatility beside a `drift_field` that is a function, whatever the control cost.** It
+  refused the solve when the problem's control cost was not quadratic, though such a solve reads no drift from the cost.
 
 ## [0.22.0] - 2026-12-29
 
