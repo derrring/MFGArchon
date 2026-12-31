@@ -45,21 +45,23 @@
 # tests, and there such a target counts only if it passed in that run (#3057; the release-gate mode of comment
 # 7481569689, item 3).
 
-# HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension
-oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_x_2d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_y_2d]
-oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_uniform_2d]
-oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
-oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
-oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
-oracle hjb_fdm/no_flux_1d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_fdm/periodic_1d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
-pin    hjb_fdm/coverage       tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    hjb_fdm/whole_file     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py
+# HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension, each under the default scheme. `coverage` is the refusal of the type
+# without a cell.
+oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-1-default-even]
+oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[two values-1-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Dirichlet-2-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[two values-2-default-even]
+oracle hjb_fdm/dirichlet_2d   tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic in x, two values-2-default-even]
+oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-1-default-even]
+oracle hjb_fdm/neumann_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[slopes that differ-1-default-even]
+oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-2-default-even]
+oracle hjb_fdm/neumann_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[slopes that differ-2-default-even]
+oracle hjb_fdm/no_flux_1d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[no flux-1-default-even]
+oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[no flux-2-default-even]
+oracle hjb_fdm/periodic_1d    tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic-1-default-even]
+oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[periodic-2-default-even]
+pin    hjb_fdm/coverage       tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[Robin]
+pin    hjb_fdm/whole_file     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py
 
 # HJB-FEM, #2548: 10 cells, BC type x dimension, each under Picard and Newton
 oracle hjb_fem/dirichlet_1d   tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_at_second_order[dirichlet_1d-picard]
@@ -86,64 +88,75 @@ pin    hjb_fem/coverage       tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.p
 pin    hjb_fem/whole_file     tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py
 pin    hjb_fem/boundary_tags  tests/unit/test_alg/test_fem_boundary_tags_2540.py
 
-# HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half). It honours only a
-# Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0 solves as no-flux, to the bit), its refusal pin
-# (a nonzero g is refused, naming the solver) and its dimension's no_flux targets, as fp_fdm's neumann cells do. The
-# no_flux cells land here, so no `-` part waits for them.
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[1d]
-oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[1d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_faced]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_uniform]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_faced]
-oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_uniform]
-oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
-oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
-oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
-oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
-pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_every_declared_bc_type_is_covered_in_both_dimensions
-pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
+# HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half), with a step that is
+# taken whole and one that is cut. It honours only a Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0
+# solves as no-flux; in 1-D where the step is cut, #3304), its refusal pin and its dimension's no_flux targets. `coverage`
+# is the refusal of the types without a cell. The file holds known defects as strict xfails (#2504, #3304), which a target
+# that is a whole file does not allow, so `whole_file` names the tests of it that no cell lists: the two halves' feet and
+# the pair.
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-1-3.0]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, a slope]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-whole-tensor-quadratic-default]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-cut-tensor-quadratic-default]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-2-3.0]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[HJB-2-0.02]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, a slope in 2-D]
+oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-whole-0.3-quadratic-default]
+oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-walls-cut-0.3-quadratic-default]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-whole-tensor-quadratic-default]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-walls-cut-tensor-quadratic-default]
+oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-periodic in x-whole-0.3-quadratic-default]
+oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[1-periodic in x-cut-0.3-quadratic-default]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-periodic-whole-tensor-quadratic-default]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_the_error_falls_at_first_order[2-periodic-cut-tensor-quadratic-default]
+pin    hjb_sl/coverage        tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, Dirichlet]
+pin    hjb_sl/coverage        tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[HJB, Robin]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[1-walls-0.02-linear]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[2-walls-0.02-linear]
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_seeded_asymmetry_decays_over_the_iterations_of_a_pair
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_pair_of_which_one_half_cuts_the_step_is_not_dual
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
-# density (an explicit FP BC, m = g). Each cell's oracle compares the returned density with an exact one and asserts
-# its wall nodes; `test_fp_fdm_bc_oracles_2512.py` records the rival each of its fixtures separates. The exit and
-# density oracles are drift-free; the no-flux and periodic ones take the drift through `potential_field`.
-oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_fp_fdm_absorbs_a_shared_exit_and_matches_the_decaying_mode[21-10-0.001]
-oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_fp_fdm_absorbs_a_shared_exit_and_matches_the_decaying_mode[41-40-0.0003]
-oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_the_2d_exit_absorbs_and_matches_the_decaying_modes
-oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py::test_a_time_dependent_dirichlet_wall_is_read_at_each_level[1]
-oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py::test_a_time_dependent_dirichlet_wall_is_read_at_each_level[2]
+# density (an explicit FP BC, m = g). Each cell's oracle is an exact solution of the scheme's own equations, at every
+# node and level, with a drift that is not zero at the walls.
+oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-1-upwind]
+oracle fp_fdm/dirichlet_exit_1d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-1-centered]
+oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-2-upwind]
+oracle fp_fdm/dirichlet_exit_2d     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[exit-2-centered]
+oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-1-upwind]
+oracle fp_fdm/dirichlet_density_1d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-1-centered]
+oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
+oracle fp_fdm/dirichlet_density_2d  tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-centered]
 # The Neumann cells list their routing pin, the shared refusal (#2512, row B3) and the NO_FLUX oracle they solve as,
 # so they are met only while it is, and the refusal of a NEUMANN of FP-FDM's own.
-oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_minus]
-oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_plus]
+oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-upwind]
+oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-centered]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_zero_solves_as_zero_flux[fdm-1d]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings[fdm-1d]
 oracle fp_fdm/neumann_1d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_fdm_refuses_a_neumann_of_its_own[1]
-oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_minus]
-oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_plus]
+oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-upwind]
+oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-centered]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_zero_solves_as_zero_flux[fdm-2d]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings[fdm-2d]
 oracle fp_fdm/neumann_2d          tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_fdm_refuses_a_neumann_of_its_own[2]
-oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_minus]
-oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_1d_plus]
-oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_minus]
-oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[no_flux_2d_plus]
-oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]
-oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]
-# The flux cells (#2581): J.n = -q in at x_min and +q out at x_max under a constant drift, NO_FLUX on y; the
-# exact steady profile at first order, and the drift dropped at the wall (a Neumann condition on m) as the rival.
-oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_a_prescribed_flux_holds_the_steady_profile_at_its_order[fdm_1d]
-oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_the_flux_read_with_the_drift_dropped_at_the_wall_misses[fdm_1d]
-oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_a_prescribed_flux_holds_the_steady_profile_at_its_order[fdm_2d]
-oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_flux_bc_2581.py::test_the_flux_read_with_the_drift_dropped_at_the_wall_misses[fdm_2d]
-# The capped-exit cells (#2581, PR 2a): a manufactured solution on the saturated branch, J.n = c with m > 0 at the exit
-# and a drift into it, at first order, the record's rate c |exit| at every step, and the absorbing exit as the rival.
-oracle fp_fdm/capped_exit_1d         tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_saturated_branch_converges_at_the_steps_order[1]
-oracle fp_fdm/capped_exit_2d         tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_saturated_branch_converges_at_the_steps_order[2]
+oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-upwind]
+oracle fp_fdm/no_flux_1d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-1-centered]
+oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-upwind]
+oracle fp_fdm/no_flux_2d            tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[no flux-2-centered]
+oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-1-upwind]
+oracle fp_fdm/periodic_1d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-1-centered]
+oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-2-upwind]
+oracle fp_fdm/periodic_2d           tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[periodic-2-centered]
+# The flux cells (#2581).
+oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-1-upwind]
+oracle fp_fdm/flux_1d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-1-centered]
+oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-2-upwind]
+oracle fp_fdm/flux_2d                tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[flux-2-centered]
+# The capped-exit cells (#2581): J.n = c with m > 0 at some of the exit's nodes, m = 0 with less leaving at others.
+oracle fp_fdm/capped_exit_1d         tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[a capped exit, a flux-1-upwind]
+oracle fp_fdm/capped_exit_2d         tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[a capped exit-2-upwind]
 
 # FP-FEM: 14 cells. Dirichlet is two cells, as for every FP family that declares it: the shared exit and the explicit
 # route's prescribed density (#2532), whose route is pinned below. The density cells' oracle is drift-free and exact to
@@ -242,8 +255,8 @@ oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-no_flux_2d_plus]
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[fvm_upwind-2]
 oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[fvm_muscl-2]
-oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d[fvm]
-oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d[fvm]
+oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d
+oracle fp_fvm/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d
 # fp_fvm/neumann_2d awaits fp_fvm/no_flux_2d
 oracle fp_fvm/neumann_2d   -
 oracle fp_fvm/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-no_flux_2d_minus]
@@ -267,45 +280,21 @@ oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_2d]
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_2d]
 oracle fp_fvm/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-periodic_2d]
-# FP-SL, #3057: 6 cells, BC type x dimension, on its default configuration, the FP half of SL_LINEAR and SL_CUBIC. As
-# FP-FVM's cells, but the no-flux wall reading is met: its excess, about K (1 - theta) |alpha| dt/h, is documented in
-# CONVENTIONS (*A density converges in a named norm*).
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_minus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[sl-1]
+# FP-SL, #3057: 6 cells, BC type x dimension, on its default configuration, the FP half of SL_LINEAR and SL_CUBIC: the rate
+# in L1 and the mass. The excess of its no-flux wall node, about K (1 - theta) |alpha| dt/h, is documented in CONVENTIONS
+# (*A density converges in a named norm*).
+oracle fp_sl/neumann_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-walls-whole-0.6-default]
+oracle fp_sl/neumann_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[FP-1-3.0]
 oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[SL]
 oracle fp_sl/neumann_1d   tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[SL]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_minus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_1d_plus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_1d_plus]
-oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_1d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_minus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_plus]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_zero_solves_as_no_flux[sl-2]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d[sl]
-oracle fp_sl/neumann_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d[sl]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_minus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-no_flux_2d_plus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-no_flux_2d_plus]
-oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-no_flux_2d_plus]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_1d]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_1d]
-oracle fp_sl/periodic_1d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-periodic_1d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_2d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_2d]
-oracle fp_sl/periodic_2d  tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[sl-periodic_2d]
+oracle fp_sl/no_flux_1d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-walls-whole-0.6-default]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-walls-whole-0.6-default]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_wall_of_slope_zero_is_the_no_flux_wall[FP-2-3.0]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[FP, a slope in 2-D]
+oracle fp_sl/neumann_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_solver_that_would_solve_another_problem_is_refused[FP, a slope of its own in 2-D]
+oracle fp_sl/no_flux_2d   tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-walls-whole-0.6-default]
+oracle fp_sl/periodic_1d  tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[1-periodic in x-whole-0.6-default]
+oracle fp_sl/periodic_2d  tests/unit/test_alg/test_sl_exact_solutions.py::test_a_density_is_carried_at_first_order_and_its_mass_kept[2-periodic-whole-0.6-default]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_1d_minus]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_1d_plus]
 pin    fp_fvm/wall_excess_3069 tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_fvm_no_flux_wall_carries_the_excess_3069_records[fvm_upwind-no_flux_2d_minus]
@@ -496,53 +485,34 @@ pin    meshless/whole_file slow:tests/unit/test_alg/test_meshless_galerkin_bc_or
 
 # HJB-GFDM (user ruling 2026-10-22, #2512 comment 6333790265): 16 cells, one oracle for each distinct discrete equation.
 # 10 BC cells, BC type x dimension, on the default configuration: stencil=None with Newton.
-oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-uniform-newton]
-oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-per_face-newton]
+oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Dirichlet-newton-NoneType]
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[1-newton]
+oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Dirichlet-newton-NoneType]
 oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[2-newton]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-uniform-newton]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-per_face-newton]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[per_face]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[uniform]
-oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_mms_source_1991.py::test_mms_reaches_gfdm_and_it_converges
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-42]
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-3]
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[newton-7]
-oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_periodic_solution_that_is_not_even_about_the_seam_is_reproduced_at_second_order[1]
-oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_periodic_solution_that_is_not_even_about_the_seam_is_reproduced_at_second_order[2]
-# The robin cells are ROBIN(alpha=0, beta=1), the one Robin HJB-GFDM writes a row for, the Neumann row: each lists its
-# routing pin and the targets of the neumann cell it solves as, so it is met only while that cell is.
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_a_uniform_robin_with_no_value_term_is_the_neumann_condition[newton]
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-uniform-newton]
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[neumann-per_face-newton]
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_robin_with_alpha_0_and_beta_1_solves_as_the_neumann_row_in_2d
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[per_face]
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_a_neumann_datum_is_reproduced_at_second_order_on_every_face_and_corner[uniform]
-# 3 discretisation cells on the 2-D no-flux box, one per other equation `_bc_row_for_point`'s boundary rows reach: with
-# Howard in d >= 2 the advection is a first-order upwind stencil, a different equation from Newton's.
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-42]
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-3]
-oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-7]
-# joint_socp's solves take minutes, so its pins are marked slow and carry `slow:`: the regular gate reports them NOT RUN
-# (slow) and leaves both cells unmet, and `scripts/local_ci.sh --release`, which first checks that cvxpy imports, meets
-# them (#3057). `.github/workflows/nightly.yml` also runs them daily with cvxpy installed.
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-42]
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-3]
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-7]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-42]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-3]
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-7]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Neumann-newton-NoneType]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-one slope-newton-NoneType]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Neumann-newton-NoneType]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-one slope-newton-NoneType]
+oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-no flux-newton-NoneType]
+oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-newton-NoneType]
+oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-periodic-newton-NoneType]
+oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-periodic-newton-NoneType]
+# The robin cells are ROBIN(alpha=0, beta=1), the one Robin HJB-GFDM writes a row for: the x_max wall of these cases.
+oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-each face its own-newton-NoneType]
+oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-NoneType]
+# 3 discretisation cells on a 2-D box with no-flux walls, one per other equation `_bc_row_for_point`'s boundary rows reach:
+# with Howard in d >= 2 the advection is a first-order upwind stencil, a different equation from Newton's. The joint_socp
+# cells need cvxpy.
+oracle hjb_gfdm/no_flux_2d_none_howard        tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-howard-NoneType]
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-JointSOCP]
+oracle hjb_gfdm/no_flux_2d_joint_socp_howard  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-a channel-howard-JointSOCP]
 # PositiveQPFan writes boundary rows of its own (mirror and value-copy rows), so it has its own BC cells: the ones it
 # admits, Dirichlet and homogeneous reflecting faces on a 2-D box. Its no_flux_2d cell is also its discretisation cell.
-# Its neumann_2d cell is NEUMANN with a zero datum, which it admits as a reflecting face: a routing cell, listing its
-# routing pin and no_flux_2d's targets (owed by #2512 comments 6333097202 and 6333790265, entered in stage A2a).
-oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_converges_at_first_order_to_the_closed_form_lq_value[sobol]
-oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_converges_at_first_order_to_the_closed_form_lq_value[jittered]
-oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-900-0.0073-130]
-oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-1600-0.0048-190]
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_bc_oracles_2512.py::test_positive_qp_fan_reads_a_zero_neumann_datum_as_its_reflecting_face
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-900-0.0073-130]
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-1600-0.0048-190]
+# Its neumann_2d cell is NEUMANN with a zero datum, which it admits as a reflecting face. Its target has faces of both
+# types, so it is no_flux_2d's too (owed by #2512 comments 6333097202 and 6333790265, entered in stage A2a).
+oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-Dirichlet-howard-PositiveQPFan]
+oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-howard-PositiveQPFan]
+oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-howard-PositiveQPFan]
 
 # FP-particle (FPParticleSolver), the main pair's FP: 12 cells, each BC it declares in `_SUPPORTED_BC_TYPES` x dimension
 # 1 and 2, on its default configuration (#2512 comment 6395444642). The fixtures are source-free exact densities, since
@@ -635,9 +605,9 @@ row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_parti
 #   `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `HJBFDMSolver.build_linearized_operator`;
 # - a BC object replaced after construction is row B9's.
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
-row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_dirichlet_time_2535.py
+row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py
-row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py
+row grid/B2_value_form_and_time     tests/unit/test_alg/test_hjb_fdm_exact_solutions.py::test_the_solution_is_reproduced[Neumann-2-gradient_centered-tilted]
 # Row B3: RegimeSwitchingIterator's fallback reads the FP solver's owner path (#2529).
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py
 row grid/B3_fp_view_of_shared_bc    tests/unit/test_alg/test_fp_refuses_a_shared_robin_2512.py

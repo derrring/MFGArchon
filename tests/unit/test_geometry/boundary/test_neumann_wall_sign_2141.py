@@ -15,8 +15,8 @@ ghost path in `a0f40fe1`; this file's two implementations had drifted apart.
 
 The value-drop arm read the segment's value in `enforce_values` and dropped it at the
 `_enforce_boundary_1d` dispatch, which called `enforce_neumann_value_nd` with a literal 0.0; it now
-passes g and the spacing, and the SL call site passes its grid spacing (which this file cannot see:
-`tests/unit/test_alg/test_hjb_sl_neumann_substep_2141.py` holds that half).
+passes g and the spacing, and the SL call site passes its grid spacing, where g is 0: HJB-SL refuses
+any other value.
 
 The sign arm was reached through the public API before the fix -- not only in this file. Measured
 at `aad4aecd` on a 9-point 2-D grid, `HJBFDMSolver.solve_hjb_system` with `neumann_bc(value=0.7)`

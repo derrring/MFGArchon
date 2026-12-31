@@ -8,8 +8,7 @@ per axis. Before #2258 the SL/CN family conserved `sum(m)` by construction, so t
 the family it was measuring by accident; after #2258 moved that family onto the grid measure, the
 disagreement became every SL solve.
 
-The measured incident: `FPSLSolver`, driven transport (the fixture in
-`tests/unit/test_alg/test_sl_cn_wall_2243.py`, potential `u = -0.5x`, nx=41, nt=200),
+The measured incident: `FPSLSolver`, driven transport (potential `u = -0.5x`, nx=41, nt=200),
 grid-measure drift 8.549e-15 -- reported by the pre-fix formula on the identical output as
 9.2685% drift and `is_conservative=False`.
 
@@ -28,7 +27,7 @@ import pytest
 import numpy as np
 from scipy.integrate import trapezoid
 
-from mfgarchon.utils.numerical.flux_diagnostics import compute_mass_conservation_error
+from mfgarchon.utils.numerical.flux_diagnostics import FluxDiagnostics, compute_mass_conservation_error
 
 
 def _wall_marching_trajectory(nx: int, nt: int, wall_from: float, wall_to: float) -> tuple[np.ndarray, float]:
@@ -128,3 +127,23 @@ class TestTheGridMeasureIsWhatIsReported:
         result = compute_mass_conservation_error(M, spacing=(hx, hy))
         assert result["mass_drift_percent"] < 1e-9
         assert result["initial_mass"] == pytest.approx(1.0, rel=1e-9)
+
+
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_the_boundary_flux_of_a_varying_diffusion_is_its_ito_flux(dim: int):
+    """compute_boundary_flux's diffusive flux of a varying D is -grad(D m): at m = c / D, D m is constant and every
+    face carries no diffusive flux, where D grad m (on D's mean, as it was in 2-D and 3-D) would not (#2841)."""
+    n = 9
+    axes = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * dim, indexing="ij")
+    d = (0.3 + 0.2 * axes[0]) ** 2 / 2
+    result = FluxDiagnostics(dimension=dim, spacing=(1.0 / (n - 1),) * dim).compute_boundary_flux(
+        1.0 / d, velocity_field=np.zeros_like(d), diffusion=d
+    )
+    assert max(abs(f) for f in result.boundary_fluxes.values()) < 1e-12, result.boundary_fluxes
+    # and its size: a uniform array is the scalar, on a density and a drift that carry flux through every face
+    m = 1 + 0.5 * np.cos(np.pi * axes[0]) + 0.2 * axes[-1]
+    diag = FluxDiagnostics(dimension=dim, spacing=(1.0 / (n - 1),) * dim)
+    alpha = 0.3 * np.ones_like(m) if dim == 1 else np.stack([0.3 * np.ones_like(m)] * dim, axis=-1)
+    scalar = diag.compute_boundary_flux(m, velocity_field=alpha, diffusion=0.08).boundary_fluxes
+    uniform = diag.compute_boundary_flux(m, velocity_field=alpha, diffusion=np.full(m.shape, 0.08)).boundary_fluxes
+    assert all(abs(uniform[k] - scalar[k]) < 1e-12 for k in scalar), (uniform, scalar)

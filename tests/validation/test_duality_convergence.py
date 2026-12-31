@@ -225,8 +225,8 @@ class TestDualityConvergence:
     # Coupled EOC through the production FixedPointIterator already exists:
     # tests/integration/test_coupled_mfg_mms.py::TestCoupledMMSConvergence. What remains uncovered
     # is coupled EOC AT A NO-FLUX WALL -- that suite is periodic -- and the deleted test never
-    # measured it either. The standalone FP order study added by #2006
-    # (tests/unit/test_alg/test_fp_mms_wall_order_1728.py) covers the wall but not the coupling.
+    # measured it either. The standalone FP order (tests/unit/test_alg/test_fp_fdm_exact_solutions.py)
+    # covers the wall but not the coupling.
 
     def test_safe_mode_guarantees_duality(self):
         """Test that Safe Mode automatically creates dual pairs."""
@@ -305,15 +305,8 @@ class TestConvergenceRate:
     # silently, and the accepted band `0.1 < ratio <= 1.5` admits a 50% error INCREASE under
     # refinement while being named after first-order convergence.
     #
-    # NOT replaced, and upwind's spatial order is now UNCOVERED. The first version of this
-    # deletion cited TestMMSFokkerPlanck1D::test_sinusoidal_periodic_convergence as the real
-    # coverage. Review refuted that: it solves with `potential_field=U_zero`
-    # (test_mms_validation.py:260), i.e. zero drift, so the advection stencil never runs.
-    # Substituting divergence_centered or gradient_upwind for divergence_upwind leaves its
-    # errors bit-identical -- it measures the diffusion/BC treatment, not the scheme its ratios
-    # are attributed to. The coverage delta of this deletion is still zero (the removed test
-    # could not measure an order either), but nothing in this repo now fails if upwind stops
-    # being first-order. Tracked in #1728.
+    # Upwind's order is measured for each half alone: FP in test_fp_fdm_exact_solutions.py, HJB in
+    # test_hjb_fdm_exact_solutions.py.
 
 
 @pytest.mark.slow

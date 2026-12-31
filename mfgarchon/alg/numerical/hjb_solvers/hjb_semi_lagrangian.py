@@ -80,6 +80,9 @@ from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 logger = get_logger(__name__)
 
 
+_DIFFUSION_METHODS = ("adi", "explicit", "stochastic", "canonical_cs", "none")
+
+
 def _constant_volatility(problem: Any) -> float | np.ndarray:
     """The problem's volatility as this solver consumes it: a scalar, or a constant (d, d) tensor.
 
@@ -192,8 +195,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 - 'cubic': in 1D the monotone cubic Hermite interpolant (PCHIP), which is C¹ and less accurate on
                   smooth data than a cubic spline; in nD a cubic spline, which can overshoot
                 - 'quintic', 'slinear', 'nearest': nD only
-            diffusion_method: How the second-order term is taken. A name not listed here runs 'adi' without an error
-                (#3203).
+            diffusion_method: How the second-order term is taken. A name not listed here is refused.
                 - 'adi': the default. An implicit step after the advection step, axis by axis in nD
                 - 'explicit': an explicit Laplacian after the advection step. It needs dt of order dx²/σ², which is
                   not checked, and it does not read the boundary condition (#2504)
@@ -253,6 +255,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 )
         self.hjb_method_name = "Semi-Lagrangian"
 
+        if diffusion_method not in _DIFFUSION_METHODS:
+            raise ValueError(f"diffusion_method must be one of {_DIFFUSION_METHODS}, got {diffusion_method!r} (#3203)")
         self.interpolation_method = interpolation_method
         self.diffusion_method = diffusion_method
         self.use_rbf_fallback = use_rbf_fallback
@@ -2119,8 +2123,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
     def _apply_diffusion(self, U_star: np.ndarray, dt: float) -> np.ndarray:
         """
-        The diffusion step after an advection step, by ``diffusion_method``: any name but 'none' and 'explicit' runs
-        the implicit one, and the two whose feet carry the diffusion do not come here.
+        The diffusion step after an advection step, by ``diffusion_method``. The two whose feet carry the diffusion have
+        none, so a DPP step with 'stochastic' is refused here.
         """
         if self.diffusion_method == "none":
             return U_star

@@ -1,22 +1,17 @@
-"""A shared DIRICHLET(g) is an exit, so FP-FDM and FP-FEM absorb there (#2525, #2512 convention row 5).
+"""A shared DIRICHLET(g) is an exit, so the FP solvers absorb there (#2525, #2512 convention row 5).
 
-The HJB reads the shared BC as the exit cost u = g; the FP solvers that accept DIRICHLET read it as an
-absorbing wall, m = 0, through `bc_utils.fp_view_of_shared_bc`. A BC passed to FP-FDM explicitly is its
-own, and there DIRICHLET(g) is a prescribed density m = g. Both solvers read the shared value literally:
-on `e8633fe1`, `problem.solve(scheme="fdm_upwind")` with the exit on x_max pinned it at M = 0.7 and the
-mass rose 1.0000 -> 3.3247 (the coupled test's fixture, converged); FP-FEM held its Dirichlet wall at
-0.7000.
+The HJB reads the shared BC as the exit cost u = g; the FP solvers that accept DIRICHLET read it as an absorbing wall,
+m = 0, through `bc_utils.fp_view_of_shared_bc`. Read literally, the coupled solve below pinned the exit at M = 0.7 and
+its mass rose from 1.0000 to 3.3247, and FP-FEM held its Dirichlet wall at 0.7000 (`e8633fe1`). FP-FDM's own exact
+density is in ``test_fp_fdm_exact_solutions.py``.
 
-The fixtures put the exit on ONE wall, x_max, with no-flux on x_min. A symmetric fixture (both walls
-Dirichlet, sin(pi x)) cannot tell a reader that translates one wall from one that translates both.
+The fixtures put the exit on ONE wall, x_max, with no-flux on x_min. A symmetric fixture (both walls Dirichlet,
+sin(pi x)) cannot tell a reader that translates one wall from one that translates both.
 """
-
-import pytest
 
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
@@ -64,26 +59,6 @@ def _problem_1d(n: int, nt: int, m_initial) -> MFGProblem:
         ),
         Nt=nt,
     )
-
-
-@pytest.mark.parametrize(("n", "nt", "tol"), [(21, 10, 1e-3), (41, 40, 3e-4)])
-def test_fp_fdm_absorbs_a_shared_exit_and_matches_the_decaying_mode(n, nt, tol):
-    """Measured 4.8e-04 / 1.2e-04 / 3.0e-05 at 21 / 41 / 81 points, second order. Reading the exit
-    literally leaves the wall at g = 0.7, an error of 0.7."""
-    x = np.linspace(0.0, 1.0, n)
-    m0 = _mode(x)
-    M = np.asarray(FPFDMSolver(_problem_1d(n, nt, _mode)).solve_fp_system(m0, drift_field=np.zeros((nt + 1, n))))
-    assert np.all(M[1:, -1] == 0.0), "the exit wall must hold m = 0 at every step"
-    np.testing.assert_allclose(M[-1], m0 * np.exp(-D * (np.pi / 2) ** 2 * T), atol=tol)
-
-
-def test_fp_fdm_keeps_an_explicit_dirichlet_as_a_prescribed_density():
-    """The other half of the convention: the same BC handed to the FP solver is its own, m = g."""
-    n, nt = 21, 10
-    x = np.linspace(0.0, 1.0, n)
-    solver = FPFDMSolver(_problem_1d(n, nt, _mode), boundary_conditions=_exit_on_x_max(1))
-    M = np.asarray(solver.solve_fp_system(_mode(x), drift_field=np.zeros((nt + 1, n))))
-    np.testing.assert_allclose(M[1:, -1], G)
 
 
 def test_a_coupled_exit_cost_holds_u_at_g_and_absorbs_m():

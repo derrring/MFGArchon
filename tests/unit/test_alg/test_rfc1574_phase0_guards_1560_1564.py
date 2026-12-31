@@ -3,10 +3,6 @@ broader than the code that honors it.
 
 - #1564: HJBFDMSolver.build_linearized_operator (the transposed FP operator, #707) hardcodes
   no-flux at every boundary while HJBFDMSolver declares DIRICHLET supported for the normal solve.
-- #1560: HJBSemiLagrangianSolver collapsed a mixed per-axis BC to one operation on every axis. Its
-  refusal pin retired when per-axis handling landed, as the pin's own message asked; the law it stood
-  in for is `tests/unit/test_alg/test_sl_channel_separates_by_axis_1560_1697.py`, and its control
-  `test_sl_uniform_bc_still_constructs_1560` stays here.
 
 ADMISSION (#2257). Class 3, a defect pin, TEMPORARY by construction: RFC #1574 has later phases,
 and the guard is a refusal standing in for an implementation that phase is meant to supply. So it
@@ -23,7 +19,6 @@ from __future__ import annotations
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian import HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
 from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -43,8 +38,7 @@ _CAUSES_1564 = {
     ),
 }
 
-# `test_sl_uniform_bc_still_constructs_1560` and
-# `test_build_linearized_operator_ok_on_no_flux_1564` stay under either disposition.
+# `test_build_linearized_operator_ok_on_no_flux_1564` stays under either disposition.
 
 
 def _components() -> MFGComponents:
@@ -55,16 +49,6 @@ def _components() -> MFGComponents:
 def _problem(bc, bounds, npts) -> MFGProblem:
     grid = TensorProductGrid(bounds=bounds, Nx_points=npts, boundary_conditions=bc)
     return MFGProblem(geometry=grid, T=0.2, Nt=2, volatility=0.1, components=_components())
-
-
-def test_sl_uniform_bc_still_constructs_1560():
-    """A single BC type across all axes constructs.
-
-    The control the #1560 refusal pin had, kept when per-axis handling retired that pin: the per-axis
-    read still refuses an axis whose two faces disagree, and must not refuse a uniform BC.
-    """
-    solver = HJBSemiLagrangianSolver(problem=_problem(no_flux_bc(dimension=2), [(0.0, 1.0), (0.0, 1.0)], [6, 6]))
-    assert solver is not None
 
 
 def test_build_linearized_operator_fails_loud_on_dirichlet_1564(still_refused):

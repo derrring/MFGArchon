@@ -226,6 +226,19 @@ class TestAdvectionDivergenceForm:
         # For incompressible v, div(vm) = v.grad(m)
         np.testing.assert_allclose(result_div[5:-5, 5:-5], result_grad[5:-5, 5:-5], atol=1e-10)
 
+    @pytest.mark.unit
+    @pytest.mark.parametrize("v", [0.4, -0.4])
+    def test_the_upwind_divergence_takes_the_node_the_velocity_comes_from(self, v):
+        """And not the one of the larger density (#2309). Beyond a no-flux wall lies the image of the node beside it."""
+        h = 0.1
+        m = np.exp(-10.0 * (h * np.arange(11) - 0.4) ** 2)
+        ghosts = np.r_[m[1], m, m[-2]]
+        adv = AdvectionOperator(
+            np.full((1, 11), v), [h], (11,), scheme="upwind", form="divergence", bc=no_flux_bc(dimension=1)
+        )
+        expected = v * (np.diff(ghosts)[:-1] if v > 0 else np.diff(ghosts)[1:]) / h
+        np.testing.assert_allclose(adv(m), expected, rtol=0, atol=1e-12)
+
 
 class TestAdvectionInterface:
     """Tests for AdvectionOperator interfaces and validation."""
@@ -263,6 +276,12 @@ class TestAdvectionInterface:
             )
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("given", [{"scheme": "centered"}, {"form": "gradient"}])
+    def test_only_the_upwind_divergence_can_conserve_mass(self, given):
+        with pytest.raises(ValueError, match="mass_conservative"):
+            AdvectionOperator(np.zeros((1, 5)), [0.25], (5,), mass_conservative=True, **given)
+
+    @pytest.mark.unit
     def test_field_shape_validation(self):
         """Should raise ValueError for wrong field shape in callable."""
         v = np.ones((2, 20, 20))
@@ -278,10 +297,8 @@ class TestAdvectionPeriodicGridConvention:
     L = (N-1)h say the last cell IS the first (``periodic_layout``: endpoint-inclusive), and then the
     wrap face is one cell earlier and the repeated cell is not its own control volume.
 
-    Pinned here rather than through a solver because nothing downstream can see it: reverting the
-    operator's convention handling left 3096 tests green across `test_operators`, `test_alg`,
-    `test_geometry`, `test_fp_fvm` and `test_fdm_centered_conservation`. The route that reaches it
-    -- FP-FDM with a callable ``drift_field`` -- had no periodic test at all.
+    The route that reaches it is FP-FDM with a callable ``drift_field``, whose exact density on a torus is in
+    ``test_fp_fdm_exact_solutions.py``.
     """
 
     @staticmethod

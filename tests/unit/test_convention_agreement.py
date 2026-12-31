@@ -11,10 +11,9 @@ loudly instead of silently.
 Scope note (verified once via a probe, not re-run here as brittle permanent assertions): the
 ``sigma -> D`` convention was additionally checked by *recovering* D from the assembled FP-FDM
 upwind/divergence matrices, the ADI Crank-Nicolson operator, and the weak-form FP coefficient —
-all 66 (sigma x path) combinations agreed to <= 1e-14. The behavioral magnitude guard for the
-solver dynamics lives separately in ``tests/integration/test_diffusion_magnitude_gate.py``
-(Issue #1188); this file guards the *resolution* layer (the converter + the touchpoints solvers
-read) so the two are complementary.
+all 66 (sigma x path) combinations agreed to <= 1e-14. That a solver applies D at its size is guarded by
+each solver's exact solutions (Issue #1188); this file guards the *resolution* layer (the converter + the
+touchpoints solvers read) so the two are complementary.
 """
 
 from __future__ import annotations
@@ -92,7 +91,7 @@ class TestSigmaToDiffusionAgreement:
         Scope (Issue #1569): this is an identity of the ``0.5*sigma**2`` expression, NOT a guard on
         any backend kernel -- no numpy/jax/numba/torch code is imported or called here, so a backend
         that drifted its own literal to ``0.5*sigma`` would NOT trip this. The numpy path's D
-        *application* is pinned behaviorally by ``test_diffusion_magnitude_gate.py``; the jax/numba/
+        *application* is pinned behaviorally by each solver's exact solutions; the jax/numba/
         torch D-application (optional, off-paper backends) has no convention pin yet."""
         assert 0.5 * sigma**2 == diffusion_from_volatility(sigma)
 

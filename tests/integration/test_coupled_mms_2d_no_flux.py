@@ -54,7 +54,7 @@ WHAT THIS STUDY CANNOT SEE
 --------------------------
 - **The wall is TANGENTIAL.** ∂_ν u = 0 makes α·n = 0, so this exercises the wall's *compatibility*
   and not its treatment of a normal drift. The non-tangential wall is
-  `tests/unit/test_alg/test_fp_mms_wall_order_1728.py` (#2006), FP-only.
+  `tests/unit/test_alg/test_fp_fdm_exact_solutions.py`, FP-only.
 - **It does not measure the coupling direction**, and the paper says so of its own instance: "this
   leg measures discretization order and not the coupling direction analyzed above". Measured on THIS
   pair over the space-time box: ζm has RMS 1.26e-03 — 8.1% of the |∇u|²/2 term (1.55e-02) and 1.1%

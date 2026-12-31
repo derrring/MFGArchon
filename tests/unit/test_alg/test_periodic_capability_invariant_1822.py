@@ -136,8 +136,8 @@ KNOWN_NOT_HONOURED = {
     # -155.7 on this datum). While the inner Newton's non-decrease guard stood, that stalled it at
     # t_idx 9 with a seam of 5.3e-01; once #1878 removed the guard, Newton converged on the wrong
     # Jacobian to a seam of 3.7e-08, still above SEAM_TOL. The Jacobian now reads its neighbours from
-    # the residual's own Laplacian bands, and the seam is 7.6e-16 at Nx=21. Pinned against the residual's
-    # derivative, not against the seam, in tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py.
+    # the residual's own Laplacian bands, and the seam is 7.6e-16 at Nx=21. Held against an exact solution, not
+    # against the seam, in tests/unit/test_alg/test_hjb_fdm_exact_solutions.py.
     # HJBGFDMSolver is GONE from this roster (#1841). It always honoured PERIODIC -- seam 2.2e-15,
     # 3.3e-11, 6.7e-16, 6.7e-16 at Nx=11/21/41/81 via the Issue #711 wrap -- but only on a cloud
     # with no DETECTED boundary points, which callers could reach only by hand-passing an empty

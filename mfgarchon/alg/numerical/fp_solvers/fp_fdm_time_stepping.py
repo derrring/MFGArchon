@@ -34,9 +34,6 @@ import scipy.sparse as sparse
 
 from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.boundary.applicator_base import (
-    LinearConstraint,
-)
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
 from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror, shared_at_repeated_endpoints
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
@@ -565,141 +562,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _build_diffusion_matrix_with_bc(
-    shape: tuple[int, ...],
-    spacing: tuple[float, ...],
-    D: float,
-    dt: float,
-    ndim: int,
-    bc_constraint_min: LinearConstraint | None = None,
-    bc_constraint_max: LinearConstraint | None = None,
-) -> tuple[sparse.csr_matrix, np.ndarray]:
-    """
-    Build implicit diffusion matrix using LinearConstraint pattern.
-
-    No solver calls it: `LaplacianOperator.as_scipy_sparse()` with `BoundaryConditions` builds the solvers' matrix.
-    The two are not the same step: at a Neumann wall this one's row holds D/dx^2, which conserves the plain sum of m, and
-    the operator's holds 2D/dx^2, which conserves its trapezoid mass.
-
-    The assembled system is: A @ m^{k+1} = b where:
-    - A contains (1/dt + diffusion terms)
-    - b is modified by BC bias terms
-
-    Bounded BCs use coefficient folding via LinearConstraint. A periodic axis is not handled here.
-
-    Parameters
-    ----------
-    shape : tuple[int, ...]
-        Grid shape (N1, N2, ..., Nd)
-    spacing : tuple[float, ...]
-        Grid spacing (dx, dy, ...)
-    D : float
-        Diffusion coefficient (D = σ²/2)
-    dt : float
-        Time step
-    ndim : int
-        Spatial dimension
-    bc_constraint_min : LinearConstraint, optional
-        BC constraint for min boundary (default: Neumann du/dn=0)
-    bc_constraint_max : LinearConstraint, optional
-        BC constraint for max boundary (default: Neumann du/dn=0)
-
-    Returns
-    -------
-    A : sparse.csr_matrix
-        Sparse matrix of shape (N_total, N_total)
-    b_bc : np.ndarray
-        RHS modification from BC bias terms
-
-    Notes
-    -----
-    Coefficient folding: when stencil at row i accesses ghost column j:
-    1. Get LinearConstraint: u_ghost = sum(w_k * u[inner+k]) + bias
-    2. Fold weights: A[i, inner+k] += stencil_weight * w_k
-    3. Fold bias: b[i] -= stencil_weight * bias
-    """
-    N_total = int(np.prod(shape))
-
-    # Default BCs: Neumann (du/dn = 0) via ZeroGradientCalculator
-    if bc_constraint_min is None:
-        bc_constraint_min = LinearConstraint(weights={0: 1.0}, bias=0.0)
-    if bc_constraint_max is None:
-        bc_constraint_max = LinearConstraint(weights={0: 1.0}, bias=0.0)
-
-    # Triplet lists for COO format
-    row_indices = []
-    col_indices = []
-    data_values = []
-
-    # RHS modification from BC bias terms
-    b_bc = np.zeros(N_total)
-
-    for flat_idx in range(N_total):
-        multi_idx = np.unravel_index(flat_idx, shape)
-
-        # Diagonal entry: 1/dt + sum of diffusion diagonal contributions
-        diag_val = 1.0 / dt
-
-        for d in range(ndim):
-            dx = spacing[d]
-            stencil_weight = D / (dx**2)  # Weight for off-diagonal diffusion terms
-
-            # Add diffusion diagonal contribution (from interior formula)
-            diag_val += 2.0 * stencil_weight
-
-            # Process neighbors in dimension d
-            for offset, side in [(-1, "min"), (1, "max")]:
-                neighbor_idx = list(multi_idx)
-                neighbor_idx[d] += offset
-                neighbor_col = neighbor_idx[d]
-
-                # Bounded BCs: fold the ghost weights
-                if 0 <= neighbor_col < shape[d]:
-                    # Interior point - direct assignment
-                    neighbor_flat = np.ravel_multi_index(tuple(neighbor_idx), shape)
-                    row_indices.append(flat_idx)
-                    col_indices.append(neighbor_flat)
-                    data_values.append(-stencil_weight)
-                else:
-                    # Boundary point - apply coefficient folding
-                    constraint = bc_constraint_min if side == "min" else bc_constraint_max
-
-                    # Fold weights into matrix
-                    for rel_offset, fold_weight in constraint.weights.items():
-                        # Map relative offset to global index
-                        # For min boundary: rel_offset 0 -> multi_idx[d]=0
-                        # For max boundary: rel_offset 0 -> multi_idx[d]=shape[d]-1
-                        inner_idx = list(multi_idx)
-                        if side == "min":
-                            inner_idx[d] = rel_offset
-                        else:
-                            inner_idx[d] = shape[d] - 1 - rel_offset
-
-                        # Ensure index is valid
-                        if 0 <= inner_idx[d] < shape[d]:
-                            inner_flat = np.ravel_multi_index(tuple(inner_idx), shape)
-                            # Core formula: A[i, inner] += stencil_weight * fold_weight
-                            # Note: stencil_weight is negative for diffusion (-D/dx²)
-                            row_indices.append(flat_idx)
-                            col_indices.append(inner_flat)
-                            data_values.append(-stencil_weight * fold_weight)
-
-                    # Fold bias into RHS (note the sign!)
-                    # Original: -stencil_weight * (sum_of_weighted_terms + bias)
-                    # Moving bias to RHS: b[i] -= (-stencil_weight) * bias = b[i] += stencil_weight * bias
-                    b_bc[flat_idx] += stencil_weight * constraint.bias
-
-        # Add diagonal entry
-        row_indices.append(flat_idx)
-        col_indices.append(flat_idx)
-        data_values.append(diag_val)
-
-    # Build sparse matrix (COO -> CSR for efficient solving)
-    A = sparse.coo_matrix((data_values, (row_indices, col_indices)), shape=(N_total, N_total)).tocsr()
-
-    return A, b_bc
-
-
 def reads_the_density(volatility: Any) -> bool:
     """Whether a volatility is a callable of the density m, by the arguments it names."""
     return callable(volatility) and "m" in _remembered(volatility, VOLATILITY_SLOTS, "volatility").passes
@@ -985,9 +847,7 @@ def solve_timestep_explicit_with_drift(
     # Step 2: explicit advection by the drift handed. The boundary conditions are passed, since AdvectionOperator reads
     # none as periodic, and the divergence is the conservative one, so that mass driven against a no-flux wall does not
     # leak.
-    advection_term = compute_advection_from_drift_nd(
-        M_star, drift, geometry, bc=boundary_conditions, mass_conservative=True
-    )
+    advection_term = compute_advection_from_drift_nd(M_star, drift, geometry, bc=boundary_conditions)
     M_next = M_star - dt * advection_term
 
     # Step 3: Add source term (MMS verification)
@@ -1176,11 +1036,13 @@ def solve_fp_nd_full_system(
         return _resolved_coefficient[0]
 
     def coefficient_the_step_reads() -> float:
-        """The scalar coefficient the step's handler reads. On the velocity route the drift's source is the velocity, so
-        no U-route coefficient is resolved: a consumed velocity carries alpha* per face and gets the NaN marker; an
-        unconsumed one is all zero (the guard below refuses any other), U is the zero-U dispatcher's, and 0.0 gives
-        the drift exactly. Without a velocity the drift comes from U, and c is resolved.
+        """The scalar coefficient the step's handler reads. Where the drift is a velocity, an array or a function, no
+        coefficient of U is resolved: it gets the NaN marker, but for an array that is not consumed. That one is all
+        zero (the guard below refuses any other), U is the zero-U dispatcher's, and 0.0 gives the drift exactly.
+        Without a velocity the drift comes from U, and c is resolved.
         """
+        if use_callable_drift:
+            return _COEFFICIENT_NOT_APPLICABLE
         if velocity_field is None:
             # A solve handed no drift (``drift_free``) forms none from its zero U, so no coefficient is asked of a
             # Hamiltonian that is not separable, or of none, and 0.0 gives that drift exactly. A separable one is
@@ -1383,7 +1245,7 @@ def solve_fp_nd_full_system(
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
             if reads_the_density(tensor_base):
-                tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim, judge=False)
+                tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim)
                 diffusion_at = _DiffusionOfTheDensity(tensor_at, grid, "tensor")
                 d = diffusion_at.of(reads["the volatility tensor"])
                 slope = diffusion_at.slope_of_the_flux(M_current, d)
@@ -1604,13 +1466,9 @@ def _tensor_at_step(
     grid: Any,
     shape: tuple,
     ndim: int,
-    judge: bool = True,
 ) -> Any:
     """The volatility tensor step ``timestep_idx`` reads: a callable Sigma(t, x, m) -> (d, d) evaluated at every node,
-    as ``(*shape, d, d)``, PSD-checked; an array is the step's as handed, and checked by the step. The PSD check
-    judges the finite matrices only, so a non-finite one reaches the step as read, whose failure path names an entry
-    that enters the result, and one the step discards (a periodic repeated endpoint) is not judged. ``judge`` is False
-    for a read at a density that the solve does not hold."""
+    as ``(*shape, d, d)``; an array as handed. The step checks it."""
     if not callable(tensor_field):
         return tensor_field
     t = timestep_idx * dt
@@ -1620,8 +1478,6 @@ def _tensor_at_step(
     for idx in np.ndindex(shape):
         x_coords = point_tuple([axes[d][idx[d]] for d in range(ndim)])
         Sigma[idx] = bound(t=t, x=x_coords, m=M_current[idx])
-    if judge:
-        CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
     return Sigma
 
 
@@ -1769,12 +1625,10 @@ def solve_timestep_tensor_explicit(
                 f"tensor_field array must have shape (d, d) or (*shape, d, d), "
                 f"got shape {tensor_field.shape} for ndim={ndim}"
             )
-
-        # Validate PSD
-        if judge:
-            CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
     else:
         raise TypeError(f"tensor_field must be np.ndarray or callable, got {type(tensor_field)}")
+    if judge:
+        CoefficientField(tensor_field, None, "volatility", dimension=ndim).validate_tensor_psd(Sigma)
 
     # Compute the tensor diffusion term d_i d_j(D_ij m), div(D grad m) for a constant D. Sigma is the SDE volatility;
     # the diffusion operator needs the PDE diffusion tensor D = (1/2) Sigma Sigma^T (docs/user/CONVENTIONS.md §
@@ -1808,9 +1662,7 @@ def solve_timestep_tensor_explicit(
 
     # Advection term div(alpha * m), upwind. The boundary conditions are passed, since none reads as periodic, and the
     # divergence is the conservative one, with no advective flux through a no-flux wall.
-    advection_term = compute_advection_from_drift_nd(
-        M_current, drift, grid, bc=boundary_conditions, mass_conservative=True
-    )
+    advection_term = compute_advection_from_drift_nd(M_current, drift, grid, bc=boundary_conditions)
 
     # Explicit Forward Euler update
     M_next = M_current + dt * (diffusion_term - advection_term)
