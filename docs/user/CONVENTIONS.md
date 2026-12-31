@@ -503,8 +503,9 @@ $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first node where a step's matr
 there, or leave `dp` out, and the library differences $H$.
 
 **Limits.** A Hamiltonian that is finite at a Newton step's start and not at a later iterate is reported as a failed step
-and not named. So is a read that a naming cannot repeat, such as a callable that raises on it. In 1-D, below a step that failed
-and was recorded, HJB-FDM reads the terms at $u = 0$ and not at the start, which is what the failed step left.
+and not named. So is a read that a naming cannot repeat, such as a callable that raises on it. In 1-D, below a step of
+HJB-FDM that failed and was recorded, the naming reads the terms at $u = 0$ and not at the start, which the failed step can
+leave at any size. A step whose Hamiltonian is finite at $p = 0$ and not elsewhere is recorded there and not named.
 
 *Not yet met (#2976, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
 GFDM, Howard, the network HJB solvers and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
