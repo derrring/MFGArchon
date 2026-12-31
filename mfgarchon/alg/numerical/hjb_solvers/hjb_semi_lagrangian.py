@@ -638,9 +638,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def _compute_gradient(
         self,
         u_values: np.ndarray,
+        m_density: np.ndarray,
         check_cfl: bool = False,
         t_idx: int | None = None,
-        m_density: np.ndarray | None = None,
         dt: float | None = None,
         *,
         time: float,
@@ -649,23 +649,29 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         The gradient ∇u that the foot's velocity and the value update read.
 
         ``reflected_value_gradient`` computes it, for the FP half's drift too: central differences, wrapped on a
-        periodic axis, and at a wall node the second-order one-sided difference of U, or 0 where that would drive the
-        control out through the wall. It is clipped where ``gradient_clip_threshold`` is set.
+        periodic axis, and at a wall node the second-order one-sided difference of U, or 0 where staying at the wall is
+        better than the control it gives. It is clipped where ``gradient_clip_threshold`` is set.
 
         Args:
             u_values: Value function, shape (Nx,) or (N1, N2, ..., Nd)
             check_cfl: Whether to warn when the step's foot crosses more than one cell (default: False)
             dt: Length of the step the warning measures (default: ``self.dt``)
             t_idx: The step's index, for the clipping record and the warning
-            m_density: The density, for the clipping record and the warning
-            time: The step's time, at which the operator's ghost cells read a time-dependent boundary value. On a
+            m_density: The density that H is evaluated with, in the comparison at a wall and in the warning
+            time: The step's time, at which H is evaluated and the operator's ghost cells read a time-dependent boundary value. On a
                 non-periodic axis the wall values those reads give are discarded, so there it changes nothing in the
                 result.
 
         Returns:
             Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
         """
-        components = reflected_value_gradient(self.problem.geometry, u_values, time)
+        points = self.x_grid.reshape(-1, 1) if self.dimension == 1 else self._nd_node_points()
+        density = np.ravel(m_density)
+
+        def hamiltonian(p: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+            return np.ravel(eval_H_batch(self.problem.hamiltonian_class, points[nodes], density[nodes], p, time))
+
+        components = reflected_value_gradient(self.problem.geometry, u_values, time, hamiltonian)
 
         if self.dimension == 1:
             grad_u = components[0]
@@ -709,7 +715,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """
         if self.dimension > 1:
             u_values = self._on_grid(u_values)
-        grad_result = self._compute_gradient(u_values, check_cfl=False, time=t)
+        grad_result = self._compute_gradient(u_values, check_cfl=False, m_density=m_values, time=t)
         cfl = self._foot_cfl(grad_result, m_values, t, dt_target)
 
         if cfl <= 1.0 or not self.enable_adaptive_substepping:

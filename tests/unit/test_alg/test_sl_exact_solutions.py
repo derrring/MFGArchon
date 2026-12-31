@@ -305,29 +305,49 @@ def test_the_error_falls_at_first_order(d, periodic, how, sigma, control, option
     assert np.log2(errors[0] / errors[1]) > least, errors
 
 
+class _Drifting(HamiltonianBase):
+    """``H = |p|^2 / 2 - b (x_0 - 1/2) p_0 - V``: the control and a drift away from the middle of the first axis."""
+
+    def __init__(self, b, V):
+        super().__init__()
+        self.b, self.V = b, V
+
+    def __call__(self, t, x, p, m):
+        return np.sum(p**2, axis=-1) / 2 - self.b * (x[0] - 0.5) * p[..., 0] - self.V(x)
+
+    def dp(self, t, x, p, m):
+        return p - np.multiply.outer(self.b * (x[0] - 0.5), np.eye(p.shape[-1])[0])
+
+
 @pytest.mark.parametrize("low", [True, False], ids=["low wall", "high wall"])
 @pytest.mark.parametrize("options", [{}, STOCHASTIC], ids=_name)
+@pytest.mark.parametrize("driven_by", ["cost", "drift"])
 @pytest.mark.parametrize("d", [1, 2])
-def test_a_step_that_is_cut_holds_the_wall_that_the_cost_drives_to(d, options, low):
-    """``V = 5 s``, ``s`` the distance to a wall, ``u_T = 0`` and no noise: standing still costs ``5 s T`` and no cost is
-    negative, so ``0 <= u <= 5 s T``."""
+def test_a_step_that_is_cut_holds_the_wall_that_the_state_is_driven_to(d, driven_by, options, low):
+    """No noise, ``s`` the distance to a wall, and no cost is negative. With ``V = 5 s`` and ``u_T = 0`` standing still
+    costs ``5 s T``. With ``V = 0``, ``u_T = 4 (1 - s + y)`` and a drift that is 3 out through the wall, following the
+    drift costs at most ``4 (1 + y)``, and the slope at the wall points inwards."""
     final, shape = 0.5, (21, 4)[:d]
-    walls = no_flux_bc(dimension=d)
+    drift = driven_by == "drift"
+
+    def cost(x):
+        return 0.0 * x[0] if drift else 5.0 * (x[0] if low else 1.0 - x[0])
+
+    def end(x):
+        return drift * 4.0 * ((1.0 - x[0] if low else x[0]) + sum(x[1:]))
+
     problem = MFGProblem(
-        model=Model(
-            hamiltonian=SeparableHamiltonian(
-                QuadraticControlCost(control_cost=1.0), potential=lambda t, x: 5.0 * (x[0] if low else 1.0 - x[0])
-            ),
-            volatility=0.0,
+        model=Model(hamiltonian=_Drifting(6.0 * drift, cost), volatility=0.0),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=no_flux_bc(dimension=d)
         ),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=walls),
-        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=final),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=end, T=final),
         Nt=2,
     )
-    still = np.zeros((3, *shape))
-    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, still[0], still))[0]
+    still, x = np.zeros((3, *shape)), np.meshgrid(*[np.linspace(0.0, 1.0, n) for n in shape], indexing="ij")
+    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, end(x), still))[0]
     assert np.min(u) >= -1e-9
-    assert np.max(u) <= 5.0 * final
+    assert np.max(u - (4.0 * (1.0 + sum(x[1:])) if drift else 5.0 * final)) <= 1e-9
 
 
 TILT = (0.9, -0.6)

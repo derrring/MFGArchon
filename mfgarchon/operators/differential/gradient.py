@@ -38,7 +38,7 @@ import scipy.sparse as sparse
 from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from numpy.typing import NDArray
 
@@ -456,21 +456,41 @@ def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.n
     return wall_gradient_from_values(values, components, geometry.get_grid_spacing(), closed_axes)
 
 
-def reflected_value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
-    """`value_gradient` with 0 at a wall node for a slope that drives the control out through the wall: what both halves
-    of the semi-Lagrangian pair take their control from.
+def reflected_value_gradient(
+    geometry: Any,
+    values: np.ndarray,
+    time: float,
+    hamiltonian: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
+) -> tuple[np.ndarray, ...]:
+    """`value_gradient` with 0 at a wall node where staying at the wall is better than the control that the one-sided
+    slope gives: what both halves of the semi-Lagrangian pair take their control from.
 
-    A reflecting wall holds the state there, so such a control goes nowhere and pays for it, and the best one along the
-    axis is to stay. Followed instead, its foot is mirrored into the domain. The value at the wall then rises above its
-    neighbour's by the control's cost, more at each sub-step.
+    A reflecting wall holds the state, so a control that points out goes nowhere and pays for it. Followed instead, its
+    foot is mirrored into the domain, and the value at the wall rises above its neighbour's by the control's cost, more
+    at each sub-step. Slope 0 gives the control of least cost. It replaces, along each axis:
+
+    - a slope that points out, which a Hamiltonian least at p = 0 turns into a control that points out;
+    - with ``hamiltonian(p, nodes)``, its values at rows of momenta and the flat indices of their nodes, a slope that
+      points in where the Hamiltonian is larger at slope 0: a drift out through the wall, against which moving in costs
+      more than it gains.
     """
     from mfgarchon.geometry.protocols.topology import periodic_axes
 
     gradient = value_gradient(geometry, values, time)
     periods = periodic_axes(geometry)
+    index = np.arange(np.size(values)).reshape(np.shape(values))
     for axis, component in enumerate(gradient):
-        if axis not in periods:
-            along = np.moveaxis(component, axis, 0)
-            along[0] = np.minimum(along[0], 0.0)
-            along[-1] = np.maximum(along[-1], 0.0)
+        if axis in periods:
+            continue
+        along = np.moveaxis(component, axis, 0)
+        along[0] = np.minimum(along[0], 0.0)
+        along[-1] = np.maximum(along[-1], 0.0)
+        if hamiltonian is None:
+            continue
+        nodes = np.moveaxis(index, axis, 0)[[0, -1]].ravel()
+        moving = np.stack([np.ravel(c)[nodes] for c in gradient], axis=-1)
+        staying = moving.copy()
+        staying[:, axis] = 0.0
+        stays = hamiltonian(staying, nodes) > hamiltonian(moving, nodes)
+        along[[0, -1]] = np.where(stays.reshape(along[[0, -1]].shape), 0.0, along[[0, -1]])
     return gradient
