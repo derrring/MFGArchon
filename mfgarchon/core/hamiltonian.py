@@ -2157,8 +2157,6 @@ class SeparableLagrangian(LagrangianBase):
         """H = H_control(p) - V(t, x) - f(m). Uses control_cost.evaluate()."""
         p_arr = np.atleast_1d(p)
         H_ctrl = self.control_cost.evaluate(p_arr)
-        if not isinstance(H_ctrl, (int, float)):
-            H_ctrl = float(H_ctrl.sum()) if p_arr.ndim < 2 else H_ctrl
         V = np.asarray(_bound_potential(self)(x=x, t=t)).item() if self._potential is not None else 0.0
         f_m = _read_of_the_density(self, "_coupling", m, _own_rows(m)) if self._coupling is not None else 0.0
         return H_ctrl - V - f_m
@@ -2329,33 +2327,18 @@ class DualLagrangian(LagrangianBase):
 
             return float(np.max(values))
 
-        # For higher dimensions, use scipy if available
-        try:
-            from scipy.optimize import minimize as scipy_minimize
+        from scipy.optimize import minimize as scipy_minimize
 
-            def neg_objective(p):
-                return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
+        def neg_objective(p):
+            return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
 
-            x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
-            bounds = [self.p_bounds] * d
-            result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
-            _check_minimiser(
-                result, f"{type(self).__name__}.__call__", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
-            )
-            return float(-result.fun)
-
-        except ImportError:
-            from itertools import product
-
-            p_1d = np.linspace(self.p_bounds[0], self.p_bounds[1], 20)
-            best_val = -np.inf
-
-            for p_tuple in product(p_1d, repeat=d):
-                p = np.array(p_tuple)
-                val = -np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t))
-                best_val = max(best_val, val)
-
-            return float(best_val)
+        x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
+        bounds = [self.p_bounds] * d
+        result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+        _check_minimiser(
+            result, f"{type(self).__name__}.__call__", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
+        )
+        return float(-result.fun)
 
     def d_alpha(
         self,
@@ -2412,36 +2395,18 @@ class DualLagrangian(LagrangianBase):
             # The maximiser of a NaN value is undefined, so the argmax is NaN with it rather than a grid point.
             return -np.array([p_grid[best_idx] if np.isfinite(values[best_idx]) else np.nan])
 
-        # Higher dimensions: scipy or grid
-        try:
-            from scipy.optimize import minimize as scipy_minimize
+        from scipy.optimize import minimize as scipy_minimize
 
-            def neg_objective(p):
-                return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
+        def neg_objective(p):
+            return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
 
-            x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
-            bounds = [self.p_bounds] * d
-            result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
-            _check_minimiser(
-                result, f"{type(self).__name__}._find_optimal_p", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
-            )
-            return -result.x
-
-        except ImportError:
-            from itertools import product
-
-            p_1d = np.linspace(self.p_bounds[0], self.p_bounds[1], 20)
-            best_val = -np.inf
-            best_p = np.zeros(d)
-
-            for p_tuple in product(p_1d, repeat=d):
-                p = np.array(p_tuple)
-                val = -np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t))
-                if val > best_val:
-                    best_val = val
-                    best_p = p
-
-            return -best_p
+        x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
+        bounds = [self.p_bounds] * d
+        result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+        _check_minimiser(
+            result, f"{type(self).__name__}._find_optimal_p", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
+        )
+        return -result.x
 
 
 # ============================================================================
@@ -2575,8 +2540,6 @@ class SeparableHamiltonian(HamiltonianBase):
         is_batch = p_arr.ndim == 2
 
         H_control = self.control_cost.evaluate(p_arr)
-        if not is_batch and isinstance(H_control, np.ndarray):
-            H_control = float(H_control.sum())
 
         # Potential term
         if self._potential is not None:
@@ -2650,33 +2613,6 @@ class SeparableHamiltonian(HamiltonianBase):
             )
         return self._finite_diff_dm(x, m, p, t)
 
-    def dx(
-        self,
-        t: float,
-        x: tuple[Any, ...],
-        p: NDArray,
-        m: float | NDArray,
-    ) -> NDArray:
-        """∂H/∂x = -∇V(t, x) at one point, by central differences of the potential, and zero where there is none: V is
-        the only term that depends on x. It does not read a batch.
-        """
-        if self._potential is None:
-            return np.zeros(len(x))
-
-        # FD on V(t, x)
-        eps = self.finite_diff_eps
-        d = len(x)
-        grad = np.zeros(d)
-        for i in range(d):
-            x_plus = (*x[:i], x[i] + eps, *x[i + 1 :])
-            x_minus = (*x[:i], x[i] - eps, *x[i + 1 :])
-            grad[i] = _central_difference(
-                np.asarray(_bound_potential(self)(x=x_plus, t=t)).item(),
-                np.asarray(_bound_potential(self)(x=x_minus, t=t)).item(),
-                eps,
-            )
-        return -grad
-
     def optimal_control(
         self,
         t: float,
@@ -2731,8 +2667,7 @@ class CongestionHamiltonian(HamiltonianBase):
     coupling : callable or None
         f(m) -> float or ndarray. Additive density coupling term.
     coupling_dm : callable or None
-        f'(m) -> float or ndarray. Give it with ``congestion_factor_dm`` where there is a coupling: ``dm`` reads one
-                 that is missing there as 0, and a problem refuses the Hamiltonian for it.
+        f'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
 
     Examples
     --------
@@ -2797,8 +2732,6 @@ class CongestionHamiltonian(HamiltonianBase):
 
         # Kinetic term: H_control(p) / c(m)
         H_kinetic = self.control_cost.evaluate(p_arr)
-        if not is_batch and isinstance(H_kinetic, np.ndarray):
-            H_kinetic = float(H_kinetic.sum())
 
         # Congestion factor c(m)
         if is_batch:
@@ -2891,17 +2824,15 @@ class CongestionHamiltonian(HamiltonianBase):
         m: float | NDArray,
     ) -> float | NDArray:
         """
-        dH/dm = -c'(m) * H_control(p) / c(m)^2 - f'(m), or finite differences of H where ``congestion_factor_dm`` is
-        None.
+        dH/dm = -c'(m) * H_control(p) / c(m)^2 - f'(m), or finite differences of H where one of c' and f' is
+        needed and not given.
         """
         p_arr = np.asarray(p)
         is_batch = p_arr.ndim == 2
 
-        # Kinetic contribution, where congestion_factor_dm is given
-        if self._congestion_factor_dm is not None:
+        # In closed form where every term's derivative is given
+        if self._congestion_factor_dm is not None and (self._coupling is None or self._coupling_dm is not None):
             H_kin = self.control_cost.evaluate(p_arr)
-            if not is_batch and isinstance(H_kin, np.ndarray):
-                H_kin = float(H_kin.sum())
 
             if is_batch:
                 c_m = _read_of_the_density(self, "_congestion_factor", m, _own_rows(m), p_arr.shape[0])
