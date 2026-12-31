@@ -1,26 +1,19 @@
-# pyproject.toml
-
 [build-system]
-requires = ["setuptools>=82.0.1"] # Minimum version of setuptools
+requires = ["setuptools>=82.0.1"]
 build-backend = "setuptools.build_meta"
-#backend-path = ["."] # Optional: If you have a custom build backend, you can specify it here.
-# Optional: If you want to use PEP 517/518, you can specify the backend requirements here.
 
 [project]
 name = "mfgarchon"
 version = "0.22.1"  # v0.22.1: wrong answers of v0.22.0 corrected; experimental and unused parts removed
 authors = [
     { name = "Jiongyi Wang", email = "jiongyiwang@gmail.com" },
-    # et al.
 ]
 description = "A comprehensive Python framework for solving Mean Field Games with advanced numerical methods, interactive visualizations, and professional research tools."
 readme = "README.md"
-requires-python = ">=3.12"  # Updated to match conda environments
+requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
-    # Verified by .github/workflows/python-compat.yml (weekly matrix). Every version listed there
-    # is required and every one required is listed here; 3.15 is not claimed and is no longer
-    # tested, because scipy publishes no 3.15 wheel (see that workflow's header).
+    # The versions that .github/workflows/python-compat.yml tests, and no others.
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -30,110 +23,67 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = [
-    # ==================== DEFAULT INSTALL ====================
-    # pip install mfgarchon -> batteries included for research
-    # Covers: FDM, FEM, GFDM, variational, visualization, notebooks
-
-    # Core scientific computing
+    # What the solvers, the plots and the notebooks need. AGENTS.md lists the optional packages that the gate needs
+    # besides.
     "numpy>=2.0",
     "scipy>=1.13",
     "matplotlib>=3.8",
 
-    # Progress and utilities
     "rich>=13.0",              # Progress bars (required by all solvers)
     "pydantic>=2.12.5,<3.0",     # Config validation
 
-    # Data processing and I/O
     "pandas>=2.1",             # Data utilities
     "h5py>=3.9",               # Incremental result saving
-    "nbformat>=5.0",           # Notebook result export
+    "nbformat>=5.0",           # Notebook result export: the package writes notebooks
 
-    # Interactive computing and visualization
-    # `jupyter`, `jupyterlab` and `seaborn` were here and are gone (#1687): zero imports in the
-    # package, the tests, the examples and the benchmarks. `nbformat` stays because the package
-    # WRITES notebooks; the application you read them in is not a library dependency.
     "plotly>=5.17",            # Interactive plots in notebooks
 
-    # FEM support (used by HJBFEMSolver, FPFEMSolver)
     "scikit-fem>=9.0",         # FEM assembly
     "meshio>=5.3",             # Mesh I/O (Gmsh, VTK)
 
-    # Network MFG (used by NetworkGeometry)
     "igraph>=0.10.0",          # Graph backend (C-based, fast)
 
-    # System monitoring
     "psutil>=7.2.2",
 ]
 
-# ==================== OPTIONAL DEPENDENCY TIERS ====================
-# Three user-facing tiers (Issue #978). Development tooling is NOT among them --
-#
-#   pip install mfgarchon          -> default (batteries included)
-#   pip install mfgarchon[nn]      -> + PyTorch (live), gymnasium/SB3 (frozen RL only)
-#   pip install mfgarchon[all]     -> + JAX, performance, everything
-#
-# Development tooling is NOT an extra -- see [dependency-groups] below:
-#   pip install -e . --group dev   -> development tools
-#   pip install -e . --group docs  -> documentation build
+# What a user may ask for by name:
+#   pip install mfgarchon[nn]         -> + PyTorch
+#   pip install mfgarchon[numerical]  -> + cvxpy
+#   pip install mfgarchon[all]        -> + both, JAX and the rest below
 
 [project.optional-dependencies]
 
-# torch is live -- it backs mfgarchon.backends and utils/acceleration. gymnasium,
-# stable-baselines3 and tensorboard served only alg/reinforcement and were dropped with it.
 nn = [
-    "torch>=2.0",              # PyTorch: backends/ and utils/acceleration/
+    "torch>=2.0",              # backends/ and utils/acceleration/
 ]
 
-# Everything: default + nn + JAX + performance + advanced viz
 all = [
-    # Same as [nn]: torch is live for backends/ and utils/acceleration/.
     "torch>=2.0",
-    # JAX acceleration
     "jax>=0.4.20",
     "jaxlib",
-    # Performance
     "numba>=0.59",
     "polars>=0.20",
     "joblib>=1.3",
-    # Advanced visualization
     "bokeh>=3.3",
-    # Extended network analysis
     "networkx>=3.0",
-    # Profiling
     "memory-profiler",
     "line-profiler",
     "cvxpy>=1.4",
 ]
 
-# Convex-optimisation solvers. `joint_socp.py` raises ImportError without cvxpy
-# (joint_socp.py:573). nightly.yml referenced a `numerical` extra for 3.5 months
-# while it did not exist, so the SOCP gate failed on ImportError every night and
-# burned one of ten --maxfail slots (Issue #1658).
+# For the monotone stencils of HJB-GFDM, which raise ImportError without cvxpy.
 numerical = [
     "cvxpy>=1.4",
 ]
 
-# Optional: URLs for your project
 [project.urls]
 Homepage = "https://github.com/derrring/mfgarchon"
 Repository = "https://github.com/derrring/mfgarchon"
-# Bug-Tracker = "https://github.com/derrring/mfgarchon/issues"
 
-# =============================================================================
-# Development tooling (PEP 735) -- NOT published metadata
-# =============================================================================
-# These are not extras, and the distinction is the point. An extra is part of the
-# installable interface -- a user must be able to request a backend by name from a
-# published wheel -- so every compute backend stays in [project.optional-dependencies].
-# Nobody installs this package in order to get its linter. Dependency groups are
-# read from the source tree and never reach the built distribution's metadata, so
-# they cannot be requested by a downstream install -- which is exactly right for
-# tooling, and exactly wrong for a backend. Getting the two backwards makes the
-# backends uninstallable (Issue #2167).
-#
-#   pip install -e . --group dev      (pip >= 25.1; CI upgrades pip first)
+# The tools of development. They are groups and not extras, since a group never reaches the metadata of a published
+# wheel, where a user asks for a backend by name (#2167).
+#   pip install -e . --group dev   (pip 25.1 or later)
 #   uv sync --group dev
-#   uv pip install -e . --group dev
 [dependency-groups]
 dev = [
     "pytest>=7.0",
@@ -141,70 +91,42 @@ dev = [
     "pytest-benchmark",
     "pytest-xdist>=3.5",
     "pytest-timeout>=2.1",
-    # The gate's workflow-integrity step (`scripts/local_ci.sh`) and two test files parse
-    # `.github/workflows/*.yml` with it; the package imports no YAML. 6.0 is the first release where
-    # a bare `load()` requires a Loader; only `safe_load` is used.
+    # For the gate's workflow step and the tests that read `.github/workflows/`. The package imports no YAML.
     "pyyaml>=6.0",
-    # ruff is deliberately NOT here. Its version has one owner, `.pre-commit-config.yaml`, and one
-    # writer, `scripts/update_ruff_version.py`; consumers READ it at runtime rather than restating
-    # it -- `ci.yml` does exactly that at its quick-checks job, `pip install "ruff==$(python
-    # scripts/update_ruff_version.py --print-current)"`. #2123 removed the last second pin for this
-    # reason, and this file's entry would be another: a resolver takes the newest release satisfying
-    # a floor, so `uv.lock` would carry a ruff the gate warns about (measured: 0.16.5 against the
-    # pinned 0.16.0). Install it the way ci.yml does; `scripts/setup_development.sh` does.
-    # No upper bound. There was one, pinned at `<2.2` because mypy 2.2.0 rejects valid
-    # `list[str]` slices under the `strict_optional` this project turns on for `config` -- a
-    # typeshed overload declaring a slice's step `SupportsIndex` with no `| None`, still unfixed
-    # at 2.3.1. "Lift it once upstream fixes it" was an instruction with no expiry and nothing to
-    # check it; spelling the step at the call sites passes on 2.1 and 2.3 alike, so the ceiling
-    # was buying nothing and costing every unrelated fix in 2.2+. The three sites that motivated
-    # it lived in `config/omegaconf_manager.py` and went with #1687; the reasoning is kept
-    # because the typeshed overload has not changed and the next omitted step will hit it.
+    # ruff is not here: .pre-commit-config.yaml pins its version, and scripts/update_ruff_version.py --print-current
+    # reads it.
+    # A second entry would let a resolver take a newer one.
     "mypy>=1.5",
     "pre-commit>=2.0",
     "types-setuptools",
     "types-psutil",
 ]
 
-# Documentation. Not user-facing: nobody installs this package to build its docs.
 docs = [
     "sphinx>=7.0",
     "sphinx-rtd-theme",
     "nbsphinx",
 ]
 
-# --- Setuptools specific configuration ---
-# This tells setuptools to automatically find packages in the current directory.
-# If your package `mfgarchon` is directly in the root of your project (alongside pyproject.toml),
-# this is usually sufficient.
-# If `mfgarchon` is inside a `src` directory (e.g., `src/mfgarchon`), you would adjust `where`.
 [tool.setuptools.packages.find]
-where = ["."]  # Look for packages in the current directory.
-include = ["mfgarchon*"]  # Include the mfgarchon package and its subpackages
-exclude = ["examples*", "tests*", "benchmarks*", "docs*", "archive*"] # Exclude non-package directories from installation
-
-# Optional: If you have data files to include with your package
-# [tool.setuptools.package-data]
-# "mfgarchon.some_submodule" = ["*.dat"]
-
-# =============================================================================
-# Code Quality and Development Tools Configuration
-# =============================================================================
+where = ["."]
+include = ["mfgarchon*"]
+exclude = ["examples*", "tests*", "benchmarks*", "docs*", "archive*"]
 
 [tool.mypy]
 python_version = "3.12"
-warn_return_any = false  # Relaxed for scientific code with NumPy operations
+warn_return_any = false
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
-disallow_untyped_defs = false  # Gradually enable during transition
-disallow_incomplete_defs = false  # Research code flexibility
-disallow_untyped_calls = false  # Scientific libraries often lack complete type stubs
-check_untyped_defs = false  # Too strict for research code
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = false
 no_implicit_optional = false
-strict_optional = false  # More lenient for optional types
-warn_no_return = false  # Research code may have incomplete returns
-warn_unreachable = false  # Allow unreachable code in research context
+strict_optional = false
+warn_no_return = false
+warn_unreachable = false
 show_error_codes = true
 show_column_numbers = true
 pretty = true
@@ -228,7 +150,6 @@ exclude = [
     ".github/",
 ]
 
-# Scientific computing libraries
 [[tool.mypy.overrides]]
 module = [
     "numpy.*",
@@ -238,7 +159,7 @@ module = [
     "jax.*",
     "jaxlib.*",
     "numba.*",
-    "rich.*",            # rich has type hints but allow ignore for flexibility
+    "rich.*",
     "nbformat.*",
     "jupyter.*",
     "pytest.*",
@@ -258,7 +179,7 @@ module = [
 ]
 ignore_missing_imports = true
 
-# Core MFGArchon modules - stricter checking
+# Stricter here than above.
 [[tool.mypy.overrides]]
 module = [
     "mfgarchon.factory.*",
@@ -269,7 +190,6 @@ disallow_untyped_defs = true
 check_untyped_defs = true
 strict_optional = true
 
-# Gradual strictness for other core modules
 [[tool.mypy.overrides]]
 module = [
     "mfgarchon.core.*",
@@ -277,8 +197,6 @@ module = [
 ]
 disallow_incomplete_defs = true
 check_untyped_defs = true
-
-# Mathematical variables and naming conventions handled by Ruff configuration
 
 [tool.coverage.run]
 source = ["mfgarchon"]
@@ -303,12 +221,6 @@ exclude_lines = [
     "@(abc\\.)?abstractmethod",
 ]
 
-# =============================================================================
-# Ruff Configuration (Unified Linting and Formatting)
-# =============================================================================
-# Modern unified tooling - 10-100x faster than legacy tools
-# Install with: pip install -e . --group dev
-
 [tool.ruff]
 line-length = 120
 target-version = "py312"
@@ -326,7 +238,6 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-# Enable comprehensive rules matching current Pylint + flake8 configuration
 select = [
     "E",    # pycodestyle errors
     "W",    # pycodestyle warnings
@@ -397,7 +308,7 @@ ignore = [
     "N803", "N806", "N816",  # Mathematical notation in core modules
 ]
 
-# Ban direct logging.getLogger - use mfg_logging.get_logger instead (Issue #620)
+# The library's log goes through mfg_logging (#620).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "logging.getLogger".msg = "Use `from mfgarchon.utils.mfg_logging import get_logger` instead"
 
@@ -412,13 +323,9 @@ scientific = ["numpy", "scipy", "matplotlib", "plotly", "jax", "jaxlib"]
 quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
-# ruff 0.16.0 began formatting fenced code blocks inside markdown. Documentation examples are
-# laid out for reading, not for the 120-column source budget. Source files are still
-# formatted; only the prose is exempt. If markdown formatting is wanted later, it needs its own
-# line-length, not this one.
+# Code blocks in documentation are laid out for reading.
 exclude = ["*.md"]
 
-# Pydantic plugin configuration
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true

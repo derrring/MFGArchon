@@ -1,22 +1,6 @@
 name: Unified Quality Assurance
-#
-# PHASE 2 CI CONSOLIDATION: Removed duplicate checks
-# This workflow now focuses on unique quality checks not covered by ci.yml:
-#   - MyPy type checking (unique to this workflow)
-#   - Benchmark performance (unique benchmarking approach)
-#
-# Duplicate checks removed (now in ci.yml):
-#   - Ruff formatting and linting (covered by ci.yml quick-checks)
-#   - Security scanning (covered by security.yml)
-#
-# PHASE 1 CI CONSOLIDATION: Added workflow_run dependency on ci.yml
-# This workflow now waits for CI/CD Pipeline to complete before running
-# Benefits: Fail-fast execution, reduced wasted compute on broken PRs
-#
-# Trigger levels:
-# - workflow_run: Runs after CI/CD Pipeline completes (primary trigger)
-# - PR/Push: Type checking and benchmarks
-# - Manual/Release: Comprehensive validation (memory, performance, docs)
+# A small solve or a built problem, with its time or its memory read against a wide limit. The other jobs run on a
+# release or by hand; `benchmark-performance` runs on pull requests too. ruff and mypy run in ci.yml.
 
 on:
   workflow_run:
@@ -69,17 +53,14 @@ jobs:
         from mfgarchon.utils.memory_management import MemoryMonitor
         import psutil
 
-        # Default Hamiltonian for tests (Issue #673)
         H = SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
             coupling=lambda m: m,
             coupling_dm=lambda m: 1.0,
         )
 
-        # Test with small problem to ensure memory monitoring works
         monitor = MemoryMonitor(max_memory_gb=2.0)
 
-        # Create problem with modern API (TensorProductGrid + explicit components)
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
         components = MFGComponents(hamiltonian=H, m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2), u_terminal=lambda x: 0.0)
         problem = MFGProblem(geometry=domain, T=1.0, Nt=10, diffusion=0.5, components=components)
@@ -93,7 +74,7 @@ jobs:
         print(f'Final memory: {final_memory:.3f} GB')
         print(f'Memory increase: {(final_memory - initial_memory):.3f} GB')
 
-        if final_memory > 1.0:  # Should not use more than 1GB for small problem
+        if final_memory > 1.0:
             print('❌ Excessive memory usage detected')
             exit(1)
         else:
@@ -129,14 +110,12 @@ jobs:
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, QuadraticControlCost
         import time
 
-        # Default Hamiltonian for tests (Issue #673)
         H = SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
             coupling=lambda m: m,
             coupling_dm=lambda m: 1.0,
         )
 
-        # Create problem with modern API (TensorProductGrid + explicit components)
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
         components = MFGComponents(hamiltonian=H, m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2), u_terminal=lambda x: 0.0)
         problem = MFGProblem(geometry=domain, T=1.0, Nt=20, diffusion=0.5, components=components)
@@ -147,8 +126,7 @@ jobs:
 
         print(f'Execution time: {execution_time:.2f} seconds')
 
-        # Should complete small problem in reasonable time
-        if execution_time > 30:  # 30 second threshold
+        if execution_time > 30:
             print(f'❌ Performance regression detected: {execution_time:.2f}s > 30s')
             exit(1)
         else:
@@ -188,23 +166,19 @@ jobs:
         import psutil
         import os
 
-        # Default Hamiltonian for tests (Issue #673)
         H = SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
             coupling=lambda m: m,
             coupling_dm=lambda m: 1.0,
         )
 
-        # Monitor resource usage
         process = psutil.Process(os.getpid())
         start_memory = process.memory_info().rss / 1024 / 1024  # MB
 
-        # Create problem with modern API (TensorProductGrid + explicit components)
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[26], boundary_conditions=no_flux_bc(dimension=1))
         components = MFGComponents(hamiltonian=H, m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2), u_terminal=lambda x: 0.0)
         problem = MFGProblem(geometry=domain, T=1.0, Nt=15, diffusion=0.5, components=components)
 
-        # Create config
         config = MFGSolverConfig()
         print('✅ MFGProblem created successfully')
         print('✅ MFGSolverConfig created successfully')
@@ -215,7 +189,7 @@ jobs:
 
         print(f'🧠 Memory used: {memory_used:.1f} MB')
 
-        if memory_used > 500:  # 500 MB threshold
+        if memory_used > 500:
             print(f'❌ Excessive memory usage: {memory_used:.1f} MB')
             exit(1)
         else:

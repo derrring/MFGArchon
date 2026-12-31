@@ -1,29 +1,13 @@
 name: Python Version Compatibility
 
-# Verifies the package installs and its fast test suite passes across the supported Python
-# versions. Kept OFF the per-PR and nightly paths (they pin one version) so this matrix adds no
-# cost there; it runs weekly and on demand. A version is "supported" only once it is green here
-# (this is what backs the pyproject version classifiers).
-#
-# 3.15-dev was carried here as an allow-failure early-warning entry and removed 2026-08-13. It
-# never reached a test: scipy publishes no 3.15 wheel, so pip built it from source and the build
-# died at `scipy/meson.build:296: Dependency "OpenBLAS" not found`. That is an upstream packaging
-# fact with no repository action behind it, and it will stay true until scipy ships 3.15 wheels.
-#
-# What it cost is the reason for removing it rather than muting it: `continue-on-error` keeps the
-# WORKFLOW green but leaves the check run itself reporting FAILURE, so every PR showed a red
-# `py3.15-dev` indistinguishable from a real one, and separating them meant opening the run and
-# reading the workflow-level conclusion. A permanent red that must be explained every time is a
-# worse early-warning signal than no signal: it trains the reader to skip the colour. Add the
-# entry back when scipy ships 3.15 wheels, at which point it can be a required check like the
-# rest -- and then it will mean something.
+# Installs the package and runs its fast tests on every Python version that pyproject.toml lists. A version is listed
+# there once it is green here. 3.15 comes in when scipy publishes a wheel for it.
 
 on:
   schedule:
     - cron: '0 6 * * 1'   # Mondays 06:00 UTC
   workflow_dispatch:
-  # Also run when the matrix or the dependency metadata changes, so a version bump is verified on
-  # its own PR — but NOT on every PR (keeps the per-PR cost flat).
+  # On a pull request only where the versions or the dependencies change.
   pull_request:
     paths:
       - '.github/workflows/python-compat.yml'
@@ -36,11 +20,9 @@ jobs:
   compat:
     name: py${{ matrix.python-version }}
     runs-on: ubuntu-latest
-    # Twice the 22.5 minutes a job should stay under, the condition #2854 closes on (user ruling, 2026-11-03).
+    # Twice the 22.5 minutes that a job should stay under (user ruling, 2026-11-03, #2854).
     timeout-minutes: 45
-    # No allow-failure entry any more, so every job here is required. `continue-on-error` went
-    # with the 3.15-dev row it existed for: leaving it would let a future matrix entry be added
-    # as non-blocking without that being a decision anyone made.
+    # No `continue-on-error`: every version listed is required.
     strategy:
       fail-fast: false
       matrix:
@@ -60,9 +42,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e . --group dev
-          # 16 test files invoke `scripts/local_ci.sh`, which needs ruff; ruff is not in the dev
-          # group because its version has one owner read at runtime (#2172). Same shape as
-          # ci.yml's quick-checks job. Reading the owner is why no call site is a pin of its own.
+          # The gate's tests run ruff, whose version is read where it is pinned (#2172).
           RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
           if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
           pip install "ruff==$RUFF_PIN"
@@ -73,17 +53,13 @@ jobs:
 
       - name: Fast test suite
         env:
-          # xdist saturates the cores; per-process BLAS parallelism would oversubscribe.
+          # xdist uses every core already.
           OMP_NUM_THREADS: 1
           OPENBLAS_NUM_THREADS: 1
           MKL_NUM_THREADS: 1
         run: |
-          # The test_visualization --ignore removes nothing: the directory tracks only __init__.py.
-          # It mirrors nightly.yml's and stays as #1659's record. tests/unit/test_backends runs here
-          # since #1659; its torch tests skip on the test itself. -n auto as nightly.yml: run serially
-          # the same version took 16 minutes in one run and passed the then 30-minute budget in another (#2854). --all counts the
-          # installed CPUs: plain nproc honours OMP_NUM_THREADS, set above, and would print 1. xdist's "created: N/N workers"
-          # line records the workers a run used.
+          # --ignore: that directory holds no test. --all counts the installed cores, since plain nproc reads
+          # OMP_NUM_THREADS.
           nproc --all
           pytest tests/unit -q -n auto -p no:cacheprovider \
             --ignore=tests/unit/test_visualization/ \

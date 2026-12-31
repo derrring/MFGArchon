@@ -1,36 +1,24 @@
 name: Security Scanning Pipeline
-#
-# Cost-optimized workflow: Manual triggers only to reduce GitHub Actions usage
-#
-# To run manually:
-# 1. Go to GitHub repo → Actions tab → "Security Scanning Pipeline"
-# 2. Click "Run workflow" → Select branch → Run
-#
-# Automatically runs on releases for security validation
+# Runs on a release, and by hand from the Actions tab.
 #
 # What leaves the runner: each scan job uploads one file, <job>-findings.json, which
-# .github/scripts/security_findings.py writes from its allow-list of fields, FIELDS. Every scanner's
-# stdout and stderr go to a file under $RUNNER_TEMP, and its report to $RUNNER_TEMP or the workspace;
-# neither reaches the job log or an upload. Every call-out a flag turns off on a fresh runner is off:
-# TruffleHog's verification and update check, detect-secrets' verification, Semgrep's metrics and
-# version check, Safety's optional telemetry and its upload of results, and pip-audit's lookup of the
-# project itself, installed editable. Still on: Safety's database download (--db needs a local
-# database) and its announcements request, pip-audit's lookups of the other installed packages, and
-# Semgrep's rule fetch. Safety's requests carry a client id naming its install source, and a
-# User-Agent with the OS, architecture and Python version; none of it is repository text.
+# .github/scripts/security_findings.py writes from its allow-list of fields, FIELDS. A scanner's output and its report
+# stay under $RUNNER_TEMP or in the workspace, and reach neither the job log nor an upload. Every call-out that a flag
+# turns off is off. Still on: Safety's database download and announcements request, pip-audit's lookups of the
+# installed packages, and Semgrep's rule fetch.
+# Safety's requests carry a client id and the platform, and no text of the repository.
 #
-# A scan that did not run, did not finish or scanned nothing is not read as a clean one: the summary
-# reads INCOMPLETE. Three cases are not caught: a detect-secrets scan of nothing, and the files that
-# detect-secrets or TruffleHog could not scan. Each tool records them only in log lines, not in
-# an integer field, and detect-secrets only with -v.
+# A scan that did not run, did not finish or scanned nothing reads INCOMPLETE in the summary, and not clean. Not
+# caught: a detect-secrets scan of nothing, and files that detect-secrets or TruffleHog could not scan, which they name
+# in log lines only.
 
 on:
-  workflow_dispatch:  # Manual trigger only to reduce costs
+  workflow_dispatch:
   release:
-    types: [published]  # Run security scans on releases
+    types: [published]
 
 env:
-  PYTHON_VERSION: '3.12'  # Package requires Python >=3.12
+  PYTHON_VERSION: '3.12'
 
 jobs:
   dependency-scanning:
@@ -157,7 +145,6 @@ jobs:
     - name: Install secret scanning tools
       run: |
         pip install detect-secrets gitpython
-        # Install truffleHog
         curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh | sh -s -- -b /usr/local/bin
 
     - name: Run detect-secrets
