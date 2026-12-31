@@ -268,18 +268,16 @@ class FPNetworkSolver(BaseFPSolver):
 
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
         """None when the network carries no node BC, where the step applies none. With one, refused: the step holds an
-        ABSORBING node at 0 and a SOURCE node at its value, and naming them would need three things the step does not
-        share -- a SOURCE value is read at t_n for level n + 1, a CUSTOM rule reads the field the step hands it, and
-        the conditions apply in order, the last write winning. A graph whose node BCs are DIRICHLET or NEUMANN only,
-        which do not touch the density, is refused too."""
+        ABSORBING node at 0 and a SOURCE node at its value, and a CUSTOM rule reads the field the step hands it, which
+        this does not have. A graph whose node BCs are DIRICHLET or NEUMANN only, which do not touch the density, is
+        refused too."""
         if GraphApplicator.of_the_geometry(self.network) is None:
             return None
         raise NotImplementedError(
             f"{type(self).__name__}.prescribed_density: this network carries node boundary conditions, and the step "
-            "holds an ABSORBING node at 0 and a SOURCE node at its value. Naming them would need three things the step "
-            "does not share: a SOURCE value read at t_n for level n + 1, a CUSTOM rule that reads the field it is "
-            "handed, and the conditions' order, the last write winning. A graph whose node BCs are DIRICHLET or NEUMANN "
-            "only, which do not touch the density, is refused too (#2991)."
+            "holds an ABSORBING node at 0 and a SOURCE node at its value, which this does not name, since a CUSTOM rule "
+            "reads the field it is handed. A graph whose node BCs are DIRICHLET or NEUMANN only, which do not touch the "
+            "density, is refused too (#2991)."
         )
 
     def solve_fp_system(
@@ -417,7 +415,7 @@ class FPNetworkSolver(BaseFPSolver):
             # Apply the geometry's node BC to the density field (ABSORBING -> the exit node's mass leaves, m -> 0).
             # DIRICHLET / NEUMANN are no-ops on density.
             if node_bc is not None:
-                M[n + 1, :] = node_bc.apply_fp(M[n + 1, :], t)
+                M[n + 1, :] = node_bc.apply_fp(M[n + 1, :], self.times[n + 1])
 
         # The scheme conserves mass by construction; the drift over the solve is reported and nothing is rescaled.
         #

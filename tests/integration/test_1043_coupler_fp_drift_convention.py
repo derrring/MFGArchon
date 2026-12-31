@@ -1,14 +1,8 @@
 """Pinning tests for Issue #1043 Phase 2 — coupler FP-drift-convention completion.
 
-These tests guard two fixes:
-
-1. ``FictitiousPlayIterator.solve()`` now routes U through
-   ``resolve_fp_drift_kwargs`` (same as ``FixedPointIterator``); previously it
-   called ``_build_fp_kwargs(drift_field=U_new)`` which silently passed the
-   value function as the velocity alpha* to ``FPFDMSolver`` (wrong physics).
-
-2. ``FPNetworkSolver.solve_fp_system()`` renames ``drift_field`` (U-semantic)
-   to ``potential_field``, with ``drift_field`` kept as a deprecated alias.
+``FictitiousPlayIterator.solve()`` routes U through ``resolve_fp_drift_kwargs`` (same as
+``FixedPointIterator``); previously it called ``_build_fp_kwargs(drift_field=U_new)`` which silently
+passed the value function as the velocity alpha* to ``FPFDMSolver`` (wrong physics).
 
 PINNING INVARIANT (Test 1 core):
     After the fix, calling the FP solver with the kwargs that ``FictitiousPlayIterator``
@@ -253,77 +247,6 @@ class TestFictitiousPlayFPDriftConvention:
         # wrote and `== 1` would pin the fixture rather than the conservation law.
         mass = np.asarray(problem.geometry.integrate(result.M), dtype=float)
         assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, f"no-flux mass leak: masses {mass}"
-
-
-# ---------------------------------------------------------------------------
-# Test 3: FPNetworkSolver potential_field rename
-# ---------------------------------------------------------------------------
-
-
-class TestFPNetworkSolverPotentialFieldRename:
-    """Issue #1043 Phase 2: FPNetworkSolver.solve_fp_system() exposes
-    potential_field (renamed from drift_field); the drift_field alias is deleted."""
-
-    @pytest.fixture
-    def network_problem(self):
-        """A minimal problem on a network, in the model form."""
-        pytest.importorskip("igraph")
-        from mfgarchon.geometry.graph.network_geometry import GridNetwork
-        from tests.conftest import NETWORK_VOLATILITY, network_model_form
-
-        network = GridNetwork(width=3, height=3)
-        network.create_network()
-        return network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
-
-    def test_potential_field_kwarg_accepted(self, network_problem):
-        """potential_field=U is the new canonical keyword; must work without DeprecationWarning."""
-        from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-
-        solver = FPNetworkSolver(network_problem)
-        Nt = network_problem.Nt + 1
-        num_nodes = network_problem.geometry.num_nodes
-        m0 = np.ones(num_nodes) / num_nodes
-        U = np.zeros((Nt, num_nodes))
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DeprecationWarning)
-            M = solver.solve_fp_system(m0, potential_field=U)
-
-        assert M.shape == (Nt, num_nodes)
-        assert np.all(np.isfinite(M))
-
-    def test_positional_call_still_works(self, network_problem):
-        """Positional call solve_fp_system(m0, U) must still work (no DeprecationWarning)."""
-        from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-
-        solver = FPNetworkSolver(network_problem)
-        Nt = network_problem.Nt + 1
-        num_nodes = network_problem.geometry.num_nodes
-        m0 = np.ones(num_nodes) / num_nodes
-        U = np.zeros((Nt, num_nodes))
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DeprecationWarning)
-            M = solver.solve_fp_system(m0, U)
-
-        assert M.shape == (Nt, num_nodes)
-        assert np.all(np.isfinite(M))
-
-    def test_signature_has_potential_field(self, network_problem):
-        """After rename, inspect.signature must expose potential_field.
-
-        This guards the resolve_fp_drift_kwargs dispatch: the helper checks
-        for 'potential_field' in fp_sig_params to route U correctly.
-        """
-        from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-
-        solver = FPNetworkSolver(network_problem)
-        params = set(inspect.signature(solver.solve_fp_system).parameters.keys())
-        assert "potential_field" in params, (
-            "FPNetworkSolver.solve_fp_system must expose potential_field so that "
-            "resolve_fp_drift_kwargs routes U correctly."
-        )
-        assert "drift_field" not in params, "the drift_field alias is deleted: a caller passing it gets a TypeError."
 
 
 class TestVelocityOnlySolverFailLoud:

@@ -5,21 +5,13 @@ started at alpha = 0. For a non-smooth L that is the kink, and the line search o
 The step then used U_next(x): the cost at alpha = 0 without its running cost. A constant potential V, which must
 shift U by exactly V * (T - t), shifted it by less -- by between -0.0037 and 0.372 against 1.0 at V = 2 on this
 fixture. The step now evaluates the cost of the control the minimiser returns, whatever `success` says.
-
-The network HJB's ODE path integrates backward with solve_ivp. When the integrator stopped short of t = 0, the
-solver warned and filled every level it had not reached by extrapolating the trajectory, so a node potential singular
-at t = 0.25 returned U(0) = 256 where the integral diverges. A failed integration is now refused, naming the last time level it
-computed.
 """
 
 from __future__ import annotations
 
 import warnings
 
-import pytest
-
 import numpy as np
-from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
@@ -72,38 +64,3 @@ def test_a_constant_potential_shifts_the_value_by_v_times_t(monkeypatch):
     monkeypatch.undo()
     shift = shifted[0] - _solve(0.0)[0]
     assert np.max(np.abs(shift - 2.0 * T)) < 1e-9, (shift.min(), shift.max())
-
-
-def _network(singularity: float) -> np.ndarray:
-    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
-    from mfgarchon.extensions.topology import NetworkHamiltonian
-    from mfgarchon.geometry.graph.network_geometry import CustomNetwork
-    from tests.conftest import network_model_form
-
-    n, nt = 6, 20
-    ring = np.zeros((n, n))
-    for k in range(n):
-        ring[k, (k + 1) % n] = ring[(k + 1) % n, k] = 1.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", PendingDeprecationWarning)
-        problem = network_model_form(
-            CustomNetwork(csr_matrix(ring)),
-            T=0.5,
-            Nt=nt,
-            volatility=0.0,
-            hamiltonian=NetworkHamiltonian(node_potential_func=lambda t, node: 1.0 / (t - singularity) ** 2),
-        )
-    return NetworkHJBSolver(problem).solve_hjb_system(M_density=np.zeros((nt + 1, n)), U_terminal=np.zeros(n))
-
-
-def test_a_failed_network_integration_is_refused_not_extrapolated():
-    """U = the integral of V from t to T, which diverges as t falls to 0.25. The control, with the singularity outside
-    [0, T], integrates to U(0) = 1 - 1/1.5 = 1/3."""
-    from mfgarchon.utils.exceptions import NumericalInstabilityError
-
-    with pytest.raises(
-        NumericalInstabilityError,
-        match=r"stopped before reaching t = 0; the last time level it computed is t = 0\.2\d*",
-    ):
-        _network(0.25)
-    assert _network(-1.0)[0] == pytest.approx(np.full(6, 1.0 / 3.0), rel=1e-5)

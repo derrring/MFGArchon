@@ -280,8 +280,8 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     2. Policy improvement: Update control policy
     """
 
-    # Policy iteration applies the geometry's node BCs (the node-Dirichlet pin) at every timestep in `solve_hjb_system`,
-    # read at each solve.
+    # Policy iteration applies the geometry's node BCs at every timestep, read at each solve: a value that a condition
+    # holds is a row of the system.
     _honors_node_bc: bool = True
     _problem_reads = (
         *NetworkHJBSolver._problem_reads,
@@ -384,16 +384,24 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             t = self.times[n]
             m_current = density_the_hjb_step_reads(M_density, n)
 
-            U[n, :] = self._policy_iteration_step(U[n + 1, :], m_current, t, diffusion, t_idx=n)
+            held = {} if node_bc is None else node_bc.held_values(t)
+            U[n, :] = self._policy_iteration_step(U[n + 1, :], m_current, t, diffusion, t_idx=n, held=held)
 
-            # Apply boundary conditions
+            # A CUSTOM rule reads the solved values, so it is applied to them
             if node_bc is not None:
                 U[n, :] = node_bc.apply_hjb(U[n, :], t)
 
         return U
 
     def _policy_iteration_step(
-        self, u_next: np.ndarray, m: np.ndarray, t: float, diffusion: float, t_idx: int = -1
+        self,
+        u_next: np.ndarray,
+        m: np.ndarray,
+        t: float,
+        diffusion: float,
+        t_idx: int = -1,
+        *,
+        held: dict[int, float],
     ) -> np.ndarray:
         """Single backward time step via Howard policy iteration.
 
@@ -402,12 +410,12 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source``, then recomputes the rates, until they stabilize.
         At the fixed point this is the backward-Euler discretization of the HJB that `NetworkHJBSolver` integrates:
         with the generator's action ``= 2*H_control`` and ``c = H_control`` the row reads
-        ``-du/dt = -H_control + source``.
+        ``-du/dt = -H_control + source``. The nodes of ``held`` take the value given there, and the others read it.
         """
         self._initialize_policy(u_next, m, t)
         u_current = u_next.copy()
         for _policy_iter in range(self.max_policy_iterations):
-            u_new = self._policy_evaluation(u_next, m, t, diffusion)
+            u_new = self._policy_evaluation(u_next, m, t, diffusion, held)
             old_rates = self.current_rates
             self._policy_improvement(u_new, m, t)
             u_current = u_new
@@ -469,7 +477,9 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     def _policy_improvement(self, u: np.ndarray, m: np.ndarray, t: float) -> None:
         self.current_rates = self._rates_at(u, m, t)
 
-    def _policy_evaluation(self, u_next: np.ndarray, m: np.ndarray, t: float, diffusion: float) -> np.ndarray:
+    def _policy_evaluation(
+        self, u_next: np.ndarray, m: np.ndarray, t: float, diffusion: float, held: dict[int, float]
+    ) -> np.ndarray:
         """Solve ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source`` for the frozen rate policy.
 
         ``D L`` is the viscous term, L the problem's graph Laplacian; it keeps the matrix an M-matrix (off-diagonals
@@ -477,7 +487,8 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
 
         ``L^pi = -Q^pi`` is the policy-weighted graph Laplacian (``A_ii = 1/dt + sum_j alpha_ij``,
         ``A_ij = -alpha_ij``) — a strictly diagonally-dominant M-matrix, non-singular for any ``alpha >= 0``.
-        ``c_i(alpha) = 0.5 * sum_j alpha_ij^2 / w_ij`` is the control cost; ``source = V + coupling``.
+        ``c_i(alpha) = 0.5 * sum_j alpha_ij^2 / w_ij`` is the control cost; ``source = V + coupling``. A node of
+        ``held`` has the row ``u_i = held[i]`` instead.
         """
         A = sp.lil_matrix((self.num_nodes, self.num_nodes))
         b = np.zeros(self.num_nodes)
@@ -498,6 +509,12 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             # + V + f = -H.
             b[i] = u_next[i] / self.dt + control_cost + source[i]
         A_csr = A.tocsr() + diffusion * self.laplacian_matrix if diffusion else A.tocsr()
+        if held:
+            nodes = list(held)
+            A_csr = A_csr.tolil()
+            A_csr[nodes] = sp.identity(self.num_nodes, format="csr")[nodes]
+            A_csr = A_csr.tocsr()
+            b[nodes] = list(held.values())
         return np.asarray(spsolve(A_csr, b))
 
     def _policies_equal(self, rates1: dict[int, np.ndarray], rates2: dict[int, np.ndarray]) -> bool:

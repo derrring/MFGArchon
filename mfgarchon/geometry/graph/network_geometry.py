@@ -71,7 +71,7 @@ class NetworkData(_RefusesWritesOnceBuilt):
     A graph on N nodes, with the matrices computed from its adjacency matrix when it is built.
 
     Attributes:
-        adjacency_matrix: (N, N), sparse. Entry [i, j] is the weight of the edge from i to j, 0 for no edge
+        adjacency_matrix: (N, N), sparse and symmetric. Entry [i, j] is the weight of the edge {i, j}, 0 for no edge
         num_nodes: N, which has to match the matrix
         num_edges: Number of edges. The incidence matrix has this many columns
         network_type: What kind of network it is
@@ -80,12 +80,10 @@ class NetworkData(_RefusesWritesOnceBuilt):
         node_weights: One value per node; ones when not given
         laplacian_matrix: L = D - A
         degree_matrix: D, the diagonal matrix of the row sums of A
-        incidence_matrix: (N, num_edges), with 1 at i and -1 at j for the edge {i, j}, i < j. Read from the entries of
-            A above the diagonal, so it describes an undirected graph
-        is_directed: Whether A differs from its transpose
+        incidence_matrix: (N, num_edges), with 1 at i and -1 at j for the edge {i, j}, i < j
+        is_directed: False: a matrix that differs from its transpose is refused
         is_weighted: Whether a nonzero entry of A differs from 1
-        is_connected: Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that
-            differs from its transpose raises here
+        is_connected: Whether the graph is connected; True, unchecked, without networkx
         metadata: Average and largest degree, density of the undirected graph, clustering coefficient (0 without
             networkx)
     """
@@ -126,6 +124,11 @@ class NetworkData(_RefusesWritesOnceBuilt):
             raise ValueError("Adjacency matrix must be square")
         if adjacency.shape[0] != self.num_nodes:
             raise ValueError(f"Adjacency matrix size {adjacency.shape[0]} != num_nodes {self.num_nodes}")
+        if (adjacency != adjacency.T).nnz:
+            raise ValueError(
+                "adjacency_matrix is not symmetric. A network's graph is undirected: its Laplacian moves a density "
+                "without losing mass only when an edge weighs the same in both directions (#2616)."
+            )
 
         node_positions = self.node_positions
         if node_positions is not None:
@@ -176,10 +179,8 @@ class NetworkData(_RefusesWritesOnceBuilt):
         return csr_matrix((data, (rows, cols)), shape=(self.num_nodes, self.num_edges))
 
     def _compute_network_properties(self):
-        """Set ``is_directed``, ``is_weighted``, ``is_connected`` and the metadata."""
+        """Set ``is_weighted``, ``is_connected`` and the metadata."""
         A = self.adjacency_matrix
-
-        self.is_directed = (A != A.T).nnz != 0
 
         self.is_weighted = not np.allclose(A.data, 1.0)
 
@@ -196,14 +197,12 @@ class NetworkData(_RefusesWritesOnceBuilt):
         )
 
     def _check_connectivity(self) -> bool:
-        """Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that differs from
-        its transpose raises.
-        """
+        """Whether the graph is connected; True, unchecked, without networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             return True
 
         G = nx.from_scipy_sparse_array(self.adjacency_matrix)
-        return nx.is_connected(G) if not self.is_directed else nx.is_strongly_connected(G)
+        return nx.is_connected(G)
 
     def _compute_clustering_coefficient(self) -> float:
         """Average clustering coefficient; 0 without networkx."""
@@ -481,21 +480,12 @@ class NetworkGeometry(GraphGeometry):
 
         adjacency_matrix = backend.get_adjacency_matrix(backend_graph)
 
-        # Not every backend's graph object has is_directed
-        try:
-            is_directed = backend_graph.is_directed()
-        except AttributeError:
-            is_directed = (adjacency_matrix != adjacency_matrix.T).nnz != 0
-
-        num_edges = adjacency_matrix.nnz if is_directed else adjacency_matrix.nnz // 2
-
         network_data = NetworkData(
             adjacency_matrix=adjacency_matrix,
             num_nodes=self.num_nodes,
-            num_edges=num_edges,
+            num_edges=adjacency_matrix.nnz // 2,
             network_type=self.network_type,
             node_positions=node_positions,
-            is_directed=is_directed,
             backend_type=backend_type,
             backend_graph=backend_graph,
         )
@@ -878,8 +868,8 @@ class CustomNetwork(NetworkGeometry):
     """
     A network from an adjacency matrix, or from a networkx graph with `from_networkx`.
 
-    The graph is undirected: the number of edges is half the number of nonzero entries, so the matrix has to be
-    symmetric, with a zero diagonal. A matrix that is not is not refused by name.
+    The graph is undirected: the number of edges is half the number of nonzero entries. A matrix that is not symmetric
+    is refused; its diagonal has to be 0, which is not checked.
 
     Example:
         >>> import networkx as nx

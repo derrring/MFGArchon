@@ -35,7 +35,7 @@ n = network.num_nodes  # 12
 ```
 
 `RandomNetwork(num_nodes, connection_prob)`, `ScaleFreeNetwork(num_nodes)` and `CustomNetwork(adjacency_matrix)` are
-built the same way, with `create_network()`.
+built the same way, with `create_network()`. A network's graph is undirected: an adjacency matrix that is not symmetric is refused.
 
 ## Declaring the problem
 
@@ -75,8 +75,9 @@ with_an_exit = GridNetwork(width=4, height=3, boundary_conditions=exit_at_11)
 with_an_exit.create_network()
 ```
 
-An `ABSORBING` node is an exit, whose density the FP solver holds at 0, and a `DIRICHLET` node pins the value that
-policy iteration solves for. A solver reads them from the geometry when it applies them. `NetworkHJBSolver` applies none,
+An `ABSORBING` node is an exit: the FP solver holds its density at 0, and policy iteration holds its value at `value`, as
+it does at a `DIRICHLET` node. The other nodes read a held value within the same step. A value that is a function of
+`(t, node)` is read at the time of the level it is written on. A solver reads them from the geometry when it applies them. `NetworkHJBSolver` applies none,
 and refuses a geometry that has any.
 
 ## Solving
