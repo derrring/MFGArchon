@@ -306,17 +306,17 @@ def test_the_error_falls_at_first_order(d, periodic, how, sigma, control, option
 
 
 class _Drifting(HamiltonianBase):
-    """``H = |p|^2 / 2 - b(x) p_0 - V(x)``: the control and a drift ``b`` along the first axis."""
+    """``H = |p|^2 / 2 - b(t, x) m p_k - V(x)``: the control and a drift ``b m`` along the axis ``k``."""
 
-    def __init__(self, b, V):
+    def __init__(self, k, b, V):
         super().__init__()
-        self.b, self.V = b, V
+        self.k, self.b, self.V = k, b, V
 
     def __call__(self, t, x, p, m):
-        return np.sum(p**2, axis=-1) / 2 - self.b(x) * p[..., 0] - self.V(x)
+        return np.sum(p**2, axis=-1) / 2 - self.b(t, x) * m * p[..., self.k] - self.V(x)
 
     def dp(self, t, x, p, m):
-        return p - np.multiply.outer(self.b(x), np.eye(p.shape[-1])[0])
+        return p - np.multiply.outer(self.b(t, x) * m, np.eye(p.shape[-1])[self.k])
 
 
 @pytest.mark.parametrize("low", [True, False], ids=["low wall", "high wall"])
@@ -325,25 +325,27 @@ class _Drifting(HamiltonianBase):
 @pytest.mark.parametrize("d", [1, 2])
 def test_a_step_that_is_cut_holds_the_wall_that_the_state_is_driven_to(d, driven_by, options, low):
     """No noise, ``s`` the distance to a wall, and no cost is negative. With ``V = 5 s`` and ``u_T = 0`` standing still
-    costs ``5 s T``. With ``V = 0``, ``u_T = 4 (1 - s + y)`` and a drift to the wall, 3 but for the far end of the axis,
-    the drift holds the state at the wall, where it pays ``u_T`` at most. The slope there points inwards."""
-    final, shape = 0.5, (21, 4)[:d]
-    drift = driven_by == "drift"
+    costs ``5 s T``. With ``V = 0``, ``u_T = 4 (1 - s + y)`` and a drift to the wall, 3 in the half beside it and none
+    in the first step, the drift holds the state at the wall, where it pays ``u_T`` at most. The slope there points
+    inwards."""
+    final, drift = 0.5, driven_by == "drift"
+    k, wall = (d - 1, 0) if low else (0, -1)  # the axis, each wall on another one
+    shape = [21 if axis == k else 4 for axis in range(d)]
 
     def s(x):
-        return x[0] if low else 1.0 - x[0]
+        return x[k] if low else 1.0 - x[k]
 
-    def push(x):
-        return drift * (-3.0 if low else 3.0) * np.minimum(1.0, 4.0 * (1.0 - s(x)))
+    def push(t, x):
+        return drift * (-3.0 if low else 3.0) * (s(x) < 0.5) * (t > 0.0)
 
     def cost(x):
         return (not drift) * 5.0 * s(x)
 
     def end(x):
-        return drift * 4.0 * (1.0 - s(x) + sum(x[1:]))
+        return drift * 4.0 * (1.0 - s(x) + sum(x) - x[k])
 
     problem = MFGProblem(
-        model=Model(hamiltonian=_Drifting(push, cost), volatility=0.0),
+        model=Model(hamiltonian=_Drifting(k, push, cost), volatility=0.0),
         domain=TensorProductGrid(
             bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=no_flux_bc(dimension=d)
         ),
@@ -351,10 +353,10 @@ def test_a_step_that_is_cut_holds_the_wall_that_the_state_is_driven_to(d, driven
         Nt=2,
     )
     still, x = np.zeros((3, *shape)), np.meshgrid(*[np.linspace(0.0, 1.0, n) for n in shape], indexing="ij")
-    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, end(x), still))[0]
+    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, end(x), still))
     assert np.min(u) >= -1e-9
-    wall = 0 if low else -1
-    assert np.max(u[wall] - end(x)[wall] if drift else u - 5.0 * final) <= 1e-9
+    above = (u - end(x)).take(wall, axis=1 + k) if drift else u - 5.0 * final
+    assert np.max(above) <= 1e-9
 
 
 TILT = (0.9, -0.6)

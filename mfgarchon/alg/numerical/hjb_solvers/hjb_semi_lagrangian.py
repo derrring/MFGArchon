@@ -657,10 +657,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             check_cfl: Whether to warn when the step's foot crosses more than one cell (default: False)
             dt: Length of the step the warning measures (default: ``self.dt``)
             t_idx: The step's index, for the clipping record and the warning
-            m_density: The density that H is evaluated with, in the comparison at a wall and in the warning
-            time: The step's time, at which H is evaluated and the operator's ghost cells read a time-dependent boundary value. On a
-                non-periodic axis the wall values those reads give are discarded, so there it changes nothing in the
-                result.
+            m_density: The density that H is evaluated with, in the comparison at a wall and in the warning, and that the
+                clipping record holds
+            time: The step's time, at which H is evaluated and the operator's ghost cells read a time-dependent boundary
+                value. On a non-periodic axis the wall values that those reads give are discarded.
 
         Returns:
             Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
