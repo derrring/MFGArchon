@@ -86,9 +86,27 @@ class RegimeSwitchingConfig:
     def stationary_distribution(self) -> NDArray:
         """The stationary distribution, pi @ Q = 0 with sum(pi) = 1, of shape (K,).
 
-        It is unique where the chain is irreducible. Where it is not, one of them is returned, and nothing says so.
+        Raises
+        ------
+        ValueError
+            If several sets of regimes are closed, each strongly connected and never left: each has a stationary
+            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
+            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
+            up to row sums of 1e-10.
         """
         from scipy.linalg import null_space
+        from scipy.sparse.csgraph import connected_components
+
+        moves = ~(np.asarray(self.transition_matrix) <= 0)  # a NaN counts, and `null_space` refuses it
+        count, group = connected_components(moves, connection="strong")
+        source, target = np.nonzero(moves)
+        left = np.unique(group[source[group[source] != group[target]]])
+        if count - len(left) > 1:
+            msg = (
+                f"transition_matrix has {count - len(left)} sets of regimes that the chain does not leave, and a "
+                "stationary distribution on each"
+            )
+            raise ValueError(msg)
 
         ns = null_space(self.transition_matrix.T)
         if ns.shape[1] == 0:

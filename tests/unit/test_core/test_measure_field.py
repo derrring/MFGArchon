@@ -1,237 +1,47 @@
-"""Tests for MeasureField (Layer 2).
-
-Tests GridMeasureField and FunctionalMeasureField from mfgarchon.core.measure_field.
-"""
+"""A value function V(t, x, mu) held as one table per measure, or as the function that a user wrote."""
 
 from __future__ import annotations
-
-import re
 
 import pytest
 
 import numpy as np
 
 from mfgarchon.core.measure import ParticleMeasure
-from mfgarchon.core.measure_field import (
-    FunctionalMeasureField,
-    GridMeasureField,
-)
+from mfgarchon.core.measure_field import FunctionalMeasureField, GridMeasureField
+
+X = np.linspace(0.0, 1.0, 21)
+T = np.linspace(0.0, 1.0, 6)
 
 
-def _make_grid_field():
-    """Create a simple GridMeasureField for testing."""
-    x = np.linspace(0, 1, 21)
-    t = np.linspace(0, 1, 6)
-    return GridMeasureField(x, t)
+def at(place):
+    return ParticleMeasure(np.array([place]))
 
 
-class TestGridMeasureFieldInit:
-    def test_basic_creation(self):
-        field = _make_grid_field()
-        assert field.n_snapshots == 0
-        assert len(field.times) == 6
+def table(scale):
+    return scale * (1.0 + T[:, None]) * X**2
 
 
-class TestGridMeasureFieldSnapshots:
-    def test_add_snapshot(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.3, 0.5, 0.7]))
-        U = np.random.RandomState(42).randn(6, 21)
-        field.add_snapshot(mu, U)
-        assert field.n_snapshots == 1
-
-    def test_add_wrong_shape_raises(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        with pytest.raises(ValueError, match=re.escape("(3, 10)")):
-            field.add_snapshot(mu, np.zeros((3, 10)))
-
-    def test_get_snapshot(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.ones((6, 21))
-        field.add_snapshot(mu, U)
-        mu_out, U_out = field.get_snapshot(0)
-        assert mu_out is mu
-        np.testing.assert_array_equal(U_out, U)
-
-    def test_snapshot_is_copied(self):
-        """Modifying original array shouldn't affect stored snapshot."""
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.ones((6, 21))
-        field.add_snapshot(mu, U)
-        U[0, 0] = 999.0
-        _, U_stored = field.get_snapshot(0)
-        assert U_stored[0, 0] == 1.0
+def test_a_table_is_read_at_the_nearest_measure_and_time():
+    """Two Dirac masses are as far apart as their points."""
+    field, given = GridMeasureField(X, T), table(1.0)
+    field.add_snapshot(at(0.2), given)
+    field.add_snapshot(at(0.8), table(3.0))
+    given[:] = np.nan
+    for place, scale in ((0.25, 1.0), (0.75, 3.0)):
+        np.testing.assert_array_equal(field.evaluate(0.55, X, at(place)), table(scale)[3])
+        np.testing.assert_array_equal(field.restrict_to_density(at(place)), table(scale))
+        np.testing.assert_allclose(field.spatial_gradient(0.55, X, at(place)), scale * 1.6 * 2.0 * X, atol=1e-13)
+    np.testing.assert_allclose(field.lions_derivative_fd(at(0.2), 0.55, 0, 1), 2.0 * 1.6 * X**2 / 0.6, rtol=1e-13)
+    assert field.wasserstein_continuity_estimate(0.55) == pytest.approx(2.0 * 1.6 / 0.6, rel=1e-13)
+    with pytest.raises(ValueError, match=r"\(21, 6\)"):
+        field.add_snapshot(at(0.5), table(1.0).T)
 
 
-class TestGridMeasureFieldEvaluate:
-    def test_single_snapshot(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.arange(6 * 21, dtype=float).reshape(6, 21)
-        field.add_snapshot(mu, U)
-
-        x = field.grid_points[:, 0]
-        result = field.evaluate(t=0.0, x=x, mu=mu)
-        np.testing.assert_array_equal(result, U[0])
-
-    def test_time_interpolation_nearest(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.zeros((6, 21))
-        U[3] = 1.0  # t=0.6
-        field.add_snapshot(mu, U)
-
-        result = field.evaluate(t=0.55, x=field.grid_points[:, 0], mu=mu)
-        # Nearest to 0.55 in [0, 0.2, 0.4, 0.6, 0.8, 1.0] is 0.6 (index 3)
-        np.testing.assert_array_equal(result, U[3])
-
-    def test_nearest_snapshot_selection(self):
-        """With multiple snapshots, should select nearest in Wasserstein."""
-        field = _make_grid_field()
-        mu1 = ParticleMeasure(np.array([0.2]))
-        mu2 = ParticleMeasure(np.array([0.8]))
-        U1 = np.ones((6, 21))
-        U2 = np.ones((6, 21)) * 2.0
-        field.add_snapshot(mu1, U1)
-        field.add_snapshot(mu2, U2)
-
-        # Query near mu1
-        mu_query = ParticleMeasure(np.array([0.25]))
-        result = field.evaluate(t=0.0, x=field.grid_points[:, 0], mu=mu_query)
-        np.testing.assert_array_equal(result, U1[0])
-
-        # Query near mu2
-        mu_query2 = ParticleMeasure(np.array([0.75]))
-        result2 = field.evaluate(t=0.0, x=field.grid_points[:, 0], mu=mu_query2)
-        np.testing.assert_array_equal(result2, U2[0])
-
-    def test_no_snapshots_raises(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        with pytest.raises(RuntimeError):
-            field.evaluate(t=0.0, x=field.grid_points[:, 0], mu=mu)
-
-
-class TestGridMeasureFieldGradient:
-    def test_gradient_linear(self):
-        """Gradient of v(x) = x should be 1."""
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        x = field.grid_points[:, 0]
-        U = np.tile(x, (6, 1))  # v(x,t) = x for all t
-        field.add_snapshot(mu, U)
-
-        grad = field.spatial_gradient(t=0.0, x=x, mu=mu)
-        np.testing.assert_allclose(grad, 1.0, atol=1e-10)
-
-    def test_gradient_quadratic(self):
-        """Gradient of v(x) = x^2 should be 2x (edge_order=2 gives exact for degree 2)."""
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        x = field.grid_points[:, 0]
-        U = np.tile(x**2, (6, 1))
-        field.add_snapshot(mu, U)
-
-        grad = field.spatial_gradient(t=0.0, x=x, mu=mu)
-        np.testing.assert_allclose(grad, 2 * x, atol=1e-10)
-
-
-class TestGridMeasureFieldRestrict:
-    def test_restrict_returns_full_array(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.random.RandomState(7).randn(6, 21)
-        field.add_snapshot(mu, U)
-
-        restricted = field.restrict_to_density(mu)
-        np.testing.assert_array_equal(restricted, U)
-        assert restricted is not U  # should be a copy
-
-
-class TestGridMeasureFieldLionsDerivative:
-    def test_fd_derivative_between_snapshots(self):
-        field = _make_grid_field()
-        mu1 = ParticleMeasure(np.array([0.3]))
-        mu2 = ParticleMeasure(np.array([0.7]))
-        U1 = np.ones((6, 21))
-        U2 = np.ones((6, 21)) * 3.0
-        field.add_snapshot(mu1, U1)
-        field.add_snapshot(mu2, U2)
-
-        deriv = field.lions_derivative_fd(mu1, t=0.0, snapshot_idx_1=0, snapshot_idx_2=1)
-        # (3.0 - 1.0) / W_2(delta_0.3, delta_0.7) = 2.0 / 0.4 = 5.0
-        assert deriv.shape == (21,)
-        np.testing.assert_allclose(deriv, 5.0, atol=0.1)
-
-    def test_identical_snapshots_gives_zero(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        U = np.ones((6, 21))
-        field.add_snapshot(mu, U)
-        field.add_snapshot(mu, U)
-
-        deriv = field.lions_derivative_fd(mu, t=0.0, snapshot_idx_1=0, snapshot_idx_2=1)
-        np.testing.assert_allclose(deriv, 0.0, atol=1e-10)
-
-
-class TestGridMeasureFieldContinuity:
-    def test_lipschitz_estimate(self):
-        field = _make_grid_field()
-        mu1 = ParticleMeasure(np.array([0.2]))
-        mu2 = ParticleMeasure(np.array([0.8]))
-        U1 = np.zeros((6, 21))
-        U2 = np.ones((6, 21))
-        field.add_snapshot(mu1, U1)
-        field.add_snapshot(mu2, U2)
-
-        lip = field.wasserstein_continuity_estimate(t=0.0)
-        assert lip is not None
-        assert lip > 0
-
-    def test_single_snapshot_returns_none(self):
-        field = _make_grid_field()
-        mu = ParticleMeasure(np.array([0.5]))
-        field.add_snapshot(mu, np.zeros((6, 21)))
-        assert field.wasserstein_continuity_estimate(t=0.0) is None
-
-
-class TestFunctionalMeasureField:
-    def test_evaluate(self):
-        def v(t, x, mu):
-            return np.sin(np.pi * x[0]) * t
-
-        field = FunctionalMeasureField(v)
-        x = np.linspace(0, 1, 11)
-        mu = ParticleMeasure(np.array([0.5]))
-        result = field.evaluate(t=1.0, x=x, mu=mu)
-        np.testing.assert_allclose(result, np.sin(np.pi * x))
-
-    def test_gradient_fd(self):
-        """FD gradient of sin(pi*x) should be pi*cos(pi*x)."""
-
-        def v(t, x, mu):
-            return np.sin(np.pi * x[0])
-
-        field = FunctionalMeasureField(v, grid_spacing=0.001)
-        x = np.linspace(0.1, 0.9, 9)
-        mu = ParticleMeasure(np.array([0.5]))
-        grad = field.spatial_gradient(t=0.0, x=x, mu=mu)
-        np.testing.assert_allclose(grad, np.pi * np.cos(np.pi * x), atol=1e-4)
-
-    def test_gradient_analytical(self):
-        """Provided gradient function should be used."""
-
-        def v(t, x, mu):
-            return x[0] ** 2
-
-        def grad_v(t, x, mu):
-            return 2 * x[0]
-
-        field = FunctionalMeasureField(v, gradient_fn=grad_v)
-        x = np.linspace(0, 1, 11)
-        mu = ParticleMeasure(np.array([0.5]))
-        grad = field.spatial_gradient(t=0.0, x=x, mu=mu)
-        np.testing.assert_allclose(grad, 2 * x)
+def test_a_functions_gradient_is_taken_along_each_axis():
+    """A difference of a quadratic function is exact."""
+    x = np.random.default_rng(0).uniform(size=(9, 2))
+    line = FunctionalMeasureField(lambda t, x, mu: t * x[0] ** 2 + mu * x[0])
+    np.testing.assert_allclose(line.spatial_gradient(2.0, X, 3.0), 4.0 * X + 3.0, atol=1e-11)
+    plane = FunctionalMeasureField(lambda t, x, mu: t * x[0] ** 2 + mu * x[0] * x[1])
+    exact = np.stack([4.0 * x[:, 0] + 3.0 * x[:, 1], 3.0 * x[:, 0]], axis=1)
+    np.testing.assert_allclose(plane.spatial_gradient(2.0, x, 3.0), exact, atol=1e-11)

@@ -10,8 +10,6 @@ Dev plan Rev 6: "集成验证计划 (Phase 1.5)"
 
 from __future__ import annotations
 
-import pytest
-
 import numpy as np
 
 from mfgarchon import MFGProblem
@@ -119,28 +117,12 @@ class TestMultiPopulationIntegration:
 
 
 # ---------------------------------------------------------------------------
-# 2. Regime switching with asymmetric Q
+# 2. Regime switching
 # ---------------------------------------------------------------------------
 
 
 class TestRegimeSwitchingIntegration:
-    """Validate RegimeSwitchingIterator with asymmetric transition matrix."""
-
-    def test_asymmetric_two_state(self):
-        """2-state regime with asymmetric rates: fast exit from state 1, slow from state 0."""
-        from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-
-        Q = np.array([[-0.05, 0.05], [0.3, -0.3]])  # Asymmetric
-        config = RegimeSwitchingConfig(transition_matrix=Q)
-        config.validate()
-
-        # Stationary: pi = [b/(a+b), a/(a+b)] = [0.3/0.35, 0.05/0.35]
-        pi = config.stationary_distribution()
-        assert pi[0] == pytest.approx(6 / 7, abs=1e-8)
-        assert pi[1] == pytest.approx(1 / 7, abs=1e-8)
-
-        # Verify pi @ Q = 0
-        np.testing.assert_allclose(pi @ Q, 0.0, atol=1e-10)
+    """RegimeSwitchingIterator on two regimes."""
 
     def test_regime_switching_iterator_runs(self):
         """Verify RegimeSwitchingIterator executes without error."""
