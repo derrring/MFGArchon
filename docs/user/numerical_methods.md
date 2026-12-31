@@ -222,6 +222,21 @@ assert result.converged
 
 A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
 
+`FPFDMSolver` takes such a function too, for the density's step. That step is one linear system, and what the function
+returns is the density. So a step refuses an answer that is not exact enough: together the linear solves of the time steps
+may change the density by 1e-10 of its mass, beside rounding. An iterative method needs a relative tolerance below
+`1e-10 / Nt` for that:
+
+```python
+def krylov_to_rounding(A, b, x0):
+    x, _ = bicgstab(A, b, x0=x0, rtol=1e-14, M=sparse.diags(1 / A.diagonal()))
+    return x
+
+fp_solver = FPFDMSolver(problem, linear_solve=krylov_to_rounding)
+result = problem.solve(hjb_solver=HJBFDMSolver(problem), fp_solver=fp_solver, verbose=False)
+assert result.converged
+```
+
 **The kinds of policy iteration.** At its defaults `InnerPolicyIteration` is Howard's method. Its two arguments are the two
 halves of a round:
 

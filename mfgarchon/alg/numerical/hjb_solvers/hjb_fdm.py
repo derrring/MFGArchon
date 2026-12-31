@@ -38,12 +38,13 @@ from mfgarchon.types.held import as_handed
 from mfgarchon.utils.exceptions import ConvergenceError  # exported from hjb_solvers too
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
+from mfgarchon.utils.numerical.linear_solve import real_array
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override
 
 from . import base_hjb
 from .base_hjb import BaseHJBSolver, _volatility_at_n, density_the_hjb_step_reads
-from .inner_solvers import HJBStep, checked_inner_solver, inner_solver_name, real_array
+from .inner_solvers import HJBStep, checked_inner_solver, inner_solver_name
 
 logger = get_logger(__name__)
 
