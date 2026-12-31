@@ -636,11 +636,6 @@ def _compare_reads(
         together = returned.astype(float)
     except _UNREADABLE as e:
         raise ValueError(f"{described}, raised {type(e).__name__}: {e}. {guidance}") from e
-    if returned.dtype in (np.float32, np.float16):
-        guidance = (
-            f"It answers in {returned.dtype}, whose rounding alone can be the difference: compute it in float64, a "
-            f"network with float64 weights (#3319). Otherwise, {guidance}"
-        )
     together = _coordinates_last(together, shape, d)
     fixed = together.ndim > 0 and together.size != 1 and together.shape[: len(shape)] != shape
     if fixed and not slots.fixed_return:
@@ -680,6 +675,11 @@ def _compare_reads(
         raise ReadsDisagreeError(
             f"{described}, reads differently together and one at a time: rows of {sizes} values, where each row is "
             f"one value or {width}. {guidance}"
+        )
+    if returned.dtype in (np.float32, np.float16):
+        guidance = (
+            f"It answers in {returned.dtype}, whose rounding can be a difference near {np.finfo(returned.dtype).eps:.0e} "
+            f"of the value: compute it in float64, a network with float64 weights (#3319). For a larger one, {guidance}"
         )
     _refuse_unless_equal(
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_together]),

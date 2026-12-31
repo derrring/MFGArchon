@@ -326,42 +326,58 @@ def test_a_built_problems_components_refuse_every_field_but_one(name):
     assert name in ("lagrangian", "mine") or getattr(problem.components, name) is not None
 
 
+def read_only(array_given):
+    """A view that refuses a write, of an array that the caller can still write."""
+    view = array_given.view()
+    view.flags.writeable = False
+    return view
+
+
 def test_the_callers_arrays_are_copied_and_the_problems_refuse_a_write():
-    field, dense = np.full(11, 0.3), 0.1 * np.eye(11)
-    sparse = sp.csr_matrix(([1.0, 2.0, 4.0], [1, 1, 0], [0, 3] + [3] * 10), shape=(11, 11))
-    points, start, kernel = X[:, None].copy(), np.ones(11), np.ones((11, 11))
+    field, dense, entries = np.full(11, 0.3), 0.1 * np.eye(11), np.array([1.0, 2.0, 4.0])
+    sparse = sp.csr_matrix((entries, [1, 1, 0], [0, 3] + [3] * 10), shape=(11, 11))
+    sparse.data = read_only(entries)
+    points, start, kernel = X[:, None].copy(), 1.0 + X, np.ones((11, 11))
     parameters = {"nested": [(start, {"deep": start})], "proxy": types.MappingProxyType({"deep": start})}
     given = components(m_initial=start, u_terminal=start, parameters=parameters)
     problem = by_components(
-        components=given, volatility=field, volatility_kind="field", nonlocal_operator=dense,
+        components=given, volatility=read_only(field), volatility_kind="field", nonlocal_operator=dense,
         source_term_hjb=create_nonlocal_source(kernel, start),
+    )  # fmt: skip
+    modelled = MFGProblem(
+        model=Model(hamiltonian=H(), volatility=field, volatility_kind="field"), domain=grid(), Nt=4,
+        conditions=Conditions(m_initial=flat, u_terminal=u_terminal, T=0.4), nonlocal_operator=dense,
     )  # fmt: skip
     cloud = by_components(
         components=components(boundary_conditions=no_flux_bc(dimension=1)), geometry=PointCloudGeometry(points),
         nonlocal_operator=sparse,
     )  # fmt: skip
-    for array_given in (field, dense, sparse.data, points, start, kernel):
+    for array_given in (field, dense, entries, points, start, kernel):
         array_given *= 7.0
     source = compose_hjb_source(problem, np.ones((5, 11)), np.zeros((5, 11)))
-    np.testing.assert_array_equal(source(0.0, X[:, None], hjb_step=0), 11.0)
+    np.testing.assert_allclose(source(0.0, X[:, None], hjb_step=0), 16.5, rtol=1e-14)
+    rebuilt = modelled.with_conditions(modelled._v1_conditions)
     held = problem.components.parameters
     for own, value in (
         (problem.volatility, 0.3),
         (problem.nonlocal_operator, 0.1 * np.eye(11)),
-        (problem.m_initial, 1.0),
-        (problem.u_terminal, 1.0),
-        (problem.components.m_initial, 1.0),
-        (held["nested"][0][0], 1.0),
-        (held["nested"][0][1]["deep"], 1.0),
-        (held["proxy"]["deep"], 1.0),
+        (rebuilt.volatility, 0.3),
+        (rebuilt.nonlocal_operator, 0.1 * np.eye(11)),
+        (problem.m_initial, 1.0 + X),
+        (problem.u_terminal, 1.0 + X),
+        (problem.components.m_initial, 1.0 + X),
+        (held["nested"][0][0], 1.0 + X),
+        (held["nested"][0][1]["deep"], 1.0 + X),
+        (held["proxy"]["deep"], 1.0 + X),
         (cloud.geometry.positions, X[:, None]),
     ):
         np.testing.assert_array_equal(own, np.broadcast_to(value, own.shape))
         with pytest.raises(ValueError, match="read-only"):
             own *= 2.0
     assert [cloud.nonlocal_operator[0, 1], cloud.nonlocal_operator.max()] == [3.0, 4.0]
-    with pytest.raises(ValueError, match="read-only"):
-        cloud.nonlocal_operator.data *= 2.0
+    for part in ("data", "indices", "indptr"):
+        with pytest.raises(ValueError, match="read-only"):
+            getattr(cloud.nonlocal_operator, part)[:] = 0
 
 
 class Counting(LevyIntegroDiffOperator):
@@ -387,6 +403,10 @@ def test_what_a_callers_own_function_or_object_keeps_stays_writable():
     assert kept
     assert problem.nonlocal_operator is operator
     assert operator.applied > 0
+
+
+class OwnHamiltonian(SeparableHamiltonian):
+    pass
 
 
 def cells(fn):
@@ -420,6 +440,9 @@ HELD = {
     .geometry.get_boundary_conditions().segments[0].sdf_region.__self__,
     "the Hamiltonian": lambda: by_components().hamiltonian_class,
     "the Lagrangian": lambda: by_components().lagrangian_class,
+    "a Hamiltonian of the caller's class": lambda: by_components(
+        components=components(hamiltonian=OwnHamiltonian(QuadraticControlCost(1.0), potential=V))
+    ).hamiltonian_class,
     "the Hamiltonian as given": lambda: by_components(state_penalty=flat).components.hamiltonian,
     "the control cost": lambda: by_components().hamiltonian_class.control_cost,
     "the potential, inside the wall's": lambda: next(
@@ -546,8 +569,9 @@ def test_a_problems_own_version_of_an_input_is_refused(name):
         return static(self, *args, **given)
 
     setattr(Own, name, property(static.fget) if isinstance(static, property) else own if static is not None else 0.1)
-    with refused(name):
-        by_components(Own).solve()
+    for cls in (Own, type("Inherits", (Own,), {})):
+        with refused(name):
+            by_components(cls).solve()
 
     class First(MFGProblem):
         def __init__(self, **inputs):
@@ -663,3 +687,5 @@ def test_a_route_that_does_not_read_them_refuses_them():
     ):
         with refused("components.boundary_conditions"):
             route()
+    with refused("components.boundary_conditions"):
+        copy.copy(model).solve(Nt=8)
