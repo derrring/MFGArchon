@@ -300,11 +300,6 @@ class HJBFDMSolver(BaseHJBSolver):
             None if jacobian is None else bind_user_callable(jacobian, JACOBIAN_SLOTS, role="HJBFDMSolver jacobian")
         )
 
-        self._newton_config = {
-            "max_iterations": self.max_newton_iterations,
-            "tolerance": self.newton_tolerance,
-        }
-
         self.dimension = self._detect_dimension()
         if self.dimension == 1:
             self.hjb_method_name = "FDM"
@@ -344,8 +339,6 @@ class HJBFDMSolver(BaseHJBSolver):
 
         # The BC and the matrices `_one_sided_matrices` built under it
         self._one_sided_matrices_of: tuple[Any, list] | None = None
-
-        self._bc_warning_emitted: bool = False
 
         self._laplacian_op: object | None = None
 

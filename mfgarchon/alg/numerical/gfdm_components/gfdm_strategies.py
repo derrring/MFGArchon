@@ -295,7 +295,7 @@ class TaylorOperator(DifferentialOperator):
         delta: float = 0.1,
         taylor_order: int = 2,
         weight_function: str = "wendland",
-        weight_scale: float = 1.0,
+        *,
         k_neighbors: int | None = None,
         neighborhood_mode: str = "hybrid",
         geometry: object | None = None,
@@ -312,9 +312,9 @@ class TaylorOperator(DifferentialOperator):
             delta: Neighborhood radius for finding neighbors (scalar, or ignored
                 if adaptive_params provided)
             taylor_order: Order of Taylor expansion (1 or 2)
-            weight_function: Weight function type ("wendland", "gaussian", "uniform")
-            weight_scale: Not read. The kernel's length is delta, or 1.01 times the farthest neighbor's distance where
-                "hybrid" or adaptive_params takes the k nearest points.
+            weight_function: Weight function type ("wendland", "gaussian", "uniform"). The kernel's length is delta, or
+                1.01 times the farthest neighbor's distance where "hybrid" or adaptive_params takes the k nearest
+                points.
             k_neighbors: Number of neighbors in "knn" mode and the least number in "hybrid". None: 3 times the number
                 of derivatives. Raised to the number of derivatives plus one. Ignored if adaptive_params provided.
             neighborhood_mode: Neighborhood selection strategy:
@@ -342,7 +342,6 @@ class TaylorOperator(DifferentialOperator):
         self._n_points, self._dimension = self._points.shape
         self.taylor_order = taylor_order
         self.weight_function = weight_function
-        self.weight_scale = weight_scale
         self._geometry = geometry
         self._obstacle_sdf = obstacle_sdf
         self._visibility_samples = int(visibility_samples)
@@ -673,7 +672,8 @@ class TaylorOperator(DifferentialOperator):
         Notes:
         A stencil needs at least C(d+p, p) points of nonzero weight, the center included, for taylor_order p in
         dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A Wendland kernel gives a neighbor at or beyond its
-        length the weight 0, "cubic_spline" one at or beyond twice its length (see ``weight_scale`` in the constructor).
+        length the weight 0, "cubic_spline" one at or beyond twice its length (see ``weight_function`` in the
+        constructor).
         """
         import warnings
 

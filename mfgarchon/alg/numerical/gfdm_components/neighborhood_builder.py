@@ -67,8 +67,8 @@ class NeighborhoodBuilder:
         GFDM operator instance for base neighborhoods
     use_local_coordinate_rotation : bool
         Whether LCR is enabled (affects Taylor matrix construction)
-    boundary_handler : BoundaryHandler | None
-        BoundaryHandler instance for deep neighbor counting (optional)
+    boundary_handler : BoundaryHandler
+        Counts the deep neighbors of a boundary point
 
     Attributes
     ----------
@@ -129,7 +129,7 @@ class NeighborhoodBuilder:
     ...     multi_indices=multi_indices,
     ...     gfdm_operator=operator,
     ...     use_local_coordinate_rotation=False,
-    ...     boundary_handler=None
+    ...     boundary_handler=handler,
     ... )
     >>>
     >>> # Build neighborhoods and Taylor matrices
@@ -161,7 +161,7 @@ class NeighborhoodBuilder:
         multi_indices: list[tuple[int, ...]],
         gfdm_operator: Any,
         use_local_coordinate_rotation: bool,
-        boundary_handler: BoundaryHandler | None = None,
+        boundary_handler: BoundaryHandler,
         obstacle_sdf: Callable[..., NDArray[np.float64]] | None = None,
         visibility_samples: int = 10,
         visibility_margin: float = 0.0,
@@ -270,10 +270,7 @@ class NeighborhoodBuilder:
             needs_depth_adaptation = False
             if is_boundary and self.adaptive_neighborhoods:
                 min_depth = min_depth_fraction * self.delta
-                if self._boundary_handler is not None:
-                    deep_count = self._boundary_handler.count_deep_neighbors(i, base_neighborhood["points"], min_depth)
-                else:
-                    deep_count = self._count_deep_neighbors_fallback(i, base_neighborhood["points"], min_depth)
+                deep_count = self._boundary_handler.count_deep_neighbors(i, base_neighborhood["points"], min_depth)
                 needs_depth_adaptation = deep_count < k_deep
 
             needs_adaptation = self.adaptive_neighborhoods and (n_neighbors < self.k_min or needs_depth_adaptation)
@@ -295,10 +292,7 @@ class NeighborhoodBuilder:
                 deep_count = 0
                 if is_boundary:
                     min_depth = min_depth_fraction * delta_current
-                    if self._boundary_handler is not None:
-                        deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
-                    else:
-                        deep_count = self._count_deep_neighbors_fallback(i, neighbor_points, min_depth)
+                    deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
 
                 count_ok = real_neighbor_count >= self.k_min
                 depth_ok = (not is_boundary) or (deep_count >= k_deep)
@@ -328,10 +322,7 @@ class NeighborhoodBuilder:
 
                     if is_boundary:
                         min_depth = min_depth_fraction * delta_current
-                        if self._boundary_handler is not None:
-                            deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
-                        else:
-                            deep_count = self._count_deep_neighbors_fallback(i, neighbor_points, min_depth)
+                        deep_count = self._boundary_handler.count_deep_neighbors(i, neighbor_points, min_depth)
 
                     count_ok = real_neighbor_count >= self.k_min
                     depth_ok = (not is_boundary) or (deep_count >= k_deep)
@@ -798,55 +789,3 @@ class NeighborhoodBuilder:
             "grad_weights": grad_weights,
             "lap_weights": lap_weights,
         }
-
-    def _count_deep_neighbors_fallback(self, point_idx: int, neighbor_points: np.ndarray, min_depth: float) -> int:
-        """
-        Fallback for counting deep neighbors when BoundaryHandler is not available.
-
-        A "deep" neighbor lies at least min_depth from the boundary point toward the point (the mean of the axes'
-        minima, the mean of their maxima), which stands in for the normal here and is not the domain's center.
-
-        Parameters
-        ----------
-        point_idx : int
-            Index of boundary point
-        neighbor_points : np.ndarray
-            Neighbor collocation points, shape (n_neighbors, dimension)
-        min_depth : float
-            Minimum depth required (distance into interior)
-
-        Returns
-        -------
-        int
-            Number of deep neighbors
-        """
-        center_point = self.collocation_points[point_idx]
-
-        # The mean over the axes of (min, max), which is not the center, as what the inward normal points to
-        domain_center = np.mean(list(self.domain_bounds), axis=0)
-        inward_normal = domain_center - center_point
-        inward_normal_mag = np.linalg.norm(inward_normal)
-        if inward_normal_mag > 1e-12:
-            inward_normal /= inward_normal_mag
-        else:
-            # At the center there is no direction: every neighbor counts as deep
-            return len(neighbor_points)
-
-        deep_count = 0
-        for neighbor in neighbor_points:
-            offset = neighbor - center_point
-            depth = np.dot(offset, inward_normal)
-            if depth >= min_depth:
-                deep_count += 1
-
-        return deep_count
-
-    @property
-    def domain_bounds(self) -> list[tuple[float, float]]:
-        """The collocation points' bounding box."""
-        bounds = []
-        for d in range(self.dimension):
-            x_min = np.min(self.collocation_points[:, d])
-            x_max = np.max(self.collocation_points[:, d])
-            bounds.append((x_min, x_max))
-        return bounds
