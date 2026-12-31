@@ -21,8 +21,8 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
 # Whether the branch adds nothing to main: merging it leaves main's tree as it is.
 # A branch that was squash-merged is recognised only until main changes the same lines again; then the merge conflicts
-# and the branch reads as not landed. So it may miss a landed branch, and never names one that has not landed. The name
-# of a merged pull request is read first.
+# and the branch reads as not landed. So `absorbed` may miss a landed branch, and never takes an unlanded one for landed.
+# The name of a merged pull request is read first.
 absorbed() {
   local mb tree main_tree
   mb=$(git merge-base origin/main "$1" 2>/dev/null) || return 1
@@ -44,7 +44,6 @@ fi
 
 REPO_SLUG=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 
-# `lstrip=2` and not `short`, which writes `heads/<name>` where a tag has the same name.
 git worktree list --porcelain | awk '/^branch /{sub("refs/heads/","",$2); print $2}' | sort -u > "$TMP/held.txt"
 
 TOTAL=$(gh api "search/issues?q=repo:${REPO_SLUG}+is:pr+is:merged&per_page=1" -q .total_count)
@@ -90,7 +89,8 @@ while read -r b; do
     *)      printf '%-46s %s\n' "$b" "unmerged, no reference found" ;;
   esac
 done < <(
-  # Local and remote ones: a branch may exist on one side only.
+  # Local and remote ones: a branch may exist on one side only. `lstrip=2` and not `short`, which writes `heads/<name>`
+  # where a tag has the same name.
   { git for-each-ref refs/heads/ --format='%(refname:lstrip=2)'
     git for-each-ref refs/remotes/origin/ --format='%(refname:lstrip=3)'
   } | grep -vxE 'main|HEAD' | sort -u

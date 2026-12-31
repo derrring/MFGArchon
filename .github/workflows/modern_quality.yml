@@ -1,6 +1,7 @@
 name: Unified Quality Assurance
-# A small solve or a built problem, with its time or its memory read against a wide limit. The other jobs run on a
-# release or by hand; `benchmark-performance` runs on pull requests too. ruff and mypy run in ci.yml.
+# A small solve or a built problem, with its time or its memory read against a wide limit. `memory-safety`
+# and `performance-regression` run on a release or by hand, `benchmark-performance` on every trigger. ruff and mypy run in
+# ci.yml.
 
 on:
   workflow_run:

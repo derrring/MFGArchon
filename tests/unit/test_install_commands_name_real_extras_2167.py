@@ -144,7 +144,7 @@ def test_the_scan_covers_every_root_it_claims_to():
 
 
 def test_every_job_that_runs_the_suite_installs_the_pinned_ruff():
-    """ruff is not in the dev group (#2172), and 16 test files invoke `scripts/local_ci.sh`.
+    """ruff is not in the dev group (#2172), and many test files invoke `scripts/local_ci.sh`.
 
     The dependency chain is `workflow -> pytest -> test -> local_ci.sh -> ruff`, so a workflow that
     runs the suite needs ruff while never mentioning it. Searching the workflows for `ruff` cannot
@@ -152,7 +152,7 @@ def test_every_job_that_runs_the_suite_installs_the_pinned_ruff():
     runner with `No module named ruff`, because the tests they run invoke the gate.
 
     Not "installs ruff" but "installs the PINNED ruff": a bare `pip install ruff` takes whatever is
-    newest, which is the drift the comment in `ci.yml`'s quick-checks job records having already happened once. Reading
+    newest, which may format differently from everybody else's. Reading
     `--print-current` is why no call site is a pin of its own — they all read one owner.
     """
     import yaml
@@ -171,7 +171,7 @@ def test_every_job_that_runs_the_suite_installs_the_pinned_ruff():
     # The scan must reach the job every pull request runs, or an empty or misread workflow set passes.
     assert "ci.yml::test-suite" in seen, f"the scan saw no ci.yml::test-suite among the jobs that run the suite: {seen}"
     assert not offenders, (
-        "these jobs run the test suite without installing the pinned ruff, and 16 test files invoke "
+        "these jobs run the test suite without installing the pinned ruff, and many test files invoke "
         f"scripts/local_ci.sh, which needs it: {offenders}. Add, reading the one owner:\n"
         "    RUFF_PIN=$(python scripts/update_ruff_version.py --print-current)\n"
         '    pip install "ruff==$RUFF_PIN"'
