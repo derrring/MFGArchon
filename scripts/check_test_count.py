@@ -17,25 +17,28 @@ SHOWN = 5
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", *args], cwd=REPO, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
 
 
 def functions_in_tests(commit: str | None = None) -> int:
     """How many test functions `commit` holds; the working tree without one."""
-    found = git("grep", "-hcE", r"^[[:space:]]*(async )?def test_", *([commit] if commit else []), "--", "tests")
+    tree = [commit] if commit else []
+    options = ["-hcE"] if commit else ["--untracked", "-hcE"]
+    found = git("grep", *options, r"^[[:space:]]*(async )?def test_", *tree, "--", "tests")
     return sum(map(int, found.splitlines()))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base-ref", default="origin/main", help="ref whose merge base with HEAD is compared with")
-    base = git("merge-base", "HEAD", parser.parse_args().base_ref)
+    base_ref = parser.parse_args().base_ref
+    base = git("merge-base", "HEAD", base_ref)
 
     here, before = functions_in_tests(), functions_in_tests(base)
     print(f"test functions: {here} here, {before} at {git('log', '-1', '--format=%h %cs', base)}: {here - before:+d}")
 
-    changes, count = [], before
-    for commit in git("rev-list", "--first-parent", "--max-count=50", base).splitlines():
+    changes, count = [], functions_in_tests(base_ref)
+    for commit in git("rev-list", "--first-parent", "--min-parents=1", "--max-count=50", base_ref).splitlines():
         if len(changes) == SHOWN:
             break
         earlier = functions_in_tests(f"{commit}^")
@@ -44,7 +47,7 @@ def main() -> None:
             print(f"  {count - earlier:+5d}  {git('log', '-1', '--format=%h %s', commit)}")
         count = earlier
     if here > before and len(changes) >= 2 and min(changes[:2]) > 0:
-        print("The third rise in a row: it goes to the user (tests/ADMISSION.md).")
+        print("At least the third rise in a row: it goes to the user (tests/ADMISSION.md).")
 
 
 if __name__ == "__main__":
