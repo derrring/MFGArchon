@@ -56,13 +56,7 @@ def _default_components():
     )
 
 
-# Paired with @pytest.mark.slow on every class that uses it.
-#
-# This comment previously said `manual` ALONE is not enough, because local_ci.sh's filter carried
-# no `not manual`. That was true when written (ef6c4bb2) and is now false: scripts/ci_markers.txt
-# is the single owner of the marker expression, local_ci.sh reads it with `-m "$(cat ...)"`, and
-# it carries `not manual`. The `slow` pairing is kept -- it is what excludes these from nightly,
-# which does run manual-marked tests.
+# In no automatic tier: run by `pytest -m manual`.
 _newton = pytest.mark.manual
 
 
