@@ -907,10 +907,10 @@ def _x20_solve(nan, boundary):
         pytest.param(_x20("x_min"), None, id="X20: a Dirichlet wall's potential, x_min only"),
         pytest.param(_sl_wall_nan("none", "no-flux", 0.1), "time step 4/4 with", id="SL none, no-flux, whole steps"),
         pytest.param(
-            _sl_wall_nan("none", "no-flux", 2.0), "time step 4/4, substep 1/4 with", id="SL none, no-flux, sub-steps"
+            _sl_wall_nan("none", "no-flux", 2.0), "time step 4/4, substep 1/3 with", id="SL none, no-flux, sub-steps"
         ),
         pytest.param(
-            _sl_wall_nan("adi", "no-flux", 2.0), "time step 4/4, substep 1/4 with", id="SL adi, no-flux, sub-steps"
+            _sl_wall_nan("adi", "no-flux", 2.0), "time step 4/4, substep 1/3 with", id="SL adi, no-flux, sub-steps"
         ),
         pytest.param(
             _sl_wall_nan("adi", "periodic", 2.0), "time step 4/4, substep 1/3 with", id="SL adi, periodic, sub-steps"

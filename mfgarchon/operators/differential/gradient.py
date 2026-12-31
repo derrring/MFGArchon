@@ -434,8 +434,8 @@ def wall_gradient_from_values(
 def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
     """The gradient of data, for a consumer that takes a velocity from U rather than imposing a condition on it.
 
-    The SL pair's control and drift (#2467) and the particle FP drift (#2470). An FD residual -- HJB-FDM's
-    H(grad u), the Laplacian -- wants the ghost instead, and keeps the operator.
+    The SL pair's control and drift (#2467, through `reflected_value_gradient`) and the particle FP drift (#2470). An
+    FD residual -- HJB-FDM's H(grad u), the Laplacian -- wants the ghost instead, and keeps the operator.
 
     The geometry's central operator, which wraps each axis the geometry declares periodic (`periodic_axes`, #3125);
     every other axis has its wall nodes replaced by the one-sided difference of ``values``
@@ -454,3 +454,23 @@ def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.n
     ops = gradient_operator(geometry, bc=walls, time=time)
     components = tuple(op(values) for op in ops)
     return wall_gradient_from_values(values, components, geometry.get_grid_spacing(), closed_axes)
+
+
+def reflected_value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
+    """`value_gradient` with 0 at a wall node for a slope that drives the control out through the wall: what both halves
+    of the semi-Lagrangian pair take their control from.
+
+    A reflecting wall holds the state there, so such a control goes nowhere and pays for it, and the best one along the
+    axis is to stay. Followed instead, its foot is mirrored into the domain. The value at the wall then rises above its
+    neighbour's by the control's cost, more at each sub-step.
+    """
+    from mfgarchon.geometry.protocols.topology import periodic_axes
+
+    gradient = value_gradient(geometry, values, time)
+    periods = periodic_axes(geometry)
+    for axis, component in enumerate(gradient):
+        if axis not in periods:
+            along = np.moveaxis(component, axis, 0)
+            along[0] = np.minimum(along[0], 0.0)
+            along[-1] = np.maximum(along[-1], 0.0)
+    return gradient

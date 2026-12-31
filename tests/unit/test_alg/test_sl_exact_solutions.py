@@ -209,25 +209,27 @@ LINEAR += [(CUT_2D, "quartic", CUBIC), (CUT_2D, "quartic", STOCHASTIC)]
 def test_a_linear_solution_is_reproduced_away_from_the_walls(grid, control, options):
     shape, steps = grid
     d = len(shape)
-    solved, exact = _solve(
-        lambda x: sum(c * y for c, y in zip(SLOPE, x, strict=False)),
-        lambda x: [c + 0.0 * x[0] for c in SLOPE[:d]],
-        lambda x: 0.0,
-        control=control,
-        final=0.2,
-        shape=shape,
-        steps=steps,
-        volatility={"volatility": 0.0},
-        **options,
-    )
-    # u decreases towards the lower wall of x and the upper one of y. At the others the feet are inside.
-    middle = (slice(shape[0] // 2 - 1, None),)
-    if d == 2:
-        middle += (slice(0, shape[1] // 2 + 2),)
-    # In 2-D the cubic spline reads every node, those beside the walls too.
-    np.testing.assert_allclose(
-        solved[middle], exact[middle], rtol=0, atol=1e-3 if d == 2 and options is CUBIC else 1e-7
-    )
+    # Both ways, so that each wall is once the one that the feet do not leave.
+    for slope in (SLOPE, [-c for c in SLOPE]):
+        solved, exact = _solve(
+            lambda x, slope=slope: sum(c * y for c, y in zip(slope, x, strict=False)),
+            lambda x, slope=slope: [c + 0.0 * x[0] for c in slope[:d]],
+            lambda x: 0.0,
+            control=control,
+            final=0.2,
+            shape=shape,
+            steps=steps,
+            volatility={"volatility": 0.0},
+            **options,
+        )
+        # The feet leave the wall that u decreases towards. At the other one they are inside.
+        inside = tuple(
+            slice(n // 2 - 1, None) if c > 0 else slice(0, n // 2 + 2) for c, n in zip(slope, shape, strict=False)
+        )
+        # In 2-D the cubic spline reads every node, those beside the walls too.
+        np.testing.assert_allclose(
+            solved[inside], exact[inside], rtol=0, atol=1e-3 if d == 2 and options is CUBIC else 1e-7
+        )
 
 
 #: ``sigma``: an isotropic one, and a constant tensor with a cross term.
@@ -301,6 +303,31 @@ def test_the_error_falls_at_first_order(d, periodic, how, sigma, control, option
     # In 2-D the search for a bounded control stops above the least cost at some nodes (#2501).
     least = 0.4 if (d, control, periodic) == (2, "bounded", X) else 0.7
     assert np.log2(errors[0] / errors[1]) > least, errors
+
+
+@pytest.mark.parametrize("low", [True, False], ids=["low wall", "high wall"])
+@pytest.mark.parametrize("options", [{}, STOCHASTIC], ids=_name)
+@pytest.mark.parametrize("d", [1, 2])
+def test_a_step_that_is_cut_holds_the_wall_that_the_cost_drives_to(d, options, low):
+    """``V = 5 s``, ``s`` the distance to a wall, ``u_T = 0`` and no noise: standing still costs ``5 s T`` and no cost is
+    negative, so ``0 <= u <= 5 s T``."""
+    final, shape = 0.5, (21, 4)[:d]
+    walls = no_flux_bc(dimension=d)
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(
+                QuadraticControlCost(control_cost=1.0), potential=lambda t, x: 5.0 * (x[0] if low else 1.0 - x[0])
+            ),
+            volatility=0.0,
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=walls),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=final),
+        Nt=2,
+    )
+    still = np.zeros((3, *shape))
+    u = np.asarray(HJB(problem, **options).solve_hjb_system(1 + still, still[0], still))[0]
+    assert np.min(u) >= -1e-9
+    assert np.max(u) <= 5.0 * final
 
 
 TILT = (0.9, -0.6)
@@ -424,7 +451,7 @@ FEET += [(1, WALLS, 0.02, "cubic"), (2, WALLS, 0.02, "cubic"), (1, WALLS, 0.1, "
 def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     """The HJB half reads u at ``x + dt alpha``, folded into the box, by the interpolation asked for. The FP half's linear
     step is the adjoint in the grid's measure, ``<m^1, phi> = <m^0, phi at the feet> + dt <S, phi>``, for any ``m^0`` and
-    ``phi``."""
+    ``phi``. Its drift is a control, which rests at a wall that it points out of; the HJB half's here is H's own."""
     shape = (41, 31)[:d]
     axes = [axis - start for axis, start in zip(_axes(shape), START, strict=False)]
     h = [axis[1] for axis in axes]
@@ -444,17 +471,22 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     whole = {"enable_adaptive_substepping": False} if dt > 1 else {}
     cuts = 1 if cells <= 1 or whole else int(np.ceil(cells / 0.9))
     assert (cuts > 1) == (dt == 0.1), cells
-    feet = []
     for i, (y, a) in enumerate(zip(x, speed, strict=True)):
         foot = y - START[i] + dt / cuts * a
         assert np.any((foot < 0) | (foot > LENGTH[i])), "no foot leaves the box"
-        feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(foot % (2 * LENGTH[i]) - LENGTH[i]))
-    read = phi
-    for _ in range(cuts):
-        if (d, method) == (1, "cubic"):
-            read = PchipInterpolator(axes[0], read)(feet[0])
-        else:
-            read = RegularGridInterpolator(axes, read, method=method)(np.stack(feet, axis=-1))
+
+    def at_the_feet(speed):
+        feet = []
+        for i, (y, a) in enumerate(zip(x, speed, strict=True)):
+            foot = y - START[i] + dt / cuts * a
+            feet.append(foot % LENGTH[i] if i in periodic else LENGTH[i] - np.abs(foot % (2 * LENGTH[i]) - LENGTH[i]))
+        read = phi
+        for _ in range(cuts):
+            if (d, method) == (1, "cubic"):
+                read = PchipInterpolator(axes[0], read)(feet[0])
+            else:
+                read = RegularGridInterpolator(axes, read, method=method)(np.stack(feet, axis=-1))
+        return read
 
     problem = MFGProblem(
         model=Model(hamiltonian=_Transport(alpha), volatility=0.0),
@@ -470,10 +502,8 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
         )[0]
         for path in paths
     ]
-    # A step that is cut writes the value of a wall after each cut, and the next cuts read it: two or three cells each.
-    far = slice(3 * cuts, -3 * cuts) if cuts > 1 and not periodic else slice(None)
     for u in stepped:
-        np.testing.assert_allclose(np.asarray(u)[far], read[far], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(u, at_the_feet(speed), rtol=0, atol=1e-12)
     if method == "linear":
         # The step reads U at its start and S at its end.
         def value(t, x):
@@ -481,7 +511,11 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
 
         setting = {"final": dt, "shape": shape, "steps": 1, "periodic": periodic, "sigma": 0.0}
         carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * np.cos(_turn(x)), **setting, **whole)
-        expected = _mass(m * read) + dt * _mass(np.cos(_turn(x)) * phi)
+        for i, a in enumerate(speed):
+            if i not in periodic:
+                ends = np.moveaxis(a, i, 0)
+                ends[0], ends[-1] = np.maximum(ends[0], 0.0), np.minimum(ends[-1], 0.0)
+        expected = _mass(m * at_the_feet(speed)) + dt * _mass(np.cos(_turn(x)) * phi)
         np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-13)
 
 

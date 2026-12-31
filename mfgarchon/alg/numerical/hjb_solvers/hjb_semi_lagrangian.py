@@ -30,7 +30,7 @@ from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
-from mfgarchon.operators.differential.gradient import value_gradient
+from mfgarchon.operators.differential.gradient import reflected_value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.pde_coefficients import (
@@ -648,9 +648,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """
         The gradient ∇u that the foot's velocity and the value update read.
 
-        ``value_gradient`` computes it: central differences, wrapped on a periodic axis, and at a wall node the
-        second-order one-sided difference of U, which the FP half's drift shares. It is clipped where
-        ``gradient_clip_threshold`` is set.
+        ``reflected_value_gradient`` computes it, for the FP half's drift too: central differences, wrapped on a
+        periodic axis, and at a wall node the second-order one-sided difference of U, or 0 where that would drive the
+        control out through the wall. It is clipped where ``gradient_clip_threshold`` is set.
 
         Args:
             u_values: Value function, shape (Nx,) or (N1, N2, ..., Nd)
@@ -665,7 +665,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Returns:
             Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
         """
-        components = value_gradient(self.problem.geometry, u_values, time)
+        components = reflected_value_gradient(self.problem.geometry, u_values, time)
 
         if self.dimension == 1:
             grad_u = components[0]
@@ -729,7 +729,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return cfl, n_substeps, dt_substep
 
     def _on_grid(self, values: np.ndarray) -> np.ndarray:
-        """``values`` in the grid's shape. The nD steps take a flat array too."""
+        """``values`` in the grid's shape. The nD steps take a flat array of the grid's nodes too."""
         return values.reshape(self._grid_shape) if values.ndim == 1 else values
 
     def solve_hjb_system(
@@ -1642,7 +1642,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         vel = self._nd_foot_velocity_field(shape, components, np.asarray(m_values).reshape(shape), t)
         if not np.all(np.isfinite(vel)):
             self._name_a_non_finite_foot_velocity(
-                self._nd_node_points(shape),
+                self._nd_node_points(),
                 np.asarray(m_values, dtype=float).reshape(shape).ravel(),
                 np.stack([c.ravel() for c in components], axis=1),
                 vel.reshape(-1, self.dimension),
@@ -1660,7 +1660,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """The CFL warning, on ``_foot_cfl`` for the step actually taken (``dt``, default ``self.dt``).
 
         Which steps ask for it, by path (all only with ``check_cfl`` on):
-        - the operator-splitting paths (adi / explicit / none) on a whole step, only when the solver does not
+        - the operator-splitting paths (adi / none) on a whole step, only when the solver does not
           sub-step. A sub-stepping solver runs a step whole only while its CFL number is at most
           ``max(1, cfl_target)``; above 1 the constructor warned instead. Never on a sub-step;
         - the stochastic path on every (sub-)step, with its own ``dt``;
@@ -1713,15 +1713,15 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     ) -> np.ndarray:
         """``dH/dp`` on every node of an nD grid, shaped ``grid_shape + (d,)``, from one call of the Hamiltonian."""
         d = self.dimension
-        x_flat = self._nd_node_points(grid_shape)
+        x_flat = self._nd_node_points()
         p_flat = np.stack([np.asarray(grad_components[ax]).ravel() for ax in range(d)], axis=1)
         vel_flat = self._characteristic_foot_velocity(x_flat, np.asarray(m_shaped).ravel(), p_flat, t)
         return vel_flat.reshape((*tuple(grid_shape), d))
 
-    def _nd_node_points(self, grid_shape: tuple[int, ...]) -> np.ndarray:
-        """The nodes of an nD grid as ``(N, d)`` points. ``grid_shape`` may leave out the last node of each axis."""
+    def _nd_node_points(self) -> np.ndarray:
+        """The nodes of an nD grid as ``(N, d)`` points."""
         d = self.dimension
-        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float)[: grid_shape[ax]] for ax in range(d)]
+        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float) for ax in range(d)]
         mesh = np.meshgrid(*coord_axes, indexing="ij")
         return np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
 
