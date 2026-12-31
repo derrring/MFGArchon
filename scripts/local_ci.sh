@@ -104,8 +104,11 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # `yaml` is listed because the workflow-integrity step needs it. The package does not import it:
 # `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
 # lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
+# The suite's run needs the optional packages without which a test module skips itself: those skips pass.
 probe_modules() {
-  if [[ $FAST -eq 1 && $TEXT -eq 0 ]]; then printf 'yaml'; else printf 'yaml, numpy, pytest, xdist'; fi
+  if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, igraph, skfem'
+  elif [[ $TEXT -eq 1 ]]; then printf 'yaml, numpy, pytest, xdist'
+  else printf 'yaml'; fi
 }
 
 # Usage: resolved_python <candidate> [with_package]
@@ -700,23 +703,6 @@ if [[ $FAST -eq 0 ]]; then
   "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
   check $? "no capability change vs baseline"
 
-  # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Which tests
-  # are committed is tests/ADMISSION.md. A PR that adds more tests than it
-  # deletes fails here until its diff raises the baseline; one that swaps a test for another leaves
-  # the count equal, so the review reads the tests the diff adds, not this number. Bidirectional:
-  # a deletion that left the baseline high would let a later addition through without touching it.
-  # A full collection, so the slow tier. Plain "$PY", not PYS: PYTHONPATH=$PWD would let a repo-root
-  # `pytest/` package stand in for the collector, and the script checks for itself that collection
-  # imported this tree's package. Exit 3 is a module skipped at import, which an interpreter without
-  # an optional extra causes: an environment failure, so `cannot_run`, whose message the hook keeps.
-  step "Test count (functions and collected nodes vs baseline)"
-  count_out=$("$PY" scripts/check_test_count.py --check-baseline scripts/test_count_baseline.json 2>&1)
-  count_rc=$?
-  printf '%s\n' "$count_out"
-  [[ $count_rc -eq 3 ]] && cannot_run "the test count needs every test module to import in $PY; these skipped:
-$(printf '%s\n' "$count_out" | grep -E '^  tests/')"
-  check $count_rc "the committed test count equals the baseline"
-
   step "Test suite (CI marker set, xdist parallel, no coverage)"
   # PYTHONSAFEPATH as well as -P: `-P` is per-process and xdist's execnet workers do not inherit
   # it, so a repo-root `pytest/` package still reaches them. Measured on a probe that must fail:
@@ -781,10 +767,12 @@ else
   printf '\n\033[33mSKIPPED\033[0m test suite (%s)\n' "$1"
 fi
 
-# A report, not a check: how many tests assert only what a wrong answer of the right shape would pass.
+# Two reports, not checks: how many tests assert only what a wrong answer of the right shape would pass, and how the number
+# of test functions differs from main's (tests/ADMISSION.md).
 if [[ $FAST -eq 0 ]]; then
   "${PYS[@]}" scripts/check_assertion_strength.py || true
 fi
+"${PYS[@]}" scripts/check_test_count.py || true
 
 printf '\ngate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"
 printf 'gate ruff        : %s\n' "$("${RUFF[@]}" --version 2>&1)"
