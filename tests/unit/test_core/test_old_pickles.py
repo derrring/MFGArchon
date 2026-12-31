@@ -155,4 +155,5 @@ def test_a_problem_of_the_models_form_loads_from_an_earlier_layout():
 def test_the_file_that_was_written_at_8be0c154_loads(monkeypatch):
     monkeypatch.setitem(sys.modules, ITS_MODULE, sys.modules[__name__])
     then = pickle.loads(WRITTEN_AT_8BE0C154.read_bytes())
-    np.testing.assert_array_equal(solved(then), solved(problem()))
+    # The file holds numbers that another machine computed.
+    np.testing.assert_allclose(solved(then), solved(problem()), rtol=1e-12, atol=0)
