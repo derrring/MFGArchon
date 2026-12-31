@@ -2657,8 +2657,7 @@ class CongestionHamiltonian(HamiltonianBase):
     coupling : callable or None
         f(m) -> float or ndarray. Additive density coupling term.
     coupling_dm : callable or None
-        f'(m) -> float or ndarray. Give it with ``congestion_factor_dm`` where there is a coupling: ``dm`` reads one
-                 that is missing there as 0, and a problem refuses the Hamiltonian for it.
+        f'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
 
     Examples
     --------
