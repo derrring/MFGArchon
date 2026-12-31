@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
 from mfgarchon.utils.numerical.kernels import create_kernel
@@ -63,6 +64,25 @@ PHS_EPSILON = 1e-14
 # =============================================================================
 # Abstract Base Classes
 # =============================================================================
+
+
+def closed_rows(stencils: dict[int, dict], weights: Callable[[dict], np.ndarray], n_points: int) -> csr_matrix:
+    """The matrix whose row ``i`` is ``sum_j w_j (u_j - u_i)``, over the ``"neighbor_indices"`` of ``stencils[i]`` and
+    the weights that ``weights`` takes from it. A point without a stencil has a zero row.
+
+    The row sum is subtracted at the point itself. That is right for weights that sum to zero, as `JointSOCP`'s do, and
+    for `TaylorOperator`'s, which multiply the deviations and do not. Entries add up, since a periodic axis can bring an
+    index in twice, once by each image. A ghost has a negative index and no column, so it counts as the point itself.
+    """
+    rows, columns, values = ([np.empty(0, dtype=kind)] for kind in (int, int, float))
+    for i, stencil in stencils.items():
+        indices = np.asarray(stencil["neighbor_indices"], dtype=int)
+        w = np.asarray(weights(stencil), dtype=float)[indices >= 0]
+        rows.append(np.full(len(w) + 1, i))
+        columns.append(np.append(indices[indices >= 0], i))
+        values.append(np.append(w, -w.sum()))
+    entries = np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))
+    return csr_matrix(entries, shape=(n_points, n_points))
 
 
 class DifferentialOperator(ABC):
@@ -425,20 +445,10 @@ class TaylorOperator(DifferentialOperator):
     # Periodic Domain Support
     # =========================================================================
 
-    def _wrap_displacement(self, delta_x: np.ndarray) -> np.ndarray:
-        """Wrap a displacement to the minimum image.
-
-        It asks the geometry for `get_periods()`, which `SupportsPeriodic` promises; a `wrap_displacement` method
-        is not in that protocol.
-        """
-        if not self._is_periodic:
-            return delta_x
-        from mfgarchon.geometry.boundary.periodic import wrap_displacement
-
-        return wrap_displacement(delta_x, self._geometry.get_periods())
-
-    def _get_augmented_points_for_tree(self) -> tuple[np.ndarray, np.ndarray]:
-        """Get augmented point cloud with ghost copies for periodic tree search."""
+    def points_with_images(self) -> tuple[np.ndarray, np.ndarray]:
+        """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of
+        each. Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here
+        minus the centre's."""
         if not self._is_periodic:
             return self._points, np.arange(self._n_points)
 
@@ -451,7 +461,7 @@ class TaylorOperator(DifferentialOperator):
 
     def _build_neighborhoods(self):
         """Build neighborhood structure for all points."""
-        augmented_points, original_indices = self._get_augmented_points_for_tree()
+        augmented_points, original_indices = self.points_with_images()
         tree = cKDTree(augmented_points)
 
         self.neighborhoods: list[dict] = []
@@ -598,8 +608,7 @@ class TaylorOperator(DifferentialOperator):
             neighbor_points = neighborhood["points"]
 
             for j, neighbor_point in enumerate(neighbor_points):
-                # On a periodic axis, the shortest displacement
-                delta_x = self._wrap_displacement(neighbor_point - center_point)
+                delta_x = neighbor_point - center_point
 
                 for k, beta in enumerate(self.multi_indices):
                     term = 1.0
@@ -831,75 +840,13 @@ class TaylorOperator(DifferentialOperator):
         return self._approximate_derivatives_at_point(u, point_idx)
 
     def _preassemble_sparse_matrices(self) -> None:
-        """Assemble the sparse gradient and Laplacian matrices.
-
-        Each row i of the sparse matrix encodes:
-            deriv[i] = sum_j w_ij * (u[j] - u[i])
-                     = sum_j w_ij * u[j] - u[i] * sum_j w_ij
-
-        So: diagonal = -sum(weights), off-diagonal = weights.
-        """
-        import scipy.sparse
-
+        """Assemble the sparse gradient and Laplacian matrices."""
         N = self._n_points
-        d = self._dimension
-
-        grad_rows: list[list[int]] = [[] for _ in range(d)]
-        grad_cols: list[list[int]] = [[] for _ in range(d)]
-        grad_vals: list[list[float]] = [[] for _ in range(d)]
-
-        lap_rows: list[int] = []
-        lap_cols: list[int] = []
-        lap_vals: list[float] = []
-
-        for i in range(N):
-            dw = self.get_derivative_weights(i)
-            if dw is None:
-                continue
-
-            neighbor_indices = dw["neighbor_indices"]
-            g_weights = dw["grad_weights"]  # (dimension, n_neighbors)
-            l_weights = dw["lap_weights"]  # (n_neighbors,)
-
-            # Row i has the weights on its neighbors and -sum(weights) on the diagonal
-            for dim in range(d):
-                w = g_weights[dim]
-                diag_val = -w.sum()
-                for j_local, j_global in enumerate(neighbor_indices):
-                    if j_global == i:
-                        # The center is one of its neighbors
-                        grad_rows[dim].append(i)
-                        grad_cols[dim].append(i)
-                        grad_vals[dim].append(w[j_local] + diag_val)
-                    else:
-                        grad_rows[dim].append(i)
-                        grad_cols[dim].append(j_global)
-                        grad_vals[dim].append(w[j_local])
-                if i not in neighbor_indices:
-                    grad_rows[dim].append(i)
-                    grad_cols[dim].append(i)
-                    grad_vals[dim].append(diag_val)
-
-            diag_val = -l_weights.sum()
-            for j_local, j_global in enumerate(neighbor_indices):
-                if j_global == i:
-                    lap_rows.append(i)
-                    lap_cols.append(i)
-                    lap_vals.append(l_weights[j_local] + diag_val)
-                else:
-                    lap_rows.append(i)
-                    lap_cols.append(j_global)
-                    lap_vals.append(l_weights[j_local])
-            if i not in neighbor_indices:
-                lap_rows.append(i)
-                lap_cols.append(i)
-                lap_vals.append(diag_val)
-
+        stencils = {i: dw for i in range(N) if (dw := self.get_derivative_weights(i)) is not None}
         self._gradient_matrices = [
-            scipy.sparse.csr_matrix((grad_vals[dim], (grad_rows[dim], grad_cols[dim])), shape=(N, N))
-            for dim in range(d)
+            closed_rows(stencils, lambda dw, axis=axis: dw["grad_weights"][axis], N) for axis in range(self._dimension)
         ]
-        self._laplacian_matrix = scipy.sparse.csr_matrix((lap_vals, (lap_rows, lap_cols)), shape=(N, N))
+        self._laplacian_matrix = closed_rows(stencils, lambda dw: dw["lap_weights"], N)
 
     def gradient(self, u: np.ndarray) -> np.ndarray:
         """Compute gradient at all points. A point without a stencil gets 0."""
@@ -992,6 +939,7 @@ class TaylorOperator(DifferentialOperator):
 
         return {
             "neighbor_indices": neighbor_indices,
+            "displacements": neighborhood["points"] - self._points[point_idx],
             "grad_weights": grad_weights,
             "lap_weights": lap_weights,
             "center_idx_in_neighbors": center_in_neighbors,

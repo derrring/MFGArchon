@@ -36,6 +36,7 @@ from scipy.sparse import csr_matrix, diags, eye, lil_matrix
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
+from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import closed_rows
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import cone_policy
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     InnerSolveFailure,
@@ -86,55 +87,11 @@ It enters the step from `t_idx + 1` to `t_idx`. One that depends on the density 
 # ---------------------------------------------------------------------------
 
 
-def _write_closed_row(A: lil_matrix, i: int, nbr_idx: np.ndarray, weights: np.ndarray) -> None:
-    """Write row `i` from a stencil, closed so that it sums to zero.
-
-    Two weight conventions reach this function. `JointSOCP`'s weights sum to zero, since its consistency constraint
-    says so for the constant. `TaylorOperator`'s multiply the deviations `u_j - u_i` and do not.
-
-    Subtracting the row sum is right for both, so there is no branch on where the weights came from.
-
-    Entries add up, since `neighbor_indices` can name an index twice: a periodic geometry maps ghost images back to
-    their originals, which have their own displacements and weights.
-    """
-    total = 0.0
-    for j_local, j_global in enumerate(nbr_idx):
-        j = int(j_global)
-        if j < 0:  # ghost particle: no column to write
-            continue
-        w = float(weights[j_local])
-        A[i, j] += w
-        total += w
-    # With the centre in the stencil the diagonal already holds its weight w_c, and w_c - sum(all) = -sum(j != c), the
-    # value a stencil without its centre gets.
-    A[i, i] += -total
-
-
-def _build_dlap_from_weights(stencils: dict, n_total: int) -> csr_matrix:
-    """Assemble the sparse Laplacian from per-point stencil weights, row-closed."""
-    A = lil_matrix((n_total, n_total))
-    for i, w_dict in stencils.items():
-        _write_closed_row(A, i, np.asarray(w_dict["neighbor_indices"]), w_dict["lap_weights"])
-    return A.tocsr()
-
-
-def _build_dgrad_central_from_weights(stencils: dict, n_total: int, axis: int) -> csr_matrix:
-    """Assemble the central gradient along `axis` from per-point stencil weights, row-closed."""
-    A = lil_matrix((n_total, n_total))
-    for i, w_dict in stencils.items():
-        grad_w = w_dict["grad_weights"]
-        grad_axis = grad_w[axis] if grad_w.ndim == 2 else grad_w
-        _write_closed_row(A, i, np.asarray(w_dict["neighbor_indices"]), grad_axis)
-    return A.tocsr()
-
-
-def _build_per_axis_upwind_pair(
-    points: np.ndarray, socp_data: dict, n_total: int, axis: int
-) -> tuple[csr_matrix, csr_matrix]:
+def _build_per_axis_upwind_pair(socp_data: dict, n_total: int, axis: int) -> tuple[csr_matrix, csr_matrix]:
     """The two one-sided differences along `axis`, (Dpos, Dneg).
 
-    Dpos uses neighbors with `(x_j - x_i)[axis] > 0` (forward stencil).
-    Dneg uses neighbors with `(x_j - x_i)[axis] < 0` (backward stencil).
+    Dpos uses the neighbors whose displacement along `axis` is positive (forward stencil), Dneg those whose
+    displacement is negative (backward stencil).
 
     Each fits `u_j - u_i` by a slope in that one coordinate, by least squares over the half-stencil. Taken by the
     sign of `alpha[axis]`, they give advection rows with non-negative weights. In one dimension they are of first
@@ -145,8 +102,7 @@ def _build_per_axis_upwind_pair(
     Dneg = lil_matrix((n_total, n_total))
     for i, w_dict in socp_data.items():
         nbr_idx = np.asarray(w_dict["neighbor_indices"])
-        rel = points[nbr_idx] - points[i]
-        proj = rel[:, axis] if rel.ndim == 2 else rel  # 1D fallback
+        proj = w_dict["displacements"][:, axis]
         # Forward half-stencil
         pos_mask = proj > 1e-12
         if pos_mask.sum() >= 1:
@@ -180,10 +136,10 @@ def _build_per_axis_upwind_pair(
     return Dpos.tocsr(), Dneg.tocsr()
 
 
-def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: dict, n_total: int) -> csr_matrix:
+def _build_upwind_projection(alpha: np.ndarray, socp_data: dict, n_total: int) -> csr_matrix:
     """The advection operator from one one-sided difference along alpha: A_adv @ u ≈ alpha · ∇u.
 
-    Row i takes the neighbours ahead of it along alpha, `proj_j = rel_j · alpha/|alpha| > 0`, with the weights
+    Row i takes the neighbours ahead of it along alpha, `proj_j = displacement_j · alpha/|alpha| > 0`, with the weights
     `|alpha| proj_j / Σ proj_k²`, which are non-negative.
 
     Where the chosen neighbours are not balanced across alpha, the row adds a multiple of `u`'s slope across alpha,
@@ -191,7 +147,7 @@ def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: d
     cost that depends on |alpha| alone; for another `alpha_star` the scheme is not consistent on an irregular cloud.
     """
     A = lil_matrix((n_total, n_total))
-    # points and alpha have shape (n, d), in one dimension too.
+    # alpha has shape (n, d), in one dimension too.
     for i, w_dict in socp_data.items():
         a = alpha[i]  # shape (d,)
         a_norm = float(np.linalg.norm(a))
@@ -199,8 +155,7 @@ def _build_upwind_projection(alpha: np.ndarray, points: np.ndarray, socp_data: d
             continue
         d_a = a / a_norm
         nbr_idx = np.asarray(w_dict["neighbor_indices"])
-        rel = points[nbr_idx] - points[i]  # shape (k, d)
-        proj = rel @ d_a  # shape (k,)
+        proj = w_dict["displacements"] @ d_a  # shape (k,)
         mask = proj > 0
         if mask.sum() < 1:
             # No neighbour lies ahead along alpha, so this node has no one-sided difference with non-negative weights.
@@ -497,12 +452,14 @@ class HJBHowardSolver:
                 if w is not None:
                     socp_data[i] = w
 
-        D_lap = _build_dlap_from_weights(socp_data, n)
-        D_grad_central = [_build_dgrad_central_from_weights(socp_data, n, d) for d in range(dimension)]
+        D_lap = closed_rows(socp_data, lambda w: w["lap_weights"], n)
+        D_grad_central = [
+            closed_rows(socp_data, lambda w, axis=d: w["grad_weights"][axis], n) for d in range(dimension)
+        ]
 
         per_axis_upwind: list[tuple[csr_matrix, csr_matrix]] | None = None
         if self.discretisation == "upwind_per_axis":
-            per_axis_upwind = [_build_per_axis_upwind_pair(pts, socp_data, n, d) for d in range(dimension)]
+            per_axis_upwind = [_build_per_axis_upwind_pair(socp_data, n, d) for d in range(dimension)]
 
         # With `JointSOCP` the interior is every point with a stencil, so a point whose problem had no solution is
         # closed as a boundary point. Without it, the provider's `boundary_indices` are the boundary, and so is a point
@@ -570,7 +527,7 @@ class HJBHowardSolver:
                 A = A + diags(alpha[:, d]) @ D_sel
             return A
         # upwind_projection
-        return _build_upwind_projection(alpha, static["pts"], static["socp_data"], static["n"])
+        return _build_upwind_projection(alpha, static["socp_data"], static["n"])
 
     # ---- One backward step --------------------------------------------
 

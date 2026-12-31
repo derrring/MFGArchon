@@ -16,7 +16,7 @@ from mfgarchon.alg.numerical.gfdm_components import (
     NeighborhoodBuilder,
     PositiveQPFan,
 )
-from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator
+from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator, closed_rows
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
     assemble_hjb_jacobian_diag,
@@ -674,6 +674,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 obstacle_sdf=obstacle_sdf,
                 visibility_samples=visibility_samples,
                 visibility_margin=visibility_margin,
+                cloud=self._gfdm_operator.points_with_images(),
             )
             stencils = self._joint_socp_stencils
             stats = stencils.stats
@@ -1253,19 +1254,11 @@ class HJBGFDMSolver(BaseHJBSolver):
         Build the sparse matrices of the gradient and the Laplacian over the cloud: ``D_grad[d] @ u`` and
         ``D_lap @ u``.
 
-        A row holds the weights of the point's real neighbours, and closes on minus their sum, so it is 0 on a
-        constant. On a periodic axis a neighbour can enter twice, once a stencil reaches past half the period: the row
-        then keeps one image's weight while the sum has both, and it is not 0 on a constant. The weights of ghost
-        neighbours are left out, so a ghost counts as the point itself and not as its mirror (#3085). A point with no
-        stencil has a zero row.
+        A row is 0 on a constant (`closed_rows`). A ghost counts there as the point itself and not as its mirror
+        (#3085).
         """
-        from scipy.sparse import lil_matrix
-
         n = self.n_points
-        d = self.dimension
-
-        D_grad_lil = [lil_matrix((n, n)) for _ in range(d)]
-        D_lap_lil = lil_matrix((n, n))
+        stencils: dict[int, dict] = {}
 
         lcr_boundary_set = set()
         if self._use_local_coordinate_rotation and self._boundary_handler is not None:
@@ -1291,43 +1284,17 @@ class HJBGFDMSolver(BaseHJBSolver):
             if weights is None:
                 continue
 
-            neighbor_indices = weights["neighbor_indices"]
-            grad_weights = weights["grad_weights"]  # (d, n_neighbors)
-            lap_weights = weights["lap_weights"]  # (n_neighbors,)
-
-            # The joint SOCP's weights at the interior nodes. A boundary node keeps the least-squares weights, and its
-            # row is replaced by its BC row before any solve reads it.
+            # The joint SOCP's weights at the interior nodes, with their own neighbours, which enlargement may have added
+            # to. A boundary node keeps the least-squares weights, and its row is replaced by its BC row before any
+            # solve reads it.
             if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(i):
-                socp_weights = self._joint_socp_stencils.get_weights_dict(i)
-                if socp_weights is not None:
-                    # The weights come with their own neighbours, which enlargement may have added to.
-                    neighbor_indices = socp_weights["neighbor_indices"]
-                    lap_weights = socp_weights["lap_weights"]
-                    grad_weights = socp_weights["grad_weights"]
-                    assert grad_weights.shape[1] == len(neighbor_indices) == len(lap_weights), (
-                        f"JointSOCP stencil weight/index length mismatch at point {i}: "
-                        f"grad {grad_weights.shape}, lap {len(lap_weights)}, "
-                        f"neighbors {len(neighbor_indices)} (Issue #1106 enlargement contract)"
-                    )
+                weights = self._joint_socp_stencils.get_weights_dict(i)
+            stencils[i] = weights
 
-            for dim in range(d):
-                real_grad_sum = 0.0
-                for k, j in enumerate(neighbor_indices):
-                    if j >= 0:
-                        D_grad_lil[dim][i, j] = grad_weights[dim, k]
-                        real_grad_sum += grad_weights[dim, k]
-                center_weight = -real_grad_sum
-                D_grad_lil[dim][i, i] += center_weight
-
-            real_lap_sum = 0.0
-            for k, j in enumerate(neighbor_indices):
-                if j >= 0:
-                    D_lap_lil[i, j] = lap_weights[k]
-                    real_lap_sum += lap_weights[k]
-            D_lap_lil[i, i] += -real_lap_sum
-
-        self._D_grad = [D.tocsr() for D in D_grad_lil]
-        self._D_lap = D_lap_lil.tocsr()
+        self._D_grad = [
+            closed_rows(stencils, lambda w, axis=axis: w["grad_weights"][axis], n) for axis in range(self.dimension)
+        ]
+        self._D_lap = closed_rows(stencils, lambda w: w["lap_weights"], n)
 
     def _compute_derivatives_vectorized(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
@@ -1767,7 +1734,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 if j < 0:
                     continue  # a ghost
                 val = np.dot(dH_dp, grad_weights[:, k]) - diffusion_coeff * lap_weights[k]
-                jacobian[i, j] = val
+                jacobian[i, j] += val  # an index can come twice, once by each image across a periodic axis
 
             center_grad_weight = -np.sum(grad_weights, axis=1)
             center_lap_weight = -np.sum(lap_weights)

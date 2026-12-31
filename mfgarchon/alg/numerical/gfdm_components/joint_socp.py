@@ -486,6 +486,7 @@ class JointSocpStencilData:
     L: np.ndarray  # Laplacian weights, shape (n_neighbors,)
     D: np.ndarray  # Gradient weights, shape (dimension, n_neighbors)
     neighbor_indices: np.ndarray
+    offsets: np.ndarray  # the neighbors' displacements from the center, shape (n_neighbors, dimension)
     center_in_neighbors: int
     kappa_max: float
     via: str  # "wendland_lsq_fast_path" | "socp_clarabel"
@@ -506,7 +507,11 @@ class PrecomputedJointSocpStencils:
         objective via `wendland_stencil_weights`.
     neighborhoods : dict
         The runtime stencils, ``HJBGFDMSolver.neighborhoods`` built by ``NeighborhoodBuilder``: each weight belongs
-        to one of these indices, or to a node that enlargement added.
+        to one of these indices, or to a node that enlargement added. A neighbour's displacement is its place in
+        ``"points"``, where an image across a periodic axis has its own, minus the centre's.
+    cloud : tuple[np.ndarray, np.ndarray] | None
+        What enlargement searches, ``TaylorOperator.points_with_images()``: the points with their images across a
+        periodic axis, and the index of each in ``points``. None (default): ``points`` themselves.
     cone_constant_C : float
         Per-edge cone bound: ||D_{ij}||_2 <= (C / h_i) * L_{ij}. Default 1.0.
     eps_pos : float
@@ -573,6 +578,7 @@ class PrecomputedJointSocpStencils:
         obstacle_sdf: Callable[..., np.ndarray] | None = None,
         visibility_samples: int = 10,
         visibility_margin: float = 0.0,
+        cloud: tuple[np.ndarray, np.ndarray] | None = None,
     ):
         if not _cvxpy():
             raise ImportError("cvxpy is required for joint SOCP. Install with: pip install cvxpy")
@@ -599,7 +605,8 @@ class PrecomputedJointSocpStencils:
         self._enlargement_step = int(enlargement_step)
         if self._max_enlargements > 0 and self._enlargement_step < 1:
             raise ValueError(f"enlargement_step must be >= 1 when enlargement is enabled, got {enlargement_step}")
-        self._kdtree = cKDTree(self._points) if self._max_enlargements > 0 else None
+        self._cloud, self._cloud_indices = (self._points, np.arange(len(self._points))) if cloud is None else cloud
+        self._kdtree = cKDTree(self._cloud) if self._max_enlargements > 0 else None
         # The obstacle that filters the enlargement's candidates, as it filtered the neighborhoods
         self._obstacle_sdf = obstacle_sdf
         self._visibility_samples = int(visibility_samples)
@@ -630,15 +637,16 @@ class PrecomputedJointSocpStencils:
         }
         self._precompute()
 
-    def _build_stencil_arrays(self, center_global: int, nbr: np.ndarray) -> tuple[np.ndarray, int, float, np.ndarray]:
+    def _build_stencil_arrays(
+        self, center_global: int, nbr: np.ndarray, offsets: np.ndarray
+    ) -> tuple[np.ndarray, int, float, np.ndarray]:
         """Build the Taylor matrix, center position, scale h_i, and Wendland
-        weights for the stencil at ``center_global`` over neighbors ``nbr``.
+        weights for the stencil at ``center_global`` over neighbors ``nbr``, which lie at ``offsets`` from it.
 
         Returns ``(A, center_in_nbr, h_i, w_neighbor)``. The caller must ensure
         ``center_global`` is present in ``nbr``.
         """
         build_A = build_taylor_matrix_1d if self._dimension == 1 else build_taylor_matrix_2d
-        offsets = self._points[nbr] - self._points[center_global]
         offsets_for_taylor = offsets.reshape(-1) if self._dimension == 1 and offsets.ndim == 2 else offsets
         A, _ = build_A(offsets_for_taylor)
 
@@ -652,7 +660,9 @@ class PrecomputedJointSocpStencils:
 
         nz = dists[dists > 1e-12]
         h_i = float(np.median(nz)) if len(nz) > 0 else self._delta
-        center_in_nbr = int(np.where(nbr == int(center_global))[0][0])
+        # Its periodic images share its index, and at a periodic seam another node shares its place
+        own = np.flatnonzero(nbr == center_global)
+        center_in_nbr = int(own[np.argmin(dists[own])])
         return A, center_in_nbr, h_i, w_neighbor
 
     def _solve_with_bisection(
@@ -672,27 +682,30 @@ class PrecomputedJointSocpStencils:
             )
         return res, C_try
 
-    def _enlarge_stencil(self, center_global: int, cur_nbr: np.ndarray) -> np.ndarray | None:
-        """Append up to ``enlargement_step`` next-nearest cloud points not already in ``cur_nbr``.
+    def _enlarge_stencil(
+        self, center_global: int, cur_nbr: np.ndarray, offsets: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """Append up to ``enlargement_step`` next-nearest cloud points not already in the stencil.
 
-        Returns the enlarged neighbor-index array (the center keeps its position, and new indices are appended), or
-        ``None`` where there is no point to add: the cloud holds no more, or ``obstacle_sdf`` hides every candidate
-        from the center.
+        Returns the enlarged arrays of neighbor indices and of their offsets (the center keeps its position, and new
+        neighbors are appended), or ``None`` where there is no point to add: the cloud holds no more, or
+        ``obstacle_sdf`` hides every candidate from the center.
         """
-        existing = {int(x) for x in cur_nbr}
-        n_total = len(self._points)
+        n_total = len(self._cloud)
         # The obstacle can hide many of the nearest points, so query more of them
         pool = self._ENLARGE_POOL * (4 if self._obstacle_sdf is not None else 1)
         k_query = min(n_total, len(cur_nbr) + self._enlargement_step + pool)
         _, idxs = self._kdtree.query(self._points[center_global], k=k_query)
         idxs = np.atleast_1d(np.asarray(idxs))
-        new = [int(j) for j in idxs if 0 <= int(j) < n_total and int(j) not in existing]
+        # A point is in the stencil if one of its neighbors lies there: an image has its original's index
+        nearest = cKDTree(offsets).query(self._cloud[idxs] - self._points[center_global])[0]
+        new = [int(j) for j, distance in zip(idxs, nearest, strict=True) if distance > 1e-9 * self._delta]
         if self._obstacle_sdf is not None and new:
             from mfgarchon.geometry.visibility import filter_visible_neighbors
 
             vis_mask = filter_visible_neighbors(
                 self._points[center_global],
-                self._points[new],
+                self._cloud[new],
                 self._obstacle_sdf,
                 n_samples=self._visibility_samples,
                 margin=self._visibility_margin,
@@ -701,7 +714,10 @@ class PrecomputedJointSocpStencils:
         if not new:
             return None
         add = new[: self._enlargement_step]
-        return np.concatenate([np.asarray(cur_nbr, dtype=int), np.asarray(add, dtype=int)])
+        return (
+            np.concatenate([np.asarray(cur_nbr, dtype=int), self._cloud_indices[add]]),
+            np.vstack([offsets, self._cloud[add] - self._points[center_global]]),
+        )
 
     def _precompute(self) -> None:
         t0 = time.time()
@@ -718,23 +734,25 @@ class PrecomputedJointSocpStencils:
                 self.unplaced_rows[i] = "its neighbourhood does not contain it"
                 continue
 
-            A, center_in_nbr, h_i, w_neighbor = self._build_stencil_arrays(i, nbr)
+            offsets = np.asarray(nh["points"]) - self._points[i]
+            A, center_in_nbr, h_i, w_neighbor = self._build_stencil_arrays(i, nbr, offsets)
             res, C_try = self._solve_with_bisection(A, center_in_nbr, h_i, w_neighbor)
 
             # Enlargement, where raising C did not help. The enlarged stencil is taken only where it is feasible;
             # otherwise the relaxed program below runs on the original one.
             n_steps_used = 0
             if res["status"] != "feasible" and self._max_enlargements > 0:
-                cur_nbr = nbr
+                cur_nbr, cur_offsets = nbr, offsets
                 for step in range(1, self._max_enlargements + 1):
-                    ext = self._enlarge_stencil(i, cur_nbr)
+                    ext = self._enlarge_stencil(i, cur_nbr, cur_offsets)
                     if ext is None:
                         break  # no further points to add
-                    cur_nbr = ext
-                    A_e, center_e, h_e, w_e = self._build_stencil_arrays(i, cur_nbr)
+                    cur_nbr, cur_offsets = ext
+                    A_e, center_e, h_e, w_e = self._build_stencil_arrays(i, cur_nbr, cur_offsets)
                     res_e, C_e = self._solve_with_bisection(A_e, center_e, h_e, w_e)
                     if res_e["status"] == "feasible":
-                        nbr, A, center_in_nbr, h_i, w_neighbor = cur_nbr, A_e, center_e, h_e, w_e
+                        nbr, offsets = cur_nbr, cur_offsets
+                        A, center_in_nbr, h_i, w_neighbor = A_e, center_e, h_e, w_e
                         res, C_try = res_e, C_e
                         n_steps_used = step
                         break
@@ -779,6 +797,7 @@ class PrecomputedJointSocpStencils:
                 L=np.asarray(res["L"], dtype=float),
                 D=np.asarray(res["D"], dtype=float),
                 neighbor_indices=np.asarray(nbr),
+                offsets=offsets,
                 center_in_neighbors=int(center_in_nbr),
                 kappa_max=float(res["kappa_max"]),
                 via=res.get("via", "socp_clarabel"),
@@ -811,7 +830,7 @@ class PrecomputedJointSocpStencils:
         """Return weights in mfgarchon's `get_derivative_weights` format,
         or None if no stencil was placed at this point (``unplaced_rows``).
 
-        Returned dict has keys: neighbor_indices, grad_weights (shape (d, n)),
+        Returned dict has keys: neighbor_indices, displacements (shape (n, d)), grad_weights (shape (d, n)),
         lap_weights (shape (n,)), center_idx_in_neighbors.
         """
         s = self.stencils.get(point_idx)
@@ -819,6 +838,7 @@ class PrecomputedJointSocpStencils:
             return None
         return {
             "neighbor_indices": s.neighbor_indices,
+            "displacements": s.offsets,
             "grad_weights": s.D,
             "lap_weights": s.L,
             "center_idx_in_neighbors": s.center_in_neighbors,
