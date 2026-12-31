@@ -328,8 +328,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
             return self._create_result(driver.converged, driver.reason)
 
         # A last verdict refused over failed inner steps says so, not only how Newton stopped. A named stop
-        # (line_search_failed, diverged) returns the iterate that verdict judged; when the budget runs out, Newton
-        # evaluates F at its last iterate without a verdict, so the verdict read the iterate before it.
+        # (line_search_failed, step_not_finite, diverged) returns the iterate that verdict judged; when the budget runs
+        # out, Newton evaluates F at its last iterate without a verdict, so the verdict read the iterate before it.
         newton_info = outcome.newton_info
         refused = (
             last_reason[0] if last_reason[0].startswith(("inner_hjb_not_converged", "inner_fp_not_converged")) else ""

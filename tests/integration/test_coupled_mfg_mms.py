@@ -38,8 +38,7 @@ to a (wrong) self-consistent fixed point and mass is still conserved.
 
 VERIFIED CONVENTIONS (working tree, not memory)
 -----------------------------------------------
-HJB residual (source SUBTRACTED): ``Phi_U -= source_term`` in base_hjb.py, both the batch
-  and per-point paths; effective continuous equation
+HJB residual (source SUBTRACTED): `HJBFDMSolver._solve_single_timestep`; effective continuous equation
   ``-d_t u + H(x, m, grad u) - (sigma^2/2) Lap u = S_HJB``.
   => S_HJB = -d_t u* + H(x, m*, grad u*) - (sigma^2/2) Lap u*  (the continuous LHS).
 H = H_control(p) + V + f(m), coupling ADDED (hamiltonian.py); with QuadraticControlCost,

@@ -1,10 +1,9 @@
 """The Hamiltonian's value and gradient over a batch of points, and the implicit HJB residual and Newton matrix built
 from them.
 
-``H`` and ``∂H/∂p`` are the Hamiltonian's own ``evaluate_H`` and ``evaluate_dp``. The n-D HJB-FDM, HJB-GFDM
-and the semi-Lagrangian solver call them here; the 1-D FDM residual (`base_hjb`) and the weak forms build the state
-themselves. The callers keep their own reshapes and signs (``α* = -∂H/∂p``) and their own discrete gradient and
-Laplacian.
+``H`` and ``∂H/∂p`` are the Hamiltonian's own ``evaluate_H`` and ``evaluate_dp``. HJB-FDM, HJB-GFDM and the
+semi-Lagrangian solver call them here; the weak forms build the state themselves. The callers keep their own reshapes
+and signs (``α* = -∂H/∂p``) and their own discrete gradient and Laplacian.
 """
 
 from __future__ import annotations
@@ -34,17 +33,32 @@ if TYPE_CHECKING:
 
 
 def eval_H_batch(
-    H_class: HamiltonianBase, x: NDArray | tuple[Any, ...], m: float | NDArray, p: NDArray, t: float
+    H_class: HamiltonianBase,
+    x: NDArray | tuple[Any, ...],
+    m: float | NDArray,
+    p: NDArray,
+    t: float,
+    cross_density: NDArray | None = None,
 ) -> NDArray:
-    """``H(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_H``."""
-    return H_class.evaluate_H(HEvalState(x=x, p=p, m=m, t=t))
-
-
-def eval_dH_dp_batch(H_class: HamiltonianBase, x: NDArray, m: NDArray, p: NDArray, t: float) -> NDArray:
-    """``∂H/∂p(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_dp``. The optimal control is its
-    negative, ``α* = -∂H/∂p``, and a caller that wants the control negates it.
+    """``H(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_H``. ``cross_density`` is every
+    population's density at these points, one row each, or None for one population.
     """
-    return H_class.evaluate_dp(HEvalState(x=x, p=p, m=m, t=t))
+    return H_class.evaluate_H(HEvalState(x=x, p=p, m=m, t=t, cross_density=cross_density))
+
+
+def eval_dH_dp_batch(
+    H_class: HamiltonianBase,
+    x: NDArray,
+    m: NDArray,
+    p: NDArray,
+    t: float,
+    cross_density: NDArray | None = None,
+) -> NDArray:
+    """``∂H/∂p(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_dp``. The optimal control is its
+    negative, ``α* = -∂H/∂p``, and a caller that wants the control negates it. ``cross_density`` is as in
+    `eval_H_batch`.
+    """
+    return H_class.evaluate_dp(HEvalState(x=x, p=p, m=m, t=t, cross_density=cross_density))
 
 
 def assemble_hjb_residual(

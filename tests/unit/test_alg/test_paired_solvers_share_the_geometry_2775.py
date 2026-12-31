@@ -92,15 +92,7 @@ def _on_the_square(mesh):
     return geometry
 
 
-def _grid(upper=1.0, coordinates=None):
-    if coordinates is not None:
-        return TensorProductGrid(
-            bounds=[(0.0, upper)],
-            Nx_points=[21],
-            spacing_type="custom",
-            custom_coordinates=[coordinates],
-            boundary_conditions=no_flux_bc(dimension=1),
-        )
+def _grid(upper=1.0):
     return TensorProductGrid(bounds=[(0.0, upper)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
 
 
@@ -229,7 +221,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
     with pytest.raises(
         ValueError, match=r"^FixedPointIterator: the HJB solver .* whose points are not .*other coordinates"
     ):
-        FixedPointIterator(grid, HJBFDMSolver(_problem(_grid(coordinates=np.arange(21) / 20))), FPFDMSolver(grid))
+        FixedPointIterator(grid, HJBFDMSolver(_problem(_grid(upper=np.nextafter(1.0, 2.0)))), FPFDMSolver(grid))
     gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, delta=0.3)
     for at, hjb, fp in (
         (box, gfdm, FPParticleSolver(box, seed=7)),

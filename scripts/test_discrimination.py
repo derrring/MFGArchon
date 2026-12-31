@@ -219,9 +219,9 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="hjb_marches_forward_in_time",
         fact="the HJB marches from t = T down to t = 0",
-        path="mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
-        old="    for n_idx_hjb in range(Nt - 2, -1, -1):",
-        new="    for n_idx_hjb in range(0, Nt - 1):  # MUTATED: HJB marched forward from t=0, not backward from T",
+        path="mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
+        old="            range(n_time_points - 2, -1, -1),",
+        new="            range(0, n_time_points - 1),  # MUTATED: HJB marched forward from t=0, not backward from T",
     ),
     Mutation(
         name="fp_initial_condition_written_at_final_index",

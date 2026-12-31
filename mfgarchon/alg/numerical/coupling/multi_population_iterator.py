@@ -52,12 +52,12 @@ logger = get_logger(__name__)
 def refuse_what_the_doors_cannot_pair(multi_problem: MultiPopulationProblem) -> None:
     """Refuse, before the first sweep, what the doors cannot read row for row.
 
-    The iterator stacks one row of nodes per population and step, and its doors (the 1-D HJB residual and Jacobian,
-    and the 1-D FP velocity) hand a density term that declares ``cross_density`` every population's row at the same
-    points and step. So at two or more populations it refuses a grid of two or more dimensions; nodes that differ,
-    compared exactly; and a Hamiltonian with a term that declares the slot which is not a ``SeparableHamiltonian``
-    or ``CongestionHamiltonian`` as the library ships it (`_why_not_as_it_ships`): the library bodies of those two
-    hand a declaring term the rows (`_takes_the_rows_path`). A time grid that differs is refused by the solve, as
+    The iterator stacks one row of nodes per population and step, and its doors (HJB-FDM's step and the 1-D FP velocity)
+    hand a density term that declares ``cross_density`` every population's row at the same points and step. So at two or
+    more populations it refuses a grid of two or more dimensions; nodes that differ, compared exactly; and a Hamiltonian
+    with a term that declares the slot which is not a ``SeparableHamiltonian`` or ``CongestionHamiltonian`` as the
+    library ships it (`_why_not_as_it_ships`): the library bodies of those two hand a declaring term the rows
+    (`_takes_the_rows_path`). A time grid that differs is refused by the solve, as
     on every route with a component axis (`refuse_components_off_one_grid`).
     """
     K = multi_problem.K

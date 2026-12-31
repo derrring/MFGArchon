@@ -272,7 +272,7 @@ class BaseMFGSolver(ABC):
 class InnerSolveRecord:
     """What a solver whose time step iterates says of a step that stops without a root."""
 
-    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM's nD Newton adds "fallback".
+    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM adds "fallback".
     _inner_failure_policies: tuple[str, ...] = INNER_FAILURE_POLICIES
 
     @property

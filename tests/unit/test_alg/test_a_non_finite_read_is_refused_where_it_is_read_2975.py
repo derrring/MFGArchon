@@ -33,6 +33,9 @@ from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_fin
 NAN = float("nan")
 OWN = "is non-finite where it reads it"
 
+# HJB-FDM's Newton solver warns that it stopped, and the step then names the read.
+pytestmark = pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning")
+
 
 # --- The owner. ---
 
@@ -186,7 +189,7 @@ def test_hjb_fdm_names_the_term_its_newton_step_read(build, names):
         build().solve(max_iterations=20, verbose=False)
 
 
-@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning", "ignore::scipy.sparse.linalg.MatrixRankWarning")
+@pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
 def test_hjb_fdm_in_two_dimensions_names_the_term():
     """The n-D residual HJB-FDM hands NewtonSolver: at 4ca7c9e0, "Matrix is exactly singular" 315 times and a finite
     wrong U."""
@@ -569,7 +572,7 @@ def test_an_inconclusive_density_test_does_not_name_the_density():
     assert "M_density" not in str(raised.value)
 
 
-@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning", "ignore::scipy.sparse.linalg.MatrixRankWarning")
+@pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
 def test_the_nd_hjb_fdm_step_names_the_iterate_it_starts_from():
     """In n-D, Newton starts from the previous Picard pass's U at t_n, so a NaN in it is the first value the step reads
     (design call A, 2026-11-18)."""
@@ -595,9 +598,7 @@ def test_an_override_array_is_read_where_it_decides_the_diffusion_branch():
     problem = _problem(bc=bnd.dirichlet_bc(value=0.0, dimension=1))
     with pytest.raises(
         NonFiniteReadError,
-        match=r"1-D HJB-FDM \(solve_hjb_system_backward\): volatility "
-        + OWN
-        + r": 1 of 11 values, the first nan, at its "
+        match=r"HJBFDMSolver\.solve_hjb_system: volatility " + OWN + r": 1 of 11 values, the first nan, at its "
         r"volatility= override",
     ):
         HJBFDMSolver(problem).solve_hjb_system(
@@ -608,7 +609,7 @@ def test_an_override_array_is_read_where_it_decides_the_diffusion_branch():
 # --- Review 1's repros, each at its 4ca7c9e0 outcome (the approver's ruling 6 of 2026-11-17). ---
 
 
-@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning", "ignore::scipy.sparse.linalg.MatrixRankWarning")
+@pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
 @pytest.mark.parametrize("dimension", [1, 2])
 def test_a_source_that_returns_one_number_is_named(dimension):
     """A2: a source returning one number at t_0 raised IndexError inside the naming."""
@@ -768,7 +769,6 @@ class _OwnValueNaNAt06(SeparableHamiltonian):
 
 
 @pytest.mark.filterwarnings(
-    "ignore:Newton stopped:RuntimeWarning",
     "ignore::scipy.sparse.linalg.MatrixRankWarning",
 )
 @pytest.mark.parametrize(
@@ -893,9 +893,7 @@ def _x20_solve(nan, boundary):
 
 
 @pytest.mark.filterwarnings(
-    "ignore:HJB inner Newton did not converge:RuntimeWarning",
     "ignore:HJBFDMSolver did not converge:RuntimeWarning",
-    "ignore:Newton stopped:RuntimeWarning",
     "ignore:overflow encountered:RuntimeWarning",
     "ignore::scipy.sparse.linalg.MatrixRankWarning",
 )
@@ -976,7 +974,10 @@ class _NaNOnlyWhereAnIterateGoes(SeparableHamiltonian):
         return out
 
 
-@pytest.mark.filterwarnings("ignore:HJB inner Newton did not converge:RuntimeWarning")
+@pytest.mark.filterwarnings(
+    "ignore:HJBFDMSolver did not converge:RuntimeWarning",
+    "ignore::scipy.sparse.linalg.MatrixRankWarning",
+)
 def test_a_non_finite_h_only_at_a_newton_iterate_goes_to_the_inner_failure_policy():
     """Ruling 4's stated limit. With the potential 3 cos(pi x) and U = 0 at T, every start state at t = 0.3 has |p| at
     most 0.875 and Newton's iterates reach 1.657 (measured at 4ca7c9e0), so only an iterate meets the NaN. It is not
@@ -1377,7 +1378,6 @@ def _at_point(x, point):
 
 
 # The step fails on the NaN before its naming runs, as it must: Newton's line search and its singular Jacobian warn.
-@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning")
 @pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
 def test_the_nd_newton_step_names_a_callable_volatility():
     """n-D HJB-FDM's naming hands the volatility to the start state's terms first. A run with it left out names the
@@ -1447,6 +1447,7 @@ def _nan_near(c, finite):
     ],
     ids=["the volatility before the source", "H's terms before the source"],
 )
+@pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
 def test_hjb_fdm_names_in_its_stated_order(kwargs, named):
     """Two reads non-finite at one node: the residual names them in the order the body states, the volatility first,
     then H's terms, the source last. Named in another order, the source comes first (review 2's MA and MB)."""
