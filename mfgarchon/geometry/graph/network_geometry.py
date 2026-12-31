@@ -73,7 +73,7 @@ class NetworkData(_RefusesWritesOnceBuilt):
         laplacian_matrix: L = D - A
         degree_matrix: D, the diagonal matrix of the row sums of A
         incidence_matrix: (N, num_edges), with 1 at i and -1 at j for the edge {i, j}, i < j
-        is_directed: False: a matrix that differs from its transpose is refused
+        is_directed: False: a matrix that is not symmetric beyond rounding is refused
         is_weighted: Whether a nonzero entry of A differs from 1
         is_connected: Whether the graph is connected; True, unchecked, without networkx
         metadata: Average and largest degree, density of the undirected graph, clustering coefficient (0 without
@@ -121,8 +121,10 @@ class NetworkData(_RefusesWritesOnceBuilt):
         one_way = ((adjacency != 0) != (adjacency.T != 0)).nnz
         if one_way or not apart <= 1e-12 * largest:
             raise ValueError(
-                "adjacency_matrix is not symmetric beyond rounding. A network's graph is undirected: its Laplacian moves a density "
-                "without losing mass only when an edge weighs the same in both directions (#2616)."
+                "adjacency_matrix is not symmetric beyond rounding, or has a weight that is not finite. A network's graph is "
+                "undirected: its Laplacian moves a density without losing mass only when an edge weighs the same in both "
+                "directions (#2616). An edge has to be there in both directions, its two weights within 1e-12 of the "
+                "largest weight; where they are the same edge, pass (A + A.T) / 2."
             )
 
         node_positions = self.node_positions
@@ -865,7 +867,7 @@ class CustomNetwork(NetworkGeometry):
     A network from an adjacency matrix, or from a networkx graph with `from_networkx`.
 
     The graph is undirected: the number of edges is half the number of nonzero entries. A matrix that is not symmetric
-    is refused; its diagonal has to be 0, which is not checked.
+    beyond rounding is refused; its diagonal has to be 0, which is not checked.
 
     Example:
         >>> import networkx as nx
