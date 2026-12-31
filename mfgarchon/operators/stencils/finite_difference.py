@@ -240,6 +240,26 @@ def upwind_momentum_derivatives(
     )
 
 
+def upwind_speed(left: NDArray, right: NDArray, numerical_hamiltonian: NumericalHamiltonian, xp: Any = np) -> NDArray:
+    """The speed on an axis whose running cost a control pays that moves to the left neighbour at the rate ``left >= 0``
+    and to the right one at ``right >= 0``.
+
+    `upwind_momentum` evaluates ``H`` at a norm of ``(a+, b-)``, and this is the dual norm. So for an ``H`` convex and even
+    in each momentum component, and ``L`` its conjugate::
+
+        H(p(a, b)) = sup over left, right >= 0 of  left a - right b - L(speed(left, right))
+
+    ``rouy_tourin``: ``left + right``, for the infinity-norm. ``engquist_osher``: ``sqrt(left^2 + right^2)``.
+    """
+    if numerical_hamiltonian == "rouy_tourin":
+        return left + right
+    if numerical_hamiltonian == "engquist_osher":
+        return xp.sqrt(left * left + right * right)
+    raise ValueError(
+        f"numerical_hamiltonian must be 'engquist_osher' or 'rouy_tourin', got {numerical_hamiltonian!r} (#2313)."
+    )
+
+
 def gradient_upwind(u: NDArray, axis: int, h: float, xp: type = np) -> NDArray:
     """
     Rouy-Tourin upwind momentum for a Hamilton-Jacobi Hamiltonian: `upwind_momentum` with ``"rouy_tourin"``.

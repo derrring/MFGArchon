@@ -15,10 +15,18 @@ import pytest
 from test_sl_exact_solutions import BOX, LENGTH, START, _density, _nodes, _turn, _wavy
 
 import numpy as np
+from scipy import sparse
+from scipy.sparse.linalg import spsolve_triangular
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver, InnerFixedPoint, InnerNewton
+from mfgarchon.alg.numerical.hjb_solvers import (
+    ConvergenceError,
+    HJBFDMSolver,
+    InnerFixedPoint,
+    InnerNewton,
+    InnerPolicyIteration,
+)
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     ControlCostBase,
@@ -314,17 +322,42 @@ def _a_step_of_newtons_and_then_sweeps(step):
     return u
 
 
-@pytest.mark.parametrize("options", [CENTRAL, OSHER, ROUY], ids=_name)
+def _three_sweeps(A, b, x):
+    lower = sparse.tril(A, format="csr")
+    for _ in range(3):
+        x = x + spsolve_triangular(lower, b - A @ x)
+    return x
+
+
+def _the_best_of_three(step, u, control):
+    """At each node the control under which the step's equation asks most of ``u``: the minimising one, or it with some
+    motion to the other neighbour, or the round's before."""
+    best = step.control(u)
+    offered = np.stack([best, best + best[..., ::-1] / 2, control])
+    asked = [A @ u.ravel() - b for A, b in map(step.equation, offered)]
+    return offered[np.argmax(asked, axis=0), np.arange(u.size)]
+
+
+#: What solves a step, and the horizon of its two steps: value iteration needs a short one.
+PATHS = {
+    "fixed point": (InnerFixedPoint(max_iterations=60), 0.001),
+    "damped": (InnerFixedPoint(max_iterations=300, relaxation=0.4), 0.06),
+    "a caller's": (_a_step_of_newtons_and_then_sweeps, 0.001),
+    "Howard's": (InnerPolicyIteration(max_iterations=7), 0.2),
+    "modified": (InnerPolicyIteration(max_iterations=100, linear_solve=_three_sweeps), 0.2),
+    "the best of three": (InnerPolicyIteration(max_iterations=7, improve=_the_best_of_three), 0.2),
+}
+ON_EVERY_SCHEME = [(path, options) for path in list(PATHS)[:3] for options in (CENTRAL, OSHER, ROUY)]
+WITH_CONTROLS = [(path, options) for path in list(PATHS)[3:] for options in (OSHER, ROUY)]
+
+
 @pytest.mark.parametrize("walls", ["two values", "slopes that differ", "periodic"])
-@pytest.mark.parametrize("path", ["fixed point", "damped", "a caller's"])
-def test_value_iteration_solves_the_same_step(path, walls, options):
-    """The library's, also over a step at which it only converges if it is damped, and a caller's own."""
-    how = {
-        "fixed point": InnerFixedPoint(max_iterations=60),
-        "damped": InnerFixedPoint(max_iterations=300, relaxation=0.4),
-        "a caller's": _a_step_of_newtons_and_then_sweeps,
-    }[path]
-    final = 0.06 if path == "damped" else 0.001
+@pytest.mark.parametrize(("path", "options"), ON_EVERY_SCHEME + WITH_CONTROLS, ids=_name)
+def test_every_inner_solver_solves_the_same_step(path, options, walls):
+    """Value iteration, also over a step at which it only converges if it is damped, a caller's own, and policy
+    iteration, with each control's equation solved or only swept, and with the minimising control taken or found among
+    others. An offered control wins if `upwind_speed` is not the dual of `upwind_momentum`."""
+    how, final = PATHS[path]
     solved, exact, solver = _solve(walls, 2, options, final=final, steps=2, inner_solver=how)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
     assert not solver.inner_solve_failures()
@@ -435,10 +468,11 @@ def test_a_step_left_unfinished_reports_its_residual_and_its_bound(d, path, valu
 
 def test_a_step_that_is_not_solved_is_an_error_unless_it_is_asked_to_be_recorded():
     """The library judges what the inner solver returns, and does not ask it. A linear solve that returns its start leaves
-    Newton's method there."""
-    still = InnerNewton(linear_solve=lambda A, b, x0: x0)
+    each method there, and a control that is not improved is not the minimising one."""
+    still = [solver(linear_solve=lambda A, b, x0: x0) for solver in (InnerNewton, InnerPolicyIteration)]
+    still += [InnerPolicyIteration(improve=lambda step, u, control: control), InnerPolicyIteration(max_iterations=1)]
     for shape in ((9,), (9, 7)):
-        for inner_solver in (InnerNewton(max_iterations=1), lambda step: step.guess, still):
+        for inner_solver in (InnerNewton(max_iterations=1), lambda step: step.guess, *still):
             solver = HJBFDMSolver(_plain(shape), inner_solver)
             with pytest.raises(ConvergenceError, match="t_idx=1"):
                 _backward(solver, _nodes(shape)[0] ** 2)
@@ -734,6 +768,23 @@ REFUSED_BY_THE_SOLVE = {
         NonFiniteReadError,
         "jacobian",
     ),
+    "the controls of a central difference": (
+        lambda: _backward(HJBFDMSolver(_plain((9, 7)), "policy_iteration", "gradient_centered"), FLOWS[0]),
+        NotImplementedError,
+        "gradient_centered",
+    ),
+    "the controls of an H that is not its cost": (
+        lambda: _backward(HJBFDMSolver(_plain((9, 7), hamiltonian=_congested()), "policy_iteration"), FLOWS[0]),
+        NotImplementedError,
+        "CongestionHamiltonian",
+    ),
+    "a velocity for a control": (
+        lambda: _backward(
+            HJBFDMSolver(_plain((9,)), InnerPolicyIteration(improve=lambda step, u, control: -control)), np.arange(9.0)
+        ),
+        CallableRefusedError,
+        "below 0",
+    ),
     "a linearised operator across a seam": (
         lambda: HJBFDMSolver(_periodic()).build_linearized_operator(np.ones(9), np.ones(9)),
         NotImplementedError,
@@ -747,6 +798,10 @@ REFUSED_BY_THE_SOLVE = {
         "dirichlet",
     ),
 }
+
+
+def _congested():
+    return CongestionHamiltonian(QuadraticControlCost(1.0), lambda m: 1.0 + m)
 
 
 def _periodic():

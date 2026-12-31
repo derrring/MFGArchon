@@ -4,7 +4,7 @@ The nonlinear solve of one time step of an HJB equation: what the library hands 
 An inner solver is a callable ``inner_solver(step) -> u``. It reads the step's equation F(u) = 0 from an `HJBStep`, and
 returns its last iterate, solved or not. The library judges that iterate by the step's own stop, reports a step that
 failed, and keeps the boundary conditions, so an inner solver decides how a step is solved and not what its answer is.
-`InnerNewton` and `InnerFixedPoint` are written against the same step as a caller's own.
+`InnerNewton`, `InnerPolicyIteration` and `InnerFixedPoint` are written against the same step as a caller's own.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.sparse.linalg import spsolve
 
 from mfgarchon.types.callable_protocols import (
     JACOBIAN_SLOTS,
@@ -39,7 +40,8 @@ class HJBStep:
     One implicit time step of an HJB equation, F(u) = 0, as an inner solver reads it. The library builds it.
 
     F is ``(u - u_next) / dt + H(t, x, grad u, m) - D Lap u - S`` as the HJB solver discretizes it, and ``u - g`` at a
-    Dirichlet node. Every array is on the grid's shape and read-only: copy one before writing to it.
+    Dirichlet node. Its attributes and ``residual(u)`` are on the grid's shape and read-only: copy one before writing to
+    it.
 
     Attributes:
         guess: The iterate to start from
@@ -70,6 +72,9 @@ class HJBStep:
         convex: bool,
         residual: Callable[[NDArray], NDArray],
         matrix: Callable[[NDArray], sparse.csr_matrix],
+        control: Callable[[NDArray], NDArray],
+        equation: Callable[[NDArray], tuple[sparse.csr_matrix, NDArray]],
+        refuse_without_controls: Callable[[], None],
         measure: SpatialMeasure,
         rtol: float,
         bound: float,
@@ -78,6 +83,7 @@ class HJBStep:
         self.time, self.dt, self.level, self.convex = time, float(problem.dt), level, convex
         self._problem, self._measure, self._rtol, self._bound = problem, measure, rtol, bound
         self._wall_values, self._evaluate, self._assemble = wall_values, residual, matrix
+        self._control, self._equation, self._refuse_without_controls = control, equation, refuse_without_controls
         # What was computed last, each beside a copy of its iterate: a solver may write into the array it passed. A reader
         # takes the pair once, since another thread of the solver's can replace it.
         self._residual_at: tuple[NDArray, NDArray] | None = None
@@ -97,6 +103,33 @@ class HJBStep:
     def matrix(self, u: NDArray) -> sparse.csr_matrix:
         """F'(u), (N, N) with its nodes in C order. The row of a Dirichlet node is the identity's."""
         return self._own_matrix(self._on_the_grid(u, "matrix")).copy()
+
+    def control(self, u: NDArray) -> NDArray:
+        """The control that minimises at ``u``, shape (N, d, 2) with the nodes in C order: on each axis the rates, at
+        least 0, at which it moves to the left and to the right neighbour. At a local maximum of u it can move to both,
+        which one velocity does not say.
+
+        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly. Their running cost is
+        the control cost's `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in
+        the library's (`ControlCostBase.effective_domain`). Another step is refused by name, here and in `equation`."""
+        self._refuse_without_controls()
+        return self._control(self._on_the_grid(u, "control"))
+
+    def equation(self, control: NDArray) -> tuple[sparse.csr_matrix, NDArray]:
+        """``(A, b)``, with A u = b the step under ``control``, any rates of `control`'s shape that are at least 0. A is
+        (N, N) and b has shape (N,). For a convex control cost F(u) is the largest A u - b over the controls that the cost
+        admits, reached at ``control(u)``.
+
+        A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 + r^2)
+        for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can exceed F(u)."""
+        self._refuse_without_controls()
+        rates = real_array(control, (self.guess.size, self.guess.ndim, 2), "step.equation(control) was handed")
+        if not np.all(rates >= 0):
+            raise CallableRefusedError(
+                f"step.equation(control) was handed {np.sum(~(rates >= 0))} rate(s) below 0 or not a number. A control is "
+                "two rates on each axis, to the left and to the right neighbour, and not a velocity with a sign."
+            )
+        return self._equation(rates)
 
     def norm(self, r: NDArray) -> float:
         """The norm that the stop reads, L2 in the problem's measure."""
@@ -223,15 +256,14 @@ class InnerNewton:
             object.__setattr__(
                 self, "_bound", bind_user_callable(self.jacobian, JACOBIAN_SLOTS, role="jacobian of InnerNewton")
             )
-        if self.linear_solve is not None and not callable(self.linear_solve):
-            raise TypeError(f"InnerNewton: linear_solve is {self.linear_solve!r}; it takes a callable (A, b, x0) -> x.")
+        _refuse_what_is_no_callable(self.linear_solve, "InnerNewton: linear_solve", "(A, b, x0) -> x")
 
     def __call__(self, step: HJBStep) -> NDArray:
         newton = NewtonSolver(
             max_iterations=self.max_iterations,
             tolerance=None,
             norm=step.norm,
-            linear_solve=None if self.linear_solve is None else self._solve,
+            linear_solve=_checked_linear_solve(self.linear_solve, "InnerNewton"),
         )
         # A full step can raise the residual on the way, as where a wall's value first reaches the nodes beside it. In 1-D
         # a line search would lose steps that full ones solve, for a user's own H and on the centered scheme.
@@ -258,9 +290,47 @@ class InnerNewton:
             step.time,
         )
 
-    def _solve(self, A: sparse.csr_matrix, b: NDArray, x0: NDArray) -> NDArray:
-        name = getattr(self.linear_solve, "__name__", type(self.linear_solve).__name__)
-        return real_array(self.linear_solve(A, b, x0), b.shape, f"InnerNewton: linear_solve {name!r} returned")
+
+@dataclass(frozen=True, kw_only=True)
+class InnerPolicyIteration:
+    """
+    Policy iteration, ``inner_solver="policy_iteration"`` at its defaults, which are Howard's method: each round solves the
+    step's equation under a control, and then improves the control. `HJBStep.control` says which steps have controls.
+
+    At its defaults its iterates are those of Newton's method in full steps, for any convex control cost.
+
+    Attributes:
+        max_iterations: The largest number of rounds
+        linear_solve: ``linear_solve(A, b, x0) -> x``, an x near x0 with A x = b, for the equation of each round. A is a
+            scipy.sparse CSR matrix, b, x0 and x have shape (N,), and x0 is the round before's u. None (default) is a
+            direct solve. A few sweeps from x0 in its place are modified policy iteration.
+        improve: ``improve(step, u, control) -> control``, the next round's control from u and the control that gave it.
+            None (default) takes ``step.control(u)``, the minimising one at every node. One that changes the control at one
+            node a round is single-state improvement. The first round's control is ``step.control(step.guess)``.
+    """
+
+    max_iterations: int = base_hjb.DEFAULT_NEWTON_MAX_ITERATIONS
+    linear_solve: Callable[[sparse.csr_matrix, NDArray, NDArray], NDArray] | None = None
+    improve: Callable[[HJBStep, NDArray, NDArray], NDArray] | None = None
+
+    def __post_init__(self) -> None:
+        base_hjb.checked_inner_budget(self.max_iterations, "max_iterations", "InnerPolicyIteration")
+        _refuse_what_is_no_callable(self.linear_solve, "InnerPolicyIteration: linear_solve", "(A, b, x0) -> x")
+        _refuse_what_is_no_callable(self.improve, "InnerPolicyIteration: improve", "(step, u, control) -> control")
+
+    def __call__(self, step: HJBStep) -> NDArray:
+        solve = _checked_linear_solve(self.linear_solve, "InnerPolicyIteration") or (lambda A, b, x0: spsolve(A, b))
+        improve = self.improve or (lambda step, u, control: step.control(u))
+        # Taken before the start is judged, so that a step without controls is refused whatever its data are
+        u, control = step.guess, step.control(step.guess)
+        for rounds in range(self.max_iterations):
+            # Where F is not finite there is no control to take, and the step has failed
+            if step.solved(u) or not np.all(np.isfinite(step.residual(u))):
+                break
+            if rounds:
+                control = improve(step, u, control)
+            u = solve(*step.equation(control), u.flatten()).reshape(u.shape)
+        return u
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -294,7 +364,26 @@ class InnerFixedPoint:
 
 
 #: The names that ``inner_solver=`` takes, each the object at its defaults.
-INNER_SOLVERS: dict[str, type] = {"newton": InnerNewton, "fixed_point": InnerFixedPoint}
+INNER_SOLVERS: dict[str, type] = {
+    "newton": InnerNewton,
+    "policy_iteration": InnerPolicyIteration,
+    "fixed_point": InnerFixedPoint,
+}
+
+
+def _refuse_what_is_no_callable(value: Any, said: str, form: str) -> None:
+    if value is not None and not callable(value):
+        raise TypeError(f"{said} is {value!r}; it takes a callable {form}.")
+
+
+def _checked_linear_solve(
+    linear_solve: Callable[[sparse.csr_matrix, NDArray, NDArray], NDArray] | None, owner: str
+) -> Callable[[sparse.csr_matrix, NDArray, NDArray], NDArray] | None:
+    """``linear_solve`` with its return checked, or None for None."""
+    if linear_solve is None:
+        return None
+    name = getattr(linear_solve, "__name__", type(linear_solve).__name__)
+    return lambda A, b, x0: real_array(linear_solve(A, b, x0), b.shape, f"{owner}: linear_solve {name!r} returned")
 
 
 def checked_inner_solver(inner_solver: Any, solver: str) -> Callable[[HJBStep], NDArray]:

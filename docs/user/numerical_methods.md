@@ -196,6 +196,10 @@ assert result.converged
 
 - `InnerNewton` is the default, which `"newton"` names too. `jacobian=` replaces its matrix by your own, for a Hamiltonian
   whose structure you can use, and `linear_solve=` its linear solve.
+- `InnerPolicyIteration`, or `"policy_iteration"`, solves the step's linear equation under a control and then improves the
+  control, on the upwind scheme. It takes a `SeparableHamiltonian`, which is a control cost with terms that do not read the
+  gradient, and any control cost. One of your own needs a `lagrangian` that is finite beyond its control set too. The
+  centered scheme and other Hamiltonians, a subclass and `CongestionHamiltonian` among them, are refused.
 - `InnerFixedPoint`, or `"fixed_point"`, is a damped fixed-point iteration, and `relaxation` its damping. It needs no
   matrix, and it converges only when the time step is small for the grid.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
@@ -217,6 +221,35 @@ assert result.converged
 ```
 
 A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
+
+**The kinds of policy iteration.** At its defaults `InnerPolicyIteration` is Howard's method. Its two arguments are the two
+halves of a round:
+
+- `linear_solve(A, b, x0)` evaluates a control. `x0` is the value function of the round before, so a few sweeps from it in
+  place of a solve are modified policy iteration.
+- `improve(step, u, control)` returns the next control. `step.control(u)` is the minimising one at every node, and
+  `step.equation(control)` is the linear equation `(A, b)` under any control. This one improves the control at one node a
+  round, where that gains most:
+
+```python
+import numpy as np
+
+from mfgarchon.alg.numerical.hjb_solvers import InnerPolicyIteration
+
+def at_one_node(step, u, control):
+    best = step.control(u)
+    (A, b), (A_best, b_best) = step.equation(control), step.equation(best)
+    node = np.argmax((A_best @ u.ravel() - b_best) - (A @ u.ravel() - b))
+    control = control.copy()
+    control[node] = best[node]
+    return control
+
+hjb_solver = HJBFDMSolver(problem, inner_solver=InnerPolicyIteration(max_iterations=1000, improve=at_one_node))
+```
+
+A control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
+left and to the right neighbour, neither below 0. With a cost whose controls are bounded, keep its speed on each axis within
+the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`.
 
 **Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
 an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:

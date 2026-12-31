@@ -1,0 +1,1 @@
+- **`HJBFDMSolver(inner_solver="policy_iteration")` solves a time step by policy iteration** (#1749), on the upwind scheme and for a `SeparableHamiltonian`. `InnerPolicyIteration(linear_solve=..., improve=...)` takes a caller's evaluation and improvement of the control, and `step.control(u)` and `step.equation(control)` give a caller's own solver the same two.

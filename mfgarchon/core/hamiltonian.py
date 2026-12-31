@@ -1027,7 +1027,8 @@ def why_the_cost_is_not_the_hamiltonians(hamiltonian: Any, cost: type | tuple[ty
     A reader that takes a quantity from the cost, or from the Lagrangian derived from it, in place of the
     Hamiltonian's own methods reads it only for a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a cost
     of ``cost`` (default: every cost class the library ships), exactly as the library ships them
-    (`_why_not_as_it_ships`). The semi-Lagrangian DPP path, GFDM's Howard and `PositiveQPFan` read it."""
+    (`_why_not_as_it_ships`). The semi-Lagrangian DPP path, GFDM's Howard and `PositiveQPFan` read it. HJB-FDM's policy
+    iteration takes any cost, since a step that its Lagrangian solves wrongly fails by the Hamiltonian's own residual."""
     costs = _shipped_costs() if cost is None else cost
     return _why_not_as_it_ships(hamiltonian, classes=(SeparableHamiltonian, QuadraticMFGHamiltonian), cost=costs)
 
