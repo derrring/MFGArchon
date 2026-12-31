@@ -9,6 +9,7 @@ or a networkx graph.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -25,11 +26,7 @@ from mfgarchon.geometry.base import GraphGeometry
 from mfgarchon.geometry.protocol import GeometryType
 from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
-from .network_backend import (
-    NetworkBackendType,
-    OperationType,
-    get_backend_manager,
-)
+from .network_backend import AbstractNetworkBackend, NetworkBackendType, get_backend_manager
 
 try:
     import networkx as nx
@@ -236,7 +233,7 @@ class NetworkGeometry(GraphGeometry):
         self,
         num_nodes: int,
         network_type: NetworkType = NetworkType.CUSTOM,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
         boundary_conditions=None,
     ):
         super().__init__(boundary_conditions=boundary_conditions)  # The node boundary conditions sit on the geometry
@@ -244,7 +241,7 @@ class NetworkGeometry(GraphGeometry):
         self.network_type = network_type
         self._network_data: NetworkData | None = None
         self.backend_preference = backend_preference
-        self.backend_manager = get_backend_manager(backend_preference)
+        self.backend_manager = get_backend_manager()
         self._regions: dict[str, np.ndarray] = {}
 
     @property
@@ -271,11 +268,10 @@ class NetworkGeometry(GraphGeometry):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """
-        Restore the state, and build ``backend_manager`` again from ``backend_preference``.
+        Restore the state, with this process's ``backend_manager``.
         """
         self.__dict__.update(state)
-        backend_pref = getattr(self, "backend_preference", NetworkBackendType.IGRAPH)
-        self.backend_manager = get_backend_manager(backend_pref)
+        self.backend_manager = get_backend_manager()
 
     # =========================================================================
     # What GraphGeometry asks for
@@ -459,6 +455,14 @@ class NetworkGeometry(GraphGeometry):
         else:
             raise ValueError(f"Unknown Laplacian type: {operator_type}")
 
+    def _backend_to_build_with(
+        self, force_backend: NetworkBackendType | None
+    ) -> tuple[NetworkBackendType, AbstractNetworkBackend]:
+        """The graph backend that the call names, else the one that the network does, else the manager's choice."""
+        named = self.backend_preference if force_backend in (None, NetworkBackendType.AUTO) else force_backend
+        backend_type = self.backend_manager.choose_backend(self.num_nodes, force_backend=named)
+        return backend_type, self.backend_manager.get_backend(backend_type)
+
     def _create_network_data_from_backend(
         self,
         backend_graph: Any,
@@ -558,7 +562,7 @@ class GridNetwork(NetworkGeometry):
         width: int,
         height: int | None = None,
         periodic: bool = False,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
         boundary_conditions=None,
     ):
         self.width = width
@@ -579,16 +583,10 @@ class GridNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, **kwargs) -> NetworkData:
-        """Build the grid. ``force_backend=`` names the graph backend; where that is not given or not installed, the
-        size and what is installed decide.
-        """
+        """Build the grid. ``force_backend=`` names the graph backend for this build, before ``backend_preference``."""
         nodes = self.width * self.height
 
-        backend_manager = self.backend_manager
-        backend_type = backend_manager.choose_backend(
-            nodes, OperationType.GENERAL, force_backend=kwargs.get("force_backend")
-        )
-        backend = backend_manager.get_backend(backend_type)
+        backend_type, backend = self._backend_to_build_with(kwargs.get("force_backend"))
 
         graph = backend.create_graph(nodes, directed=False)
 
@@ -603,10 +601,15 @@ class GridNetwork(NetworkGeometry):
                 neighbors = self._get_grid_neighbors(i, j)
                 for ni, nj in neighbors:
                     neighbor_id = ni * self.width + nj
-                    if node_id < neighbor_id:  # Each edge once, and twice on a periodic axis of two nodes
+                    if node_id < neighbor_id:  # Each edge once
                         edges.append((node_id, neighbor_id))
 
-        if edges:
+        # Two nodes that are a whole periodic axis have two edges, one of them across the seam. That is one edge of weight 2,
+        # since a networkx graph keeps one edge for a pair.
+        times = Counter(edges)
+        if len(times) < len(edges):
+            backend.add_edges(graph, list(times), np.array(list(times.values())))
+        elif edges:
             backend.add_edges(graph, edges)
 
         self.network_data = self._create_network_data_from_backend(graph, backend_type, positions)
@@ -667,7 +670,7 @@ class RandomNetwork(NetworkGeometry):
         self,
         num_nodes: int,
         connection_prob: float = 0.1,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
     ):
         self.connection_prob = connection_prob
         super().__init__(num_nodes, NetworkType.RANDOM, backend_preference)
@@ -680,19 +683,13 @@ class RandomNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
-        is installed.
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend for
+        this build, before ``backend_preference``.
         """
         if seed is not None:
             np.random.seed(seed)
 
-        backend_manager = self.backend_manager
-        backend_type = backend_manager.choose_backend(
-            self.num_nodes,
-            OperationType.GENERAL,
-            force_backend=kwargs.get("force_backend"),
-        )
-        backend = backend_manager.get_backend(backend_type)
+        backend_type, backend = self._backend_to_build_with(kwargs.get("force_backend"))
 
         graph = backend.create_graph(self.num_nodes, directed=False)
 
@@ -746,7 +743,7 @@ class ScaleFreeNetwork(NetworkGeometry):
         self,
         num_nodes: int,
         num_edges_per_node: int = 2,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
     ):
         self.num_edges_per_node = num_edges_per_node
         super().__init__(num_nodes, NetworkType.SCALE_FREE, backend_preference)
@@ -759,19 +756,13 @@ class ScaleFreeNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
-        is installed.
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend for
+        this build, before ``backend_preference``.
         """
         if seed is not None:
             np.random.seed(seed)
 
-        backend_manager = self.backend_manager
-        backend_type = backend_manager.choose_backend(
-            self.num_nodes,
-            OperationType.GENERAL,
-            force_backend=kwargs.get("force_backend"),
-        )
-        backend = backend_manager.get_backend(backend_type)
+        backend_type, backend = self._backend_to_build_with(kwargs.get("force_backend"))
 
         graph = backend.create_graph(self.num_nodes, directed=False)
 
@@ -880,13 +871,13 @@ class CustomNetwork(NetworkGeometry):
         self,
         adjacency_matrix: csr_matrix | np.ndarray,
         node_positions: np.ndarray | None = None,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
     ):
         """
         Args:
             adjacency_matrix: (N, N), sparse or dense, symmetric with a zero diagonal
             node_positions: (N, d) node positions, or None
-            backend_preference: The graph backend recorded with the network
+            backend_preference: Kept with the network, which builds no graph with it
         """
         if isinstance(adjacency_matrix, np.ndarray):
             adjacency_matrix = csr_matrix(adjacency_matrix)
@@ -904,7 +895,7 @@ class CustomNetwork(NetworkGeometry):
         cls,
         graph: nx.Graph,
         node_positions: np.ndarray | None = None,
-        backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+        backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
     ) -> CustomNetwork:
         """
         A network from a networkx graph, its nodes in the graph's order.
@@ -913,7 +904,7 @@ class CustomNetwork(NetworkGeometry):
             graph: An undirected networkx graph. An edge's ``weight`` attribute is its entry in the adjacency matrix,
                 1 without one
             node_positions: (N, d) node positions. None takes the graph's ``pos`` node attribute if it has one
-            backend_preference: The graph backend recorded with the network
+            backend_preference: Kept with the network, which builds no graph with it
         """
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX is required for from_networkx()")
@@ -943,7 +934,6 @@ class CustomNetwork(NetworkGeometry):
             num_edges=num_edges,
             network_type=NetworkType.CUSTOM,
             node_positions=self._node_positions,
-            backend_type=self.backend_preference,
         )
 
         return self.network_data
@@ -971,7 +961,7 @@ class CustomNetwork(NetworkGeometry):
 def create_network(
     network_type: str | NetworkType,
     num_nodes: int,
-    backend_preference: NetworkBackendType = NetworkBackendType.IGRAPH,
+    backend_preference: NetworkBackendType = NetworkBackendType.AUTO,
     **kwargs,
 ) -> NetworkGeometry:
     """
@@ -982,7 +972,8 @@ def create_network(
         num_nodes: Number of nodes, for RANDOM and SCALE_FREE. GRID reads it for a side that is not given, ``width`` =
             int(sqrt(num_nodes)) and ``height`` = num_nodes // width, so 7 gives a grid of 6 nodes. CUSTOM takes the
             size of its graph
-        backend_preference: Recorded with the network; it does not choose the backend that builds it
+        backend_preference: The graph backend to build with. AUTO leaves it to `set_preferred_backend` and, where that
+            names none, to the number of nodes. One that is not installed raises. CUSTOM builds no graph and only keeps it
         **kwargs: For GRID ``width``, ``height``, ``periodic``; for RANDOM ``connection_prob``; for SCALE_FREE
             ``num_edges_per_node``; for CUSTOM ``graph`` or ``adjacency_matrix``, and ``node_positions``. Another name
             is ignored

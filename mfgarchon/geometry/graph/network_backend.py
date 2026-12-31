@@ -4,9 +4,9 @@ Unified Network Backend System for MFGarchon.
 This module provides a unified interface for multiple network libraries:
 - igraph: Primary backend (C-based, fast, good balance)
 - networkit: Large-scale networks (parallel, billions of nodes)
-- networkx: Algorithm completeness (fallback, most comprehensive)
+- networkx: Algorithm completeness (most comprehensive)
 
-The backend system automatically selects the optimal library based on:
+Where the caller names no library, the backend system selects one based on:
 - Network size
 - Operation type
 - Available libraries
@@ -31,7 +31,11 @@ from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 
 class NetworkBackendType(Enum):
-    """Available network backend types."""
+    """The graph libraries that a network can be built with. AUTO names none, wherever it is given.
+
+    The first that names one decides: the call, the network, `set_preferred_backend`. Where none does, the operation and
+    the number of nodes choose among the installed ones.
+    """
 
     IGRAPH = "igraph"
     NETWORKIT = "networkit"
@@ -366,10 +370,10 @@ class NetworkXBackend(AbstractNetworkBackend):
 
 class NetworkBackendManager(_RefusesWritesOnceBuilt):
     """
-    Unified network backend manager.
+    The installed graph libraries, and the choice between them.
 
-    Automatically selects optimal backend based on problem size and operation type.
-    Provides fallback mechanisms and performance optimization.
+    ``preferred_backend`` is the one to use where a call names none. One that is not installed raises
+    `BackendNotAvailableError`.
     """
 
     # Backend capabilities database
@@ -406,10 +410,12 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
         ),
     }
 
-    def __init__(self, preferred_backend: NetworkBackendType = NetworkBackendType.IGRAPH):
+    def __init__(self, preferred_backend: NetworkBackendType = NetworkBackendType.AUTO):
         self.preferred_backend = preferred_backend
         self.backends = self._initialize_backends()
         self.available_backends = [bt for bt, backend in self.backends.items() if backend.available]
+        if preferred_backend is not NetworkBackendType.AUTO:
+            self.get_backend(preferred_backend)  # Refuses one that is not installed
 
         # Issue warnings for missing recommended backends
         self._check_backend_availability()
@@ -446,18 +452,16 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
         force_backend: NetworkBackendType | None = None,
     ) -> NetworkBackendType:
         """
-        Choose optimal backend based on problem characteristics.
+        ``force_backend`` if it names a backend, else ``preferred_backend`` if that does, else the first installed one of
+        the list for the operation or, for one without a list, for the number of nodes.
 
-        Args:
-            num_nodes: Number of nodes in the network
-            operation_type: Type of operation to be performed
-            force_backend: Force specific backend (if available)
-
-        Returns:
-            Optimal backend type
+        Raises:
+            BackendNotAvailableError: The backend named is not installed
         """
-        if force_backend and force_backend in self.available_backends:
-            return force_backend
+        for named in (force_backend, self.preferred_backend):
+            if named not in (None, NetworkBackendType.AUTO):
+                self.get_backend(named)  # Refuses one that is not installed
+                return named
 
         # Operation-specific preferences
         operation_preferences = {
@@ -504,7 +508,7 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
     def get_backend(self, backend_type: NetworkBackendType) -> AbstractNetworkBackend:
         """Get backend instance."""
         if backend_type not in self.available_backends:
-            raise BackendNotAvailableError(f"Backend {backend_type.value} not available")
+            raise BackendNotAvailableError(f"{backend_type!r} is not among the installed {self.available_backends}")
         return self.backends[backend_type]
 
     def create_optimized_graph(
@@ -555,21 +559,23 @@ _backend_manager: NetworkBackendManager | None = None
 _backend_manager_lock = threading.Lock()
 
 
-def get_backend_manager(
-    preferred_backend: NetworkBackendType = NetworkBackendType.IGRAPH,
-) -> NetworkBackendManager:
-    """Get global backend manager instance (thread-safe)."""
+def get_backend_manager(preferred_backend: NetworkBackendType | None = None) -> NetworkBackendManager:
+    """The global backend manager (thread-safe), after `set_preferred_backend` where ``preferred_backend`` is given."""
     global _backend_manager
+    if preferred_backend is not None:
+        set_preferred_backend(preferred_backend)
     if _backend_manager is None:
         with _backend_manager_lock:
             # Double-check locking pattern
             if _backend_manager is None:
-                _backend_manager = NetworkBackendManager(preferred_backend)
+                _backend_manager = NetworkBackendManager()
     return _backend_manager
 
 
 def set_preferred_backend(backend_type: NetworkBackendType) -> None:
-    """Set preferred backend globally (thread-safe)."""
+    """Prefer ``backend_type`` for every network made from here on that names none itself (thread-safe). AUTO takes a
+    preference back. One that is not installed raises `BackendNotAvailableError`, and the preference stays as it was.
+    """
     global _backend_manager
     with _backend_manager_lock:
         _backend_manager = NetworkBackendManager(backend_type)

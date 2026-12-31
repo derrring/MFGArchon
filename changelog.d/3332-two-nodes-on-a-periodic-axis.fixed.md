@@ -1,0 +1,1 @@
+- A periodic `GridNetwork` with two nodes along an axis has weight 2 between them under networkx, as it has under igraph: they are joined inside the axis and across its seam, and the periodic Laplacian of a grid counts both. Before, networkx kept one of the two edges.

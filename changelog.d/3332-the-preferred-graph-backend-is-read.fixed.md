@@ -1,0 +1,1 @@
+- `set_preferred_backend(...)`, a network's `backend_preference=` and `get_backend_manager(...)` choose the library that builds the graph; before, igraph built it whatever they said. Their default is `NetworkBackendType.AUTO`, which names none, and a library that is named there or in `force_backend=` and is not installed raises `BackendNotAvailableError`.
