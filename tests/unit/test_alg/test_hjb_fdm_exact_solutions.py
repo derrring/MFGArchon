@@ -716,7 +716,7 @@ REFUSED_BY_THE_SOLVE = {
     "another population in 2-D": (
         lambda: _backward(HJBFDMSolver(_plain((9, 7))), FLOWS[0], cross_density=FLOWS),
         NotImplementedError,
-        "cross-density",
+        "cross_density",
     ),
     "a start outside its obstacle": (lambda: _backward(_under(1.0), np.full(9, 1.0 - 1e-9)), ValueError, "U_terminal"),
     "a caller's matrix of another size": (

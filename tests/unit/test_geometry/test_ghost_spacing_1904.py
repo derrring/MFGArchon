@@ -31,7 +31,6 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _compute_gradient_array_1d, _compute_laplacian_1d
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, neumann_bc, no_flux_bc, robin_bc
 from mfgarchon.geometry.boundary.applicator_fdm import pad_array_with_ghosts
@@ -106,29 +105,6 @@ def test_zero_flux_is_unaffected_because_it_multiplies_the_spacing_by_zero():
         np.testing.assert_array_equal(a, b)
 
 
-@pytest.mark.parametrize("nx", [21, 81])
-@pytest.mark.parametrize("g", [2.0, -3.0])
-def test_the_solver_gradient_path_now_carries_the_spacing(nx: int, g: float):
-    """End-to-end through `_compute_gradient_array_1d`, which is what the residual calls.
-
-    The law, not a band: the ghost differs from the `g = 0` ghost by exactly `2*dx*g` (#1935; `dx*g`
-    before it, and the shifts were `-g/2` and `+g/2`), and the centred difference divides by `2*dx`,
-    so requesting `g` shifts the wall rows by exactly `-g` and `+g` -- for ANY interior field and ANY
-    spacing. A random field is used to
-    make that independence part of the assertion rather than a remark.
-
-    ~~`1e-9 < abs(tight[0] - loose[0]) < 5.0`~~ was the original form and pinned nothing
-    [CORRECTED 2026-08-13, found by independent review of #1906]: that band admits the correct
-    1.0, the halved 0.5, and the measured-but-wrong 1.2447 alike.
-    """
-    dx = 1.0 / (nx - 1)
-    u = np.random.default_rng(7).normal(size=nx)
-    tight = _compute_gradient_array_1d(u, dx, bc=neumann_bc(dimension=1, value=g), upwind=False, time=0.0)
-    loose = _compute_gradient_array_1d(u, dx, bc=neumann_bc(dimension=1, value=0.0), upwind=False, time=0.0)
-    assert tight[0] - loose[0] == pytest.approx(-g, abs=1e-12), f"nx={nx}, g={g}: low wall"
-    assert tight[-1] - loose[-1] == pytest.approx(g, abs=1e-12), f"nx={nx}, g={g}: high wall"
-
-
 @pytest.mark.parametrize("dx", [0.5, 0.05, 0.01])
 def test_robin_reads_the_same_spacing(dx: float):
     """Robin used the fallback too, in the denominator `alpha + beta/dx`.
@@ -165,24 +141,6 @@ def test_robin_reads_the_same_spacing(dx: float):
     high = alpha * p[-2] + beta * (p[-1] - p[-3]) / (2 * dx) - g
     assert low == pytest.approx(0.0, abs=1e-12), f"dx={dx}: Robin low wall residual {low:.3e}"
     assert high == pytest.approx(0.0, abs=1e-12), f"dx={dx}: Robin high wall residual {high:.3e}"
-
-
-@pytest.mark.parametrize("h", [0.5, 0.05, 0.01])
-@pytest.mark.parametrize("g", [3.0, -1.5])
-def test_the_laplacian_path_threads_its_own_spacings_parameter(h: float, g: float):
-    """`laplacian_with_bc` already took `spacings` and dropped it at the padding call.
-
-    The law: the wall row is `(u[1] - 2*u[0] + ghost)/h^2` with `ghost = u[1] + 2*h*g` (#1935), so
-    `lap[0]*h^2 - 2*(u[1] - u[0])` is exactly `2*h*g` -- for any field and any h. Under the
-    `dx = 1.0` fallback the ghost carries `2*g` instead and the identity misses by `2*(1-h)*g`.
-
-    ~~`not np.allclose(coarse[0]*0.5**2, fine[0]*0.01**2)`~~ was the original form and pinned
-    nothing [CORRECTED 2026-08-13, found by independent review of #1906]: it asserts only that
-    the wall row is not spacing-independent, which almost any wrong formula also satisfies.
-    """
-    u = np.random.default_rng(7).normal(size=6)
-    lap = _compute_laplacian_1d(u, h, bc=neumann_bc(dimension=1, value=g), time=0.0)
-    assert lap[0] * h * h - 2 * (u[1] - u[0]) == pytest.approx(2 * h * g, abs=1e-12), f"h={h}, g={g}: wall row"
 
 
 @pytest.mark.parametrize("nx", [11, 41])

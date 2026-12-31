@@ -113,9 +113,8 @@ class InnerSolveFailure:
 
 #: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
 #: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its solvers for
-#: its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed nD Newton
-#: step with value iteration and records if that fails too; on HJB-FDM's other inner solves, 1-D Newton and the nD fixed
-#: point, it records as "record" does.
+#: its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed Newton
+#: step with value iteration and records if that fails too; on HJB-FDM's fixed point it records as "record" does.
 INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")
 
 
