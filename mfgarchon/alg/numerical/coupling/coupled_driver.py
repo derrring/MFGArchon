@@ -41,6 +41,7 @@ import numpy as np
 
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.utils.convergence import sweep_change
+from mfgarchon.utils.mfg_logging.solve_log import current_solve_log
 
 from .base_mfg import call_handed
 from .coupled_result import DensityRecord, MassInvariant, SweepRecord
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+    from mfgarchon.config.damping import DampingPolicy
     from mfgarchon.utils.numerical.nonlinear_solvers import NewtonRun, SolverInfo
 
     from .base_mfg import BaseCouplingIterator
@@ -194,15 +196,17 @@ class Outcome:
 
 class CoupledDriver:
     """The driver of one solve, used as a context manager around its phases: its progress display opens and closes with
-    it. The record, the verdict, the reason and the histories are the solve's, across its phases.
+    it. The record, the verdict, the reason and the histories are the solve's, across its phases. It writes the solve's
+    start and each recorded sweep to the solve's log (`current_solve_log`).
 
     Args:
         route: The route's name, in the progress display.
-        reader: The route's class, which a refusal names.
+        reader: The route's class, which a refusal and the solve's log name.
         state: The iterate's owner, whose `read_owner` runs before every step.
         hjb_solver, fp_solver: The solvers whose inner failures the verdict reads.
         budget: Sweeps the solve may run, every phase's; 0 runs none.
         tolerance, absolute_tolerance: The verdict's criteria (`check_convergence_criteria`).
+        damping: The damping of the fixed-point phase, for the solve's log.
         iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and
             the verdict is then read at that iterate. True and None continue.
         verbose: Whether the progress display shows.
@@ -221,6 +225,7 @@ class CoupledDriver:
         budget: int,
         tolerance: float,
         absolute_tolerance: float | None,
+        damping: DampingPolicy,
         iteration_callback: Any = None,
         verbose: bool = False,
         track_measure_field: bool = False,
@@ -228,12 +233,14 @@ class CoupledDriver:
     ) -> None:
         self.budget = validate_budget(budget, reader)
         self.route = route
+        self.reader = reader
         self.state = state
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver
         # The tolerances' one rule, for every route this driver runs
         self.tolerance = validate_tolerance(tolerance, reader)
         self.absolute_tolerance = validate_tolerance(absolute_tolerance, reader, "absolute_tolerance", optional=True)
+        self.damping = damping
         self.iteration_callback = iteration_callback
         self.verbose = verbose
         self.record = SweepRecord(1)
@@ -267,6 +274,7 @@ class CoupledDriver:
             self.measure_field = GridMeasureField(self._grid_1d, np.linspace(0, problem.T, problem.Nt + 1))
         self._progress: Any = None
         self._task: Any = None
+        self._log = current_solve_log()
 
     def __enter__(self) -> CoupledDriver:
         from mfgarchon.utils.progress import HierarchicalProgress
@@ -276,6 +284,20 @@ class CoupledDriver:
         self._task = self._progress.add_task(
             self.route, total=self.budget, iter=f"0/{self.budget}", err_U=0.0, err_M=0.0
         )
+        if self._log is not None:
+            problem = self.state.problem
+            self._log.start(
+                route=self.reader,
+                hjb_solver=type(self.hjb_solver).__name__,
+                fp_solver=type(self.fp_solver).__name__,
+                grid=self.state.shape,
+                Nt=problem.Nt,
+                T=problem.T,
+                max_iterations=self.budget,
+                tolerance=self.tolerance,
+                absolute_tolerance=self.absolute_tolerance,
+                damping=self.damping,
+            )
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -298,10 +320,25 @@ class CoupledDriver:
 
             self.measure_field.add_snapshot(ParticleMeasure.from_density(M[-1], self._grid_1d), U.copy())
 
+    def record_sweep(self, metrics: dict[str, float] | None) -> None:
+        """The sweep that the last `evaluate` began, in the record and in the solve's log: its change, or None for one
+        that stopped before its change could be judged."""
+        if metrics is None:
+            self.record.diverged()
+        else:
+            self.record.measured([metrics])
+        if self._log is not None:
+            failures = {
+                f"inner_{name}_failures": len(failed) if isinstance(failed, tuple) else None
+                for name, failed in self.inner_failures.items()
+            }
+            change = {key: float("nan") if metrics is None else float(metrics[key]) for key in self.histories}
+            self._log.sweep(**change, **failures)
+
     def _measured(self, k: int, metrics: dict[str, float], started: float) -> None:
         for key, history in self.histories.items():
             history[k] = metrics[key]
-        self.record.measured([metrics])
+        self.record_sweep(metrics)
         self._progress.update(
             self._task,
             iter=f"{k + 1}/{self.budget}",
@@ -351,7 +388,7 @@ class CoupledDriver:
         diverged = diverged_value_function(U_new, U_terminal, site=the_map.site, density=M_in, iteration=k)
         if diverged is not None:
             self.reason = "diverged_nan"
-            self.record.diverged()
+            self.record_sweep(None)
             return Evaluation(U_new, None, U_terminal, stop="diverged_nan", published=(diverged, M_in))
         if M_new is None:
             M_new = the_map.fp(U_new, M_in)
@@ -359,7 +396,7 @@ class CoupledDriver:
         stop = self.fp_output_rule.stop([M_new], [M_in], site=the_map.site, iteration=k)
         if stop is not None:
             self.reason = stop
-            self.record.diverged()
+            self.record_sweep(None)
             self.density.fp_outputs_published += 1
             return Evaluation(U_new, M_new, U_terminal, stop=stop, published=(U_new, M_new))
         U_measured, M_measured = the_map.measured(U_new, M_new, U_in, M_in)
@@ -392,7 +429,7 @@ class CoupledDriver:
                 stop = updated_iterate_stop([U], [M], producer="by the sweep's update", site=step.site, iteration=k)
                 if stop is not None:
                     self.reason = stop
-                    self.record.diverged()
+                    self.record_sweep(None)
                     return Outcome(U, M, "diverged", ran, detail={"sweep": k})
                 self.snapshot(U, M)
             self._measured(k, evaluation.metrics, started)
@@ -431,7 +468,7 @@ class CoupledDriver:
                 return Outcome(U, M, "diverged", iteration + 1, detail={"sweep": k})
             F_current = pack(evaluation.U_new - U_x, evaluation.M_new - M_x)
             residual_norm = newton.accept(F_current)
-            self.record.measured([evaluation.metrics])
+            self.record_sweep(evaluation.metrics)
             _met, converged, reason = self._verdict(evaluation.metrics)
             on_verdict(converged, reason)
             if converged:

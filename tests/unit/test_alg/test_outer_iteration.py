@@ -8,7 +8,9 @@ FictitiousPlayIterator takes FixedPointIterator's path with another damping (`te
 from __future__ import annotations
 
 import functools
+import io
 import logging
+import sys
 import warnings
 
 import pytest
@@ -35,6 +37,8 @@ from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 from mfgarchon.operators.interaction.kernels import RadialKernel
+from mfgarchon.utils.mfg_logging import configure_logging, get_logger
+from mfgarchon.utils.mfg_logging.logger import MFGLogger
 from mfgarchon.utils.solver_result import SolverResult
 from mfgarchon.visualization.extract import extract_graph_trajectories
 
@@ -593,6 +597,80 @@ def test_a_callback_that_returns_false_stops_the_solve(route, returned, sweeps):
 
 
 # --- What a solve is given ---------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def log(tmp_path, monkeypatch):
+    """The library's log file and its console, for this test alone."""
+    settings = {
+        "level": MFGLogger._log_level,
+        "log_to_file": MFGLogger._log_to_file,
+        "log_file_path": MFGLogger._log_file_path,
+        "use_colors": MFGLogger._use_colors,
+        "include_location": MFGLogger._include_location,
+        "suppress_external": False,
+    }
+    ordinary = get_logger("mfgarchon.core.mfg_problem")
+    file, console = tmp_path / "solve.log", io.StringIO()
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "stdout", console)  # a handler keeps the stream that it is built on
+        configure_logging(log_to_file=True, log_file_path=file, suppress_external=False)
+    logging.disable(logging.NOTSET)
+    ordinary.info("an ordinary line")
+    yield file, console
+    configure_logging(**settings)
+
+
+@pytest.mark.parametrize(
+    "stop", ["the tolerances", "the budget", "a callback", "a bad value", "a failed inner step", "an exception"]
+)
+@pytest.mark.parametrize("route", ["FixedPoint", "Newton", NEWTON_PHASE])
+def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
+    file, console = log
+    problems = _problems(route)
+    settings = {
+        "the tolerances": {"sweeps": 60, "tolerance": 1e-3},
+        "the budget": {"sweeps": 2},
+        "a callback": {"iteration_callback": lambda *args: False},
+        "a bad value": {"fps": [_fp(p, lambda M, call: M * np.nan if call > 1 else M) for p in problems]},
+        "a failed inner step": {
+            "tolerance": 1e12,
+            "hjbs": [HJBFDMSolver(p, max_newton_iterations=1) for p in problems],
+        },
+        "an exception": {"iteration_callback": lambda *args: 1 / 0},
+    }[stop]
+    if stop == "an exception":
+        with pytest.raises(ZeroDivisionError):
+            _solve(route, problems, **settings)
+    else:
+        result = _solve(route, problems, **settings)
+    assert "an ordinary line" in console.getvalue()
+    assert "mfgarchon.solve" not in console.getvalue()
+    lines = [line.split("INFO", 1)[1] for line in file.read_text().splitlines() if "mfgarchon.solve" in line]
+    records = [
+        dict(field.split("=", 1) for field in line.split(": ", 1)[1].split(", ") if "=" in field) for line in lines
+    ]
+    assert [line.split()[3] for line in lines] == ["start:", *["sweep:"] * (len(lines) - 2), "end:"]
+    given = {"max_iterations": settings.get("sweeps", 4), "tolerance": settings.get("tolerance", 1e-12)}
+    assert records[0]["hjb_solver"] == "HJBFDMSolver"
+    assert {key: float(records[0][key]) for key in given} == given
+    if stop == "an exception":
+        assert len(lines) == 3
+        assert "converged=False, reason=ZeroDivisionError: division by zero, sweeps=1" in lines[-1]
+        return
+    assert len(lines) == result.iterations + 2
+    changes = {"l2distu_abs": result.error_history_U, "l2distm_abs": result.error_history_M}
+    changes |= {key: result.metadata[key] for key in ("l2distu_rel", "l2distm_rel")}
+    for key, history in changes.items():
+        np.testing.assert_allclose([float(record[key]) for record in records[1:-1]], history, rtol=1e-5)
+    assert [int(record["sweep"]) for record in records[1:-1]] == list(range(1, result.iterations + 1))
+    assert float(records[-1]["elapsed"]) > float(records[0]["elapsed"])
+    for key in ("inner_hjb_failures", "inner_fp_failures"):
+        assert records[-2][key] == str(len(result.metadata[key]))
+    if stop == "a failed inner step":
+        assert int(records[-2]["inner_hjb_failures"]) > 0
+    reason = result.metadata["convergence_reason"]
+    assert f"converged={result.converged}, reason={reason}, sweeps={result.iterations}" in lines[-1]
 
 
 @pytest.mark.parametrize("half", ["HJB", "FP"])
