@@ -357,6 +357,8 @@ def test_a_step_that_is_cut_holds_the_wall_that_the_state_is_driven_to(d, driven
     assert np.min(u) >= -1e-9
     above = (u - end(x)).take(wall, axis=1 + k) if drift else u - 5.0 * final
     assert np.max(above) <= 1e-9
+    if d == 2:  # H and u_T are sums over the axes, and so is u
+        assert np.max(np.ptp(u - u.take([wall], axis=1 + k), axis=2 - k)) <= 1e-9
 
 
 TILT = (0.9, -0.6)
