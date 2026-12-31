@@ -21,6 +21,7 @@ from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.mfg_logging.solve_log import SolveLog
 
 from .base_mfg import call_handed
 from .coupled_result import MassInvariant
@@ -244,7 +245,8 @@ def verdict_reads_inner_failures(
     that the result returns, which the report of a negative density it kept reads as well.
 
     It also writes the result's ``inner_hjb_failures`` and ``inner_fp_failures``, the records that the verdict read, and
-    ``execution_time``, that of the wrapped solve, on every coupled route.
+    ``execution_time``, that of the wrapped solve, on every coupled route. The solve runs inside its log
+    (`SolveLog`), whose last record holds the verdict of the result, or the exception that ended the solve.
     """
 
     def decorate(
@@ -252,39 +254,45 @@ def verdict_reads_inner_failures(
     ) -> Callable[Concatenate[_Solver, _Params], _Result]:
         @functools.wraps(solve)
         def wrapper(self: _Solver, /, *args: _Params.args, **kwargs: _Params.kwargs) -> _Result:
-            solvers = hjb_solvers_of(self)
-            refuse_a_shared_solver(solvers, type(self).__name__)
-            fp_solvers = fp_solvers_of(self)
-            iterating = [solver for solver in fp_solvers if getattr(solver, "iterates_in_a_step", False)]
-            refuse_a_shared_solver(iterating, type(self).__name__, "FP")
-            started = time.perf_counter()
-            with inner_failures_recorded([*solvers, *fp_solvers]), negative_density_recorded(fp_solvers):
-                returned = False
-                try:
-                    result = solve(self, *args, **kwargs)
-                    returned = True
-                finally:
-                    if not returned:
-                        # There is no result to measure, so this says what this solve's last FP solve left, if one ran.
-                        for solver in fp_solvers:
-                            if getattr(solver, "reports_negative_density", False):
-                                report = solver.last_negative_density
-                                if report is not None:
-                                    solver.warn_negative_density(report)
-            result.execution_time = time.perf_counter() - started
-            _report_negative_density(result, fp_solvers)
-            failures: dict[str, object]
-            if failures_of is None:
-                failures = {name: read_inner_solve_failures_of(s) for name, s in (("hjb", solvers), ("fp", fp_solvers))}
-            else:
-                failures = failures_of(self)
-            # The result says what the records held, converged or not.
-            for name, failed in failures.items():
-                result.metadata[f"inner_{name}_failures"] = list(failed) if isinstance(failed, tuple) else None
-            if check and result.converged:
-                result.converged, result.metadata["convergence_reason"] = refuse_convergence_over_failed_inner_solves(
-                    True, result.metadata["convergence_reason"], failures
-                )
+            with SolveLog() as log:
+                solvers = hjb_solvers_of(self)
+                refuse_a_shared_solver(solvers, type(self).__name__)
+                fp_solvers = fp_solvers_of(self)
+                iterating = [solver for solver in fp_solvers if getattr(solver, "iterates_in_a_step", False)]
+                refuse_a_shared_solver(iterating, type(self).__name__, "FP")
+                started = time.perf_counter()
+                with inner_failures_recorded([*solvers, *fp_solvers]), negative_density_recorded(fp_solvers):
+                    returned = False
+                    try:
+                        result = solve(self, *args, **kwargs)
+                        returned = True
+                    finally:
+                        if not returned:
+                            # There is no result to measure, so this says what this solve's last FP solve left, if one ran.
+                            for solver in fp_solvers:
+                                if getattr(solver, "reports_negative_density", False):
+                                    report = solver.last_negative_density
+                                    if report is not None:
+                                        solver.warn_negative_density(report)
+                result.execution_time = time.perf_counter() - started
+                _report_negative_density(result, fp_solvers)
+                failures: dict[str, object]
+                if failures_of is None:
+                    failures = {
+                        name: read_inner_solve_failures_of(s) for name, s in (("hjb", solvers), ("fp", fp_solvers))
+                    }
+                else:
+                    failures = failures_of(self)
+                # The result says what the records held, converged or not.
+                for name, failed in failures.items():
+                    result.metadata[f"inner_{name}_failures"] = list(failed) if isinstance(failed, tuple) else None
+                if check and result.converged:
+                    result.converged, result.metadata["convergence_reason"] = (
+                        refuse_convergence_over_failed_inner_solves(
+                            True, result.metadata["convergence_reason"], failures
+                        )
+                    )
+                log.end(converged=result.converged, reason=result.metadata["convergence_reason"])
             return result
 
         return wrapper

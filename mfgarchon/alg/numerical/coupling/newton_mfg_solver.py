@@ -237,6 +237,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             budget=budget,
             tolerance=tolerance,
             absolute_tolerance=absolute_tolerance,
+            damping=self.damping,
             iteration_callback=iteration_callback,
             verbose=verbose,
             track_measure_field=track_measure_field,
@@ -283,7 +284,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
             _met, converged_after_warmup, reason = driver._verdict(evaluation.metrics)
             on_verdict(converged_after_warmup, reason)
             if converged_after_warmup:
-                driver.record.measured([evaluation.metrics])
+                driver.record_sweep(evaluation.metrics)
                 driver.sweeps += 1
                 self.U = U
                 self.M = M

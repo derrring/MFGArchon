@@ -23,6 +23,10 @@ except ImportError:
     COLORLOG_AVAILABLE = False
 
 
+#: The attribute of a `logging.LogRecord` that goes to the log file and not to the console
+FILE_ONLY = "file_only"
+
+
 class MFGFormatter(logging.Formatter):
     """Custom formatter for MFGarchon logging with enhanced information."""
 
@@ -196,6 +200,7 @@ class MFGLogger:
         console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
         console_handler.setLevel(cls._log_level)
+        console_handler.addFilter(lambda record: not getattr(record, FILE_ONLY, False))
         logger.addHandler(console_handler)
 
         # File handler (if enabled)

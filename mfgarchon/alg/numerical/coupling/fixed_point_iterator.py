@@ -244,6 +244,7 @@ class FixedPointIterator(BaseCouplingIterator):
             budget=final_max_iterations,
             tolerance=final_tolerance,
             absolute_tolerance=final_absolute_tolerance,
+            damping=policy,
             iteration_callback=iteration_callback,
             verbose=verbose,
             track_measure_field=track_measure_field,
