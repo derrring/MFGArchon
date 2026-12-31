@@ -96,7 +96,7 @@ class PeriodicGridConvention(Enum):
         ``np.linspace(x_min, x_max, N, endpoint=False)`` -- a grid that does not repeat its first
         node. ``N`` distinct nodes, spacing ``L / N``, and the node one step left of ``x[0]`` is ``x[-1]``.
 
-    Both are live in this package, they differ by exactly one node, and a wrap that assumes the wrong one shifts every
+    The package reads both. They differ by exactly one node, and a wrap that assumes the wrong one shifts every
     periodic stencil by a cell while still returning a finite, plausible field, so the reading is carried rather than
     guessed at each site.
 

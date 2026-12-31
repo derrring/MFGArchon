@@ -54,10 +54,7 @@ class Mesh1D(UnstructuredMesh):
 
     def create_gmsh_geometry(self):
         """
-        Create Gmsh geometry (not used for simple 1D meshes).
-
-        Note: Mesh1D uses direct mesh generation instead of Gmsh.
-        This method is provided for BaseGeometry compatibility.
+        Refused: `generate_mesh` makes a 1-D mesh without Gmsh. `UnstructuredMesh` asks every mesh for this method.
         """
         raise NotImplementedError("Mesh1D uses direct generation, not Gmsh")
 

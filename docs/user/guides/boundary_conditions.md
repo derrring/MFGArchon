@@ -258,7 +258,9 @@ Both approaches can be mixed in the same BC specification.
 | 3D | `x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max` |
 | 4D | those of 3D, `w_min`, `w_max` |
 
-In any dimension `axis0_min` is `x_min`, `axis1_max` is `y_max`, and so on. A name that is no face of a box is refused.
+In a `BCSegment`, `axis0_min` is `x_min` in any dimension, `axis1_max` is `y_max`, and so on. A name that is no face of the
+box is refused, by the solver that reads it at the latest. `mark_region(boundary=)` takes the names with `x_`, `y_` and
+`z_`, and above 3-D `dim3_min`, `dim4_max` and so on.
 
 ## Ghost Cell Method (FDM)
 
@@ -297,12 +299,13 @@ A node where two faces meet belongs to both. If their conditions differ, `corner
 `BoundaryConditions` (also an argument of `mixed_bc`) decides:
 
 - `"priority"` (the default): the node takes the condition of the segment with the higher `priority`; at equal priority a
-  DIRICHLET goes before the others, and a segment placed on a face before one that is not.
-- `"average"` and `"mollify"` say how outward normals blend, for the reflection of particles and the like. They do not say
-  which condition holds, so a solver that needs one at the node refuses them there.
+  DIRICHLET goes before the others, then a segment placed on a face before one that is not, and then the one listed first.
+- `"average"` and `"mollify"` do not say which condition holds, so a solver that needs one at the node refuses them there.
+
+`reflect_velocity` and a geometry's `get_boundary_normal` take a corner strategy of their own, for the normal at a corner.
 
 `pad_array_with_ghosts` fills the axes in order, and a corner ghost holds the last axis's value. A stencil along one axis
-does not read it.
+does not read it; a cross derivative does.
 
 ## Time-Dependent BCs
 
@@ -386,14 +389,13 @@ Dirichlet wall the node's equation is `u = g`.
 **Mass conservation at a no-flux wall does not come from ghost values.** The divergence-form
 discretisation writes a conservation row for the wall cell with the wall-face flux set to zero
 (`add_boundary_no_flux_entries_divergence_centered`), which is what makes `J.n = 0` exact. That row does
-not constrain `dm/dn`: where a drift `v` meets the wall, the stationary density is proportional to `exp(v*x/D)`, whose
+not constrain `dm/dn`: where a constant drift `v` meets the wall, the stationary density is proportional to `exp(v*x/D)`, whose
 slope there is `v*m/D`.
 
 `ghost = interior` is the **zero-gradient** construction, and it is not mass-conserving for the FP
 equation: it gives `J.n = v*m_interior`, which vanishes only when `v = 0`. It is what
-`ZeroGradientCalculator` does, and what the default applicator path uses; `ZeroFluxCalculator`
-is the one that constructs `ghost = interior*(2D + v*dx)/(2D - v*dx)` so
-that the total flux vanishes.
+`ZeroGradientCalculator` does. `ZeroFluxCalculator` constructs
+`ghost = interior*(2D + v*dx)/(2D - v*dx)`, so that the total flux vanishes.
 
 - Dirichlet BC: the wall row is the identity, `m = value`, not a ghost -- 0 on a shared BC, where the
   wall is an exit (absorbing), and `g` on a BC passed to `FPFDMSolver(boundary_conditions=...)` itself.
@@ -407,7 +409,9 @@ Particles are reflected at boundaries:
 ## Periodic domains: model compatibility
 
 The two ends of a periodic axis are one point. So a potential, a source, an initial density or a terminal value must have
-one value there: a function with two is refused, by name. `V(x) = C*x` on `[0, L]` is refused.
+one value there, and `V(x) = C*x` on `[0, L]` has two. The library refuses such a function by name where it compares the
+two values, which it does not do everywhere: HJB-SL above 1-D solves with this potential and gives no warning.
+`docs/user/CONVENTIONS.md`, § *Counts: intervals versus points*, says what is compared.
 
 A function whose slope jumps across the seam is accepted. The quadratic potential $V(x) = C(x - L/2)^2$ has the value
 $CL^2/4$ at both ends and the slopes $-CL$ and $+CL$: the model then has a kink at the seam, as it would have at any
@@ -444,8 +448,8 @@ If a function of your model is not periodic, the domain is not either: use walls
 - In a time-stepping loop use `PreallocatedGhostBuffer`: `pad_array_with_ghosts` allocates an array on every call.
 - `pad_array_with_ghosts` reads the dimension off the array, so `neumann_bc()` without a dimension pads as
   `neumann_bc(dimension=2)` does.
-- `domain_bounds` is needed only by a segment that selects a region by coordinates (`region=`). One that names a face with
-  `boundary=` does not need it.
+- A segment that selects its nodes by coordinates (`region=`) needs `domain_bounds` or `geometry=`, and one that does by a
+  function (`sdf_region=`) needs the grid. One that names a face with `boundary=` needs neither.
 
 ## See Also
 

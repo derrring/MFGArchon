@@ -73,7 +73,7 @@ from mfgarchon.utils.numerical.particle.kde_boundary import (
     renormalization_kde,
 )
 
-# MCMC sampling (mcmc.py -> mcmc.py)
+# MCMC sampling
 from mfgarchon.utils.numerical.particle.mcmc import (
     HamiltonianMonteCarlo,
     LangevinDynamics,

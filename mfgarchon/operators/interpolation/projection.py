@@ -5,7 +5,7 @@ This module provides infrastructure for projecting solution values between
 different geometry discretizations, enabling hybrid solvers where HJB and FP
 equations use different spatial representations.
 
-`GeometryProjector` is the one projector: between two grids, a grid and particles, or a mesh and a grid.
+`GeometryProjector` is the one projector: between two grids, a grid and particles, two particle clouds, or a mesh and a grid.
 
 Example:
     >>> # An HJB grid finer than the FP grid
@@ -150,7 +150,7 @@ class ProjectionRegistry:
 
 class GeometryProjector(_RefusesWritesOnceBuilt):
     """
-    Base class for projecting solution values between different geometries.
+    Projects solution values between two geometries.
 
     Experimental. **From a mesh to a grid a density's integral is not preserved.** The values are interpolated, and a
     hole of the mesh is filled as well, so the grid's integral differs from the mesh's.
