@@ -245,10 +245,19 @@ gate's `WARN ruff <version> ran, but .pre-commit-config.yaml pins <version>` as 
 
 | Tier | What | Where |
 |:-----|:-----|:------|
-| Gate (authoritative) | fail-fast ratchet, capability matrix, test count (cannot run unless every test module imports), full suite (CI marker set, `-n auto`, no coverage), the python blocks of the user pages (cannot run without gmsh) | **local**, `./scripts/local_ci.sh` |
+| Gate (authoritative) | fail-fast ratchet, capability matrix, full suite (CI marker set, `-n auto`, no coverage), the python blocks of the user pages; cannot run without the optional packages below | **local**, `./scripts/local_ci.sh` |
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`, `@optional_torch`, `@benchmark`, `@experimental` and `@environment`; plus the capability matrix + its self-test | GitHub `nightly.yml` |
+
+**The optional packages whose tests the gate runs.** Without one of them its tests would skip themselves and the run would pass, so the gate refuses to run:
+
+| Package | What its tests cover |
+|:--------|:---------------------|
+| cvxpy | the monotone stencils of HJB-GFDM, `JointSOCP` among them |
+| gmsh | the meshes that the library generates; a user page makes one too |
+| torch | the torch backend, the particle solver's GPU path, and the operators and the volatility on tensors |
+| jax | a user's functions that are compiled or traced |
 
 **The consequence you must not forget:** a GitHub-green PR has NOT had its tests run. The gate is `scripts/local_ci.sh`, run by the pre-push hook; state its result in the PR. A regression outside `test_core`/`test_backends` will otherwise reach `main` and only surface in nightly.
 
