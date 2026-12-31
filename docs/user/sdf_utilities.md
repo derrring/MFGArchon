@@ -438,14 +438,3 @@ Use utilities for quick prototyping, full infrastructure for reusable domain def
 - **Gradient**: O(N × d) where d = dimension (central differences)
 
 All operations are fully vectorized using numpy for efficiency.
-
----
-
-## Examples
-
-See `tests/unit/test_utils/test_sdf_utils.py` for comprehensive examples covering:
-- 1D/2D/3D primitives
-- CSG operations
-- Smooth blending
-- Gradient computation
-- Edge cases

@@ -286,7 +286,7 @@ class BaseBCApplicator(ABC):
         ...
 
     #: The `BCType` members this applicator has a branch for. `None` means undeclared, and the gate below is then a no-op
-    #: -- the same convention `BaseSolver._validate_bc_support` uses (#1456). Declaring a type asserts only that a branch
+    #: -- the same convention `BaseMFGSolver._validate_bc_support` uses (#1456). Declaring a type asserts only that a branch
     #: exists; whether that branch is CORRECT is a separate axis, tracked per cell (#1946).
     _SUPPORTED_BC_TYPES: frozenset[BCType] | None = None
 
@@ -298,7 +298,7 @@ class BaseBCApplicator(ABC):
     def _validate_bc_support(self, bc: BoundaryConditions) -> None:
         """Fail loud if `bc` requests a `BCType` this applicator does not declare.
 
-        This mirrors `BaseSolver._validate_bc_support` (#1456). `supports_bc_type` checks the DIMENSION, not the type
+        This mirrors `BaseMFGSolver._validate_bc_support` (#1456). `supports_bc_type` checks the DIMENSION, not the type
         (#1948).
 
         Without this gate an unhandled type would fall out of the dispatch, and some applicators would then do nothing
@@ -544,7 +544,7 @@ class BaseGraphApplicator(BaseBCApplicator):
 
     Handles boundary conditions on discrete graph structures:
     - Network MFG (GridNetwork, RandomNetwork, ScaleFreeNetwork)
-    - Maze MFG (MazeGeometry, VoronoiMaze)
+    - Maze MFG (MazeGeometry)
     - General graph domains
     """
 

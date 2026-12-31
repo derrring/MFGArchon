@@ -750,7 +750,7 @@ def wrap_solver_with_adaptive_convergence(solver: MFGSolver, **kwargs) -> MFGSol
         Wrapped solver with adaptive convergence
 
     Usage:
-        solver = ParticleCollocationSolver(...)
+        solver = MySolver(...)
         adaptive_solver = wrap_solver_with_adaptive_convergence(solver)
         U, M, info = adaptive_solver.solve(...)
     """

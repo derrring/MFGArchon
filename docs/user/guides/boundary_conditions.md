@@ -71,7 +71,7 @@ where `DIRICHLET(g)` is a prescribed density `m = g`: `FPFDMSolver(boundary_cond
 **`NO_FLUX` on the FP side is zero *total* flux, not zero gradient.** With drift at the wall the
 two differ: `J.n = 0` gives `d(D m)/dn = (v.n) m`, so `dm/dn` is generally **non-zero**. The FDM
 divergence-form discretisation enforces the boundary flux as exactly zero
-(`fp_fdm_alg_divergence_centered.py:273`), which is what conserves mass. Choosing `du/dn = 0` on
+(`add_boundary_no_flux_entries_divergence_centered`), which is what conserves mass. Choosing `du/dn = 0` on
 the density instead would leak mass wherever the drift is non-zero at the boundary.
 
 The calculator classes name this distinction explicitly:
@@ -249,12 +249,6 @@ above. On a mesh, the FEM solvers read a `region=` placement per facet
 
 Both approaches can be mixed in the same BC specification.
 
-### Performance Notes
-
-- Region lookup overhead: <5% compared to standard boundary-based BCs
-- Region masks are cached after first call to `mark_region()`
-- For best performance, mark all regions before solver iteration
-
 ## Boundary Naming Convention
 
 | Dimension | Boundaries |
@@ -262,7 +256,9 @@ Both approaches can be mixed in the same BC specification.
 | 1D | `x_min`, `x_max` |
 | 2D | `x_min`, `x_max`, `y_min`, `y_max` |
 | 3D | `x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max` |
-| 4D+ | `dim0_min`, `dim0_max`, `dim1_min`, ... |
+| 4D | those of 3D, `w_min`, `w_max` |
+
+In any dimension `axis0_min` is `x_min`, `axis1_max` is `y_max`, and so on. A name that is no face of a box is refused.
 
 ## Ghost Cell Method (FDM)
 
@@ -293,35 +289,20 @@ A `TensorProductGrid` puts a node on the wall, so the finite-difference ghost is
 - **Robin** (alpha*u + beta*du/dn = g): `u_ghost = u_m + 2*(k+1)*dx*(g - alpha*u_b)/beta`. `du/dn` is the outward derivative and already carries the wall's direction, so there is no sign factor.
 - **Neumann** (du/dn = g): Robin with alpha = 0, beta = 1, so `u_ghost = u_m + 2*(k+1)*dx*g`.
 - **No-flux** and **reflecting** (du/dn = 0): `u_ghost = u_m`, the mirror about the wall node. This is the **zero-gradient** ghost, correct for `u` and for the default applicator path. It is *not* the FP mass-conserving wall; see [FP Solvers (FDM)](#fp-solvers-fdm) below.
-- **Dirichlet** (u = g), and Robin with beta = 0: `u_ghost = 2*g - u_m` (with `g/alpha` for Robin), the odd reflection about the wall node (#1968). Until #1968 this was the cell-centred `2*g - u_b`, which #1935, concerned with the derivative conditions, had left alone.
+- **Dirichlet** (u = g), and Robin with beta = 0: `u_ghost = 2*g - u_m` (with `g/alpha` for Robin), the odd reflection about the wall node (#1968).
 
-Until #1935 the derivative conditions used the cell-centred mirror `u_ghost = u_b + dx*g`. On this grid that made the 3-point Laplacian's wall row return half the true value at every `dx`.
+## Corners
 
-## Corner Handling
+A node where two faces meet belongs to both. If their conditions differ, `corner_strategy` of the
+`BoundaryConditions` (also an argument of `mixed_bc`) decides:
 
-When different BCs meet at corners (e.g., Dirichlet on one edge, Neumann on adjacent edge), the ghost cell value is computed using **averaging**:
+- `"priority"` (the default): the node takes the condition of the segment with the higher `priority`; at equal priority a
+  DIRICHLET goes before the others, and a segment placed on a face before one that is not.
+- `"average"` and `"mollify"` say how outward normals blend, for the reflection of particles and the like. They do not say
+  which condition holds, so a solver that needs one at the node refuses them there.
 
-```
-corner_ghost = 0.5 * (adjacent_edge_ghost_1 + adjacent_edge_ghost_2)
-```
-
-### Why Averaging?
-
-1. **Numerical stability**: Avoids discontinuities at corners
-2. **BC agnostic**: Works for any combination of BC types
-3. **Smooth solutions**: Produces well-behaved ghost values
-
-### Corner Strategies (Advanced)
-
-For special cases, alternative strategies may be more appropriate:
-
-| Strategy | Description | When to Use |
-|----------|-------------|-------------|
-| **Average** (default) | Mean of adjacent ghost values | General purpose |
-| **Priority** | Dirichlet takes precedence over Neumann | Sharp BC interfaces |
-| **Extrapolate** | From interior points | When BCs don't dominate |
-
-The default averaging strategy is recommended for most MFG applications.
+`pad_array_with_ghosts` fills the axes in order, and a corner ghost holds the last axis's value. A stencil along one axis
+does not read it.
 
 ## Time-Dependent BCs
 
@@ -363,10 +344,8 @@ Not every method can read every form. Each refuses, when it first reads the valu
 not have:
 - a method that reads one value per face, such as the FDM ghost layer, has no point to pass, so it refuses a value
   that declares `x`, even with a default: write `g(t)` if the value does not vary along the face;
-- FEM's Dirichlet DOFs and the meshless Galerkin path read `g(x)` at each boundary point but have no time to pass
-  yet, so they refuse a value that declares `t`. FEM's Robin and Neumann loads read one constant per segment, with
-  neither a time nor a point, so they refuse a callable that declares either;
-- HJB-GFDM (through `BCSegment.get_value`) passes both, so it reads `inlet_profile(t, x)` above.
+- FEM's Robin and Neumann loads read one constant per segment, so they refuse a callable that declares `t` or `x`;
+- FEM's Dirichlet nodes, the meshless Galerkin solvers and HJB-GFDM pass both, so they read `inlet_profile(t, x)` above.
 
 A boundary value is a function you write, a `def` or a `lambda` (or a `functools.partial` of one), since its
 parameter names are what tell the library what it reads. A partial that freezes by position freezes the first
@@ -397,25 +376,23 @@ refuses every write (#3092): build a new grid with the conditions you want, and 
 
 ## Solver-Specific Notes
 
-### HJB Solvers (FDM, GFDM)
+### HJB Solvers (FDM)
 
-Ghost values are used for upwind gradient computation:
-- At left boundary with rightward flow: backward difference uses ghost
-- At right boundary with leftward flow: forward difference uses ghost
+At a Neumann or no-flux wall the node keeps the equation, and the one-sided difference across the wall reads the ghost. At a
+Dirichlet wall the node's equation is `u = g`.
 
 ### FP Solvers (FDM)
 
 **Mass conservation at a no-flux wall does not come from ghost values.** The divergence-form
 discretisation writes a conservation row for the wall cell with the wall-face flux set to zero
-(`fp_fdm_alg_divergence_centered.py:350-431`), which is what makes `J.n = 0` exact. That row does
-not constrain `dm/dn`, and with drift at the wall the density gradient is large: measured with
-`v = -1`, `D = 0.045` on 201 points, mass drifts `1.5e-13` while `dm/dx` at the wall is `-443`,
-matching the analytic `exp(v*x/D)` profile to `1e-3`.
+(`add_boundary_no_flux_entries_divergence_centered`), which is what makes `J.n = 0` exact. That row does
+not constrain `dm/dn`: where a drift `v` meets the wall, the stationary density is proportional to `exp(v*x/D)`, whose
+slope there is `v*m/D`.
 
 `ghost = interior` is the **zero-gradient** construction, and it is not mass-conserving for the FP
 equation: it gives `J.n = v*m_interior`, which vanishes only when `v = 0`. It is what
 `ZeroGradientCalculator` does, and what the default applicator path uses; `ZeroFluxCalculator`
-(`ghost_cells.py:361`) is the one that constructs `ghost = interior*(2D + v*dx)/(2D - v*dx)` so
+is the one that constructs `ghost = interior*(2D + v*dx)/(2D - v*dx)` so
 that the total flux vanishes.
 
 - Dirichlet BC: the wall row is the identity, `m = value`, not a ghost -- 0 on a shared BC, where the
@@ -425,37 +402,31 @@ that the total flux vanishes.
 
 Particles are reflected at boundaries:
 - Normal reflection for no-flux
-- Absorption for Dirichlet (particle removed or reset)
+- Absorption for Dirichlet: the particle leaves, with its mass
 
 ## Periodic domains: model compatibility
 
-On a domain with a periodic axis, all physical quantities (potential, running cost, terminal cost) **must** be periodic functions with continuous derivatives. Violating this causes gradient discontinuities at the boundary.
+The two ends of a periodic axis are one point. So a potential, a source, an initial density or a terminal value must have
+one value there: a function with two is refused, by name. `V(x) = C*x` on `[0, L]` is refused.
 
-### The Problem: Quadratic Potential on Periodic Domain
+A function whose slope jumps across the seam is accepted. The quadratic potential $V(x) = C(x - L/2)^2$ has the value
+$CL^2/4$ at both ends and the slopes $-CL$ and $+CL$: the model then has a kink at the seam, as it would have at any
+other point, and the solution is less smooth there.
 
-A standard quadratic potential $V(x) = C(x - L/2)^2$ has opposite gradients at opposite boundaries:
-
-- At $x = 0$: $\partial V / \partial x = -CL$
-- At $x = L$: $\partial V / \partial x = +CL$
-
-Since a periodic axis identifies $x = 0$ with $x = L$, this creates a gradient jump of $2CL$, causing numerical instability in HJB time-stepping and spurious oscillations in FP density.
-
-### The Solution: Use Periodic-Compatible Functions
-
-Replace non-periodic functions with their periodic counterparts:
+If the kink is not meant, use a smooth periodic function:
 
 ```python
 import numpy as np
 
 C, L = 1.0, 2.0  # the potential's height, the length of the domain
 
-# WRONG: Quadratic potential on periodic domain
-V_quad = lambda x: C * (x[0] - L/2)**2  # Gradient discontinuity at boundary!
+# A kink at the seam
+V_quad = lambda x: C * (x[0] - L/2)**2
 
-# CORRECT: Cosine potential (periodic, smooth)
+# Smooth across the seam
 V_periodic = lambda x: C/2 * (1 + np.cos(2 * np.pi * x[0] / L))
 # V_min = 0 at center, V_max = C at boundaries
-# Gradient is continuous: dV/dx = 0 at both x=0 and x=L
+# dV/dx = 0 at x = 0 and at x = L
 ```
 
 ### Decision Guide
@@ -466,30 +437,15 @@ V_periodic = lambda x: C/2 * (1 + np.cos(2 * np.pi * x[0] / L))
 | Infinite periodic lattice | Periodic axes (`periodic_dims=`) | Cosine $V \propto \cos(kx)$ |
 | Torus topology | Periodic axes (`periodic_dims=`) | Cosine $V \propto \cos(kx)$ |
 
-**Rule of thumb**: If any function in your MFG model is not periodic on the domain, use Neumann/no-flux BC instead.
+If a function of your model is not periodic, the domain is not either: use walls.
 
-## Performance Tips
+## Binding and padding
 
-1. **Reuse the buffer**: in a time-stepping loop use `PreallocatedGhostBuffer`, not `pad_array_with_ghosts` -- the latter allocates a padded array on every call
-2. **Avoid callable BCs when possible**: Constant values are faster
-3. **Use uniform BCs**: Simpler path, less overhead than mixed BCs
-
-## Common Issues
-
-Two entries that stood here documented errors of the removed
-`apply_boundary_conditions_2d`, which took `domain_bounds` as a call argument.
-Neither reproduces on the canonical path, measured:
-
-- **An unbound BC does not raise.** `pad_array_with_ghosts` reads the dimension
-  off the array it is padding, so `neumann_bc()` with `dimension=None` pads
-  identically to `neumann_bc(dimension=2)`. `bind_dimension` still matters for
-  code that queries the BC itself -- `bc._require_dimension` does raise -- but
-  not for padding.
-- **A mixed BC without `domain_bounds` does not raise.** Segments carrying a
-  `boundary=` face name are matched symbolically through `parse_boundary_face`,
-  so the bounds are never consulted; with and without them the padded array is
-  element-wise identical. Bounds are needed only by segments that select a
-  region by coordinate range (`region=`) or by SDF.
+- In a time-stepping loop use `PreallocatedGhostBuffer`: `pad_array_with_ghosts` allocates an array on every call.
+- `pad_array_with_ghosts` reads the dimension off the array, so `neumann_bc()` without a dimension pads as
+  `neumann_bc(dimension=2)` does.
+- `domain_bounds` is needed only by a segment that selects a region by coordinates (`region=`). One that names a face with
+  `boundary=` does not need it.
 
 ## See Also
 

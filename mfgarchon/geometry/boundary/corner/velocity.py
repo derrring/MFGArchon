@@ -167,7 +167,7 @@ def _get_boundary_normal(
     """
     Compute outward normal at boundary point.
 
-    Internal function - for public API, use DomainGeometry.get_boundary_normal().
+    Internal function. The public one is the geometry's `get_boundary_normal`.
     """
     ndim = len(point)
     normal = np.zeros(ndim)

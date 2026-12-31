@@ -87,7 +87,7 @@ from mfgarchon.utils.numerical.particle.mcmc import (
     sample_mfg_posterior,
 )
 
-# Monte Carlo sampling (monte_carlo.py -> sampling.py)
+# Monte Carlo sampling
 from mfgarchon.utils.numerical.particle.sampling import (
     ControlVariates,
     ImportanceMCSampler,

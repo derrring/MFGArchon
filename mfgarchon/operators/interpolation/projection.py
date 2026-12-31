@@ -5,11 +5,7 @@ This module provides infrastructure for projecting solution values between
 different geometry discretizations, enabling hybrid solvers where HJB and FP
 equations use different spatial representations.
 
-Key Components:
-    GeometryProjector: Base class for inter-geometry projections
-    ParticleToGridProjector: Specialized for particle → grid (KDE-based)
-    GridToParticleProjector: Specialized for grid → particle (interpolation)
-    GridToGridProjector: For different grid resolutions
+`GeometryProjector` is the one projector: between two grids, a grid and particles, or a mesh and a grid.
 
 Example:
     >>> # An HJB grid finer than the FP grid
@@ -939,9 +935,7 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
         projection_method: Literal["auto", "kde", "interpolation", "nearest"] = "auto",
     ) -> GeometryProjector:
         """
-        Factory method to create appropriate projector based on geometry types.
-
-        Automatically detects specialized projector classes when available.
+        A projector between two geometries: the constructor under another name.
 
         Args:
             hjb_geometry: Geometry used by HJB solver
@@ -949,24 +943,9 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
             projection_method: Override auto-detection if needed
 
         Returns:
-            GeometryProjector instance (or specialized subclass)
-
-        Examples:
-            >>> projector = GeometryProjector.create(grid, particles)
-            >>> # Returns specialized ParticleToGridProjector if available
+            GeometryProjector instance
         """
-        # For now, return base class (can add specialized subclasses later)
         return cls(hjb_geometry, fp_geometry, projection_method)
-
-
-# Future: Specialized projector subclasses can be added here
-# class ParticleToGridProjector(GeometryProjector):
-#     """Optimized projector for particle → grid conversions."""
-#     ...
-#
-# class GridToParticleProjector(GeometryProjector):
-#     """Optimized projector for grid → particle conversions."""
-#     ...
 
 
 # =============================================================================
