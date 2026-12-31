@@ -348,11 +348,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.dt = problem.dt
             self.dx = np.array(self.grid.get_grid_spacing())
             self._grid_shape = tuple(self.grid.get_grid_shape())
-            self._num_points_total = int(np.prod(self._grid_shape))
             self.x_grid = None
 
             adi_ok, adi_msg = check_adi_compatibility(self._volatility)
-            self._adi_compatible = adi_ok
             if not adi_ok:
                 logger.warning(
                     f"Diffusion tensor not ADI-compatible: {adi_msg}. "
