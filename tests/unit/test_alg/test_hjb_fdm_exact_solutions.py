@@ -288,7 +288,7 @@ def _moving(t, x, m):
 
 
 GIVEN = [(d, _sigma, "the solve's function", None) for d in (1, 2)]
-GIVEN += [(d, (0.4, 0.4)[:d], "the solve's number", None) for d in (1, 2)]
+GIVEN += [(d, (s, s)[:d], "the solve's number", None) for d in (1, 2) for s in (0.4, 0.0)]
 GIVEN += [(d, _still, f"the {whose}'s field", None) for d in (1, 2) for whose in ("problem", "solve")]
 GIVEN += [(d, _moving, "the problem's fields", None) for d in (1, 2)]
 GIVEN += [(d, (0.3, 0.5, 0.4)[:d], f"the {whose}'s matrix", None) for d in (2, 3) for whose in ("problem", "solve")]
