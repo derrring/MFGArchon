@@ -11,8 +11,8 @@
 #         ./scripts/local_ci.sh --text     # --fast, the user pages and the tests that read README; gate_hook.sh
 #                                          # chooses it for a push that changes only text
 #         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
-# The full gate counts every test, so it also needs each test module to import: cvxpy, today. It runs the user pages,
-# and docs/user/mesh_domains.md generates a mesh: gmsh.
+# The full gate also needs cvxpy, igraph and scikit-fem, without which a test module skips itself (probe_modules). It runs
+# the user pages, and docs/user/mesh_domains.md generates a mesh: gmsh.
 set -uo pipefail
 
 FAST=0
@@ -104,7 +104,7 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # `yaml` is listed because the workflow-integrity step needs it. The package does not import it:
 # `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
 # lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
-# The suite's run needs the optional packages without which a test module skips itself: those skips pass.
+# The suite's run needs the packages without which a whole test module skips itself: the suite passes over such a skip.
 probe_modules() {
   if [[ $FAST -eq 0 ]]; then printf 'yaml, numpy, pytest, xdist, cvxpy, igraph, skfem'
   elif [[ $TEXT -eq 1 ]]; then printf 'yaml, numpy, pytest, xdist'
@@ -156,7 +156,7 @@ resolved_python() {
   modules=$(probe_modules)
   [[ -n "$want_package" ]] && modules="mfgarchon, $modules"
   out=$(cd "$PROBE_DIR" && "$candidate" -P -c "import $modules, sys; sys.stdout.write('MFGARCHON_OK')" 2>"${PROBE_ERR_FILE:-/dev/null}")
-  [[ "$out" == "MFGARCHON_OK" ]] || return 1
+  [[ "${out##*$'\n'}" == "MFGARCHON_OK" ]] || return 1
   # ruff is 2 of the 8 --fast checks, so it belongs in the predicate that SELECTS an interpreter.
   # Checked after resolution instead, the search committed to the first candidate satisfying an
   # incomplete predicate and then refused outright -- while a working interpreter was still
