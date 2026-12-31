@@ -384,7 +384,7 @@ if [[ $FAST -eq 0 ]]; then
   ORACLE_JUNIT="${TMPDIR:-/tmp}/mfgarchon-gate-junit.$$.xml"
   ORACLE_NONCE="gate-$$-$RANDOM"
   rm -f "$ORACLE_JUNIT"
-  MARKERS="$(cat "$(dirname "$0")/ci_markers.txt")"
+  MARKERS="$(cat scripts/ci_markers.txt)"
   if [[ $RELEASE -eq 1 ]]; then
     # The regular marker set minus its `not slow and `; a set that no longer starts that way is refused, not guessed at.
     [[ "$MARKERS" == "not slow and "* ]] || cannot_run "--release: ci_markers.txt does not start with 'not slow and ': $MARKERS"

@@ -272,9 +272,6 @@ class BaseMFGSolver(ABC):
 class InnerSolveRecord:
     """What a solver whose time step iterates says of a step that stops without a root."""
 
-    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM adds "fallback".
-    _inner_failure_policies: tuple[str, ...] = INNER_FAILURE_POLICIES
-
     @property
     def on_inner_failure(self) -> str:
         """What this solver does when an inner nonlinear solve stops without converging: "raise" (the default) or
@@ -283,10 +280,9 @@ class InnerSolveRecord:
 
     @on_inner_failure.setter
     def on_inner_failure(self, policy: str) -> None:
-        if policy not in self._inner_failure_policies:
+        if policy not in INNER_FAILURE_POLICIES:
             raise ValueError(
-                f"{type(self).__name__}: on_inner_failure is {policy!r}; it takes {list(self._inner_failure_policies)} "
-                "(#2644)."
+                f"{type(self).__name__}: on_inner_failure is {policy!r}; it takes {list(INNER_FAILURE_POLICIES)} (#2644)."
             )
         self._on_inner_failure = policy
 

@@ -185,7 +185,7 @@ _SITE_1 = [
 def test_hjb_fdm_names_the_term_its_newton_step_read(build, names):
     """At 4ca7c9e0 each gave "the Newton step could not be computed" and a finite wrong U with `converged` False (max
     |U - U_twin| 0.054 to 0.65)."""
-    with pytest.raises(NonFiniteReadError, match=r"HJBFDMSolver's Newton step: " + names):
+    with pytest.raises(NonFiniteReadError, match=r"HJBFDMSolver's step: " + names):
         build().solve(max_iterations=20, verbose=False)
 
 
@@ -199,7 +199,7 @@ def test_hjb_fdm_in_two_dimensions_names_the_term():
     )
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: SeparableHamiltonian's potential " + OWN + r": .*, the first nan, at t=",
+        match=r"HJBFDMSolver's step: SeparableHamiltonian's potential " + OWN + r": .*, the first nan, at t=",
     ):
         problem.solve(max_iterations=20, verbose=False)
 
@@ -535,9 +535,7 @@ def test_the_newton_step_names_the_density_where_it_entered_h():
     args = _hjb_door_args(M_density=_nan_at(np.tile(1.0 + 0.5 * _X, (6, 1)), (slice(None), 4)))
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: M_density "
-        + OWN
-        + r": 1 of 1 values, the first nan, at t=[0-9.]+, x=\[0\.4",
+        match=r"HJBFDMSolver's step: M_density " + OWN + r": 1 of 1 values, the first nan, at t=[0-9.]+, x=\[0\.4",
     ):
         HJBFDMSolver(problem).solve_hjb_system(**args)
 
@@ -582,7 +580,7 @@ def test_the_nd_hjb_fdm_step_names_the_iterate_it_starts_from():
     previous = _nan_at(np.tile(terminal, (6, 1, 1)), (2, 3, 3))
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: U_coupling_prev " + OWN + r": .*, at the iterate it starts from, at t=0\.2",
+        match=r"HJBFDMSolver's step: U_coupling_prev " + OWN + r": .*, at the iterate it starts from, at t=0\.2",
     ):
         HJBFDMSolver(_problem(dimension=2)).solve_hjb_system(
             M_density=np.ones((6, 6, 6)), U_terminal=terminal, U_coupling_prev=previous
@@ -619,17 +617,16 @@ def test_a_source_that_returns_one_number_is_named(dimension):
 
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: source_term_hjb " + OWN + r": .*, the first nan, at t=0, ",
+        match=r"HJBFDMSolver's step: source_term_hjb " + OWN + r": .*, the first nan, at t=0, ",
     ):
         _problem(dimension=dimension, source_term_hjb=source).solve(max_iterations=20, verbose=False)
 
 
 @pytest.mark.parametrize("policy", ["raise", "record"])
 def test_a_value_iteration_that_diverges_from_finite_inputs_is_not_named(policy):
-    """A3: a 2-D value iteration whose iterates overflow from finite inputs reads nothing non-finite at its start state,
-    so the failure goes to #2644's policy, as at 4ca7c9e0: ConvergenceError under "raise", a non-finite U under
-    "record"."""
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+    """A 2-D value iteration whose iterates overflow from finite inputs reads nothing non-finite at its start state, so
+    the failure goes to the solver's policy: ConvergenceError under "raise", a non-finite U under "record"."""
+    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, InnerFixedPoint
     from mfgarchon.utils.exceptions import ConvergenceError
 
     with warnings.catch_warnings():
@@ -646,7 +643,7 @@ def test_a_value_iteration_that_diverges_from_finite_inputs_is_not_named(policy)
             ),
             Nt=2,
         )
-    solver = HJBFDMSolver(problem, solver_type="fixed_point", on_inner_failure=policy, max_newton_iterations=400)
+    solver = HJBFDMSolver(problem, InnerFixedPoint(max_iterations=400), on_inner_failure=policy)
     terminal = np.sin(np.pi * np.linspace(0.0, 1.0, 6))[:, None] * np.ones((6, 6))
 
     def solve():
@@ -657,7 +654,7 @@ def test_a_value_iteration_that_diverges_from_finite_inputs_is_not_named(policy)
             )
 
     if policy == "raise":
-        with pytest.raises(ConvergenceError, match="fixed_point did not converge"):
+        with pytest.raises(ConvergenceError, match="'fixed_point' did not converge"):
             solve()
     else:
         assert not np.all(np.isfinite(solve()))
@@ -685,16 +682,15 @@ class _RaisesAtUnitDensityAt04(SeparableHamiltonian):
 
 @pytest.mark.parametrize("policy", ["raise", "record"])
 def test_a_naming_that_raises_something_else_leaves_the_steps_own_failure(policy):
-    """Only a NonFiniteReadError leaves a failure-path naming (#2981's review 3). The n-D Newton step's start-state
-    naming re-evaluates H; an H that raises a ValueError there let it out, where 4ca7c9e0 gave #2644's ConvergenceError,
-    which stands again."""
+    """Only a NonFiniteReadError leaves the naming of a failed step's reads, which evaluates H again at its start: an H
+    that raises a ValueError there leaves the step's own ConvergenceError."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
     from mfgarchon.utils.exceptions import ConvergenceError
 
     problem = _problem(_RaisesWhereSteepAt04(QuadraticControlCost(control_cost=1.0)), dimension=2)
     x = np.linspace(0.0, 1.0, 6)
     terminal = np.outer(np.sin(np.pi * x), np.sin(np.pi * x))
-    with pytest.raises(ConvergenceError, match="Newton solver failed: _RaisesWhereSteepAt04"):
+    with pytest.raises(ConvergenceError, match="'newton', failed: _RaisesWhereSteepAt04"):
         HJBFDMSolver(problem, on_inner_failure=policy).solve_hjb_system(
             np.ones((6, 6, 6)), terminal, np.tile(terminal, (6, 1, 1))
         )
@@ -810,7 +806,7 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
         )
 
 
-# --- Class 2, a naming does not refuse what main returned (#2981's review 4: X14, X20). ---
+# --- Class 2, a naming refuses no value that the step did not read as non-finite: X14, X20. ---
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
@@ -840,18 +836,20 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
 
 
 def _x14(overflow):
-    """1-D HJB-FDM, whose start-state residual overflows from finite reads: U at T a zigzag, so -D U_xx is 1e308 at every other row, and a constant potential 1e308 against its twin's 0. Under
-    "record" both return the same U."""
+    """1-D HJB-FDM, whose start-state residual overflows from finite reads: U at T a zigzag, so -D U_xx is 1e308 at every
+    other row, and a constant potential 1e308. No step can be solved, and under "record" each keeps the iterate it starts
+    from, which is U at T. The twin is that U."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
     sigma = 10.0
-    level = 1e308 if overflow else 0.0
+    terminal = 1e308 * 0.1**2 / (4 * sigma**2 / 2) * (-1.0) ** np.arange(11)
+    if not overflow:
+        return np.tile(terminal, (6, 1))
     problem = _problem(
-        {"potential": lambda t, x: np.full(np.shape(np.asarray(x[0], dtype=float)), level)},
+        {"potential": lambda t, x: np.full(np.shape(np.asarray(x[0], dtype=float)), 1e308)},
         model_kw={"volatility": sigma},
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
     )
-    terminal = 1e308 * 0.1**2 / (4 * sigma**2 / 2) * (-1.0) ** np.arange(11)
     solver = HJBFDMSolver(problem, advection_scheme="gradient_centered", on_inner_failure="record")
     return solver.solve_hjb_system(M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 11)))
 
@@ -864,7 +862,7 @@ def _x20(boundary):
 
 
 def _x20_solve(nan, boundary):
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, InnerNewton
     from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 
     def potential(t, x):
@@ -888,7 +886,7 @@ def _x20_solve(nan, boundary):
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
     )
     terminal = 0.2 * np.sin(np.pi * np.linspace(0.0, 1.0, 6))[:, None] * np.ones((6, 6))
-    solver = HJBFDMSolver(problem, on_inner_failure="record", max_newton_iterations=1, newton_tolerance=1e-14)
+    solver = HJBFDMSolver(problem, InnerNewton(max_iterations=1), on_inner_failure="record", newton_tolerance=1e-14)
     return solver.solve_hjb_system(np.ones((6, 6, 6)), terminal, np.tile(terminal, (6, 1, 1)))
 
 
@@ -922,10 +920,9 @@ def _x20_solve(nan, boundary):
     ],
 )
 def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
-    """Class 2, a naming does not refuse what main returned (#2981's review 4). Where the step discards the NaN, the
-    solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: the 1-D naming
-    handed the residual for H's value (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
-    an x_min-only wall tells apart (X20). In HJB-SL no step writes a wall value (#3304), so a NaN at a wall node enters
+    """A naming refuses no value that the step did not read as non-finite: the solve returns its twin's bytes. A naming that
+    takes H with the diffusion for H's value refuses the one that overflows (X14), and one without the Dirichlet wall rows
+    masked, or masked transposed, which an x_min-only wall tells apart, the NaN that a wall's row discards (X20). In HJB-SL no step writes a wall value (#3304), so a NaN at a wall node enters
     the result, and the step's result check refuses it. An infinite potential at the last step
     stays infinite in the result with no NaN beside it, so the check must refuse an infinity as well as a NaN. Naming
     the read behind it is #2993."""
@@ -1186,7 +1183,7 @@ def test_a_callable_volatility_is_named_by_the_step_that_reads_it(kind):
         value = NAN if abs(float(t) - 0.2) < 1e-9 else 0.2
         return value if kind == "scalar" else np.full(np.shape(np.asarray(x[0] if isinstance(x, tuple) else x)), value)
 
-    with pytest.raises(NonFiniteReadError, match=r"HJBFDMSolver's Newton step: volatility " + OWN + r": .*, at t=0\.2"):
+    with pytest.raises(NonFiniteReadError, match=r"HJBFDMSolver's step: volatility " + OWN + r": .*, at t=0\.2"):
         HJBFDMSolver(_problem()).solve_hjb_system(volatility=volatility, **_hjb_door_args())
     with pytest.raises(
         NonFiniteReadError, match=r"FPFDMSolver: volatility " + OWN + r": .*, where it entered the step"
@@ -1322,9 +1319,9 @@ def test_the_network_fp_names_the_value_field_its_rates_are_read_from():
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_the_nd_value_iteration_names_the_read_at_its_start_state():
-    """HJB-FDM's n-D value iteration (solver_type="fixed_point") fails on a NaN potential at one node and names it at the
-    step's start state, as Newton does; at 4ca7c9e0 it raised ConvergenceError after its budget (#2975)."""
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+    """HJB-FDM's fixed point fails on a NaN potential at one node, and the step names it at its start state, as under
+    Newton."""
+    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, InnerFixedPoint
 
     def potential(t, x):
         return _at(
@@ -1351,9 +1348,9 @@ def test_the_nd_value_iteration_names_the_read_at_its_start_state():
     terminal = np.sin(np.pi * np.linspace(0.0, 1.0, 6))[:, None] * np.ones((6, 6))
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's fixed-point step: SeparableHamiltonian's potential " + OWN + r": .*, x=\[0\.8, 0\.2\]",
+        match=r"HJBFDMSolver's step: SeparableHamiltonian's potential " + OWN + r": .*, x=\[0\.8, 0\.2\]",
     ):
-        HJBFDMSolver(problem, solver_type="fixed_point", max_newton_iterations=400).solve_hjb_system(
+        HJBFDMSolver(problem, InnerFixedPoint(max_iterations=400)).solve_hjb_system(
             M_density=np.ones((6, 6, 6)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 6, 6))
         )
 
@@ -1385,7 +1382,7 @@ def test_the_nd_newton_step_names_a_callable_volatility():
     volatility = lambda t, x: np.where(_at_point(x, (0.6, 0.4)) & (abs(float(t) - 0.2) < 1e-9), NAN, 0.2)  # noqa: E731
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: volatility " + OWN + r": 1 of 1 values, the first nan, at t=0\.2, x=\[0\.6",
+        match=r"HJBFDMSolver's step: volatility " + OWN + r": 1 of 1 values, the first nan, at t=0\.2, x=\[0\.6",
     ):
         _problem(dimension=2, model_kw={"volatility": volatility}).solve(max_iterations=20, verbose=False)
 
@@ -1426,9 +1423,7 @@ def test_hjb_fdm_names_the_other_populations_row():
     stack = np.concatenate([np.tile(1.0 + 0.5 * _X, (6, 1)), np.tile(0.5 + 0.0 * _X, (6, 1))], axis=1)
     with pytest.raises(
         NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: cross_density "
-        + OWN
-        + r": 1 of 1 values, the first nan, at t=0\.4, x=\[0\.4\]",
+        match=r"HJBFDMSolver's step: cross_density " + OWN + r": 1 of 1 values, the first nan, at t=0\.4, x=\[0\.4\]",
     ):
         HJBFDMSolver(_problem(hamiltonian)).solve_hjb_system(
             **_hjb_door_args(), cross_density=_nan_at(stack, (slice(None), 15))
@@ -1451,7 +1446,7 @@ def _nan_near(c, finite):
 def test_hjb_fdm_names_in_its_stated_order(kwargs, named):
     """Two reads non-finite at one node: the residual names them in the order the body states, the volatility first,
     then H's terms, the source last. Named in another order, the source comes first (review 2's MA and MB)."""
-    with pytest.raises(NonFiniteReadError, match=rf"HJBFDMSolver's Newton step: {named} {OWN}: 1 of 1 values"):
+    with pytest.raises(NonFiniteReadError, match=rf"HJBFDMSolver's step: {named} {OWN}: 1 of 1 values"):
         _problem(source_term_hjb=_nan_near(0.3, 0.0), **kwargs).solve(max_iterations=20, verbose=False)
 
 

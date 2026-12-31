@@ -181,24 +181,60 @@ density is biased at walls and wrong at a Dirichlet exit and across a periodic s
 ## The nonlinear step of the default
 
 On a grid each time step of the value function solves a nonlinear equation, by Newton's method. `HJBFDMSolver` takes
-its settings:
+what solves it as `inner_solver=`, and the tolerance of a step as `newton_tolerance=`:
 
 ```python
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, InnerFixedPoint, InnerNewton
 
 result = problem.solve(
-    hjb_solver=HJBFDMSolver(problem, newton_tolerance=1e-8, max_newton_iterations=50),
+    hjb_solver=HJBFDMSolver(problem, inner_solver=InnerNewton(max_iterations=50), newton_tolerance=1e-8),
     fp_solver=FPFDMSolver(problem),
     verbose=False,
 )
 assert result.converged
 ```
 
-- `solver_type="fixed_point"` replaces Newton's method by a damped fixed-point iteration, in two dimensions and more;
-  `relaxation` is its damping. It converges only when the time step is small for the grid.
-- `jacobian=` replaces the matrix of the Newton step by your own, for a Hamiltonian whose structure you can use.
+- `InnerNewton` is the default, which `"newton"` names too. `jacobian=` replaces its matrix by your own, for a Hamiltonian
+  whose structure you can use, and `linear_solve=` its linear solve.
+- `InnerFixedPoint`, or `"fixed_point"`, is a damped fixed-point iteration, and `relaxation` its damping. It needs no
+  matrix, and it converges only when the time step is small for the grid.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
-- A step whose Newton iteration fails is recorded, and a coupled solve does not report convergence over one.
+
+**Your own linear solve.** Newton's default is a direct solve, whose cost grows fast with the number of nodes above two
+dimensions. An iterative one is a function `linear_solve(A, b, x0)` that returns an `x` near `x0` with `A x = b`:
+
+```python
+import scipy.sparse as sparse
+from scipy.sparse.linalg import bicgstab
+
+def krylov(A, b, x0):
+    x, _ = bicgstab(A, b, x0=x0, rtol=1e-6, M=sparse.diags(1 / A.diagonal()))
+    return x
+
+hjb_solver = HJBFDMSolver(problem, inner_solver=InnerNewton(linear_solve=krylov))
+result = problem.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(problem), verbose=False)
+assert result.converged
+```
+
+A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
+
+**Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
+an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:
+
+```python
+def newton_or_fixed_point(step):
+    u = InnerNewton()(step)
+    return u if step.solved(u) else InnerFixedPoint(max_iterations=2000, relaxation=0.1)(step)
+
+hjb_solver = HJBFDMSolver(problem, inner_solver=newton_or_fixed_point)
+```
+
+- The step's equation is `F(u) = 0`. `step.residual(u)` is `F(u)`, with the boundary conditions in it,
+  `step.matrix(u)` is its derivative, and `step.guess` is where to start. The docstring of `HJBStep` lists the rest.
+- `step.solved(u)` is the library's test of an iterate. The library applies it to what your function returns, so your
+  function decides how a step is solved and not what its answer is.
+- Return the last iterate where your iteration did not succeed. The step is then reported as failed, whatever solved it: a
+  coupled solve records it, and does not report convergence over one.
 
 On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `HJBFEMSolver(problem, use_newton=False)` takes the
 Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a
