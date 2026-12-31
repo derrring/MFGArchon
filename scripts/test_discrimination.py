@@ -157,8 +157,8 @@ MUTATIONS: list[Mutation] = [
         name="constructed_preset_is_accepted_and_ignored",
         fact="HJB-FDM evaluates the numerical Hamiltonian it was constructed with (#2313)",
         path="mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
-        old="        self.numerical_hamiltonian: NumericalHamiltonian = numerical_hamiltonian",
-        new='        self.numerical_hamiltonian: NumericalHamiltonian = "engquist_osher"  # MUTATED: argument ignored',
+        old="            self._g = checked_numerical_hamiltonian(numerical_hamiltonian, problem)",
+        new='            self._g = checked_numerical_hamiltonian("engquist_osher", problem)  # MUTATED: argument ignored',
     ),
     Mutation(
         name="upwind_minimum_takes_a_one_sided_difference",
@@ -248,7 +248,7 @@ MUTATIONS: list[Mutation] = [
         name="hjb_fdm_start_state_naming_off",
         fact="HJB-FDM's n-D step names a non-finite value of the iterate it starts from (#2975)",
         path="mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
-        old='            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})\n',
+        old='            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": start})\n',
         new="            return  # MUTATED: the start-state naming is off\n",
     ),
     Mutation(

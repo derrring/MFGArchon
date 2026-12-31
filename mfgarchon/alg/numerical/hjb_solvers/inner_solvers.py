@@ -106,29 +106,34 @@ class HJBStep:
         return self._own_matrix(self._on_the_grid(u, "matrix")).copy()
 
     def control(self, u: NDArray) -> NDArray:
-        """The control that minimises at ``u``, shape (N, d, 2) with the nodes in C order: on each axis the rates, at
-        least 0, at which it moves to the left and to the right neighbour. At a local maximum of u it can move to both,
-        which one velocity does not say.
+        """The control that minimises at ``u``, shape (N, d, 2) with the nodes in C order: on each axis the rates at
+        which it moves to the left and to the right neighbour, dg/da and -dg/db for the numerical Hamiltonian g. At a
+        local maximum of u it can move to both, which one velocity does not say.
 
-        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly. Their running cost is
-        the control cost's `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in
-        the library's (`ControlCostBase.effective_domain`). Another step is refused by name, here and in `equation`."""
+        A step has controls on the upwind scheme, for a `SeparableHamiltonian` of that class exactly, and under a
+        numerical Hamiltonian of the caller's own only if it has a ``running_cost``. Their running cost is the control
+        cost's `lagrangian`, which is finite beyond the control set too, in a cost of the caller's own as in the
+        library's (`ControlCostBase.effective_domain`). Another step is refused by name, here and in `equation`."""
         self._refuse_without_controls()
         return self._control(self._on_the_grid(u, "control"))
 
     def equation(self, control: NDArray) -> tuple[sparse.csr_matrix, NDArray]:
-        """``(A, b)``, with A u = b the step under ``control``, any rates of `control`'s shape that are at least 0. A is
-        (N, N) and b has shape (N,). For a convex control cost F(u) is the largest A u - b over the controls that the cost
-        admits, reached at ``control(u)``.
+        """``(A, b)``, with A u = b the step under ``control``, any rates of `control`'s shape that are at least 0. A
+        is (N, N) and b has shape (N,). For a convex control cost and a numerical Hamiltonian that
+        is named, A u - b is F(u) at ``control(u)``, and at most F(u) at every other control that the cost admits.
 
-        A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 + r^2)
-        for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can exceed F(u)."""
+        A cost with a control set admits a control whose speed on each axis is in its `effective_domain`: sqrt(l^2 +
+        r^2) for the rates l and r, or l + r under 'rouy_tourin'. That is not checked, and beyond it A u - b can
+        exceed F(u). Under a numerical Hamiltonian of the caller's own it can at any other control, and at
+        ``control(u)`` it is F(u) only where the ``running_cost`` there is the conjugate that `NumericalHamiltonianForm`
+        states."""
         self._refuse_without_controls()
         rates = real_array(control, (self.guess.size, self.guess.ndim, 2), "step.equation(control) was handed")
         if not np.all(rates >= 0):
             raise CallableRefusedError(
                 f"step.equation(control) was handed {np.sum(~(rates >= 0))} rate(s) below 0 or not a number. A control is "
-                "two rates on each axis, to the left and to the right neighbour, and not a velocity with a sign."
+                "two rates on each axis, to the left and to the right neighbour, and not a velocity with a sign. Under a "
+                "numerical Hamiltonian g of the caller's own they are dg/da and -dg/db."
             )
         return self._equation(rates)
 

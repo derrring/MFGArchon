@@ -791,9 +791,10 @@ def solved_to_rounding(
     beside a value that is large in one place. Where rounding is above the second too, as where u has come to rest on a
     constant, the step stays reported.
 
-    Read with the library's own matrix only. A caller's need not be F_n's derivative, and a large one would loosen the
-    first condition. It is built only where the second condition holds, so an iteration that reads no matrix does not pay
-    for one at every iterate.
+    The matrix is the one the solver builds, and not one that an inner solver was given, which need not be F_n's
+    derivative. It is as exact as the derivatives of the numerical Hamiltonian: ones that are far too large loosen the
+    first condition, and the second still holds. It is built only where the second does, so an iteration that reads no
+    matrix does not pay for one at every iterate.
     """
     if not residual_norm <= rtol * measure.l2_deviation(u) / float(problem.T):  # a NaN included
         return False

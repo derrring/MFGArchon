@@ -1,0 +1,1 @@
+- **`HJBFDMSolver(problem, numerical_hamiltonian=g)` takes a numerical Hamiltonian of the caller's own**, an object with `g(H, a, b)` and `g.derivatives(H, a, b)` beside the names `"engquist_osher"` and `"rouy_tourin"`. So the upwind scheme serves an `H` that is not even in the momentum, with Lax and Friedrichs' for instance (#2316).

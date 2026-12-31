@@ -101,13 +101,37 @@ def _hamiltonian(control, unit, **terms):
     return SeparableHamiltonian(cost, **terms), lambda p, m: cost.evaluate(p)
 
 
+def _thickness(x):
+    """Per node and axis, and so large that no control here has a rate below 0."""
+    return np.stack([25.0 + 3 * (i + 1) * np.sin(_turn(x)) for i in range(len(x))], axis=-1)
+
+
+class _LaxFriedrichs:
+    """``H((a + b) / 2) - sum_i theta_i (b_i - a_i) / 2``, a caller's own, which reads an H that is not even too."""
+
+    def __init__(self, theta):
+        self.theta = theta
+
+    def __call__(self, H, a, b):
+        return H((a + b) / 2) - np.sum(self.theta * (b - a), axis=1) / 2
+
+    def derivatives(self, H, a, b):
+        slope = H.dp((a + b) / 2)
+        return (slope + self.theta) / 2, (slope - self.theta) / 2
+
+    def running_cost(self, L, left, right):
+        return L(right - left)
+
+
 #: The momentum the scheme reads, from the two one-sided differences of an axis.
 CENTRAL, OSHER = {"advection_scheme": "gradient_centered"}, {}
 ROUY = {"numerical_hamiltonian": "rouy_tourin"}
+#: The object is made in `_solve`, which has the nodes.
+LAX = {"numerical_hamiltonian": "Lax-Friedrichs"}
 
 
 def _momentum(a, b, options):
-    if "advection_scheme" in options:
+    if options in (CENTRAL, LAX):
         return (a + b) / 2
     a, b = np.maximum(a, 0.0), np.maximum(-b, 0.0)
     return np.maximum(a, b) if "numerical_hamiltonian" in options else np.hypot(a, b)
@@ -232,11 +256,13 @@ def _solve(
     def source(t, x):
         size, m = unit * (1 + final - t), _density(t + dt, x)  # the step at t reads the density of the next level
         momenta, spread = [], 0.0
+        thickness = _thickness(x) if options == LAX else np.zeros(d)
         for i, width in enumerate(widths):
             behind, ahead = ([y + sign * width * (j == i) for j, y in enumerate(x)] for sign in (-1, 1))
             a, b = size * (v(x) - v(behind)) / width, size * (v(ahead) - v(x)) / width
             momenta.append(_momentum(a, b, options))
             spread = spread + (sigma(t, x, m) if callable(sigma) else sigma[i]) ** 2 / 2 * (b - a) / width
+            spread = spread + thickness[..., i] * (b - a) / 2
         running = _wavy(t, x) + m + _others(t + dt, x) * crowd
         return unit * (v(x) - running + on_a_value(x)) + h(np.stack(momenta, axis=-1), m) - spread
 
@@ -259,6 +285,8 @@ def _solve(
     density, others = (np.stack([of(n * dt, nodes) for n in range(steps + 1)]) for of in (_density, _others))
     if crowd:
         of_solve["cross_density"] = np.concatenate([density, others], axis=1)
+    if options == LAX:
+        of_solver["numerical_hamiltonian"] = _LaxFriedrichs(_thickness([y.ravel() for y in nodes]))
     solver = HJBFDMSolver(problem, **({"newton_tolerance": 1e-10} | options | of_solver))
     guess = np.full_like(density, constant)
     solved = solver.solve_hjb_system(density, u(final, nodes), guess, source_term=source, **of_solve)
@@ -278,6 +306,7 @@ CASES += [(walls, d, OSHER, "even") for walls in WALLS for d in (1, 2, 3)]
 CASES += [(walls, d, ROUY, "even") for walls in ("Dirichlet", "periodic") for d in (1, 2)]
 CASES += [("slopes that differ", d, options, "congestion") for d in (1, 2) for options in (CENTRAL, OSHER, ROUY)]
 CASES += [("a value, a slope", 1, OSHER, "crowd")]
+CASES += [(walls, d, LAX, "tilted") for walls in ("two values", "slopes that differ", "periodic") for d in (1, 2)]
 
 
 @pytest.mark.parametrize(("walls", "d", "options", "control"), CASES, ids=_name)
@@ -348,7 +377,7 @@ PATHS = {
     "the best of three": (InnerPolicyIteration(max_iterations=7, improve=_the_best_of_three), 0.2),
 }
 ON_EVERY_SCHEME = [(path, options) for path in list(PATHS)[:3] for options in (CENTRAL, OSHER, ROUY)]
-WITH_CONTROLS = [(path, options) for path in list(PATHS)[3:] for options in (OSHER, ROUY)]
+WITH_CONTROLS = [(path, options) for path in list(PATHS)[3:] for options in (OSHER, ROUY)] + [("Howard's", LAX)]
 
 
 @pytest.mark.parametrize("walls", ["two values", "slopes that differ", "periodic"])
@@ -576,11 +605,12 @@ class _Uneven(HamiltonianBase):
         return (1.0 + t + x[0]) * _Cost().evaluate(p) / (1.0 + m)
 
 
-@pytest.mark.parametrize("options", [OSHER, ROUY], ids=_name)
+@pytest.mark.parametrize("options", [OSHER, ROUY, CENTRAL], ids=_name)
 @pytest.mark.parametrize("shape", [(41,), (17, 15)], ids=str)
 def test_the_linearised_operator_is_the_derivative_and_the_transport_of_the_density(shape, options):
     """On the nodes inside, of ``H`` at the scheme's momentum. Under Engquist and Osher's its transpose is the operator that
-    `FPFDMSolver` moves the density with, and under Rouy and Tourin's it is not, at a local maximum of u (#2313)."""
+    `FPFDMSolver` moves the density with; under Rouy and Tourin's it is not, at a local maximum of u, and under the central
+    difference it is nowhere."""
     d, rng = len(shape), np.random.default_rng(5)
     hamiltonian, x = _Uneven(), _nodes(shape)
     problem = _plain(shape, hamiltonian=hamiltonian)
@@ -647,6 +677,11 @@ def test_an_upwind_momentum_is_refused_where_h_is_not_even(where):
         HJBFDMSolver(_plain((9, 7), hamiltonian=_Tilted(TILTED[where])))
 
 
+class _Doubled(_LaxFriedrichs):
+    def __call__(self, H, a, b):
+        return super().__call__(H, 2 * a, 2 * b)
+
+
 def _falling():
     return CongestionHamiltonian(QuadraticControlCost(1.0), lambda m: -(1.0 + m), congestion_factor_dm=lambda m: -1.0)
 
@@ -681,6 +716,17 @@ REFUSED_AT_CONSTRUCTION = {
     ),
     "an advection scheme": (lambda: {"advection_scheme": "divergence_upwind"}, ValueError, "advection_scheme"),
     "a numerical Hamiltonian": (lambda: {"numerical_hamiltonian": "godunov"}, ValueError, "numerical_hamiltonian"),
+    "a numerical Hamiltonian beside a central difference": (lambda: CENTRAL | ROUY, ValueError, "gradient_centered"),
+    "a numerical Hamiltonian of another H": (
+        lambda: {"numerical_hamiltonian": _Doubled(1.0)},
+        ValueError,
+        "not consistent",
+    ),
+    "a viscosity that broadcasts to N columns": (
+        lambda: {"numerical_hamiltonian": _LaxFriedrichs(np.ones(9))},
+        CallableRefusedError,
+        "derivatives",
+    ),
     "an inner solver": (lambda: {"inner_solver": "howard"}, ValueError, "inner_solver"),
     "no relaxation": (lambda: {"inner_solver": InnerFixedPoint(relaxation=0.0)}, ValueError, "relaxation"),
     "a relaxation above 1": (lambda: {"inner_solver": InnerFixedPoint(relaxation=1.5)}, ValueError, "relaxation"),
