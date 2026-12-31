@@ -461,9 +461,6 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         self._use_wind_dependent_bc = use_wind_dependent_bc
 
-        # Read by nothing here: the handler has its own
-        self._wind_bc_hyperviscosity = 0.0
-
         if self._use_ghost_nodes and self._use_local_coordinate_rotation:
             warnings.warn(
                 "Both use_ghost_nodes and use_local_coordinate_rotation are enabled. "
