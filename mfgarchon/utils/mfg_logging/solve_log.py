@@ -36,7 +36,7 @@ class SolveLog:
         self._started = False
 
     def __enter__(self) -> SolveLog:
-        self._outer = _CURRENT.get()
+        self._outer = _CURRENT.get()  # by value: a solver keeps its log, and a ContextVar's token cannot be copied
         _CURRENT.set(self)
         return self
 

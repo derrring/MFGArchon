@@ -569,6 +569,8 @@ def test_the_log_of_a_solve_says_what_its_result_says(route, stop, log):
     assert float(records[-1]["elapsed"]) > float(records[0]["elapsed"])
     for key in ("inner_hjb_failures", "inner_fp_failures"):
         assert records[-2][key] == str(len(result.metadata[key]))
+    if stop == "a failed inner step":
+        assert int(records[-2]["inner_hjb_failures"]) > 0
     reason = result.metadata["convergence_reason"]
     assert f"converged={result.converged}, reason={reason}, sweeps={result.iterations}" in lines[-1]
 
