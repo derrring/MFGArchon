@@ -580,7 +580,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 # data. At u = 0 the volatility, the potentials, the densities and the source are read as they are.
                 start = np.zeros_like(U_guess)
             refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": start})
-            points = self.problem.geometry.get_spatial_grid()
+            points = np.asarray(self.problem.geometry.get_spatial_grid())
 
             def at_the_start() -> tuple[NDArray, NDArray, NDArray]:
                 """H - (σ²/2) Δu, the momenta, and H alone: a diffusion that overflows is no read of H's."""
