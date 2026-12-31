@@ -178,24 +178,26 @@ def held_value(t, node):
     return float(value(t)[node])
 
 
-@pytest.mark.parametrize("sigma", ["the problem's", "the solve's"])
+@pytest.mark.parametrize("sigma", ["the problem's", "the solve's", "none"])
 @pytest.mark.parametrize("kind", [None, *(k for k in GraphBCType if k is not GraphBCType.CUSTOM)], ids=str)
 @pytest.mark.parametrize("own", [False, True], ids=["the default coupling", "a coupling"])
 def test_policy_iteration_solves_each_implicit_step(own, kind, sigma):
     """At a node whose value a condition holds, the potential is off by 50, and no other node reads that. A condition of
     another kind leaves its node as the others, and its value is off instead."""
     held = kind in (GraphBCType.DIRICHLET, GraphBCType.ABSORBING)
+    own_sigma = {"the problem's": SIGMA, "the solve's": 0.1, "none": 0.0}[sigma]
+    diffusion = 0.0 if sigma == "none" else D
 
     def potential(t, node):
-        left = (value(t) - value(t + DT)) / DT + control_part(value(t)) + D * (L @ value(t))
+        left = (value(t) - value(t + DT)) / DT + control_part(value(t)) + diffusion * (L @ value(t))
         off = 50.0 if held and node == 0 else 0.0
         return float((left - coupling(t, density(t + DT), own))[node]) + off
 
     H = NetworkHamiltonian(node_potential_func=potential, node_interaction_func=crowd if own else None)
     given = held_value if held else 0.0
-    built = problem(H, network(kind, given), sigma=SIGMA if sigma == "the problem's" else 0.1)
+    built = problem(H, network(kind, given), sigma=own_sigma)
     solved = NetworkPolicyIterationHJBSolver(built).solve_hjb_system(
-        np.array([density(t) for t in TIMES]), value(T), **({} if sigma == "the problem's" else {"volatility": SIGMA})
+        np.array([density(t) for t in TIMES]), value(T), **({"volatility": SIGMA} if sigma == "the solve's" else {})
     )
     np.testing.assert_allclose(solved, [value(t) for t in TIMES], rtol=0, atol=1e-10)
 
@@ -303,7 +305,7 @@ class _Own(NetworkHamiltonian):
 
 def _directed():
     graph = W.copy()
-    graph[0, 1] = 3.0
+    graph[0, 1] *= 1.0 + 1e-9
     return CustomNetwork(csr_matrix(graph))
 
 

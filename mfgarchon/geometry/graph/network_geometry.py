@@ -116,9 +116,12 @@ class NetworkData(_RefusesWritesOnceBuilt):
             raise ValueError("Adjacency matrix must be square")
         if adjacency.shape[0] != self.num_nodes:
             raise ValueError(f"Adjacency matrix size {adjacency.shape[0]} != num_nodes {self.num_nodes}")
-        if (adjacency != adjacency.T).nnz:
+        # Weights computed in two orders, as in D^(-1/2) A D^(-1/2), differ by rounding between an edge's two entries
+        largest, apart = abs(adjacency).max(), abs(adjacency - adjacency.T).max()
+        one_way = ((adjacency != 0) != (adjacency.T != 0)).nnz
+        if one_way or not apart <= 1e-12 * largest:
             raise ValueError(
-                "adjacency_matrix is not symmetric. A network's graph is undirected: its Laplacian moves a density "
+                "adjacency_matrix is not symmetric beyond rounding. A network's graph is undirected: its Laplacian moves a density "
                 "without losing mass only when an edge weighs the same in both directions (#2616)."
             )
 
@@ -174,6 +177,7 @@ class NetworkData(_RefusesWritesOnceBuilt):
         """Set ``is_weighted``, ``is_connected`` and the metadata."""
         A = self.adjacency_matrix
 
+        self.is_directed = False
         self.is_weighted = not np.allclose(A.data, 1.0)
 
         self.is_connected = self._check_connectivity()
