@@ -825,9 +825,9 @@ first. Three doors differ:
 - a callable vector drift above 1-D returns `(d, *grid_shape)` for FP-FDM and `(N, d)` for the particle solver.
 
 **How close is the same.** Two reads agree within $10^{-8}$ of their value plus $10^{-10}$ of the largest value compared, and
-never less than $10^{-12}$. A sum or a BLAS product rounds differently on a batch than on a row. An interpolant with very
-large weights can be refused for its rounding: a cubic `RBFInterpolator` through noisy data is, and a little `smoothing`
-settles it.
+never less than $10^{-12}$. A sum or a BLAS product rounds differently on a batch than on a row. A body is to compute in
+`float64`: a network with `float32` weights can be refused for its rounding. An interpolant with very large weights can be
+refused for its rounding too: a cubic `RBFInterpolator` through noisy data is, and a little `smoothing` settles it.
 
 **What this does not catch.**
 

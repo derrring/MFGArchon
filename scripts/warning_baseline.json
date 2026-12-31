@@ -65,7 +65,6 @@
     "tests/unit/test_alg/test_status_reports_the_final_state_1684.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py\tUserWarning\tinitial density mass N.N on the mesh mea",
     "tests/unit/test_alg/test_weak_form_volatility.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/unit/test_core/test_construction_leaves_its_components_alone_2702.py\tUserWarning\tinitial density mass N on the node-sum m",
     "tests/unit/test_core/test_initial_density_mass_1888.py\tUserWarning\tTensorProductGrid with dimension=N requi",
     "tests/unit/test_core/test_mfg_problem.py\tUserWarning\tinitial density mass N on the grid measu",
     "tests/unit/test_core/test_mfg_problem.py\tUserWarning\tinitial density mass N.N on the grid mea",
