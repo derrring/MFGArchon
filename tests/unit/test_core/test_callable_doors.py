@@ -14,6 +14,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
+from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
 from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
@@ -31,6 +32,9 @@ from mfgarchon.core.hamiltonian import (
     refuse_a_hamiltonian_whose_reads_disagree,
 )
 from mfgarchon.core.measure_field import FunctionalMeasureField
+from mfgarchon.core.mfg_components import MFGComponents
+from mfgarchon.extensions.topology import NetworkHamiltonian
+from mfgarchon.factory import lq_mfg_initial_density, lq_mfg_terminal_cost
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.applicator_graph import NodeBC
@@ -44,6 +48,7 @@ from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from mfgarchon.geometry.implicit import Hypersphere, ImplicitDomain
 from mfgarchon.geometry.implicit.sdf_utils import sdf_gradient
 from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
+from mfgarchon.geometry.predicates import sdf_region
 from mfgarchon.geometry.sdf_gradient import outward_normal_from_sdf
 from mfgarchon.geometry.visibility import segments_clear
 from mfgarchon.operators.interaction import PotentialEnergy
@@ -137,6 +142,15 @@ def soft_wall(f):
     return -held(t=0.0, x=tuple(CLOUD.T), p=np.zeros((60, 2)), m=np.ones(60))
 
 
+def walled_potential(f):
+    """A potential with a wall beside it, read on after the problem is built. At p = 0 the Hamiltonian is minus the two."""
+    read = {"by": plane}
+    given = SeparableHamiltonian(QuadraticControlCost(1.0), potential=lambda t, x: read["by"](x) + 10.0 * t)
+    held = problem(hamiltonian=given, state_penalty=lambda x: x[0], state_penalty_scale=3.0).hamiltonian_class
+    read["by"] = f
+    return -held(t=0.5, x=tuple(CLOUD.T), p=np.zeros((60, 2)), m=np.ones(60))
+
+
 def network():
     built = GridNetwork(width=3, height=4)
     built.create_network()
@@ -183,6 +197,43 @@ def a_diffusion(f):
     return built.diffusion(0.5, tuple(CLOUD.T), np.ones(60))
 
 
+def an_implied_volatility(f):
+    """A problem given its diffusion D holds the volatility sqrt(2 D)."""
+    read = {"by": plane}
+    components = MFGComponents(
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0)), m_initial=lambda x: 0.5, u_terminal=lambda x: 0.0
+    )
+    built = MFGProblem(
+        geometry=grid(), T=T, Nt=NT, components=components, diffusion=lambda t, x: read["by"](x) + 0.1 * t
+    )
+    read["by"] = f
+    return built.volatility(0.5, tuple(CLOUD.T), np.ones(60))
+
+
+def second_step(drift, volatility):
+    """Where 40 particles, far from the walls, stand at t_1, and what each moves from there to t_2."""
+    solver = FPParticleSolver(problem(), num_particles=40, density_mode="hybrid", seed=0)
+    start = [0.4, 0.8] + 0.1 * CLOUD[:40]
+    solver.solve_fp_system(
+        np.ones(SHAPE), initial_particles=start, drift_field=drift, volatility=volatility, show_progress=False
+    )
+    before, after = (np.asarray(solver._particle_history[level]) for level in (1, 2))
+    return before, after - before
+
+
+def a_particles_drift(f):
+    """The drift, from the step, less the function's value at the same points."""
+    before, step = second_step(lambda t, x, m: np.stack([0.1 * f(x) + 0.1 * t, 0.0 * x[0]], axis=-1), 0.0)
+    return step / (T / NT) - np.stack([0.1 * plane_at(before) + 0.1 * T / NT, 0.0 * before[:, 0]], axis=-1)
+
+
+def a_particles_volatility(f):
+    """The volatility, as the step over the one of volatility 0.01 with the same draws, less the function's value."""
+    still = lambda t, x, m: 0.0 * x[0]  # noqa: E731
+    before, step = second_step(still, lambda t, x, m: 0.02 * f(x) + 0.05 * t)
+    return step / (second_step(still, 0.01)[1] / 0.01) - (0.02 * plane_at(before) + 0.05 * T / NT)[:, None]
+
+
 def pair(f):
     zero = dict.fromkeys(("u", "u_t", "grad_u", "hess_u", "m", "m_t", "grad_m"), lambda t, x: 0.0 * x[0])
     return ManufacturedPair(**zero, hess_m=lambda t, x: f(x) + 10.0 * t).at("hess_m", 0.5, CLOUD)
@@ -209,6 +260,7 @@ ON_A_BATCH = {
     "u_terminal": (terminal, plane, AT_NODES / T),
     "m_initial": (initial, plane, AT_NODES),
     "state_penalty": (soft_wall, plane, AT_CLOUD),
+    "potential of a problem with a wall": (walled_potential, plane, AT_CLOUD + 5.0 + 3.0 * CLOUD[:, 0]),
     "velocity of a level set": (level_set, plane, level_set(AT_NODES.reshape(SHAPE))),
     "forcing of the heat equation": (heat, plane, 0.5 * AT_NODES),
     "predicate of a grid's region": (lambda f: marked(grid(), predicate=f), past, AT_NODES < 0.4),
@@ -227,6 +279,7 @@ ON_A_BATCH = {
         plane,
         INSIDE,
     ),
+    "sdf of a region": (lambda f: sdf_region(lambda x: f(x) - 0.4)(CLOUD), plane, INSIDE),
     "domain of a meshless method": (
         lambda f: discretization_from_cloud(NODES, delta=1.2, degree=1, domain=f)._w.sum(),
         lambda x: (x[0] < 0.75) & (x[1] < 0.5),
@@ -259,6 +312,11 @@ ON_A_BATCH = {
         plane,
         AT_CLOUD + 705.0,
     ),
+    "field_fn of a measure field with no gradient": (
+        lambda f: FunctionalMeasureField(lambda t, x, mu: f(x) * (10.0 * t + mu)).spatial_gradient(0.5, CLOUD, 7.0),
+        plane,
+        np.tile(12.0 * SLOPE, (60, 1)),
+    ),
     "ManufacturedPair.hess_m": (pair, plane, AT_CLOUD + 5.0),
     "drift of a sum": (
         lambda f: composite_drift([lambda t, x: 10.0 * t, lambda x, m: f(x) * m])(0.5, tuple(CLOUD.T), 1.0 + AT_CLOUD),
@@ -282,6 +340,9 @@ ON_A_BATCH = {
     ),
     "terminal_cost_func of a compiled problem": (functools.partial(a_terminal_cost, jax=True), plane, plane_at(LINE)),
     "volatility of a problem": (a_diffusion, plane, 0.5 * (AT_CLOUD + 0.05) ** 2),
+    "diffusion of a problem": (an_implied_volatility, plane, np.sqrt(2.0 * (AT_CLOUD + 0.05))),
+    "drift of the particles": (a_particles_drift, plane, np.zeros((40, 2))),
+    "volatility of the particles": (a_particles_volatility, plane, np.zeros((40, 2))),
     "volatility of a solver": (
         lambda f: (
             CoefficientField(lambda t, x, m: f(x) + 0.1 * t, 0.1, "volatility", dimension=2)
@@ -344,6 +405,41 @@ def test_a_function_that_reads_a_batch_otherwise_is_refused_at_its_door(name):
     door, body, _ = ON_A_BATCH[name]
     with pytest.raises(ReadsDisagreeError, match="^" + name.split(" of ")[0]):
         door(misread(body))
+
+
+@pytest.mark.parametrize("name", ["lagrangian_func", "terminal_cost_func"])
+def test_a_compiled_problem_compares_a_function_at_its_own_points(name):
+    """The same components were compiled on [0, 1] before, where this function reads a batch as its points."""
+    pytest.importorskip("jax")
+    past_one = lambda x: 0.7 * ((np.ndim(x[0]) > 0) & (x[0] > 1.0))  # noqa: E731
+    function = {"lagrangian_func": lambda t, x, v, m: past_one(x) + 0.0 * v, "terminal_cost_func": past_one}[name]
+    components = variational(**{name: function}).components
+    with pytest.raises(ReadsDisagreeError, match=name):
+        VariationalMFGProblem(xmin=0.0, xmax=2.0, Nx=10, T=T, Nt=4, components=components)
+
+
+def test_each_derivative_of_a_lagrangian_is_its_own_function():
+    sizes = {"dx": 1.0, "dv": 2.0, "dm": 3.0}
+
+    def derivative(size):
+        return lambda t, x, v, m: size * (x[0] + 10.0 * t + 100.0 * v + 1000.0 * m)
+
+    held = variational(**{f"lagrangian_{name}_func": derivative(size) for name, size in sizes.items()})
+    got = held.compute_lagrangian_derivatives(0.5, 0.3, 2.0, 3.0)
+    assert got == {name: pytest.approx(size * 3205.3, rel=1e-14) for name, size in sizes.items()}
+
+
+def test_a_volatility_that_returns_one_number_moves_the_particles_as_the_number():
+    still = lambda t, x, m: 0.0 * x[0]  # noqa: E731
+    np.testing.assert_array_equal(second_step(still, lambda t, x, m: 0.3)[1], second_step(still, 0.3)[1])
+
+
+def test_the_conditions_that_the_library_ships_are_their_formulas():
+    x = (np.array([0.0, 0.2, 0.3, 0.8]),)
+    waves = 5.0 * np.cos(np.pi * x[0]) + 2.0 * np.sin(2.0 * np.pi * x[0])
+    np.testing.assert_allclose(lq_mfg_terminal_cost(Lx=2.0)(x), waves, rtol=0, atol=1e-14)
+    bumps = 2.0 * np.exp(-200.0 * (x[0] - 0.2) ** 2) + np.exp(-200.0 * (x[0] - 0.8) ** 2)
+    np.testing.assert_allclose(lq_mfg_initial_density()(x), bumps, rtol=0, atol=1e-14)
 
 
 # --------------------------------------------------------------------------------------- read at one point at a time
@@ -470,20 +566,33 @@ def test_a_nodes_condition_is_read_by_its_names():
     assert condition.get_value(3, 0.5) == 8.0
 
 
+def test_a_networks_hamiltonian_is_read_by_its_names():
+    held = NetworkHamiltonian(
+        hamiltonian_func=lambda m, p, neighbors, node, t: (
+            t + 10.0 * node + 1e2 * p[node] + 1e4 * m[node] + sum(neighbors)
+        )
+    ).bind(network())
+    # A corner of the 3 x 4 grid, beside the nodes on both of its sides
+    beside = np.flatnonzero(network().get_adjacency_matrix()[11])
+    assert held(t=0.5, x=11, p=np.arange(12.0), m=2.0 * np.arange(12.0)) == 0.5 + 110.0 + 1100.0 + 22e4 + sum(beside)
+
+
 @pytest.mark.parametrize("equation", ["hjb", "fp"])
 def test_a_coupling_between_nodes_is_read_by_its_names(equation):
     """The HJB's source at t_0 reads the other nodes' densities at t_1, and the FP's at t_0."""
     rng = np.random.default_rng(1)
     values, densities = rng.random((3, 3, 5)), rng.random((3, 3, 5))
-    adjacency = np.array([[0.0, 2.0, 3.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    adjacency = np.array([[0.0, 1.0, 0.0], [2.0, 0.0, 3.0], [0.0, 0.0, 0.0]])
     coupling = AdjacencyCoupling(
         adjacency,
         **{f"coupling_{equation}": lambda t, m_j, v_j, j, i: t + 10.0 * i + 100.0 * j + 1e3 * v_j + 1e4 * m_j},
     )
-    source = getattr(coupling, f"compute_{equation}_source")(0, list(values), list(densities), 0.5)
+    source = getattr(coupling, f"compute_{equation}_source")(1, list(values), list(densities), 0.5)
     read = source(0.5, np.zeros((5, 1)), **({"hjb_step": 1} if equation == "hjb" else {}))
     level = 2 if equation == "hjb" else 1
-    expected = sum(adjacency[0, j] * (0.5 + 100.0 * j + 1e3 * values[j][1] + 1e4 * densities[j][level]) for j in (1, 2))
+    expected = sum(
+        adjacency[1, j] * (0.5 + 10.0 + 100.0 * j + 1e3 * values[j][1] + 1e4 * densities[j][level]) for j in (0, 2)
+    )
     np.testing.assert_allclose(read, expected, rtol=1e-14)
 
 
@@ -685,6 +794,17 @@ def hjb(solver, f, **settings):
     return solver(built, **settings).solve_hjb_system(1.0 + level, level[0], level, source_term=f)
 
 
+def howard(f):
+    built = problem((11,))
+    solver = HJBHowardSolver(
+        built,
+        HJBGFDMSolver(built, **NODE_CLOUD),
+        alpha_star=lambda t_idx, x, p, m: f(x)[:, None] if np.ndim(x[0]) else np.array([f(x)]),
+        control_lagrangian=lambda alpha: 0.5 * np.sum(alpha**2, axis=-1),
+    )
+    return solver.solve_hjb_system(None, np.ones(11))
+
+
 def fp(solver, f=None, **settings):
     call = {name: settings.pop(name) for name in ("drift_field", "volatility", "potential_field") if name in settings}
     built = problem((11,), m_initial=lambda x: 1.0)
@@ -698,6 +818,7 @@ IN_A_SOLVER = {
     "the semi-Lagrangian HJB source": lambda f: hjb(HJBSemiLagrangianSolver, lambda t, x: f(x)),
     "the GFDM's source": lambda f: hjb(HJBGFDMSolver, lambda t, x: f(x), **NODE_CLOUD),
     "the weak form's HJB source": lambda f: hjb(MeshlessGalerkinHJBSolver, lambda t, x: f(x), **NODE_CLOUD),
+    "Howard's policy": howard,
     "the FDM's FP source": lambda f: fp(FPFDMSolver, lambda t, x: f(x)),
     "the finite volumes' source": lambda f: fp(FPFVMSolver, lambda t, x: f(x)),
     "the semi-Lagrangian FP source": lambda f: fp(
@@ -721,6 +842,12 @@ def test_a_solver_refuses_a_function_that_reads_a_batch_otherwise(name):
     assert np.isfinite(IN_A_SOLVER[name](plane)).all()
     with pytest.raises(ReadsDisagreeError):
         IN_A_SOLVER[name](misread(plane))
+
+
+def test_the_finite_volumes_read_their_source_where_a_step_starts():
+    """A uniform density grows by dt times the source, at t = 0 and at t = 0.2."""
+    solved = fp(FPFVMSolver, lambda t, x: 1.0 + t + 0.0 * x[0])
+    np.testing.assert_allclose(solved.mean(axis=1), [1.0, 1.2, 1.44], rtol=0, atol=1e-12)
 
 
 # ------------------------------------------------------------------------------ an array that a user's method is handed
