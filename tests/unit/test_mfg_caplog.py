@@ -13,10 +13,10 @@ PROBE = "mfgarchon.tests.mfg_caplog_probe"
 
 
 @pytest.fixture
-def probe():
-    """A logger as the package makes one, made after pytest attached its own handlers, and forgotten after the test."""
+def probe_forgotten():
+    """The test makes the logger itself: pytest attaches its handlers to each logger that exists when the body begins."""
     assert PROBE not in logging.Logger.manager.loggerDict
-    yield get_logger(PROBE)
+    yield
     MFGLogger._loggers.pop(PROBE, None)
     logging.Logger.manager.loggerDict.pop(PROBE, None)
 
@@ -28,7 +28,8 @@ def _the_body_raises(capture, logger):
         raise RuntimeError("the body")
 
 
-def test_it_captures_from_the_level_on_and_leaves_the_logger_as_it_was(mfg_caplog, probe):
+def test_it_captures_from_the_level_on_and_leaves_the_logger_as_it_was(mfg_caplog, probe_forgotten):
+    probe = get_logger(PROBE)
     before = probe.level, list(probe.handlers), probe.propagate
     with pytest.raises(RuntimeError, match="the body"):
         _the_body_raises(mfg_caplog, probe)

@@ -28,15 +28,12 @@ def test_build_linearized_operator_fails_loud_on_dirichlet_1564():
     treated as mass-conserving no-flux."""
     solver = HJBFDMSolver(problem=_problem(dirichlet_bc(dimension=1), [(0.0, 1.0)], [11]))
     U, M = np.zeros(11), np.ones(11) / 11
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(NotImplementedError, match="dirichlet"):
         solver.build_linearized_operator(U, M, time=0.0)
 
 
 def test_build_linearized_operator_ok_on_no_flux_1564():
-    """No-flux (the honored BC) must still build the operator.
-
-    The control for the pin above, and the test that survives its retirement.
-    """
+    """No-flux (the honored BC) must still build the operator."""
     solver = HJBFDMSolver(problem=_problem(no_flux_bc(dimension=1), [(0.0, 1.0)], [11]))
     U, M = np.zeros(11), np.ones(11) / 11
     A = solver.build_linearized_operator(U, M, time=0.0)

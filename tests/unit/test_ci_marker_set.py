@@ -1,4 +1,5 @@
-"""A marker that `pytest.ini` declares as running in no automatic tier is excluded by the gate (#1909)."""
+"""A marker that `pytest.ini` declares as running in no automatic tier is excluded by `scripts/ci_markers.txt`, the gate's
+marker set (#1909)."""
 
 from __future__ import annotations
 
