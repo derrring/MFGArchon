@@ -81,7 +81,6 @@ class ConstraintProtocol(Protocol):
     **Concrete Implementations**:
         - ObstacleConstraint: K = {u : u ≥ ψ} or {u : u ≤ ψ}
         - BilateralConstraint: K = {u : ψ_lower ≤ u ≤ ψ_upper}
-        - RegionConstraint: K = {u : u satisfies constraints in region R}
 
     Example:
         >>> from mfgarchon.geometry.boundary.constraints import ObstacleConstraint

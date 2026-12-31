@@ -189,9 +189,7 @@ class ImplicitDomain(
         the volume and assuming a typical mesh spacing of 0.1.
 
         The result is **cached on first call**: ``compute_volume`` uses Monte-Carlo sampling without a fixed seed, so
-        subsequent calls would return slightly different values. Cached returns guarantee the property is
-        deterministic within one process — required by callers like ``MFGComponents._setup_custom_initial_density``
-        that pre-allocate based on the value and then iterate the spatial grid.
+        later calls would return other values. A caller sizes an array by it and then fills the array from the spatial grid.
 
         Note: For actual discretization, use sample_uniform() or meshfree methods.
         """

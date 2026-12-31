@@ -121,10 +121,7 @@ def check_bounds(
     return result
 
 
-# Note: DivergenceMonitor and ConvergenceMonitor intentionally NOT included here.
-# Use mfgarchon.utils.convergence.convergence_monitors instead, which provides
-# comprehensive MFG-specific monitoring: DistributionConvergenceMonitor,
-# _ErrorHistoryTracker, ConvergenceWrapper, etc.
+# What watches the convergence of a solve is in mfgarchon.utils.convergence.convergence_monitors.
 
 
 def validate_solver_output(

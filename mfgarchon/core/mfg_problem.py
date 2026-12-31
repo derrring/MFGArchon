@@ -1282,7 +1282,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if not isinstance(geometry, GeometryProtocol):
             raise TypeError(
                 f"geometry must implement GeometryProtocol, got {type(geometry)}. "
-                f"Use TensorProductGrid, BaseGeometry, ImplicitDomain, or NetworkGeometry."
+                "Use a TensorProductGrid, a mesh, an implicit domain or a network."
             )
 
         validate_geometry(geometry)

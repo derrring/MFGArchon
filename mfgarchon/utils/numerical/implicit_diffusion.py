@@ -51,10 +51,7 @@ _WALL_FACTOR: dict[str, float] = {"half_wall": 1.0, "mirror": 2.0}
 def wall_factor(treatment: WallTreatment) -> float:
     """How many interior coefficients the wall row carries: 1.0 for ``half_wall``, 2.0 for ``mirror``.
 
-    The whole difference between the two treatments is this number, so it has one definition. It is exposed separately
-    from `neumann_cn_stencil` because a consumer may hold the wall decision without holding a diffusion number:
-    `adjoint.operators._build_1d_laplacian` assembles the bare negative Laplacian (interior row ``[-1, 2, -1]``, wall
-    row ``[factor, -factor]``) and ``alpha`` enters later, at the caller.
+    The whole difference between the two treatments is this number, so it has one definition.
     """
     factor = _WALL_FACTOR.get(treatment)
     if factor is None:

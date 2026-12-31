@@ -49,8 +49,7 @@ from .geometry import (  # noqa: E402
 )
 from .types import NumericalScheme  # noqa: E402
 
-# High-dimensional MFG capabilities - REMOVED in v0.14.0
-# Use MFGProblem directly with spatial_bounds and spatial_discretization parameters
+# Always False, and not about what `MFGProblem` solves: it takes a domain of any dimension.
 HIGHDIM_MFG_AVAILABLE = False
 
 # Interactive research reporting
@@ -128,9 +127,6 @@ __all__ = [
     "set_preferred_backend",
     "show_optional_features",
 ]
-
-# GridBasedMFGProblem, HighDimMFGProblem, HybridMFGSolver removed in v0.14.0
-# Use MFGProblem directly instead
 
 __all__.extend(
     [

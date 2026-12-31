@@ -3,7 +3,7 @@ Graph/Network boundary condition applicator for discrete MFG problems.
 
 This module provides BC application for graph-based discretizations:
 - Network MFG (GridNetwork, RandomNetwork, ScaleFreeNetwork)
-- Maze MFG (MazeGeometry, VoronoiMaze, etc.)
+- Maze MFG (MazeGeometry)
 - General graph domains (GraphGeometry)
 
 BC Types Supported:
@@ -448,7 +448,7 @@ class GraphApplicator(BaseGraphApplicator):
 
     Works with:
     - Network geometries (GridNetwork, RandomNetwork, ScaleFreeNetwork)
-    - Maze generators (MazeGeometry, VoronoiMaze, etc.)
+    - Mazes (MazeGeometry)
     - General graph geometries (GraphGeometry)
 
     Examples:

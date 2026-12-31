@@ -93,11 +93,10 @@ class PeriodicGridConvention(Enum):
         is ``L / (N - 1)``, and the node one step left of ``x[0]`` is ``x[-2]``.
 
     ``ENDPOINT_EXCLUSIVE``
-        ``np.linspace(x_min, x_max, N, endpoint=False)`` -- what the operator layer
-        (``LaplacianOperator``, ``IsotropicDiffusion``) builds. ``N`` distinct nodes, spacing
-        ``L / N``, and the node one step left of ``x[0]`` is ``x[-1]``.
+        ``np.linspace(x_min, x_max, N, endpoint=False)`` -- a grid that does not repeat its first
+        node. ``N`` distinct nodes, spacing ``L / N``, and the node one step left of ``x[0]`` is ``x[-1]``.
 
-    Both are live in this package, they differ by exactly one node, and a wrap that assumes the wrong one shifts every
+    The package reads both. They differ by exactly one node, and a wrap that assumes the wrong one shifts every
     periodic stencil by a cell while still returning a finite, plausible field, so the reading is carried rather than
     guessed at each site.
 
@@ -347,10 +346,8 @@ def parse_boundary_face(boundary: str | int | BoundaryFace | None) -> BoundaryFa
         # `get_boundary_regions` tables of `geometry/base.py`, `graph/network_geometry.py` and `implicit/point_cloud.py`
         # for axes past v.
         #
-        # Two further spellings are deliberately NOT accepted: "v_min", which those tables emit for axis 4, and
-        # "x_1_min", which `adjoint/diagnostics.py::_get_axis_name` emits for dim > 3. Both are dict keys there and do
-        # not reach this function. `mark_region` in `tensor_grid.py` reads a face name through its own resolver, not
-        # this one.
+        # "v_min", which those tables emit for axis 4, is not accepted: it is a dict key there and does not reach this
+        # function. `mark_region` in `tensor_grid.py` reads a face name through its own resolver.
         for prefix in ("axis", "dim"):
             if boundary.startswith(prefix) and "_" in boundary:
                 head, _, side = boundary.partition("_")
