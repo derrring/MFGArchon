@@ -1,1 +1,0 @@
-- **`HJBGFDMSolver` takes no wall's normal from a periodic axis** (#3299). At a corner of a box with periodic axes and walls, one condition for all walls wrote $\partial_x u = 0$ along the periodic axis where the wall is in $y$, and the solve could return a wrong value function without an error. With `use_ghost_nodes=True` a condition given wall by wall was affected too.
