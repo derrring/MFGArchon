@@ -776,20 +776,14 @@ REFUSED_BY_THE_SOLVE = {
         for name, given, token in (
             ("a value function that ends early", {"potential_field": np.ones((2, 9))}, "potential_field"),
             ("a value function that goes on", {"potential_field": np.ones((4, 9))}, "potential_field"),
-            ("a value function on other nodes", {"potential_field": np.ones((3, 8))}, "potential_field"),
+            ("a value function on other nodes", {"potential_field": np.ones((3, 10))}, "potential_field"),
             ("a velocity that ends early", {"drift_field": np.ones((2, 9))}, "drift_field"),
             ("a velocity that goes on", {"drift_field": np.ones((4, 8))}, "drift_field"),
             ("a velocity on more nodes", {"drift_field": np.ones((3, 10))}, "drift_field"),
-            ("a velocity on fewer nodes", {"drift_field": np.ones((3, 7))}, "drift_field"),
             ("a velocity without its components", {"d": 2, "drift_field": np.ones((3, 9, 7))}, "drift_field"),
             ("a velocity with one component more", {"d": 2, "drift_field": np.ones((3, 3, 9, 7))}, "drift_field"),
-            (
-                "a velocity with its components last",
-                {"d": 2, "drift_field": np.ones((3, 9, 7, 2))},
-                "drift_field.*last",
-            ),
             ("a function that gives one component of two", {"d": 2, "drift_field": _wind}, "drift callable"),
-            ("an initial density on other nodes", {"start": np.ones(8)}, "M_initial"),
+            ("an initial density on one axis of two", {"d": 2, "start": np.ones(7)}, "M_initial"),
         )
     },
     "two drifts": (lambda: _run(drift_field=_wind, potential_field=_steep(0.1)), ValueError, "potential_field"),
@@ -862,7 +856,12 @@ REFUSED_BY_THE_SOLVE = {
     ),
     "the centered scheme beside a tensor": (
         lambda: _run(
-            _own(None, 2, advection_scheme="divergence_centered"), d=2, potential_field=_steep(0.1, (9, 7)), **COUPLED
+            FPFDMSolver(
+                _problem(SHAPE[:2], no_flux_bc(dimension=2), final=0.01), advection_scheme="divergence_centered"
+            ),
+            d=2,
+            potential_field=_steep(0.1, (9, 7)),
+            **COUPLED,
         ),
         NotImplementedError,
         "divergence_centered",

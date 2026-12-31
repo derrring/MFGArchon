@@ -326,8 +326,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             - None: Zero drift (pure diffusion)
             - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, d, N1, N2, ...) for nD, and for 1D (Nt+1, Nx) or
               (Nt+1, faces). Entry i along axis d is the velocity through the face between nodes i and i+1. Read by
-              "divergence_upwind" where the volatility is no tensor or a constant diagonal one; refused
-              otherwise unless it is 0.
+              "divergence_upwind" where the volatility is no tensor or a constant diagonal one; otherwise
+              one that is not 0 is refused.
               Caller computes α* = -∂_p H(x, ∇U, m) for their Hamiltonian:
                 * Quadratic H = (1/2)|p|²: α* = -∇U
                 * L1 control H = |p|: α* = -sign(∇U)

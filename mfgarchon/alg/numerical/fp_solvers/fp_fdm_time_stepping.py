@@ -240,7 +240,7 @@ def _refuse_centered_off_the_implicit_step(advection_scheme: str, path: str) -> 
 
 
 def _refuse_another_shape(
-    name: str, given: Any, shapes: dict[str, tuple[int, ...]], last: tuple[int, ...] = ()
+    name: str, given: Any, shapes: dict[str, tuple[int, ...]], last: tuple[int, ...] | None = None
 ) -> None:
     """Refuse an array whose shape is none of ``shapes``, each under its name in words: the one check of the arrays that
     FP-FDM is handed on its grid. Another shape would be read as another problem: fewer levels as a shorter horizon, a
@@ -1130,7 +1130,7 @@ def solve_fp_nd_full_system(
             velocities = {"(Nt + 1, faces)": (Nt, faces), "(Nt + 1, nodes)": (Nt, *shape)}
         else:
             velocities = {"(Nt + 1, d, *grid)": (Nt, ndim, *shape)}
-        _refuse_another_shape("drift_field", velocity_field, velocities, last=(Nt, *shape, ndim))
+        _refuse_another_shape("drift_field", velocity_field, velocities, last=(Nt, *shape, ndim) if ndim > 1 else None)
     # An unconsumed velocity would be dropped, which is harmless only when it is all zeros.
     if velocity_field is not None and not _velocity_is_consumed and np.any(velocity_field):
         _where = _unconsumed
@@ -1256,7 +1256,9 @@ def solve_fp_nd_full_system(
         if drift.is_callable():
             velocity = drift.evaluate_velocity_at(k, _grid_axes(grid), M_current, dt)
             shapes = {"(d, *grid)": (ndim, *shape)} | ({"(nodes,)": shape} if ndim == 1 else {})
-            _refuse_another_shape("the drift callable's value", velocity, shapes, last=(*shape, ndim))
+            _refuse_another_shape(
+                "the drift callable's value", velocity, shapes, last=(*shape, ndim) if ndim > 1 else None
+            )
             reads["the drift callable"] = velocity
         else:
             U_current = drift.get_U_at(k)
