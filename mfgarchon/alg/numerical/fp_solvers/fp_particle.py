@@ -138,7 +138,7 @@ class FPParticleSolver(BaseFPSolver):
         - "grid_only" (default): Store only grid density M
         - "hybrid": Store both grid density M and particle positions for direct queries
         - "query_only": Store only particles. With a drift given as a function, ``M_grid`` is estimated only if the drift
-          or the volatility reads m, and holds 0 otherwise
+          or the volatility reads m, and otherwise holds ``M_initial`` at the first time and 0 after it
 
         hybrid and query_only answer density queries at arbitrary points.
 
@@ -2586,7 +2586,7 @@ class FPParticleSolver(BaseFPSolver):
                     preserved.record(t_idx + 1, particles_list[t_idx + 1], None)
                 continue  # the density stays 0
 
-            # A drift that takes m is handed zeros where the caller says that it does not need it
+            # Zeros where nothing reads m, or the drift alone takes it and the caller says that it does not need it
             m_at_particles = (
                 self._estimate_density_at_particles(particles_t, M_density_on_grid[t_idx], coordinates, bounds)
                 if m_is_read

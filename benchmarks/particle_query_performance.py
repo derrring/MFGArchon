@@ -128,7 +128,7 @@ def benchmark_1d_sparse_queries():
 
         # Method 2: Direct query (Issue #489)
         t_start = time.perf_counter()
-        _ = result.query_density(query_points, timestep=0, method="hybrid", k=50)
+        _ = result.query_density(query_points, timestep=0, method="hybrid")
         t_direct = time.perf_counter() - t_start
 
         speedup = t_full_grid / t_direct if t_direct > 0 else 0
@@ -199,7 +199,7 @@ def benchmark_1d_scaling():
 
         # Direct query
         t_start = time.perf_counter()
-        _ = result.query_density(query_points, timestep=0, method="hybrid", k=50)
+        _ = result.query_density(query_points, timestep=0, method="hybrid")
         t_direct = time.perf_counter() - t_start
 
         speedup = t_full_grid / t_direct if t_direct > 0 else 0
@@ -284,7 +284,7 @@ def benchmark_2d_semi_lagrangian():
 
         # Method 2: Direct query
         t_start = time.perf_counter()
-        _ = result.query_density(query_points, timestep=0, method="hybrid", k=30)
+        _ = result.query_density(query_points, timestep=0, method="hybrid")
         t_direct = time.perf_counter() - t_start
 
         speedup = t_full_grid / t_direct if t_direct > 0 else 0
@@ -341,7 +341,7 @@ def benchmark_query_methods():
     methods = [
         ("kernel", "Exact Gaussian KDE"),
         ("knn", "k-NN (k=50)"),
-        ("hybrid", "Hybrid (kernel on k-NN)"),
+        ("hybrid", "Hybrid (kernel within 5 bandwidths)"),
     ]
 
     print(f"\n  Query points: {num_queries}")

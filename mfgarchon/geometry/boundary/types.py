@@ -637,7 +637,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
         if self.bc_type == BCType.ROBIN and self.beta is None:
             raise ValueError(
                 f"BCSegment {self.name!r} is ROBIN and states no beta=, the weight of du/dn in alpha*u + beta*du/dn = g. "
-                "Give it, or use BCType.DIRICHLET for u = g."
+                "Give it. With beta=0.0 the condition is alpha*u = g."
             )
         # Bind a callable value now, so one written (x, t) or with unnamed parameters is refused when the segment is
         # built, not when a solver first reads it.

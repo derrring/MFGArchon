@@ -724,14 +724,19 @@ def _bound_potential(owner: Any) -> BoundCallable:
     return bound_attribute(owner, "_potential", POTENTIAL_SLOTS, role="potential")
 
 
+def real_values(value: Any, what: str) -> Any:
+    """``value``, which ``what`` returned, refused where an entry has an imaginary part: numpy's conversion to float
+    drops it."""
+    if not np.iscomplexobj(value):
+        return value
+    value = np.asarray(value)
+    if np.any(value.imag != 0):
+        raise CallableRefusedError(f"{what} returned complex values, and a Hamiltonian is real. Return real numbers.")
+    return value.real
+
+
 def _real(owner: Any, name: str, value: Any) -> Any:
-    """What ``owner.<name>`` returned, refused where it is complex: numpy's conversion to float keeps the real part."""
-    if np.iscomplexobj(value):
-        raise CallableRefusedError(
-            f"{type(owner).__name__}.{name.lstrip('_')} returned complex values, and a Hamiltonian is real. Return real "
-            "numbers."
-        )
-    return value
+    return real_values(value, f"{type(owner).__name__}.{name.lstrip('_')}")
 
 
 def _read_of_the_potential(owner: Any, name: str, x: Any, t: float) -> NDArray:
@@ -2669,8 +2674,8 @@ class CongestionHamiltonian(HamiltonianBase):
     control_cost : ControlCostBase
         The control cost, which gives H_control
     congestion_factor : callable
-        c(m) -> float or ndarray. It must be positive at every density of the solve. H is concave in p where
-        c(m) < 0, and is refused there. Example: ``lambda m: 1 + gamma * domain_volume * m``
+        c(m) -> float or ndarray, positive at every density of the solve. H is concave in p where c(m) < 0, and is
+        refused there. Example: ``lambda m: 1 + gamma * domain_volume * m``
     congestion_factor_dm : callable or None
         c'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
     potential : callable or None
@@ -2722,14 +2727,14 @@ class CongestionHamiltonian(HamiltonianBase):
 
     def _congestion(self, m: float | NDArray, rows: NDArray, p: NDArray) -> Any:
         """c(m) at the points of ``p``, refused where it is negative: no control cost has the concave H that it gives."""
-        c_m = _read_of_the_density(self, "_congestion_factor", m, rows, *p.shape[: p.ndim - 1])
-        if np.any(np.less(c_m, 0.0)):
-            at = int(np.argmin(c_m))
-            own = np.broadcast_to(m, np.shape(c_m))
+        c_m = _read_of_the_density(self, "_congestion_factor", m, rows, *p.shape[:-1])
+        below = np.flatnonzero(np.less(c_m, 0.0))
+        if below.size:
+            densities, at = np.ravel(m), below[0]
             raise ValueError(
                 f"CongestionHamiltonian's congestion_factor is {np.ravel(c_m)[at]:.3g} at the density "
-                f"{np.ravel(own)[at]:.3g}. It must be positive at every density of the solve: H is concave in p where it "
-                "is negative."
+                f"{densities[at if densities.size > 1 else 0]:.3g}. H is concave in p where it is negative, and is then no "
+                "control problem's."
             )
         return c_m
 

@@ -87,7 +87,8 @@ u_particles = interpolate_grid_to_particles(
 
 - **`linear`** (default): piecewise linear in each coordinate, continuous.
 - **`nearest`**: the value of the nearest node, discontinuous.
-- **`cubic`** is accepted and interpolates linearly: the result equals `linear`'s. No cubic path exists.
+- **`slinear`**, **`quintic`** and **`pchip`** are SciPy's (`RegularGridInterpolator`).
+- **`cubic`** is accepted and interpolates linearly: the result equals `linear`'s.
 - Any other name is refused.
 
 ### What it reads
@@ -241,14 +242,14 @@ interpolate_grid_to_particles(
     grid_values: NDArray[np.floating],
     grid_bounds: tuple[float, float] | tuple[tuple[float, float], ...],
     particle_positions: NDArray[np.floating],
-    method: str = "linear",  # "linear", "cubic" or "nearest"
+    method: str = "linear",  # see Methods above
     *,
     grid_axes: Sequence[NDArray[np.floating]] | None = None,
 ) -> NDArray[np.floating]
 ```
 
 **Parameters**:
-- `grid_values`: Values on regular grid (1D, 2D, or 3D array)
+- `grid_values`: Values on a regular grid, one axis per dimension
 - `grid_bounds`: Grid bounds (1D: `(xmin, xmax)`, 2D: `((xmin, xmax), (ymin, ymax))`)
 - `particle_positions`: Particle positions (shape: `(N,)` for 1D, `(N, d)` for d-D)
 - `method`: Interpolation method

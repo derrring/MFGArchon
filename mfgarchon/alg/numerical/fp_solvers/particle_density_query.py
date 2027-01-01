@@ -6,7 +6,8 @@ solvers, enabling efficient queries at specific points rather than full-grid KDE
 
 Performance Benefits:
     - Full-grid KDE: O(N_particles × N_grid) per timestep
-    - Direct query: O(N_particles × log N_particles + N_query × log N_particles)
+    - Direct query: the tree, O(N_particles × log N_particles), and for each query point the particles that the method
+      reads: k of them for "knn", those within five bandwidths for "hybrid", all of them for "kernel"
     - The direct query is cheaper when N_query << N_grid
 
 Mathematical Background:

@@ -54,23 +54,29 @@ def test_a_particle_on_the_last_node_takes_the_drift_there():
 @pytest.mark.parametrize("start", ["a density", "particles"])
 @pytest.mark.parametrize("mode", ["grid_only", "query_only"])
 def test_a_coefficient_that_reads_m_is_handed_the_density(mode, start, reader):
-    """Spread evenly between reflecting walls, the density is 1 at every step."""
-    problem, n = _solver(21).problem, 4000
-    handed = []
+    """Without a drift, between reflecting walls, the density is ``1 + 0.9 exp(-(pi sigma)^2 t / 2) cos(pi x)``."""
+    problem, n, sigma = _solver(41).problem, 4000, 1.0
+    x, off = np.linspace(0.0, 1.0, 41), {}  # the last read of each step: the reads before it try it at repeated points
+
+    def density(t, x):
+        return 1 + 0.9 * np.exp(-((np.pi * sigma) ** 2) * t / 2) * np.cos(np.pi * x)
 
     def reads_m(t, x, m):
         if np.size(m) == n:
-            handed.append(np.mean(m))
-        return 0.0 * x[0]
+            off[t] = np.mean(np.abs(m - density(t, x[0])))
+        return (sigma if reader == "volatility" else 0.0) + 0.0 * x[0]
 
-    given = {"drift_field": lambda t, x: 0.0 * x[0], "volatility": 0.1, reader: reads_m}
+    given = {"drift_field": lambda t, x: 0.0 * x[0], "volatility": sigma, reader: reads_m}
     given |= {"volatility_kind": "field"} if reader == "volatility" else {}
-    given |= (
-        {"M_initial": np.ones(21)} if start == "a density" else {"initial_particles": (np.arange(n)[:, None] + 0.5) / n}
-    )
+    if start == "a density":
+        given["M_initial"] = density(0.0, x)
+    else:
+        given["initial_particles"] = np.interp((np.arange(n) + 0.5) / n, x + 0.9 * np.sin(np.pi * x) / np.pi, x)[
+            :, None
+        ]
     FPParticleSolver(problem, num_particles=n, density_mode=mode, seed=3).solve_fp_system(**given, show_progress=False)
-    assert len(handed) >= problem.Nt
-    np.testing.assert_allclose(handed, 1.0, atol=0.08)
+    assert len(off) == problem.Nt
+    assert max(off.values()) < 0.1, off
 
 
 @pytest.mark.parametrize(("value", "error"), [(np.nan, NonFiniteReadError), (-5.0, ValueError)])

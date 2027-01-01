@@ -294,16 +294,17 @@ def test_a_pair_built_for_another_time_grid_or_volatility_is_refused(other, name
     for name, make in _COUPLERS:
         if name == "MFGResidual" and "volatility" in other:
             continue  # the Newton solver that builds it compares them
-        with pytest.raises(ValueError, match=rf"^{name}.*({named})"):
-            make(solved, HJBFDMSolver(built), FPFDMSolver(built))
+        for of_hjb, of_fp in ((built, built), (built, solved), (solved, built)):
+            with pytest.raises(ValueError, match=rf"^{name}.*({named})"):
+                make(solved, HJBFDMSolver(of_hjb), FPFDMSolver(of_fp))
 
 
 def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admitted():
     """Each loop constructs where the check admits the pair: a half that declares points declares the solved problem's,
     and a half that declares none was built for the solved geometry; on an implicit domain, neither half declares:
 
-    - HJB-FDM built from an equal grid built separately, through every loop; at bbf94e5e that pair solved equal to the
-      one built from the problem itself;
+    - HJB-FDM built from an equal grid built separately and a T that differs by rounding, through every loop; at bbf94e5e
+      the pair on an equal grid solved equal to the one built from the problem itself;
     - a meshless pair on one cloud, and a meshless HJB on the grid's nodes beside an FDM FP; and one whose caller moves
       its cloud after building it, which declares the points it was built on (#2779);
     - HJB-FEM P1 beside FP-FEM P1 on a mesh whose DOF coordinates, computed through scikit-fem's element map, are off
@@ -314,7 +315,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       solved or from a rebuild that shares its domain object: compared by identity only;
     - a meshless pair on a PointCloudGeometry of its cloud, which the implicit-domain refusal advises.
     """
-    grid, twin = _problem(_grid()), _problem(_grid())
+    grid, twin = _problem(_grid()), _problem(_grid(), T=3 * 0.1)
+    assert twin.T != grid.T
     for _, make in _COUPLERS:
         make(grid, HJBFDMSolver(twin), FPFDMSolver(grid))
     FixedPointIterator(

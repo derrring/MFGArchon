@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 import numbers
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
@@ -100,10 +101,10 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
                 "solver sets it; a solver written to the protocol sets `self.problem` to the problem it was built for."
             )
         theirs, own = (solver_problem.T, solver_problem.Nt), (problem.T, problem.Nt)
-        if theirs != own:
+        if theirs[1] != own[1] or not math.isclose(theirs[0], own[0], rel_tol=1e-12):
             raise ValueError(
-                f"{context}: the {side} solver was built for a problem with T={theirs[0]:g} and Nt={theirs[1]}, and the "
-                f"problem being solved has T={own[0]:g} and Nt={own[1]}. A solver steps on its own problem's time grid. "
+                f"{context}: the {side} solver was built for a problem with T={theirs[0]} and Nt={theirs[1]}, and the "
+                f"problem being solved has T={own[0]} and Nt={own[1]}. A solver steps on its own problem's time grid. "
                 "Build the solvers from the problem being solved."
             )
         how = how_points_differ(solver_problem.geometry, problem.geometry)
@@ -236,7 +237,7 @@ def assert_paired_solver_sigma(
                 f"each solver reads "
                 f"its own problem's volatility, so the interior would diffuse at the solver's value while the "
                 f"boundary conditions read this problem's. Build the solvers from the problem being solved, or "
-                f"pass volatility= (with volatility_kind for an array) to the coupling loop (#2378)."
+                f"pass volatility= (with volatility_kind for an array) to a coupling loop that takes it (#2378)."
             )
 
 

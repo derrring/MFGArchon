@@ -104,10 +104,14 @@ def wall_values(penalty: Any, x: Any) -> NDArray:
     """The soft wall's values at ``x``, as the Hamiltonian's composed potential reads them: the bound
     ``state_penalty``'s return as floats, so a return that holds no number is NaN there. The one read of the wall,
     which the composition and `_refuse_a_non_finite_source` both make."""
+    from mfgarchon.core.hamiltonian import real_values
+
     try:
-        return np.asarray(penalty(x=x), dtype=float)
-    except TypeError as error:
-        raise TypeError(f"state_penalty(x) raised it at x = {x}, one entry per coordinate: {error}") from error
+        return np.asarray(real_values(penalty(x=x), "state_penalty"), dtype=float)
+    except (LookupError, TypeError) as error:
+        raise ValueError(
+            f"state_penalty(x) raised {type(error).__name__} at x = {x}, one entry per coordinate: {error}"
+        ) from error
 
 
 def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: NDArray, t: float) -> NDArray:
@@ -723,7 +727,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # === The model/domain/conditions form ===
         from mfgarchon.core.model import Conditions as _Conditions
         from mfgarchon.core.model import Model as _Model
-        from mfgarchon.geometry import TensorProductGrid
+        from mfgarchon.geometry.base import UnstructuredMesh
 
         _new_api = model is not None or domain is not None or conditions is not None
         if _new_api:
@@ -1030,16 +1034,16 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("hjb_geometry", getattr(self, "geometry", None))
             self._hold("fp_geometry", getattr(self, "geometry", None))
 
-        # A finite-element solver of order 2 holds u at more points than the geometry's nodes, so only a grid says the size
+        # A finite-element solver of order 2 holds u at more points than the mesh's nodes, so a mesh does not say the size
         operator_shape, n_nodes = getattr(self.nonlocal_operator, "shape", None), int(np.prod(self.spatial_shape))
         if (
-            isinstance(self.geometry, TensorProductGrid)
-            and operator_shape is not None
+            operator_shape is not None
             and tuple(operator_shape) != (n_nodes, n_nodes)
+            and not isinstance(self.geometry, UnstructuredMesh)
         ):
             raise ValueError(
-                f"MFGProblem(nonlocal_operator=...) has shape {tuple(operator_shape)}, and the grid has {n_nodes} nodes. It "
-                f"is applied to u at the nodes, so its shape is ({n_nodes}, {n_nodes})."
+                f"MFGProblem(nonlocal_operator=...) has shape {tuple(operator_shape)}, and the geometry has {n_nodes} "
+                f"points. It is applied to u at them, so its shape is ({n_nodes}, {n_nodes})."
             )
 
         # The problem's own copy, made above in the components= form, and built by the model/domain/conditions form
@@ -2679,11 +2683,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.utils.adjoint_validation import check_solver_duality
 
         if Nt is not None and checked_time_steps(Nt, "problem.solve()") != self.Nt:
-            if hjb_solver is not None or fp_solver is not None:
-                raise ValueError(
-                    f"solve(Nt={Nt}) is refused with hjb_solver= and fp_solver=: they step on the time grid of the problem "
-                    f"that they were built for, which has Nt={self.Nt}. Build the problem and its solvers with Nt={Nt}."
-                )
             # The arrays the problem holds are on its time grid, so another Nt builds it again
             if self._v1_model is not None:
                 # The rebuild carries only what the constructor was given
@@ -2696,6 +2695,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     verbose=verbose,
                     config=config,
                     scheme=scheme,
+                    hjb_solver=hjb_solver,
+                    fp_solver=fp_solver,
                 )
             else:
                 raise ValueError(

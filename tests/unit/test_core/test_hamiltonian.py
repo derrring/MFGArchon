@@ -17,7 +17,10 @@ import pytest
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core import hamiltonian as hm
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.exceptions import ConvergenceError
 
@@ -661,7 +664,9 @@ REFUSED = {
     ),
     "no Lagrangian": (lambda: hm.DualHamiltonian(L1), TypeError, "L1ControlCost"),
     "a congestion factor below 0": (
-        lambda: hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 1.2 - m)(0.0, np.zeros(1), 1.0, 3.0),
+        lambda: hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 1.2 - m)(
+            0.0, (np.zeros(2),), np.ones((2, 1)), np.array([1.0, 3.0])
+        ),
         ValueError,
         "congestion_factor",
     ),
@@ -687,6 +692,18 @@ def test_what_would_be_read_as_another_game_is_refused(name):
     with pytest.raises(error, match=named) as refusal:
         build()
     assert refusal.type is error
+
+
+def test_a_congestion_factor_is_judged_at_the_densities_of_the_solve():
+    """One that is negative at 0.5 and 1 is a problem where the crowd is at most 0.1, and c(0) = 0 is singular congestion."""
+    capped = hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 0.4 - m)
+    grid = TensorProductGrid(bounds=[(0.0, 10.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
+    conditions = Conditions(m_initial=lambda x: 0.1, u_terminal=lambda x: 0.0, T=0.3)
+    MFGProblem(model=Model(hamiltonian=capped, volatility=0.3), domain=grid, conditions=conditions, Nt=4)
+    with np.errstate(divide="ignore"):
+        assert np.isinf(
+            hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: m)(0.0, (0.0,), np.ones(1), 0.0)
+        )
 
 
 def test_numpys_numbers_are_numbers():

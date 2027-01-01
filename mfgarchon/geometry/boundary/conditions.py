@@ -2190,7 +2190,7 @@ def uniform_bc(
     dimension: int | None = None,
     domain_bounds: np.ndarray | None = None,
     alpha: float = 1.0,
-    beta: float = 0.0,
+    beta: float | None = None,
 ) -> BoundaryConditions:
     """
     Create uniform boundary conditions (same type on all boundaries).
@@ -2202,7 +2202,7 @@ def uniform_bc(
             BC is attached to a Geometry (lazy binding).
         domain_bounds: Optional domain bounds array (dimension, 2)
         alpha: Robin coefficient for u term (only for Robin BC)
-        beta: Robin coefficient for du/dn term (only for Robin BC)
+        beta: Robin coefficient for du/dn term, which a Robin BC states
 
     Returns:
         BoundaryConditions with single uniform segment

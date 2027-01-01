@@ -8,6 +8,8 @@ own density, the method of images at a wall, and the hat functions of the grid's
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 import numpy as np
@@ -93,10 +95,14 @@ def test_a_bandwidth_that_is_not_a_factor_is_refused(bandwidth):
         kde_factor(bandwidth, _ONE_D)
 
 
-@pytest.mark.parametrize("d", [1, 2, 3])
-def test_a_read_of_a_grid_by_a_method_with_no_name_is_refused(d):
+@pytest.mark.parametrize("d", [1, 2, 4])
+def test_a_grid_is_read_exactly_where_the_field_is_linear_and_by_no_unknown_method(d):
+    at = np.random.default_rng(0).uniform(size=(6, d))
+    field = np.sum(np.meshgrid(*[np.linspace(0.0, 1.0, 5)] * d, indexing="ij"), axis=0)
+    read = functools.partial(interpolate_grid_to_particles, field, ((0.0, 1.0),) * d, at)
+    np.testing.assert_allclose(read(), at.sum(axis=1), rtol=1e-13)
     with pytest.raises(ValueError, match="lienar"):
-        interpolate_grid_to_particles(np.ones((5,) * d), ((0.0, 1.0),) * d, np.full((4, d), 0.3), method="lienar")
+        read(method="lienar")
 
 
 _LINE = np.linspace(0.0, 1.0, 60)
