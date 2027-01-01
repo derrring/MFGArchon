@@ -84,11 +84,9 @@ _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNet
 #: Do a solver's boundary job without being solver subclasses, so no predicate here reaches them.
 #: Named, not discovered, and incomplete: other non-subclass classes branch on a BC type too.
 #:
-#: `BoundaryHandler` asks only whether `segments` is empty, to name a condition "mixed" (`create_bc_config`).
 #: `ImplicitHeatSolver` forwards `bc` to `laplacian_operator` and otherwise names a segment only in its `__repr__`.
 _NOT_REACHED = {
     "ImplicitHeatSolver": "mfgarchon.alg.numerical.pde_solvers.implicit_heat",
-    "BoundaryHandler": "mfgarchon.alg.numerical.gfdm_components.boundary_handler",
 }
 
 
