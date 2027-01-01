@@ -353,9 +353,9 @@ class NodeBC:
                 callable(self.value) or (_is_value(self.value) and self.value != 0)
             ):
                 raise NotImplementedError(
-                    f"NodeBC {self.name!r}: GraphBCType.NEUMANN is zero flux, and a non-zero flux "
-                    f"(value={self.value!r}) is not implemented on graphs. It would be dropped rather than "
-                    "imposed. Use value=0.0 (the default), or a SOURCE node to inject mass (#1948)."
+                    f"NodeBC {self.name!r}: GraphBCType.NEUMANN is zero flux, and it is given value={self.value!r}. A "
+                    "non-zero flux is not implemented on graphs, and a function's values cannot be checked. Use "
+                    "value=0.0 (the default). A SOURCE node holds the density at a value, an ABSORBING one at 0 (#1948)."
                 )
             object.__setattr__(self, "_read", _value_reader(self.value, f"NodeBC {self.name!r}: value"))
 
