@@ -392,12 +392,14 @@ def test_the_two_ends_of_a_periodic_axis_are_one_point(walls):
 
 
 def _on_the_torus(count, band=0.0, **options):
-    """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points."""
+    """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points. The
+    points' own geometry is given beside the problem's, and agrees with it."""
     if isinstance(options.get("stencil"), JointSOCP):
         pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     points = qmc.Sobol(d=2, scramble=True, seed=42).random(count)
     points = points[np.abs(points[:, 0] - 0.5) < 0.5 - band]
     torus = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], periodic_dims=(0, 1))
+    options["collocation_geometry"] = Hyperrectangle(np.array([[0.0, 1.0]] * 2), periodic_dims=(0, 1))
     return HJBGFDMSolver(_problem(torus), collocation_points=points, newton_tolerance=1e-10, **options), points
 
 

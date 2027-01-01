@@ -8,7 +8,7 @@ The pair, on [0, 1] with k = 2 pi, where a, b and c are numbers:
 
 Its two sources make it the exact solution of the coupled system: ``S_HJB = -d_t u* + H(x, m*, grad u*) - D Lap u*`` and
 ``S_FP = d_t m* + div(alpha* m*) - D Lap m*``, with ``D = sigma^2 / 2`` and ``alpha* = H.optimal_control(grad u*)``. The
-HJB equation contains the density, and the FP equation the gradient of u, so that an error of either coupling shows.
+HJB equation contains the density, and the FP equation the gradient of u.
 
 A wrong diffusion, drift or coupling may still reach a fixed point and keep the mass. It does not converge to this pair.
 """
@@ -48,8 +48,8 @@ def _hamiltonian() -> SeparableHamiltonian:
     )
 
 
-def _errors(nx: int) -> np.ndarray:
-    """Of u at t = 0 and of m at t = T, in the root mean square over the nodes."""
+def _solved(nx: int) -> tuple[np.ndarray, np.ndarray]:
+    """u at t = 0 and m at t = T, on ``nx`` nodes."""
     # Not the problem's own Hamiltonian: an error of that one must not reach the sources, which would make the pair the
     # exact solution of the wrong equation.
     of_hjb, of_fp = hjb_source(PAIR, _hamiltonian(), SIGMA), fp_source(PAIR, _hamiltonian(), SIGMA)
@@ -57,7 +57,7 @@ def _errors(nx: int) -> np.ndarray:
         model=Model(hamiltonian=_hamiltonian(), volatility=SIGMA),
         domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         conditions=Conditions(m_initial=lambda x: PAIR.m(0.0, x), u_terminal=lambda x: PAIR.u(T, x), T=T),
-        Nt=4 * nx,
+        Nt=4 * (nx - 1),
         source_term_hjb=lambda t, x: of_hjb(t, np.atleast_1d(x[0]).reshape(-1, 1)),
         source_term_fp=lambda t, x: of_fp(t, np.atleast_1d(x[0]).reshape(-1, 1)),
     )
@@ -66,16 +66,18 @@ def _errors(nx: int) -> np.ndarray:
     )
     result = solver.solve(max_iterations=200, tolerance=1e-6, verbose=False)
     assert result.converged
-    x = (problem.geometry.coordinates[0],)
-    return np.array(
-        [np.sqrt(np.mean((result.U[0] - PAIR.u(0.0, x)) ** 2)), np.sqrt(np.mean((result.M[-1] - PAIR.m(T, x)) ** 2))]
-    )
+    return result.U[0], result.M[-1]
 
 
 def test_a_coupled_solve_with_sources_converges_to_the_exact_pair():
-    """Upwind is of first order, and half the spacing divides the error by nearly two."""
-    coarse, fine = _errors(11), _errors(21)
-    assert np.all(coarse / fine > 1.6), (coarse, fine)
+    """Upwind is of first order in the steps, which are halved together. So twice the fine solution less the coarse one is
+    of second order, and its error shows a wrong coefficient that the error of either solution would hide."""
+    (u, m), (u_fine, m_fine) = _solved(11), _solved(21)
+    x = (np.linspace(0.0, 1.0, 11),)
+    of_u = np.sqrt(np.mean((2.0 * u_fine[::2] - u - PAIR.u(0.0, x)) ** 2))
+    of_m = np.sqrt(np.mean((2.0 * m_fine[::2] - m - PAIR.m(T, x)) ** 2))
+    assert of_u < 2e-3, (of_u, of_m)
+    assert of_m < 1.2e-2, (of_u, of_m)
 
 
 def test_the_pairs_derivatives_are_its_own():

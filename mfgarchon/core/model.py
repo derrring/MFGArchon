@@ -221,8 +221,8 @@ def _bound_to_its_network(hamiltonian: Any, network: NetworkGeometry) -> Any:
         raise TypeError(
             f"A problem on a {type(network).__name__} takes a NetworkHamiltonian, and was given "
             f"{type(hamiltonian).__name__}, a subclass of it. The network solvers read some of a NetworkHamiltonian's "
-            "methods and not others, and which is not yet stated (#2901), so a method a subclass overrides would be "
-            "read by some solvers and not others. Pass a NetworkHamiltonian built from its fields (#1472)."
+            "methods and not others, so a method that a subclass overrides would be read by some solvers and not by "
+            "others. Pass a NetworkHamiltonian built from its fields (#1472)."
         )
     return hamiltonian.bind(network)
 

@@ -9,7 +9,7 @@ This module provides BC application for graph-based discretizations:
 BC Types Supported:
 - Dirichlet: Fix values at boundary nodes
 - Absorbing: Remove/zero density at exit nodes
-- Source: Inject density at source nodes
+- Source: Hold the density at a value at source nodes
 - Custom: User-defined node-by-node BC
 
 Design Philosophy:
@@ -61,7 +61,7 @@ class GraphBCType(Enum):
 
     DIRICHLET = "dirichlet"  # Fixed value at nodes
     ABSORBING = "absorbing"  # Remove/zero density
-    SOURCE = "source"  # Inject density
+    SOURCE = "source"  # The density held at a value
     NEUMANN = "neumann"  # Zero flux (no change)
     CUSTOM = "custom"  # User-defined function
 
@@ -482,7 +482,7 @@ class GraphApplicator(BaseGraphApplicator):
             (GraphBCType.DIRICHLET, "density"): (
                 "a Dirichlet pin is a condition on the value u (#1471); the exit that removes density is ABSORBING (#1478)"
             ),
-            (GraphBCType.SOURCE, "value"): "a source injects density; u has no source term at the node",
+            (GraphBCType.SOURCE, "value"): "a source holds the density; u has no source term at the node",
             (GraphBCType.NEUMANN, "value"): "zero flux is the graph Laplacian's own condition at a node",
             (GraphBCType.NEUMANN, "density"): "zero flux is the graph Laplacian's own condition at a node",
         }
@@ -738,11 +738,11 @@ class GraphApplicator(BaseGraphApplicator):
         name: str = "source",
     ) -> GraphApplicator:
         """
-        Set source BC on specified nodes (density injection).
+        Hold the density at a value at the given nodes.
 
         Args:
             nodes: Node indices or callable
-            value: Source strength, a constant or a callable of (t, node), time first
+            value: The density held there, a constant or a callable of (t, node), time first
             name: Name for this BC region
 
         Returns:
@@ -1194,8 +1194,8 @@ def create_graph_applicator(
         num_nodes: Total number of nodes
         boundary_nodes: Nodes with Dirichlet BC (default value)
         boundary_value: Value at boundary nodes
-        source_nodes: Nodes with source BC (density injection)
-        source_value: Source strength
+        source_nodes: Nodes where the density is held at a value
+        source_value: The density held there
         absorbing_nodes: Nodes where density is absorbed (set to zero)
 
     Returns:

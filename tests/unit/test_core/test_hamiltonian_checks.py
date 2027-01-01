@@ -466,6 +466,12 @@ ACCEPTED = {
     "a value whose rounding hides its derivatives": lambda: hm.SeparableHamiltonian(
         hm.QuadraticControlCost(), potential=lambda t, x: 1e14, coupling=lambda m: m**2, coupling_dm=lambda m: 2.0 * m
     ),
+    "large terms that cancel, which H does not show": lambda: hm.SeparableHamiltonian(
+        hm.QuadraticControlCost(10.0),
+        potential=lambda t, x: -1e7,
+        coupling=lambda m: 1e7 * m,
+        coupling_dm=lambda m: 1e7,
+    ),
     "a dm that raises, which no solver reads": lambda: _raising(dm=1),
     "a control undefined at p = 0": lambda: _of(_undefined("optimal_control", _at_rest)),
     "one point, as it says": lambda: _OnePoint(hm.QuadraticControlCost()),

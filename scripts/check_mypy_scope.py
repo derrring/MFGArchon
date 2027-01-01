@@ -5,8 +5,8 @@
     python scripts/check_mypy_scope.py --write-baseline
     python scripts/check_mypy_scope.py --self-test
 
-The gate asks `mfgarchon/config` alone to be free of type errors. This keeps the others from getting worse. It fails where a
-count falls too, so that the baseline stays true: record it, and say in the commit why it moved.
+The gate asks `mfgarchon/config` and `mfgarchon/factory` to be free of type errors. This keeps the others from getting
+worse. It fails where a count falls too, so that the baseline stays true: record it, and say in the commit why it moved.
 
 **Beside the errors it records how many files mypy read in each package.** A package that `[tool.mypy] exclude` names has no
 row. One that a change of the settings drops falls to 0 files and is reported. Without the files it would read as clean.

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
@@ -306,6 +308,8 @@ def _callable_output_kind(value: Any, declared: str | None, dimension: Any, poin
 
 _BOUNDARY_CONDITIONS_AS_BUILT = "_boundary_conditions_as_built"
 _ABSENT = object()
+#: Where the library's own files are. A warning about a problem is given at the first line outside.
+_LIBRARY = str(Path(__file__).parents[1]) + os.sep
 
 # Where each parameter of MFGProblem.__init__ is given, in each form, as the refusal of an assignment of it advises
 _PARAMETER_ADVICE: dict[str, str] = {
@@ -491,7 +495,9 @@ def _raise_or_warn(result: ValidationResult) -> None:
         raise ValidationError(result)
     for issue in result.warnings:
         said = [issue.message, issue.suggestion] if issue.suggestion else [issue.message]
-        warnings.warn(" ".join(f"{part.rstrip('.')}." for part in said), UserWarning, stacklevel=4)
+        text = " ".join(f"{part.rstrip('.')}." for part in said)
+        # At the caller's line, whichever of the constructor, solve(Nt=) and with_model() builds the problem.
+        warnings.warn(text, UserWarning, skip_file_prefixes=(_LIBRARY,))
 
 
 def _as_pairs(bounds: Any) -> Any:

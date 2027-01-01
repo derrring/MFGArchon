@@ -545,23 +545,21 @@ def test_the_gate_reads_default_bc_and_not_only_the_segments():
 
 
 def test_the_refusing_branch_still_refuses_if_the_gate_is_bypassed():
-    """Defence in depth, pinned explicitly because the gate makes it unreachable.
-
-    `MeshfreeApplicator`'s NO_FLUX branch used to be a bare `pass` whose own comment said the
-    boundary values "should match nearby interior" and then did nothing. It now raises. With the
-    declaration withdrawn the gate refuses NO_FLUX first, so reverting the branch to `pass` passes
-    the whole table -- measured. A correct fix made an existing target unreachable, which is how a
-    pin quietly stops pinning.
-
-    This calls with a subclass that declares NO_FLUX while inheriting the parent's `apply`, which is
-    exactly the shape a future subclass would have.
-    """
+    """`MeshfreeApplicator` has no branch that imposes NO_FLUX, and `InterpolationApplicator` none for an extrapolation.
+    Each refuses past the gate too, which only a subclass that declares the type reaches: it inherits the parent's
+    enforcement, and without the refusal its field would come back unchanged."""
 
     class _DeclaresNoFlux(MeshfreeApplicator):
         _SUPPORTED_BC_TYPES = frozenset({BCType.DIRICHLET, BCType.ROBIN, BCType.NO_FLUX})
 
     with pytest.raises(NotImplementedError, match="derivative operators"):
         _DeclaresNoFlux(_sphere()).apply(_RADIAL.copy(), _uniform_bc(BCType.NO_FLUX, 2), _CLOUD)
+
+    class _DeclaresExtrapolation(InterpolationApplicator):
+        _SUPPORTED_BC_TYPES = InterpolationApplicator._SUPPORTED_BC_TYPES | {BCType.EXTRAPOLATION_LINEAR}
+
+    with pytest.raises(NotImplementedError, match="has no enforcement"):
+        _DeclaresExtrapolation(dimension=1).enforce_values(_LINE.copy(), _uniform_bc(BCType.EXTRAPOLATION_LINEAR, 1))
 
 
 @pytest.mark.parametrize("bc_type", [BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC])

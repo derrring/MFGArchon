@@ -166,7 +166,8 @@ class FPFVMSolver(BaseFPSolver):
         # Refused at construction and not at the solve: the advective flux has no Dirichlet inflow.
         if any(seg.bc_type == BCType.DIRICHLET for seg in self.boundary_conditions.segments):
             raise NotImplementedError(
-                "FP FVM (v1) does not support Dirichlet BC (Issue #422 scope); use no_flux/neumann/periodic."
+                "FPFVMSolver takes no Dirichlet condition: its advective flux has no inflow. It takes no_flux and "
+                "neumann walls, and periodic axes."
             )
         # The other types FVM cannot honor (Robin, Reflecting, Extrapolation).
         self._validate_bc_support(self.boundary_conditions)
@@ -198,15 +199,15 @@ class FPFVMSolver(BaseFPSolver):
             return ["periodic"] * ndim
         if periodic:
             raise NotImplementedError(
-                f"FP FVM solver supports a grid periodic on every axis or on none in v1 (Issue #422), and this grid "
+                f"FPFVMSolver takes a grid periodic on every axis or on none, and this grid "
                 f"declares axes {sorted(periodic)} of {ndim} periodic."
             )
         try:
             bc_type = bc.type
         except ValueError as exc:
             raise NotImplementedError(
-                "FP FVM solver supports only uniform boundary conditions in v1 (Issue #422). "
-                "Mixed/per-segment BCs are deferred."
+                "FPFVMSolver takes one boundary condition for the whole boundary, and was given one that differs from "
+                "segment to segment."
             ) from exc
         return [bc_type] * ndim
 
@@ -234,14 +235,12 @@ class FPFVMSolver(BaseFPSolver):
             arr = np.asarray(volatility, dtype=float)
             if float(np.ptp(arr)) > 1e-12:
                 raise NotImplementedError(
-                    "FP FVM solver supports only scalar (constant) volatility in v1 (Issue #422). "
-                    "Spatially-varying / tensor volatility is deferred."
+                    "FPFVMSolver takes a scalar volatility, and was given an array whose values differ."
                 )
             sigma = float(arr.reshape(-1)[0])
         else:
             raise NotImplementedError(
-                "FP FVM solver supports only scalar/None volatility in v1 (Issue #422). "
-                f"Callable volatility is deferred (got {type(volatility).__name__})."
+                f"FPFVMSolver takes a scalar volatility, and was given a {type(volatility).__name__}."
             )
         return float(diffusion_from_volatility(sigma))
 
@@ -539,9 +538,7 @@ class FPFVMSolver(BaseFPSolver):
                 "Specify at most one of drift_field (velocity) or potential_field (value function U), not both."
             )
         if callable(drift_field):
-            raise NotImplementedError(
-                "FP FVM solver supports only array/None drift_field in v1 (Issue #422). Callable drift is deferred."
-            )
+            raise NotImplementedError("FPFVMSolver takes drift_field= as an array, and was given a function.")
 
         spacing = list(self.problem.geometry.get_grid_spacing())
         diffusion = self._scalar_diffusion(volatility, volatility_kind)

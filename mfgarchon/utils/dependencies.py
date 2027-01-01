@@ -10,11 +10,13 @@ OPTIONAL_PACKAGES = {
     "gmsh": ("the generation of meshes", "pip install gmsh"),
     "jax": ("the JAX backend", "pip install jax"),
     "torch": ("the PyTorch backend", "pip install torch"),
-    "cupy": ("SparseSolver(backend='cupy')", "pip install cupy"),
+    "cupy": ("SparseSolver(backend='cupy')", "pip install cupy-cuda13x (or cupy-cuda12x, for CUDA 12)"),
+    "networkit": ("a graph backend for large networks", "pip install networkit"),
     "networkx": ("a graph backend beside igraph", "pip install networkx"),
     "numba": ("compiled tensor operators", "pip install numba"),
     "ot": ("the optimal-transport solvers", "pip install pot"),
     "polars": ("data frames of results", "pip install polars"),
+    "pyvista": ("the interactive plots of meshes", "pip install pyvista"),
 }
 
 
