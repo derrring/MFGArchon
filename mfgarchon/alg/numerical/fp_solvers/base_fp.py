@@ -97,6 +97,9 @@ class BaseFPSolver(BaseNumericalSolver):
     # coupling routes read it.
     _drift_convention: DriftConvention = DriftConvention.VELOCITY
 
+    # What `solve` tells the caller to call where the problem's density is no use to it
+    _with_data_of_its_own = "solve_fp_system(M_initial), with m_initial evaluated at the solver's points"
+
     # Whether this solver, handed the value function, forms the FP drift from it itself, as -c*grad(U) from
     # `fp_drift_coefficient`, rather than from the Hamiltonian's `optimal_control`. The router reads it, and only it, to
     # decide whether a Hamiltonian that serves an optimal control of its own is sent to this solver as a velocity or
@@ -243,7 +246,12 @@ class BaseFPSolver(BaseNumericalSolver):
 
         Returns:
             Density evolution M(t,x) using default parameters.
+
+        Raises:
+            NotImplementedError: The problem's domain is an implicit one, and m_initial a function, which was read at
+                random points.
         """
+        self._refuse_data_at_random_points("m_initial", self._with_data_of_its_own)
         # Get initial condition from problem
         m0 = self.problem.get_m_initial()
         return self.solve_fp_system(m0)

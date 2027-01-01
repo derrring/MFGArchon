@@ -39,10 +39,6 @@ from mfgarchon.geometry.protocols import (
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.geometry.traits import BoundaryDef, ConnectivityType, StructureType
 from mfgarchon.types.callable_protocols import read_region
-from mfgarchon.utils.mfg_logging import get_logger
-
-# Module logger
-logger = get_logger(__name__)
 
 # An interval end that no surface bounds: a segment's own end, or the line's ends at infinity.
 _NO_SURFACE = -1
@@ -179,47 +175,32 @@ class ImplicitDomain(
         """Implicit: boundary defined by SDF phi(x) = 0."""
         return BoundaryDef.IMPLICIT
 
+    # What was assigned to num_spatial_points; None for the default. A domain pickled by an earlier version has the number
+    # of its problem's points under this name.
+    _num_spatial_points_cached: int | None = None
+
     @property
     def num_spatial_points(self) -> int:
         """
-        Number of discrete spatial points.
+        The number of points `get_spatial_grid` gives, at which a problem on this domain reads the functions it is given.
+        An array given as ``m_initial`` or ``u_terminal`` has this length.
 
-        For implicit domains, this is not well-defined as they are continuous
-        representations. This method estimates the number of points by computing
-        the volume and assuming a typical mesh spacing of 0.1.
+        By default 1,000 in one dimension and 10,000 above, whatever the size of the domain and its unit of length
+        (#3347). A density that lies on a small part of the domain needs more: a part of share s is missed by all N points
+        with probability (1 - s)^N. Assign the number before a problem is built: ``domain.num_spatial_points = 40_000``.
+        A union, an intersection or a difference has a number of its own and does not read those of its parts.
 
-        The result is **cached on first call**: ``compute_volume`` uses Monte-Carlo sampling without a fixed seed, so
-        later calls would return other values. A caller sizes an array by it and then fills the array from the spatial grid.
-
-        Note: For actual discretization, use sample_uniform() or meshfree methods.
+        `FPParticleSolver` on this domain returns densities on a grid of about N^(1/d) nodes per axis.
         """
-        # Cached: a Monte-Carlo volume differs from one call to the next
         if self._num_spatial_points_cached is not None:
             return self._num_spatial_points_cached
+        return 1_000 if self.dimension == 1 else 10_000
 
-        # Estimate number of points based on volume
-        # Assume typical mesh spacing h = 0.1
-        try:
-            volume = self.compute_volume(n_monte_carlo=10000)
-            h = 0.1  # Typical mesh spacing
-            n_points = int(volume / (h**self.dimension))
-            result = max(n_points, 100)  # Minimum of 100 points
-        except (ValueError, RuntimeError) as e:
-            # Volume computation can fail for complex implicit domains
-            logger.warning(
-                "Volume computation failed for %dD implicit domain: %s. "
-                "Using bounding box approximation (may overestimate point count).",
-                self.dimension,
-                e,
-            )
-            # Fallback: use bounding box
-            bounds = self.get_bounding_box()
-            bbox_volume = np.prod(bounds[:, 1] - bounds[:, 0])
-            h = 0.1
-            result = max(int(bbox_volume / (h**self.dimension)), 100)
-
-        self._num_spatial_points_cached = result
-        return result
+    @num_spatial_points.setter
+    def num_spatial_points(self, n: int) -> None:
+        if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 1:
+            raise ValueError(f"num_spatial_points must be a positive integer, got {n!r}")
+        self._num_spatial_points_cached = int(n)
 
     def get_spatial_grid(self) -> NDArray[np.float64]:
         """
@@ -229,14 +210,12 @@ class ImplicitDomain(
         a uniform sample of interior points as the "grid".
 
         Returns:
-            Array of shape (N, dimension) with N sampled interior points
-            where N is determined by num_spatial_points.
+            Array of shape (N, dimension), N being ``num_spatial_points``.
 
         Note: This is a sampling-based approximation. For more control over
         point distribution, use sample_uniform() directly.
         """
-        n_points = self.num_spatial_points
-        return self.sample_uniform(n_points)
+        return self.sample_uniform(self.num_spatial_points)
 
     @property
     @abstractmethod
@@ -1037,14 +1016,8 @@ class ImplicitDomain(
         Get discretization shape for implicit domain.
 
         Returns:
-            (N,) where N is an estimated number of points based on volume.
-
-        Notes:
-            Implicit domains are continuous - they don't have inherent grid structure.
-            This method provides an estimate for compatibility with structured solvers.
-            For actual discretization, use sample_uniform() or meshfree methods.
+            (N,), N being ``num_spatial_points``: an implicit domain is continuous and has no grid of its own.
         """
-        # Return estimated point count as (N,) tuple
         return (self.num_spatial_points,)
 
     def get_boundary_conditions(self):
@@ -1075,9 +1048,8 @@ class ImplicitDomain(
             use sample_uniform(n_points) directly.
 
         Example:
-            >>> rect = Hyperrectangle([[0, 1], [0, 1]])
-            >>> points = rect.get_collocation_points()
-            >>> points.shape  # (N, 2) where N ≈ volume / 0.1^2
+            >>> Hypersphere(center=[0, 0], radius=1).get_collocation_points().shape
+            (10000, 2)
         """
         return self.sample_uniform(self.num_spatial_points)
 
@@ -1087,9 +1059,6 @@ class ImplicitDomain(
 
     # The named regions: none until `mark_region` writes a new table, so a read writes nothing (#3092)
     _regions_dict: Mapping[str, Callable[[NDArray], NDArray[np.bool_]]] = MappingProxyType({})
-
-    # The num_spatial_points cache. None until the first computation.
-    _num_spatial_points_cached: int | None = None
 
     @property
     def _regions(self) -> Mapping[str, Callable[[NDArray], NDArray[np.bool_]]]:
