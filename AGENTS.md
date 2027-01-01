@@ -245,10 +245,10 @@ gate's `WARN ruff <version> ran, but .pre-commit-config.yaml pins <version>` as 
 
 | Tier | What | Where |
 |:-----|:-----|:------|
-| Gate (authoritative) | fail-fast ratchet, capability matrix, full suite (CI marker set, `-n auto`, no coverage), the python blocks of the user pages; cannot run without the optional packages below | **local**, `./scripts/local_ci.sh` |
+| Gate (authoritative) | fail-fast ratchet, full suite (CI marker set, `-n auto`, no coverage), the python blocks of the user pages; cannot run without the optional packages below | **local**, `./scripts/local_ci.sh` |
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
-| Backstop | full suite **incl. `@slow`**, excluding `@manual`, `@optional_torch`, `@benchmark`, `@experimental` and `@environment`; plus the capability matrix + its self-test | GitHub `nightly.yml` |
+| Backstop | full suite **incl. `@slow`**, excluding `@manual`, `@optional_torch`, `@benchmark`, `@experimental` and `@environment` | GitHub `nightly.yml` |
 
 **The optional packages whose tests the gate runs.** Without one of them its tests skip themselves or take another path, and the suite still passes, so the gate refuses to run:
 

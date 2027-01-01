@@ -28,7 +28,7 @@ seed without effect, a change to the caller's own data, or a budget that is not 
 - A test that passes when the library is wrong: both sides come from the same code, the bound is wider than the defect, or the
   input cannot show the property.
 - An expected value copied from the library's own output.
-- A check that code runs, returns finite numbers or has a shape. The capability matrix asks that question.
+- A check that code runs, returns finite numbers or has a shape.
 - An assertion on a message's wording, on which internal function was called, or on the text of the source.
 - A second test of a fact that a kept test already guards.
 

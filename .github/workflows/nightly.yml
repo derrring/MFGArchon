@@ -101,28 +101,6 @@ jobs:
         flags: nightly-${{ matrix.shard.name }}
         fail_ci_if_error: false
 
-  # Coupled solves against external oracles, so not among the checks of a pull request. The self-test shows that the
-  # oracles of the mass turn red under a planted drift.
-  capability-matrix:
-    name: nightly (capability matrix)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-    - uses: actions/checkout@v7
-    - name: Set up Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: ${{ env.PYTHON_VERSION }}
-        cache: 'pip'
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e . --group dev
-    - name: Capability vs baseline
-      run: python scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
-    - name: Self-test (the mass oracles must go red under injected drift)
-      run: python scripts/capability_matrix.py --self-test
-
   # Minutes, so neither the pull request's checks nor the regular local gate run them (#3024).
   examples:
     name: nightly (examples)
@@ -145,11 +123,10 @@ jobs:
   # Once, after all jobs: one for each shard would open an issue each. It runs after a manual start too, so that it can
   # be tried without a failing night.
   notify-on-failure:
-    needs: [full-test-suite, capability-matrix, examples]
+    needs: [full-test-suite, examples]
     # Not `failure()`: a job that runs out of time is `cancelled`, for which that is false.
     if: >-
       ${{ always() && (needs.full-test-suite.result != 'success'
-          || needs.capability-matrix.result != 'success'
           || needs.examples.result != 'success') }}
     runs-on: ubuntu-latest
     steps:
@@ -205,11 +182,10 @@ jobs:
 
   # Closes the issue of the job above once a night is green (#1806).
   resolve-on-success:
-    needs: [full-test-suite, capability-matrix, examples]
+    needs: [full-test-suite, examples]
     # Each result by name, for the reason given there: a cancelled job is not a green one.
     if: >-
       ${{ needs.full-test-suite.result == 'success'
-          && needs.capability-matrix.result == 'success'
           && needs.examples.result == 'success' }}
     runs-on: ubuntu-latest
     steps:

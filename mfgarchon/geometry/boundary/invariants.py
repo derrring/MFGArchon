@@ -4,9 +4,6 @@ A solver declaring a ``BCType`` is making a claim. This module is the one place 
 the claim MEANS operationally, so the claim can be measured instead of trusted -- and so the
 measurement is the same one wherever it is taken.
 
-It lives in the library rather than in ``tests/`` because tests are not the only consumer:
-``scripts/capability_matrix.py`` drives the public solve surface and reads these.
-
 Two kinds of residual:
 
 - **Exact** -- zero in exact arithmetic at every resolution, so an absolute tolerance is right.

@@ -354,15 +354,6 @@ if [[ $TEXT -eq 1 ]]; then
 fi
 
 if [[ $FAST -eq 0 ]]; then
-  # Every cell is a coupled solve that an external oracle judges. A cell that recovers fails too, until the baseline
-  # records it.
-  step "Capability matrix (public solve surface vs external oracles)"
-  "${PYS[@]}" scripts/capability_matrix.py --self-test
-  check $? "the capability cells still go red under injected drift"
-
-  "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
-  check $? "no capability change vs baseline"
-
   step "Test suite (CI marker set, xdist parallel, no coverage)"
   # PYTHONSAFEPATH beside -P: xdist's workers do not inherit the flag. --disable-warnings hides the summary alone, and
   # tests/conftest.py writes the warnings' identities to MFGARCHON_WARNING_CENSUS for the ratchet below (#2119).

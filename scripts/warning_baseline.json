@@ -30,7 +30,6 @@
     "mfgarchon/utils/convergence/convergence_monitors.py\tUserWarning\tWasserstein computation failed: operands",
     "mfgarchon/utils/numerical/function_gradient.py\tRuntimeWarning\tinvalid value encountered in subtract",
     "mfgarchon/utils/numerical/particle/sampling.py\tUserWarning\tThe balance properties of Sobol' points ",
-    "scripts/capability_matrix.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "site-packages/_pytest/fixtures.py\tPytestRemovedIn10Warning\tClass-scoped fixture defined as instance",
     "site-packages/skfem/element/discrete_field.py\tDeprecationWarning\tWriting 'u.value' is unnecessary and can",
     "tests/conftest.py\tUserWarning\tinitial density mass N on the node-sum m",
