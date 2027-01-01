@@ -21,7 +21,7 @@ from scipy.sparse import csr_matrix, eye
 from scipy.stats import qmc
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import Fans, JointSOCP, PositiveQPFan, StencilRows
+from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan, StencilRows
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_operator
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, InnerNewton
 from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
@@ -285,7 +285,7 @@ def _own_fans(cloud):
         laplacian[i, [i, *around]] = np.array([-4, 1, 1, 1, 1]) * cells**2
         sectors += [(i, around[k], around[k - 1]) for k in range(4)]
     node, neighbor = np.array(sectors)[:, 0], np.array(sectors)[:, 1:]
-    fans = Fans(node=node, neighbor=neighbor, vector=x[neighbor] - x[node][:, None])
+    fans = AdvectionFans(node=node, neighbor=neighbor, vector=x[neighbor] - x[node][:, None])
     return StencilRows(laplacian=csr_matrix(laplacian), fans=fans, normal_derivative=csr_matrix(normal))
 
 

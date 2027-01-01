@@ -57,7 +57,7 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components import joint_socp
 from mfgarchon.alg.numerical.gfdm_components.joint_socp import build_taylor_matrix_2d
-from mfgarchon.alg.numerical.gfdm_components.stencil_rows import Fans, StencilRows, sectors_of
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import AdvectionFans, StencilRows, sectors_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -370,7 +370,7 @@ class PositiveQPFanOperator:
     ----------
     laplacian : csr_matrix
         Shape ``(n, n)``: the positive rows of the interior nodes, zero rows elsewhere.
-    fans : Fans
+    fans : AdvectionFans
         The fans of the interior nodes.
     mirrored : np.ndarray
         The interior nodes whose Laplacian row is a mirror row.
@@ -506,7 +506,7 @@ class PositiveQPFanOperator:
         if unplaced:
             raise ValueError(_refusal(unplaced, points))
         self.laplacian = csr_matrix(coo_matrix((vals, (rows, cols)), shape=(n, n)))
-        self.fans = Fans(
+        self.fans = AdvectionFans(
             node=np.asarray(node, dtype=int),
             neighbor=np.column_stack([np.asarray(j0, dtype=int), np.asarray(j1, dtype=int)]),
             vector=np.stack([np.asarray(z, dtype=float).reshape(-1, 2) for z in (z0, z1)], axis=1),

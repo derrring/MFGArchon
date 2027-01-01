@@ -31,7 +31,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import Fans, JointSOCP, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan
 from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
@@ -265,7 +265,7 @@ def _corners(rows):
 
 
 def _a_quadrant_less(rows):
-    return {"fans": Fans(**{name: getattr(rows.fans, name)[1:] for name in ("node", "neighbor", "vector")})}
+    return {"fans": AdvectionFans(**{name: getattr(rows.fans, name)[1:] for name in ("node", "neighbor", "vector")})}
 
 
 def _another_place(rows):
