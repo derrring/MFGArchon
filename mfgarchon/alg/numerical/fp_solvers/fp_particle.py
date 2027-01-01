@@ -1177,9 +1177,9 @@ class FPParticleSolver(BaseFPSolver):
         """
         params = self._get_grid_params()
         axes, bounds = list(params["coordinates"]), list(params["bounds"])
-        points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
-        if self.num_particles == 0 or len(points) == 0:
+        if self.num_particles == 0 or len(particles) == 0:
             return np.zeros(tuple(len(a) for a in axes))
+        points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
 
         if self._reads_by_deposit(points, level):
             density = self._deposit(points, axes, dtype)
