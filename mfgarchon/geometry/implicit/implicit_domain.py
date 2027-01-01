@@ -179,8 +179,9 @@ class ImplicitDomain(
         """Implicit: boundary defined by SDF phi(x) = 0."""
         return BoundaryDef.IMPLICIT
 
-    # What was assigned to num_spatial_points; None for the default
-    _num_spatial_points: int | None = None
+    # What was assigned to num_spatial_points; None for the default. A domain pickled by an earlier version has the number
+    # of its problem's points under this name.
+    _num_spatial_points_cached: int | None = None
 
     @property
     def num_spatial_points(self) -> int:
@@ -192,15 +193,15 @@ class ImplicitDomain(
         ``domain.num_spatial_points = 2500``. `FPParticleSolver` reads and returns densities on a grid of N^(1/d) nodes
         per axis, N being this number.
         """
-        if self._num_spatial_points is not None:
-            return self._num_spatial_points
+        if self._num_spatial_points_cached is not None:
+            return self._num_spatial_points_cached
         return 10 ** min(max(self.dimension, 2), 4)
 
     @num_spatial_points.setter
     def num_spatial_points(self, n: int) -> None:
         if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 1:
             raise ValueError(f"num_spatial_points must be a positive integer, got {n!r}")
-        self._num_spatial_points = int(n)
+        self._num_spatial_points_cached = int(n)
 
     def get_spatial_grid(self) -> NDArray[np.float64]:
         """
