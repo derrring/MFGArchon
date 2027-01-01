@@ -49,6 +49,11 @@ def checked_streamline_diffusion_scale(value: Any, who: str) -> float:
     return scale
 
 
+def why_the_scale_changes_the_equation(scale: float) -> str | None:
+    """A scale above 1 adds more diffusion along the flow than the canonical term of the scheme."""
+    return "its streamline_diffusion_scale is above 1" if scale > 1.0 else None
+
+
 def refuse_a_scale_the_inner_solver_drops(scale: float, use_newton: Any) -> None:
     """Refuse a positive scale on an HJB whose inner solver is Picard, read with the solve's own truth test.
 

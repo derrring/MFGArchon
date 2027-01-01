@@ -375,7 +375,7 @@ cost the same. `stop=` takes another rule, in `problem.solve()`, `FixedPointIter
 `FictitiousPlayIterator.solve()`.
 
 `Exploitability(tolerance)` stops when an agent gains at most `tolerance` by leaving the crowd for its best response. That
-gain is 0 at an equilibrium, and it falls under fictitious play with a kink too:
+gain is 0 at an equilibrium, and in this game fictitious play brings it down, while the change of a sweep stays large:
 
 ```python
 import numpy as np
@@ -406,13 +406,14 @@ print(result.converged, gain.values[-1])
 ```
 
 - The tolerance is in the units of the value function, per unit of mass, and is not relative. Under fictitious play the gain
-  falls about as $1/k$, so a small tolerance needs a larger `max_iterations`.
+  falls about as $1/k$ here, so a small tolerance needs a larger `max_iterations`.
 - It is an upper bound, since it averages the cost of the controls played so far. For a small tolerance a damping that
   forgets the first ones sooner, such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, needs fewer sweeps.
 - It judges the density. The $u$ of the result is the damping's average of the earlier value functions;
   `sweep.change["l2distu_rel"]` is its distance from the value function at that density, and a stop can bound both.
-- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, and a separable Hamiltonian. Its docstring lists
-  what it refuses.
+- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, a separable Hamiltonian, and two solvers that solve
+  the problem's own equations between the same walls. Its docstring lists what it refuses. A solver of your own is taken at
+  its word.
 
 A function of your own is handed each sweep as a `CoupledSweep` and returns True to stop:
 

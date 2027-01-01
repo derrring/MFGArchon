@@ -738,6 +738,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """``values`` in the grid's shape. The nD steps take a flat array of the grid's nodes too."""
         return values.reshape(self._grid_shape) if values.ndim == 1 else values
 
+    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
+        if self.gradient_clip_threshold is not None:
+            return "its gradient_clip_threshold bounds the gradient that the Hamiltonian is taken at"
+        if self.diffusion_method == "none" and (callable(volatility) or np.any(volatility)):
+            return "diffusion_method='none' leaves the diffusion out"
+        return None
+
     def solve_hjb_system(
         self,
         M_density: np.ndarray | None = None,

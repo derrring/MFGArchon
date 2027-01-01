@@ -31,6 +31,7 @@ from mfgarchon.alg.numerical.meshless_galerkin.nitsche import _dirichlet_faces, 
 from mfgarchon.alg.numerical.meshless_galerkin.pairing import (
     checked_streamline_diffusion_scale,
     refuse_a_scale_the_inner_solver_drops,
+    why_the_scale_changes_the_equation,
 )
 from mfgarchon.alg.numerical.weak_form_hjb_solver import WeakFormHJBSolver
 from mfgarchon.geometry.boundary.types import BCType, _declares_time
@@ -90,6 +91,9 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
         self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinHJBSolver")
         # The SD block S is added to the HJB only on its Newton path, so a positive scale under Picard is refused.
         refuse_a_scale_the_inner_solver_drops(self._sd_scale, use_newton)
+
+    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
+        return super()._why_it_solves_another_equation(volatility) or why_the_scale_changes_the_equation(self._sd_scale)
 
     def _stabilization_terms(self, u: NDArray, D: float):
         """Streamline-diffusion block ``S`` for the HJB Newton path (added to residual and Jacobian of

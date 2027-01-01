@@ -1107,6 +1107,11 @@ class FPParticleSolver(BaseFPSolver):
             self._box_domain = (key, Hyperrectangle(np.asarray(box, dtype=float)))
         return self._box_domain[1]
 
+    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
+        if self._implicit_domain is None or self._implicit_domain is self.problem.geometry:
+            return None
+        return "its particles move in an implicit_domain of its own"
+
     def _obstacle_domain(self, implicit_domain: ImplicitDomain | None) -> ImplicitDomain | None:
         """The one owner of the domain the particles must end in. Two channels declare it: the problem's geometry, when
         it is an `ImplicitDomain` (an obstacle, a curved outer boundary, or a box), and the ``implicit_domain=``

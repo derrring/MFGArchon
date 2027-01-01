@@ -97,6 +97,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
             getattr(problem, "declared_coupling_cost", None), getattr(problem, "declared_terminal_coupling", None)
         )
 
+    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
+        if self._use_newton_default:
+            return None
+        return "with use_newton=False it takes the Hamiltonian at the gradient of the last sweep"
+
     @property
     def n_dof(self) -> int:
         return self._n_dof

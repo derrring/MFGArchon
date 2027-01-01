@@ -312,6 +312,16 @@ class BaseNumericalSolver(BaseMFGSolver):
         super().__init__(problem, config)
         self.convergence_history: list[float] = []
 
+    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
+        """Which of this solver's options makes a solve at ``volatility`` one of another equation than its problem's, or
+        of the same on another domain. None where it is the problem's own, up to the error of its discretization.
+
+        A solver that takes such an option says so here. `Exploitability`, which reads the value function as the least
+        cost of an agent, asks both solvers of a pair. The walls are not asked here: they are
+        `bc_utils.is_the_fp_half_of`'s.
+        """
+        return None
+
     def _detect_dimension(self) -> int:
         """
         Detect spatial dimension from geometry (unified interface).
