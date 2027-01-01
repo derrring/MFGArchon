@@ -116,9 +116,10 @@ def backend_aware_ones_like(array, backend: BaseBackend | None = None):
 
 def to_numpy(array, backend: BaseBackend | None = None) -> np.ndarray:
     """
-    Convert backend array to NumPy array.
+    Convert backend array to NumPy array, which can be written to.
 
-    Handles device transfer (MPS/CUDA → CPU) for PyTorch.
+    Handles device transfer (MPS/CUDA → CPU) for PyTorch. An array of a library whose arrays do not change, as JAX's,
+    is copied. A PyTorch tensor on the CPU shares its memory with the result.
 
     Args:
         array: Backend-specific array
@@ -137,8 +138,10 @@ def to_numpy(array, backend: BaseBackend | None = None) -> np.ndarray:
     # Fallback
     if hasattr(array, "cpu"):  # PyTorch
         return array.detach().cpu().numpy()
+    elif isinstance(array, np.ndarray):
+        return array
     else:
-        return np.asarray(array)
+        return np.array(array)
 
 
 def from_numpy(array: np.ndarray, backend: BaseBackend | None = None):

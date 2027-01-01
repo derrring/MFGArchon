@@ -164,7 +164,7 @@ class ConstraintProtocol(Protocol):
         Identify active constraints (where constraint binds).
 
         For obstacle constraint u ≥ ψ:
-            Active set A = {i : u_i ≈ ψ_i} (binding)
+            Active set A = {i : u_i ≤ ψ_i + tol} (binding, or past the bound)
             Inactive set I = {i : u_i > ψ_i + tol} (slack)
 
         Args:

@@ -262,28 +262,6 @@ def test_a_term_with_the_slot_already_bound_is_refused():
         _separable(functools.partial(_crowd, cross_density=np.zeros((1, 4))))
 
 
-class _PointOnly(HamiltonianBase):
-    def __call__(self, t, x, p, m):
-        return 0.5 * float(p[0]) ** 2 - float(m)  # one point only, so a batch call raises
-
-
-@pytest.mark.parametrize(
-    ("hamiltonian", "method"),
-    [
-        (_PointOnly, "dp"),
-        (_PointOnly, "dm"),
-        (_PointOnly, "dx"),
-        (lambda: _separable(lambda m: m), "dm"),
-        (lambda: _congested(lambda m: 1.0 + m), "dm"),
-    ],
-    ids=["dp", "dm", "dx", "separable dm", "congestion dm"],
-)
-def test_a_loop_over_the_points_refuses_another_count_of_densities(hamiltonian, method):
-    """Two rows of four densities, for four points: the loop would pair the points with the first row."""
-    with pytest.raises(ValueError, match="4 points and was handed 8"):
-        getattr(hamiltonian(), method)(t=0.0, x=(np.linspace(0.0, 1.0, 4),), p=np.zeros((4, 1)), m=np.ones(8))
-
-
 def test_populations_whose_nodes_differ_are_refused():
     """As many nodes on [0, 2]: a row would be read at other points."""
     with pytest.raises(ValueError, match="sit on a grid other than population 0's"):

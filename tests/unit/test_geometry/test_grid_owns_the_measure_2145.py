@@ -197,22 +197,17 @@ class TestWhatTheRefusalDoesToCallers:
                 ),
             )
 
-    def test_a_result_reads_the_problems_measure_and_the_non_positive_raise_still_escapes(self):
+    def test_a_result_reads_the_problems_measure(self):
         """The mass a result reports is the problem's measure's, whose weights are the grid's `measure_weights` (#3065):
 
         - a grid that refuses its weights stops the build, so no other measure answers in its place;
         - a grid whose own `integrate` disagrees with its weights is not asked. The build and every sweep read the
           weights, and a result that read `integrate` would report another mass than they do;
-        - a non-positive initial mass is refused rather than divided by. The build refuses such an ``m_initial``, but a
-          solve the FP-output rule stops for a blow-up publishes the FP solver's own output, whose level 0 can be it;
         - each component of a route is measured on its own problem's domain, which can differ at one iterate shape;
         - scattered 1-D points have equal weights that no solver conserves, so the drift is not measured.
         """
         from mfgarchon import Conditions, MFGProblem, Model
         from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant, mass_conservation_error
-        from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
-        from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-        from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
         from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
         from mfgarchon.core.mfg_components import MFGComponents
         from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
@@ -248,23 +243,6 @@ class TestWhatTheRefusalDoesToCallers:
         assert plain.mass_conservation_error is not None
         assert unasked.mass_conservation_error == plain.mass_conservation_error
 
-        class _BlowsUpFromAnEmptyLevel(FPFDMSolver):
-            calls = 0
-
-            def solve_fp_system(self, *args, potential_field=None, source_term=None, volatility=None, **kwargs):
-                assert source_term is None, "this stub cannot honour a source term"
-                assert volatility is None, "this stub cannot honour a volatility field"
-                self.calls += 1
-                M = np.ones((4, 9)) * (1.0 if self.calls == 1 else 1e9)
-                M[0] = 0.0
-                return M
-
-        blowing = _fresh()
-        with pytest.raises(ValueError, match="non-positive total mass"):
-            FixedPointIterator(blowing, HJBFDMSolver(blowing), _BlowsUpFromAnEmptyLevel(blowing)).solve(
-                max_iterations=3, tolerance=1e-6, verbose=False
-            )
-
         # Components that exchange mass are each measured on their own problem's domain: what [0, 1] loses, [0, 3] gains
         short, long = (
             MFGProblem(
@@ -282,7 +260,6 @@ class TestWhatTheRefusalDoesToCallers:
             [None, None],
             invariant=MassInvariant.TOTAL,
             measured=True,
-            reader="here",
         )
         assert total == pytest.approx(0.0, abs=1e-14)
         assert each == pytest.approx([0.5, 0.5])
@@ -295,7 +272,7 @@ class TestWhatTheRefusalDoesToCallers:
                 Nt=2,
             )
         assert mass_conservation_error(
-            [np.ones((3, 4))], [scattered], [None], invariant=MassInvariant.EACH, measured=True, reader="here"
+            [np.ones((3, 4))], [scattered], [None], invariant=MassInvariant.EACH, measured=True
         ) == (None, [None])
 
 

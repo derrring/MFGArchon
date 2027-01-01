@@ -203,5 +203,5 @@ def shape_functions_and_grads(
         return shape_functions_and_grads_numpy(x_eval, nodes, rho, exponents, check_conditioning=check_conditioning)
     if backend == "jax":
         phi, grad = shape_functions_and_grads_jax(x_eval, nodes, rho, exponents)
-        return np.asarray(phi), np.asarray(grad)
+        return np.array(phi), np.array(grad)
     raise ValueError(f"Unknown backend {backend!r}; expected 'numpy' or 'jax'.")

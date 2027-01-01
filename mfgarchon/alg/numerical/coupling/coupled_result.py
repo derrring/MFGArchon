@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.geometry.protocol import how_points_differ
-from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.solver_result import SolverResult
 
 if TYPE_CHECKING:
@@ -110,26 +109,14 @@ class SweepRecord:
         ]
 
 
-def _mass_history(M: Any, problem: Any, reader: str) -> np.ndarray | None:
+def _mass_history(M: Any, problem: Any) -> np.ndarray | None:
     """The total mass at each time level, on the problem's own measure, `MFGProblem.spatial_measure`, or None where that
     is no measure of the domain: a point average, or ``uniform-cell``, whose equal weights on scattered points no
-    solver conserves.
-
-    A non-positive initial mass is refused: the drift from it is undefined, and the solve that produced it is already
-    wrong.
-    """
+    solver conserves."""
     measure = problem.spatial_measure()
     if measure.is_an_average or measure.name == "uniform-cell":
         return None
-    mass = np.asarray(measure.integrate(M), dtype=float)
-    initial_mass = float(mass[0])
-    refuse_a_non_finite_read(reader, "the initial density's total mass", {"the initial mass": initial_mass})
-    if initial_mass <= 0.0:
-        raise ValueError(
-            f"initial density has non-positive total mass ({initial_mass!r}); "
-            "mass conservation is undefined and the solve that produced it is already wrong"
-        )
-    return mass
+    return np.asarray(measure.integrate(M), dtype=float)
 
 
 def _override(fp_solver: Any) -> float | None:
@@ -139,8 +126,9 @@ def _override(fp_solver: Any) -> float | None:
     return method() if callable(method) else None
 
 
-def _drift(mass: np.ndarray) -> float:
-    return float(np.max(np.abs(mass / float(mass[0]) - 1.0)))
+def _drift(mass: np.ndarray) -> float | None:
+    initial = float(mass[0])
+    return float(np.max(np.abs(mass / initial - 1.0))) if 0.0 < initial < np.inf else None
 
 
 def mass_conservation_error(
@@ -150,7 +138,6 @@ def mass_conservation_error(
     *,
     invariant: MassInvariant,
     measured: bool,
-    reader: str,
 ) -> tuple[float | None, list[float | None]]:
     """``(top level, per component)``: max over t of ``|mass(t) / mass(0) - 1|``, the drift from the initial mass.
 
@@ -160,6 +147,7 @@ def mass_conservation_error(
     - a component whose density is not finite has no drift to measure: a solve the FP-output rule or the post-update
       rule stopped publishes it with its bad values kept. That component's figure is None and the other components'
       stand; the top level is then None, since the worst drift, or the total's, is not known;
+    - a published density of that kind can start from a level of no positive, finite mass, and there is no drift from it;
     - a problem whose measure is an average has no total mass (`_mass_history`).
 
     An FP solver whose state holds what the grid density discards, the particles still alive, reports its own number
@@ -171,7 +159,7 @@ def mass_conservation_error(
     finite = [bool(np.all(np.isfinite(np.asarray(M, dtype=float)))) for M in Ms]
     overrides = [_override(solver) if ok else None for solver, ok in zip(fp_solvers, finite, strict=True)]
     histories = [
-        None if override is not None or not ok else _mass_history(M, problem, reader)
+        None if override is not None or not ok else _mass_history(M, problem)
         for M, problem, override, ok in zip(Ms, problems, overrides, finite, strict=True)
     ]
     per_component = [
@@ -184,10 +172,7 @@ def mass_conservation_error(
         return max(per_component), per_component
     if any(mass is None for mass in histories):
         return None, per_component
-    total = np.sum(histories, axis=0)
-    initial_total = float(total[0])
-    refuse_a_non_finite_read(reader, "the initial density's total mass", {"the initial mass": initial_total})
-    return _drift(total), per_component
+    return _drift(np.sum(histories, axis=0)), per_component
 
 
 def refuse_components_off_one_grid(
@@ -266,7 +251,6 @@ def coupled_result(
         fp_solvers,
         invariant=invariant,
         measured=fp_output_available,
-        reader=solver_name,
     )
     result_metadata: dict[str, Any] = {
         "convergence_reason": reason,

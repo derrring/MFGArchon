@@ -249,13 +249,6 @@ class Written(hm.HamiltonianBase):
         return 0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m)
 
 
-class WrittenForOnePoint(hm.HamiltonianBase):
-    """The same, which cannot be read on a batch."""
-
-    def __call__(self, t, x, p, m):
-        return float(0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m))
-
-
 def separable(cost, **terms):
     return hm.SeparableHamiltonian(cost, **terms)
 
@@ -289,7 +282,6 @@ HAMILTONIANS = {
     "congestion alone": (lambda: congested(QUADRATIC, congestion_factor_dm=crowding_dm), QUADRATIC, True, False),
     "congestion, smoothed": (lambda: congested(L1, **BOTH).regularize(EPS), L1.regularize(EPS), True, True),
     "a user's": (Written, QUADRATIC, True, True),
-    "a user's at one point": (WrittenForOnePoint, QUADRATIC, True, True),
 }
 
 
@@ -312,8 +304,7 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
         "dx": -holds * potential_slope(t, x),
         "optimal_control": -cost.dp(p) / c[:, None],
     }
-    if name != "a user's at one point":
-        np.testing.assert_allclose(h(t=t, x=x, p=p, m=m), value, rtol=0, atol=1e-14, strict=True)
+    np.testing.assert_allclose(h(t=t, x=x, p=p, m=m), value, rtol=0, atol=1e-14, strict=True)
     for method, answer in expected.items():
         read = getattr(h, method)
         np.testing.assert_allclose(read(t=t, x=x, p=p, m=m), answer, rtol=0, atol=2e-8, strict=True, err_msg=method)

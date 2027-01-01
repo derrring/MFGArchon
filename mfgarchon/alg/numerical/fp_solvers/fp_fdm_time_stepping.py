@@ -785,14 +785,19 @@ def _warn_where_the_flux_falls(
     slope: np.ndarray, d: np.ndarray, m: np.ndarray, t: float, grid: Any, warned: list[float]
 ) -> None:
     """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `slope_of_the_flux` at
-    ``m``, and more than a hundredth of the diffusion ``d`` below 0. A tensor is judged by its diagonal."""
+    ``m``, and more than a hundredth of the diffusion ``d`` below 0. Of a tensor that is any entry of the diagonal
+    against its own of ``d``, or any direction against the trace of ``d``."""
     if d.ndim > m.ndim:
+        known = np.all(np.isfinite(slope), axis=(-2, -1))
+        least = np.linalg.eigvalsh(np.where(known[..., None, None], slope, 0.0))[..., 0]
         slope, d = (np.diagonal(tensor, axis1=-2, axis2=-1) for tensor in (slope, d))
-    falls = slope < -0.01 * d
+        falls = np.any(slope < -0.01 * d, axis=-1) | (least < -0.01 * np.sum(d, axis=-1))
+    else:
+        falls = slope < -0.01 * d
     if warned or not np.any(falls):
         return
     warned.append(t)
-    at = np.unravel_index(int(np.argmax(falls)), falls.shape)[: m.ndim]
+    at = np.unravel_index(int(np.argmax(falls)), falls.shape)
     where = tuple(float(axis[i]) for axis, i in zip(_grid_axes(grid), at, strict=True))
     warnings.warn(
         f"FPFDMSolver: sigma(m)^2 m falls as m grows, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "

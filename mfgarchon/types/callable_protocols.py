@@ -146,12 +146,6 @@ def point_tuple(point: Any) -> tuple[Any, ...]:
     return tuple(np.atleast_1d(np.asarray(point, dtype=float)))
 
 
-def point_at(x: tuple[Any, ...], index: int) -> tuple[Any, ...]:
-    """Point ``index`` of a batch in coordinate-tuple form, as a tuple of scalars. An entry that is already a scalar holds
-    for every point."""
-    return tuple(np.ravel(entry)[index] if np.ndim(entry) else entry for entry in x)
-
-
 # What a refusal advises for a callable that cannot be bound by name. In words, never a lambda: one written from the
 # slots passes a slot into a defaulted parameter.
 _WRITE_A_FUNCTION = "a function named for the slots it reads that passes each argument to the parameter that reads it"
