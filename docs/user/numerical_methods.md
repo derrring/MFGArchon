@@ -366,3 +366,60 @@ They are experimental too:
 - **`NewtonMFGSolver`** differentiates the whole coupled solve by finite differences: each step costs a number of
   solves proportional to the number of unknowns (#2996).
 - **`RegimeSwitchingIterator`** creates mass when the switching rate times the time step is not small (#3110).
+
+### When the coupling stops
+
+A solve stops when a sweep changes $u$ and $m$ by less than `tolerance` (CONVENTIONS § *What a tolerance bounds*). Where the
+Hamiltonian has a kink, as with `L1ControlCost`, that change need not fall: the best response jumps between controls that
+cost the same. `stop=` takes another rule, in `problem.solve()`, `FixedPointIterator.solve()` and
+`FictitiousPlayIterator.solve()`.
+
+`Exploitability(tolerance)` stops when an agent gains at most `tolerance` by leaving the crowd for its best response. That
+gain is 0 at an equilibrium, and it falls under fictitious play with a kink too:
+
+```python
+import numpy as np
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.coupling import Exploitability, FictitiousPlayIterator
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import L1ControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
+
+kinked = MFGProblem(
+    model=Model(
+        hamiltonian=SeparableHamiltonian(L1ControlCost(0.5), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
+        volatility=0.3,
+    ),
+    domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=no_flux_bc(dimension=1)),
+    conditions=Conditions(
+        m_initial=lambda x: 1 + 0.8 * np.cos(np.pi * x[0]), u_terminal=lambda x: 0.5 * np.cos(2 * np.pi * x[0]), T=0.3
+    ),
+    Nt=20,
+)
+play = FictitiousPlayIterator(kinked, HJBFDMSolver(kinked), FPFDMSolver(kinked))
+gain = Exploitability(1e-3)
+result = play.solve(stop=gain)
+print(result.converged, gain.values[-1])
+```
+
+- It is an upper bound, and it averages the cost of the controls played so far. A damping that forgets the first ones sooner,
+  such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, brings it down sooner.
+- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, and a separable Hamiltonian. Its docstring lists
+  what it refuses.
+
+A function of your own is handed each sweep as a `CoupledSweep` and returns True to stop:
+
+```python
+def the_crowd_at_the_end_has_settled(sweep):
+    change = np.abs(sweep.M_map[-1] - sweep.M[-1])
+    return sweep.index > 0 and sweep.solver.problem.spatial_measure().integrate(change) < 0.05
+
+
+result = play.solve(stop=the_crowd_at_the_end_has_settled)
+```
+
+The result is the pair that the sweep started from, and `converged` is False where a step of that sweep's HJB or
+Fokker-Planck solve failed, whatever the function says.

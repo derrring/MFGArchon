@@ -26,6 +26,7 @@ from .coupled_driver import CoupledDriver, FixedPointStep
 from .coupled_result import SweepRecord, coupled_result
 from .damping_run import DampingRun
 from .iteration_state import IterationState
+from .stops import checked_stop
 
 logger = get_logger(__name__)
 
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from mfgarchon.config import MFGSolverConfig
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.utils.solver_result import SolverResult
+
+    from .stops import CoupledSweep
 
 # callback(iteration, U, M, error_U, error_M): False stops the solve, True or None continues
 IterationCallback = Callable[[int, np.ndarray, np.ndarray, float, float], bool | None]
@@ -146,6 +149,7 @@ class FixedPointIterator(BaseCouplingIterator):
         track_measure_field: bool = False,
         track_rate_history: bool = False,
         absolute_tolerance: float | None = None,
+        stop: Callable[[CoupledSweep], bool] | None = None,
         verbose: bool | None = None,
     ) -> SolverResult:
         """
@@ -163,13 +167,15 @@ class FixedPointIterator(BaseCouplingIterator):
                 the result
             track_rate_history: True keeps each update's damping factor of M in ``metadata["learning_rate_history"]``
             absolute_tolerance: If given, the absolute L2 change must also fall below it
+            stop: A function that says at each sweep whether to stop, in place of the tolerances: it is handed a
+                `CoupledSweep` and returns True or False. ``Exploitability(1e-4)`` is one
             verbose: Show progress; unstated, the terminal decides (``should_show_progress``). A config's
                 ``picard.verbose``, set, states it instead
 
         Returns:
-            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and neither its HJB solve
-            nor its FP solve recorded a time step that failed to converge. A solver that keeps no such record, as HJB-SL,
-            does not show whether one did (`InnerSolveRecord.inner_solve_failures`)
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances, or ``stop``, and neither its
+            HJB solve nor its FP solve recorded a time step that failed to converge. A solver that keeps no such record, as
+            HJB-SL, does not show whether one did (`InnerSolveRecord.inner_solve_failures`)
 
         Example:
             >>> def monitor(i, U, M, err_U, err_M):
@@ -200,8 +206,13 @@ class FixedPointIterator(BaseCouplingIterator):
             )
 
         final_max_iterations = setting("max_iterations", max_iterations, 100)
-        final_tolerance = setting("tolerance", tolerance, 1e-6)
+        final_tolerance = setting("tolerance", tolerance, None)
         final_absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
+        stop = checked_stop(
+            stop, "FixedPointIterator.solve", tolerance=final_tolerance, absolute_tolerance=final_absolute_tolerance
+        )
+        if stop is None and final_tolerance is None:
+            final_tolerance = 1e-6
         verbose = setting("verbose", verbose, should_show_progress(None))
         policy = setting("damping", self.damping, DampingPolicy.aitken(0.5), "the constructor's damping=")
 
@@ -244,6 +255,7 @@ class FixedPointIterator(BaseCouplingIterator):
             budget=final_max_iterations,
             tolerance=final_tolerance,
             absolute_tolerance=final_absolute_tolerance,
+            stop=stop,
             damping=policy,
             iteration_callback=iteration_callback,
             verbose=verbose,

@@ -2576,6 +2576,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         max_iterations: int | None = None,
         tolerance: float | None = None,
         absolute_tolerance: float | None = None,
+        stop: Callable[[Any], bool] | None = None,
         verbose: bool | None = None,
         config: Any | None = None,
         scheme: Any | None = None,
@@ -2605,6 +2606,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 docs/user/CONVENTIONS.md § 9)
             absolute_tolerance: If given, the absolute L2 change must also fall below it (unstated: None, no absolute
                 criterion)
+            stop: A function that says at each sweep whether to stop, in place of the tolerances
+                (`mfgarchon.alg.numerical.coupling.CoupledSweep`)
             verbose: Show solver progress (unstated: True)
             config: Optional MFGSolverConfig. ``config.picard.damping`` is how the fixed-point iterate is damped
                 (unstated: Aitken relaxation, which has no convergence proof for a nonlinear map;
@@ -2646,6 +2649,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     max_iterations=max_iterations,
                     tolerance=tolerance,
                     absolute_tolerance=absolute_tolerance,
+                    stop=stop,
                     verbose=verbose,
                     config=config,
                     scheme=scheme,
@@ -2786,7 +2790,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         )
 
         return solver.solve(
-            max_iterations=max_iterations, tolerance=tolerance, absolute_tolerance=absolute_tolerance, verbose=verbose
+            max_iterations=max_iterations,
+            tolerance=tolerance,
+            absolute_tolerance=absolute_tolerance,
+            stop=stop,
+            verbose=verbose,
         )
 
     # === The model/domain/conditions form with one part changed ===

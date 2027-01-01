@@ -1079,6 +1079,10 @@ all time levels, $\sqrt{\Delta t \sum_n \lVert f_n \rVert_{L^2}^2}$. An iterator
 takes the largest over them. There is no absolute criterion unless `absolute_tolerance` is given, and then both must hold. An
 output whose norm is almost 0, such as $u \equiv 0$, is compared absolutely.
 
+`stop=` puts a function of the caller's in the place of this criterion, in `problem.solve()`, `FixedPointIterator.solve()` and
+`FictitiousPlayIterator.solve()`; a tolerance beside it is refused. The rest of this section holds for it too: the pair that
+is returned, and a verdict refused over a failed inner step.
+
 All coupling iterators, and `NewtonMFGSolver` on its Picard residual, read the same owners: `MFGProblem.spatial_measure()`,
 `sweep_change`, `worst_sweep_change` and `check_convergence_criteria`. `PrimalDualMFGSolver` has
 tolerances of its own.

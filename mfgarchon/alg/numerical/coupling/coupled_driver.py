@@ -52,9 +52,11 @@ from .fixed_point_utils import (
     diverged_value_function,
     read_inner_solve_failures_of,
     refuse_convergence_over_failed_inner_solves,
+    refuse_non_finite_change,
     resolve_fp_drift_kwargs,
     updated_iterate_stop,
 )
+from .stops import CoupledSweep, says_stop
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -206,6 +208,7 @@ class CoupledDriver:
         hjb_solver, fp_solver: The solvers whose inner failures the verdict reads.
         budget: Sweeps the solve may run, every phase's; 0 runs none.
         tolerance, absolute_tolerance: The verdict's criteria (`check_convergence_criteria`).
+        stop: The caller's function in their place, which a fixed-point phase asks at each sweep (`CoupledSweep`).
         damping: The damping of the fixed-point phase, for the solve's log.
         iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and
             the verdict is then read at that iterate. True and None continue.
@@ -223,9 +226,10 @@ class CoupledDriver:
         *,
         reader: str,
         budget: int,
-        tolerance: float,
+        tolerance: float | None,
         absolute_tolerance: float | None,
         damping: DampingPolicy,
+        stop: Callable[[CoupledSweep], bool] | None = None,
         iteration_callback: Any = None,
         verbose: bool = False,
         track_measure_field: bool = False,
@@ -238,7 +242,8 @@ class CoupledDriver:
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver
         # The tolerances' one rule, for every route this driver runs
-        self.tolerance = validate_tolerance(tolerance, reader)
+        self.tolerance = validate_tolerance(tolerance, reader, optional=stop is not None)
+        self.stop = stop
         self.absolute_tolerance = validate_tolerance(absolute_tolerance, reader, "absolute_tolerance", optional=True)
         self.damping = damping
         self.iteration_callback = iteration_callback
@@ -296,6 +301,7 @@ class CoupledDriver:
                 max_iterations=self.budget,
                 tolerance=self.tolerance,
                 absolute_tolerance=self.absolute_tolerance,
+                stop=self.stop,
                 damping=self.damping,
             )
         return self
@@ -347,31 +353,40 @@ class CoupledDriver:
             time=f"{time.time() - started:.1f}s",
         )
 
-    def _verdict(self, metrics: dict[str, float], prefix: str = "") -> tuple[bool, bool, str]:
-        """``(met, converged, reason)``: the criteria on this change, and the verdict refused over failed inner
-        steps of this sweep. ``prefix`` names the phase in a met criterion's reason, inside a refusal's text."""
-        met, reason = check_convergence_criteria(
-            metrics["l2distu_rel"],
-            metrics["l2distm_rel"],
-            metrics["l2distu_abs"],
-            metrics["l2distm_abs"],
-            self.tolerance,
-            self.absolute_tolerance,
-        )
+    def _verdict(
+        self, metrics: dict[str, float], prefix: str = "", sweep: CoupledSweep | None = None
+    ) -> tuple[bool, bool, str]:
+        """``(met, converged, reason)``: the criteria on this change, or the caller's stop on ``sweep``, and the verdict
+        refused over failed inner steps of this sweep. ``prefix`` names the phase in a met criterion's reason, inside a
+        refusal's text."""
+        if self.stop is not None:
+            refuse_non_finite_change(metrics)
+            met, reason = says_stop(self.stop, sweep)
+        else:
+            met, reason = check_convergence_criteria(
+                metrics["l2distu_rel"],
+                metrics["l2distm_rel"],
+                metrics["l2distu_abs"],
+                metrics["l2distm_abs"],
+                self.tolerance,
+                self.absolute_tolerance,
+            )
         if met and prefix:
             reason = f"{prefix}{reason}"
         converged, reason = refuse_convergence_over_failed_inner_solves(met, reason, self.inner_failures)
         return met, converged, reason
 
-    def _callback_stops(self, k: int, U: NDArray, M: NDArray, metrics: dict[str, float]) -> bool:
-        """The callback's one convention: False stops, and the verdict is read at this iterate, so an abort is evidence
-        neither for convergence nor against it."""
+    def _callback_stops(
+        self, k: int, U: NDArray, M: NDArray, metrics: dict[str, float], converged: bool, reason: str
+    ) -> bool:
+        """The callback's one convention: False stops, and the solve keeps this sweep's verdict, ``converged`` and
+        ``reason``, so an abort is evidence neither for convergence nor against it."""
         if self.iteration_callback is None:
             return False
         if self.iteration_callback(k, U, M, metrics["l2distu_rel"], metrics["l2distm_rel"]) is not False:
             return False
-        _met, self.converged, criteria_reason = self._verdict(metrics)
-        self.reason = f"callback_stopped ({criteria_reason})" if criteria_reason else "callback_stopped"
+        self.converged = converged
+        self.reason = f"callback_stopped ({reason})" if reason else "callback_stopped"
         return True
 
     def evaluate(self, k: int, the_map: Any, U_in: NDArray, M_in: NDArray) -> Evaluation:
@@ -403,6 +418,27 @@ class CoupledDriver:
         metrics = sweep_change(U_measured, U_in, M_measured, M_in, the_map.time_step, l2=the_map.measure.l2_norm)
         return Evaluation(U_new, M_new, U_terminal, metrics=metrics)
 
+    @staticmethod
+    def _sweep(step: FixedPointStep, index: int, U: NDArray, M: NDArray, evaluation: Evaluation) -> CoupledSweep:
+        """Sweep ``index`` of ``step``, as a caller's stop reads it: views of its arrays that refuse writes."""
+
+        def view(array: NDArray) -> NDArray:
+            shown = np.asarray(array).view()
+            shown.flags.writeable = False
+            return shown
+
+        weights = step.run.thetas["M"]
+        return CoupledSweep(
+            solver=step.iterator,
+            index=index,
+            U=view(U),
+            M=view(M),
+            U_map=view(evaluation.U_new),
+            M_map=view(evaluation.M_new),
+            change=dict(evaluation.metrics),
+            weight=weights[-1] if weights else None,
+        )
+
     def run_fixed_point(
         self, step: FixedPointStep, U: NDArray, M: NDArray, budget: int, *, reason_prefix: str = ""
     ) -> Outcome:
@@ -420,7 +456,8 @@ class CoupledDriver:
             if evaluation.stop is not None:
                 U, M = evaluation.published
                 return Outcome(U, M, "diverged", ran, detail={"sweep": k})
-            met, converged, reason = self._verdict(evaluation.metrics, reason_prefix)
+            sweep = None if self.stop is None else self._sweep(step, ran - 1, U, M, evaluation)
+            met, converged, reason = self._verdict(evaluation.metrics, reason_prefix, sweep)
             if not met:
                 U, M = step.advance(k, U, M, evaluation)
                 if self.rates is not None:
@@ -433,7 +470,7 @@ class CoupledDriver:
                     return Outcome(U, M, "diverged", ran, detail={"sweep": k})
                 self.snapshot(U, M)
             self._measured(k, evaluation.metrics, started)
-            if self._callback_stops(k, U, M, evaluation.metrics):
+            if self._callback_stops(k, U, M, evaluation.metrics, converged, reason):
                 return Outcome(U, M, "callback", ran)
             self.converged, self.reason = converged, reason
             if met:
@@ -482,7 +519,7 @@ class CoupledDriver:
                 err_M=evaluation.metrics["l2distm_rel"],
                 time=f"{time.time() - started:.1f}s",
             )
-            if self._callback_stops(k, U_x, M_x, evaluation.metrics):
+            if self._callback_stops(k, U_x, M_x, evaluation.metrics, converged, reason):
                 return Outcome(U_x, M_x, "callback", iteration + 1)
             # The step's probes and line-search trials evaluate the map under the owner too
             self.state.read_owner()
