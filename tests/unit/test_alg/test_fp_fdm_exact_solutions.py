@@ -954,6 +954,11 @@ REFUSED_BY_THE_SOLVE = {
         ValueError,
         "past the step's limit",
     ),
+    "a step past the limit of a tensor that grows with m on a periodic grid": (
+        lambda: _run(_shared(None, 2, final=0.106), d=2, volatility=_growing_tensor, volatility_kind="tensor"),
+        ValueError,
+        "past the step's limit",
+    ),
     "the centered scheme beside a drift that is a function": (
         lambda: _run(_own(None, advection_scheme="divergence_centered"), drift_field=_wind),
         NotImplementedError,

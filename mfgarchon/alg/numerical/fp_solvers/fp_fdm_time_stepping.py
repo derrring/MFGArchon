@@ -1668,16 +1668,18 @@ def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
     place of ``i``: one matrix for each size of ``S``.
 
     Without ``walls`` the modes are Fourier's. One at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis,
-    at most ``d^2 / (d - 1)``, which is the bound for a positive semidefinite ``A``.
+    at most ``d^2 / (d - 1)``, so a positive semidefinite ``a`` has at most that times ``tr(a)``, and any other no more than
+    its positive part.
     """
     d, a = A.shape[-1], A / np.multiply.outer(h, h)
     # all axes at once: 2 tr(a), and more where a diagonal entry is negative, as one of A + m dA/dm can be
     largest = np.sum(np.maximum(np.diagonal(a, axis1=-2, axis2=-1), 0.0), axis=-1)
     if is_diagonal_tensor(A):
         return 2 * largest
-    if not walls:
-        return d**2 / (2 * (d - 1)) * largest
     a = np.where(np.isfinite(a), a, 0.0)  # eigvalsh can raise on a NaN, which `largest` carries
+    if not walls:
+        positive = np.sum(np.maximum(np.linalg.eigvalsh(a), 0.0), axis=-1)
+        return d**2 / (2 * (d - 1)) * np.maximum(largest, positive)
     for size in range(1, d):
         sets = [set(axes) for axes in itertools.combinations(range(d), size)]
         block = np.zeros((*a.shape[:-2], len(sets), len(sets)))
