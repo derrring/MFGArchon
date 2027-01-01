@@ -504,10 +504,8 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
 @pytest.mark.parametrize("reader", ["MFGResidual", "RegimeSwitchingIterator", "GraphMFGSolver", "HJBGFDMSolver"])
 def test_a_reader_that_passes_no_binding_refuses_by_its_name(reader):
     """Off a grid the problem binds no coupling cost, so a reader that hands the source no solver binding refuses it,
-    naming itself, before the first evaluation (for the graph loop, when it composes a node's source): Newton's
-    residual, the regime-switching and graph loops on HJB-FEM P1,
-    and HJB-GFDM, which binds none of its own, through a coupler on an implicit domain (its binding is #2761). Each of
-    these constructed nothing at e6c9df6d: the problem refused the cost."""
+    naming itself: Newton's residual, the regime-switching and graph loops on HJB-FEM P1, and HJB-GFDM, which binds none
+    of its own, through a coupler on an implicit domain (its binding is #2761)."""
     from mfgarchon.geometry import Hyperrectangle
 
     refusal = rf"{reader} has no binding of Model\(coupling_cost=\.\.\.\) on this"
@@ -566,20 +564,14 @@ def test_a_reader_that_passes_no_binding_refuses_by_its_name(reader):
         from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
         from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
 
-        graph = GraphMFGSolver(
+        solve = GraphMFGSolver(
             problems,
             AdjacencyCoupling(np.ones((2, 2)) - np.eye(2), alpha=0.05, beta=0.02),
             [h for h, _ in pairs],
             [f for _, f in pairs],
             max_iterations=2,
             tolerance=1e-12,
-        )
-        M = np.ones((problems[0].Nt + 1, pairs[0][0].n_dof))
-
-        def solve():
-            # Composing node 0's source is where the graph solver refuses: before any evaluation, so a refusal deferred
-            # to the source's first call would return a callable here.
-            return graph._compose_hjb_source(0, [M, M], [M, M], lambda t, x: np.zeros(np.shape(x[0])))
+        ).solve
 
     with pytest.raises(NotImplementedError, match=rf"{refusal} Mesh2D"):
         solve()

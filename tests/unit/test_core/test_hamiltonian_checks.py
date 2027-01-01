@@ -477,6 +477,13 @@ def test_a_hamiltonian_with_nothing_wrong_is_accepted(name):
     _build(ACCEPTED[name]())
 
 
+def test_a_derivative_that_is_a_little_off_is_warned_about():
+    """Too close to the finite difference to refuse, and too far from it to say nothing (#2913)."""
+    slightly = _altered("dp", lambda value, p: 1.005 * value)
+    with pytest.warns(UserWarning, match=r"dH_dp\[0\] may be inconsistent with H"):
+        _build(slightly)
+
+
 def test_a_hamiltonian_that_says_it_reads_one_point_answers_a_batch_right_or_not_at_all():
     with pytest.raises(ReadsDisagreeError, match="_OnePointWrong"):
         _build(_OnePointWrong(hm.QuadraticControlCost()))

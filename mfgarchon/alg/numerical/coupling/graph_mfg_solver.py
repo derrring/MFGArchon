@@ -33,17 +33,10 @@ from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
     updated_iterate_stop,
     verdict_reads_inner_failures,
 )
-from mfgarchon.alg.numerical.coupling.graph_coupling import _get_time_slice
-from mfgarchon.alg.numerical.coupling.source_composition import (
-    _problem_hjb_source_terms,
-    coupling_binding_for,
-    hjb_source_fields,
-    hjb_source_is_active,
-)
+from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
 from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.config.damping import DampingPolicy, damping_argument
-from mfgarchon.core.mfg_problem import _call_problem_source
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
@@ -63,6 +56,20 @@ if TYPE_CHECKING:
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.utils.solver_result import SolverResult
+
+
+def _with_the_problems_own(
+    coupling: Callable[..., NDArray], own: Callable[..., NDArray] | None, dimension: int
+) -> Callable[..., NDArray]:
+    """The graph coupling's source with the node problem's own, ``own``, where the problem declares one."""
+    if own is None:
+        return coupling
+
+    def source(t: float, x: NDArray, **step: Any) -> NDArray:
+        # ``step`` is what an HJB solver hands a source beside (t, x), and empty from an FP solver
+        return evaluate_solver_source(coupling, t=t, x=x, dimension=dimension, **step) + own(t, x, **step)
+
+    return source
 
 
 class GraphMFGSolver(BaseCouplingIterator):
@@ -162,8 +169,8 @@ class GraphMFGSolver(BaseCouplingIterator):
             )
             refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]")
 
-        # dt enters _get_time_slice when the coupling callable is invoked by each HJB/FP solver at its current time
-        # step; the nodes share one time grid, which the solve refuses otherwise (refuse_components_off_one_grid).
+        # The coupling reads the other nodes' levels with it. The nodes share one time grid, which the solve refuses
+        # otherwise (refuse_components_off_one_grid).
         self._dt = problems[0].T / problems[0].Nt
 
         self._N = N
@@ -232,7 +239,11 @@ class GraphMFGSolver(BaseCouplingIterator):
             # The N backward equations, with the coupling
             for k in range(N):
                 raw_coupling = self._coupling.compute_hjb_source(k, Us_full, Ms, self._dt)
-                hjb_source = self._compose_hjb_source(k, Us_full, Ms, raw_coupling)
+                # The coupling's source and the node problem's own. An obstacle v >= Psi is not among them, since a
+                # source cannot carry the value function; a node's own ``HJBFDMSolver(constraint=)`` takes one, which
+                # projects the solution of each time step and does not solve the variational inequality (#2046).
+                own = compose_hjb_source(self._problems[k], Ms[k], Us_full[k], reader="GraphMFGSolver")
+                hjb_source = _with_the_problems_own(raw_coupling, own, self._problems[k].dimension)
                 # u(T) at the density this node's HJB solve uses: the solve and the write-back after the update both
                 # read it.
                 terminals[k] = states[k].terminal_at(Ms[k][-1])
@@ -264,7 +275,8 @@ class GraphMFGSolver(BaseCouplingIterator):
             # The N forward equations, with the coupling
             for k in range(N):
                 raw_coupling = self._coupling.compute_fp_source(k, Us_new, Ms, self._dt)
-                fp_source = self._compose_fp_source(k, Us_new, Ms, raw_coupling)
+                own = compose_fp_source(self._problems[k], Ms[k], Us_new[k])
+                fp_source = _with_the_problems_own(raw_coupling, own, self._problems[k].dimension)
 
                 m0_k = states[k].m0
                 # `resolve_fp_drift_kwargs` hands the value function over as the potential or the velocity that this
@@ -355,64 +367,6 @@ class GraphMFGSolver(BaseCouplingIterator):
             invariant=self.MASS_INVARIANT,
         )
         return self._last_result
-
-    def _compose_hjb_source(
-        self,
-        k: int,
-        Us_full: list[NDArray],
-        Ms: list[NDArray],
-        coupling_source: Callable[..., NDArray],
-    ) -> Callable[..., NDArray]:
-        """The graph coupling's source plus the node problem's own HJB source, the parts `hjb_source_fields` names
-        (`source_term_hjb`, a `coupling_cost`, `nonlocal_operator`).
-
-        An obstacle v >= Psi is not a source, which cannot carry the value function. A node's own
-        ``HJBFDMSolver(constraint=)`` takes one: it projects the solution of each time step, and does not solve the
-        variational inequality (#2046).
-        """
-        p = self._problems[k]
-        if not hjb_source_is_active(p):
-            return coupling_source
-        # A node problem's coupling cost through the problem's own binding, on its grid; off a grid it is refused here,
-        # before the first evaluation.
-        binding = coupling_binding_for(p, reader="GraphMFGSolver") if "coupling_cost" in hjb_source_fields(p) else None
-
-        dt = self._dt
-
-        def composed(t: float, x_eval: NDArray, *, hjb_step: int, from_nodes: Any = None) -> NDArray:
-            read = {"hjb_step": hjb_step, "from_nodes": from_nodes}
-            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension, **read)
-            # The node problem's own parts, from the function every coupled route composes them with, added to the
-            # coupling's source in that function's order (source, F's part, nonlocal).
-            for part in _problem_hjb_source_terms(p, Ms[k], Us_full[k], t, x_eval, dt, binding, **read).values():
-                s = s + part
-            return s
-
-        return composed
-
-    def _compose_fp_source(
-        self,
-        k: int,
-        Us_new: list[NDArray],
-        Ms: list[NDArray],
-        coupling_source: Callable[[float, NDArray], NDArray],
-    ) -> Callable[[float, NDArray], NDArray]:
-        """The graph coupling's source plus the node problem's own FP source."""
-        p = self._problems[k]
-        has_problem_source = p.source_term_fp is not None
-        if not has_problem_source:
-            return coupling_source
-
-        dt = self._dt
-
-        def composed(t: float, x_eval: NDArray) -> NDArray:
-            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension)
-            v_t = _get_time_slice(Us_new[k], t, dt)
-            m_t = _get_time_slice(Ms[k], t, dt)
-            s = s + _call_problem_source(p, "source_term_fp", t=t, x=x_eval, m=m_t, v=v_t)
-            return s
-
-        return composed
 
     def get_results(self) -> tuple:
         """The last solve's U and M, every node's, of shape (N, Nt+1, *shape)."""

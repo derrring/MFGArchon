@@ -1,0 +1,1 @@
+- **What a check of a problem cannot settle is now a warning** (#2913). `MFGProblem(...)` refuses a derivative that is not the Hamiltonian's. Where the difference is too small to refuse, the Hamiltonian has a kink, or a method raises at some of the points, it found that too and did not say so. It is now a `UserWarning` at the line that builds the problem.

@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
     from mfgarchon.operators.interaction.energy_functionals import EnergyFunctional
     from mfgarchon.operators.interpolation.projection import GeometryProjector
+    from mfgarchon.utils.validation import ValidationResult
 
 
 @dataclass(frozen=True)
@@ -478,6 +479,19 @@ def _apart(given: Any, own: Any) -> str | None:
     if gap <= SAME_MEASURE_RTOL * scale:
         return None
     return f"max |difference| {gap:.4e}, beyond {SAME_MEASURE_RTOL:g} of the largest, {scale:.4e}"
+
+
+def _raise_or_warn(result: ValidationResult) -> None:
+    """Act on what a check of the problem found: an error is raised, and without one each warning is given."""
+    import warnings
+
+    from mfgarchon.utils.validation import ValidationError
+
+    if not result.is_valid:
+        raise ValidationError(result)
+    for issue in result.warnings:
+        said = [issue.message, issue.suggestion] if issue.suggestion else [issue.message]
+        warnings.warn(" ".join(f"{part.rstrip('.')}." for part in said), UserWarning, stacklevel=4)
 
 
 def _as_pairs(bounds: Any) -> Any:
@@ -1878,10 +1892,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         given ``unwalled``, the H before the wall, the wall read back through its ``__call__``
         (`validate_composed_wall`). On a network geometry neither is read: no grid probe applies there
         (`_has_a_grid_probe`)."""
-        import warnings
-
         from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_whose_reads_disagree
-        from mfgarchon.utils.validation import ValidationError
         from mfgarchon.utils.validation.functions import _has_a_grid_probe, validate_composed_wall
 
         hamiltonian = self._hamiltonian
@@ -1897,11 +1908,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if _has_a_grid_probe(self.geometry):
             refuse_a_hamiltonian_whose_reads_disagree(hamiltonian, grid, times, unwalled)
         if unwalled is not None:
-            result = validate_composed_wall(hamiltonian, unwalled, self.geometry, times)
-            if not result.is_valid:
-                raise ValidationError(result)
-            for issue in result.warnings:
-                warnings.warn(f"{issue.message} (#2901).", UserWarning, stacklevel=3)
+            _raise_or_warn(validate_composed_wall(hamiltonian, unwalled, self.geometry, times))
 
     def _initialize_functions(self) -> None:
         """Build the initial density and the terminal value on the grid, and check what they and the solvers read."""
@@ -1913,17 +1920,17 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         has_m_initial = has_components and self.components.m_initial is not None
 
         if has_components and self.geometry is not None:
-            from mfgarchon.utils.validation import ValidationError, validate_components
+            from mfgarchon.utils.validation import validate_components
 
-            result = validate_components(
-                self.components,
-                self.geometry,
-                require_m_initial=True,
-                require_u_terminal=True,
-                terminal_time=float(self.tSpace[-1]),
+            _raise_or_warn(
+                validate_components(
+                    self.components,
+                    self.geometry,
+                    require_m_initial=True,
+                    require_u_terminal=True,
+                    terminal_time=float(self.tSpace[-1]),
+                )
             )
-            if not result.is_valid:
-                raise ValidationError(result)
 
         if self.geometry is not None and self.spatial_shape is not None:
             from mfgarchon.utils.validation import (
@@ -1969,8 +1976,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     arr_result.issues.extend(check.issues)
                     if not check.is_valid:
                         arr_result.is_valid = False
-                if not arr_result.is_valid:
-                    raise ValidationError(arr_result)
+                _raise_or_warn(arr_result)
 
         if has_u_terminal:
             self._setup_custom_final_value()
@@ -2004,22 +2010,22 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # sweep. It refuses only on an exhibited witness, on a return the owner of its shape refuses, or where H, dp or
         # the control can be evaluated at no probe.
         if has_components and self.geometry is not None:
-            from mfgarchon.utils.validation import ValidationError, validate_custom_functions
+            from mfgarchon.utils.validation import validate_custom_functions
 
             h_class = self._hamiltonian
             if h_class is not None:
                 T = float(self.tSpace[-1])
-                func_result = validate_custom_functions(
-                    hamiltonian=h_class,
-                    dH_dm=h_class.dm,
-                    dH_dp=h_class.dp,
-                    geometry=self.geometry,
-                    optimal_control=h_class.optimal_control,
-                    times=(0.0, 0.5 * T, T),
-                    m_initial=self.m_initial,
+                _raise_or_warn(
+                    validate_custom_functions(
+                        hamiltonian=h_class,
+                        dH_dm=h_class.dm,
+                        dH_dp=h_class.dp,
+                        geometry=self.geometry,
+                        optimal_control=h_class.optimal_control,
+                        times=(0.0, 0.5 * T, T),
+                        m_initial=self.m_initial,
+                    )
                 )
-                if not func_result.is_valid:
-                    raise ValidationError(func_result)
 
         # A density is non-negative
         if np.any(self.m_initial < 0):
