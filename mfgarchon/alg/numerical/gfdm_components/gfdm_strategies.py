@@ -112,8 +112,9 @@ def _exact_slopes(Vt: np.ndarray, untold: np.ndarray, slopes: np.ndarray) -> np.
     the ones equally near to the values, whose higher derivatives are smallest. A linear function needs none of them, so
     its slopes are exact. A term that is told has a 0 in ``untold`` and takes no part.
     """
-    # Where the slopes are told, the singular values of this matrix are above about reach^(1 - order), reach being that of
-    # the neighbourhood in the unit of length, and where they are not, the smallest one is rounding.
+    # Where the slopes are told, the singular values of this matrix are above about min(1, reach^(1 - order)), reach being
+    # that of the neighbourhood in the unit of length. Where they are not, the smallest one is rounding, which passes the
+    # cutoff only in a neighbourhood that is tiny beside its coordinates.
     share = np.linalg.pinv(untold[:, ~slopes], rcond=1e-10) @ untold[:, slopes]
     changed = Vt.copy()
     changed[:, slopes] -= Vt[:, ~slopes] @ share
@@ -660,7 +661,7 @@ class TaylorOperator(DifferentialOperator):
             WA = sqrt_W @ A
             try:
                 U, S, Vt = np.linalg.svd(WA, full_matrices=False)
-                rank = np.sum(max(SVD_TOL, max(WA.shape) * np.finfo(float).eps * S[0]) < S)
+                rank = np.sum(max(SVD_TOL, np.finfo(float).eps * S[0]) < S)
 
                 # Every singular value is below the cutoff: no stencil
                 if rank == 0:
