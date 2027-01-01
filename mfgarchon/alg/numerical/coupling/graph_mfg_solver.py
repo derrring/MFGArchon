@@ -242,8 +242,8 @@ class GraphMFGSolver(BaseCouplingIterator):
                 # The coupling's source and the node problem's own. An obstacle v >= Psi is not among them, since a
                 # source cannot carry the value function; a node's own ``HJBFDMSolver(constraint=)`` takes one, which
                 # projects the solution of each time step and does not solve the variational inequality (#2046).
-                own = compose_hjb_source(self._problems[k], Ms[k], Us_full[k], reader="GraphMFGSolver")
-                hjb_source = _with_the_problems_own(raw_coupling, own, self._problems[k].dimension)
+                own_hjb = compose_hjb_source(self._problems[k], Ms[k], Us_full[k], reader="GraphMFGSolver")
+                hjb_source = _with_the_problems_own(raw_coupling, own_hjb, self._problems[k].dimension)
                 # u(T) at the density this node's HJB solve uses: the solve and the write-back after the update both
                 # read it.
                 terminals[k] = states[k].terminal_at(Ms[k][-1])
@@ -275,8 +275,8 @@ class GraphMFGSolver(BaseCouplingIterator):
             # The N forward equations, with the coupling
             for k in range(N):
                 raw_coupling = self._coupling.compute_fp_source(k, Us_new, Ms, self._dt)
-                own = compose_fp_source(self._problems[k], Ms[k], Us_new[k])
-                fp_source = _with_the_problems_own(raw_coupling, own, self._problems[k].dimension)
+                own_fp = compose_fp_source(self._problems[k], Ms[k], Us_new[k])
+                fp_source = _with_the_problems_own(raw_coupling, own_fp, self._problems[k].dimension)
 
                 m0_k = states[k].m0
                 # `resolve_fp_drift_kwargs` hands the value function over as the potential or the velocity that this
