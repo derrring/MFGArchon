@@ -2311,7 +2311,8 @@ class DualLagrangian(LagrangianBase):
     L-BFGS-B, which gives it where H is smooth as well.
 
     The searches over alpha, of ``conjugate_argmax`` and ``proximal``, read the supremum over ``p_bounds`` alone. That one
-    is finite for every alpha, and its conjugate is H again at each p in the box where H is convex.
+    is finite for every alpha, and its conjugate is H again at each p in the box where H is convex. So their answers are
+    right only for a momentum inside ``p_bounds``: p itself, and ``(z - result) / tau`` for ``proximal``.
 
     Parameters
     ----------
