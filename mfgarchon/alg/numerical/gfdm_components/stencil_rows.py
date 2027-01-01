@@ -37,7 +37,7 @@ _ON_POLYNOMIALS = 1e-2
 #: The same for a constant, where k is 0. It is at rounding, because what is left multiplies u itself, by a weight that grows
 #: as 1 / h^2.
 _ON_CONSTANTS = 1e-12
-#: How far a vector of `Fans` may end from its neighbour, in units of its length.
+#: How far a vector of `AdvectionFans` may end from its neighbour, in units of its length.
 _ON_A_NEIGHBOUR = 1e-5
 #: What rounding may leave of a weight that has to be at least 0, in units of its row's largest.
 _OF_THE_SIGN = 1e-12
@@ -86,7 +86,7 @@ class Cloud:
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
-class Fans:
+class AdvectionFans:
     """The advection of a monotone scheme in two dimensions: at each interior node, sectors that fill the plane around it.
 
     A sector lies between two rays, each from its node to a neighbour. A control in it is ``l0 z0 + l1 z1`` with l0, l1 >= 0,
@@ -151,7 +151,7 @@ class StencilRows:
 
     laplacian: Any
     gradient: Sequence[Any] | None = None
-    fans: Fans | None = None
+    fans: AdvectionFans | None = None
     normal_derivative: Any | None = None
     exact: bool = True
     folded: NDArray | None = None
@@ -257,7 +257,7 @@ def checked_rows(
     return replace(given, laplacian=laplacian, gradient=gradient, fans=fans, normal_derivative=normal, folded=folded)
 
 
-def nodes_with_a_gap(fans: Fans, nodes: NDArray, n: int) -> NDArray:
+def nodes_with_a_gap(fans: AdvectionFans, nodes: NDArray, n: int) -> NDArray:
     """Which of ``nodes`` have sectors that leave a direction out, or none, of a cloud of ``n``."""
     angle = np.arctan2(fans.vector[..., 1], fans.vector[..., 0])
     turn = (angle[:, 1] - angle[:, 0] + np.pi) % (2 * np.pi) - np.pi
@@ -277,7 +277,7 @@ def nodes_with_a_gap(fans: Fans, nodes: NDArray, n: int) -> NDArray:
     return nodes[without[nodes]]
 
 
-def sectors_of(fans: Fans) -> dict[str, NDArray]:
+def sectors_of(fans: AdvectionFans) -> dict[str, NDArray]:
     """``fans`` as `positive_qp_fan.cone_policy` reads them: ``zinv`` is the inverse of the matrix with columns z0 and z1."""
     z0, z1 = fans.vector[:, 0], fans.vector[:, 1]
     zinv = np.linalg.inv(np.stack([z0, z1], axis=2))
@@ -337,16 +337,16 @@ def _has_a_negative(A: csr_matrix) -> NDArray:
 
 def _checked_fans(
     given: Any, cloud: Cloud, pde_nodes: NDArray, folded: NDArray, refuse: Callable[..., None], said: str
-) -> Fans:
-    if not isinstance(given, Fans):
-        raise CallableRefusedError(f"{said}: fans is a {type(given).__name__}, and a Fans is read there.")
+) -> AdvectionFans:
+    if not isinstance(given, AdvectionFans):
+        raise CallableRefusedError(f"{said}: fans is a {type(given).__name__}, and an AdvectionFans is read there.")
     n = len(cloud.points)
     node = _nodes(given.node, (None,), n, f"{said}: fans.node")
     neighbor = _nodes(given.neighbor, (len(node), 2), n, f"{said}: fans.neighbor")
     vector = real_array(given.vector, (len(node), 2, 2), f"{said}: fans.vector is").copy()
     for mine in (node, neighbor, vector):
         mine.flags.writeable = False
-    fans = Fans(node=node, neighbor=neighbor, vector=vector)
+    fans = AdvectionFans(node=node, neighbor=neighbor, vector=vector)
 
     def refuse_at(sector: NDArray, what: str) -> None:
         refuse(np.bincount(node[sector], minlength=n) > 0, np.arange(n), f"in fans, {what}")

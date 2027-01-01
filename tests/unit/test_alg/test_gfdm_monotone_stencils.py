@@ -31,7 +31,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import Fans, JointSOCP, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan
 from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
@@ -64,15 +64,14 @@ AN_EXIT = BoundaryConditions(dimension=2, segments=[EXIT, REST])
 
 
 def _solver(stencil, walls=None, cloud=None, problem=None, periodic=(), **options):
-    """A solver on the scattered points of the unit square, with Howard's iteration for the fan."""
+    """A solver on the scattered points of the unit square."""
     points, boundary = _cloud(7) if cloud is None else cloud
     if problem is None:
         domain = TensorProductGrid(
             bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls or AN_EXIT, periodic_dims=periodic
         )
         problem = _problem(domain)
-    fans = callable(stencil) or isinstance(stencil, PositiveQPFan)
-    given = {"inner_solver": "howard" if fans else "newton", **_reach(stencil, 0.75), **options}
+    given = {**_reach(stencil, 0.75), **options}
     return HJBGFDMSolver(problem, collocation_points=points, boundary_indices=boundary, stencil=stencil, **given)
 
 
@@ -266,7 +265,7 @@ def _corners(rows):
 
 
 def _a_quadrant_less(rows):
-    return {"fans": Fans(**{name: getattr(rows.fans, name)[1:] for name in ("node", "neighbor", "vector")})}
+    return {"fans": AdvectionFans(**{name: getattr(rows.fans, name)[1:] for name in ("node", "neighbor", "vector")})}
 
 
 def _another_place(rows):
@@ -336,7 +335,6 @@ NOT_MONOTONE = {
         "no mirror row",
     ),
     "a node with no fan": (lambda: _solver(PositiveQPFan(theta0_deg=80, widened_caps_deg=())), "no fan"),
-    "Newton's iteration": (lambda: _solver(PositiveQPFan(), inner_solver="newton"), "inner_solver"),
     "ghost nodes": (lambda: _solver(PositiveQPFan(), use_ghost_nodes=True), "use_ghost_nodes"),
     "another cost": (
         lambda: _solver(PositiveQPFan(), problem=_with_hamiltonian(SeparableHamiltonian(L1ControlCost()))),
@@ -349,10 +347,6 @@ NOT_MONOTONE = {
     "a caller's row at a wall with a positive weight": (
         lambda: _own_fans_but(_a_positive_weight),
         "normal_derivative",
-    ),
-    "a caller's fans with Newton's iteration": (
-        lambda: _own_fans_but(lambda rows: {}, inner_solver="newton"),
-        "inner_solver",
     ),
     "ghost nodes with JointSOCP": (lambda: _solver(JointSOCP(), use_ghost_nodes=True), "use_ghost_nodes"),
     "a node hidden from itself with JointSOCP": (
@@ -396,8 +390,7 @@ def test_an_m_matrix_is_told_from_the_others():
     assert checked([[2, 1], [-1, 2]], interior_indices=[1])
 
 
-@pytest.mark.parametrize("inner", ["newton", "howard"])
-def test_a_drift_past_the_critical_one_is_reported(inner, mfg_caplog):
+def test_a_drift_past_the_critical_one_is_reported(mfg_caplog):
     """On equal steps h a row is u'' ~ (1, -2, 1) / h^2 and u' ~ (-1, 0, 1) / 2h, so the matrix of a step is an M-matrix up
     to |alpha| = min sigma^2 / h, over the interior nodes. A linear u has the drift -slope / lambda."""
     points = _grid_nodes(1, 11)
@@ -413,7 +406,7 @@ def test_a_drift_past_the_critical_one_is_reported(inner, mfg_caplog):
             conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1e-3),
             Nt=1,
         )
-        options = {"delta": 0.11, "inner_solver": inner, "stencil": JointSOCP(check_dmp=True)}
+        options = {"delta": 0.11, "stencil": JointSOCP(check_dmp=True)}
         solver = HJBGFDMSolver(problem, collocation_points=points, **options)
         matrix = solver.assemble_hjb_iteration_matrix(np.full((11, 1), slope))
         assert verify_assembled_m_matrix(matrix, np.arange(1, 10))["is_m_matrix"] == (share < 1), (share, sign)

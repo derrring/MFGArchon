@@ -207,7 +207,7 @@ class DifferentialOperator(ABC):
             - "grad_weights": shape (dimension, n_neighbors), gradient sensitivity
             - "lap_weights": shape (n_neighbors,), Laplacian sensitivity
             - "displacements": shape (n_neighbors, dimension), each neighbor's place minus the center's. Across a
-              periodic axis that is not the difference of their coordinates; Howard's upwind advection reads it.
+              periodic axis that is not the difference of their coordinates.
             Or None if data not available.
         """
         ...

@@ -33,7 +33,6 @@ from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwi
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.optimization.optimal_transport.wasserstein_solver import WassersteinSolverConfig
 from mfgarchon.config import PicardConfig
 from mfgarchon.core.base_problem import MFGProblemProtocol
@@ -599,7 +598,6 @@ ROUTES = {
     "a solver": lambda own, plain: HJBFDMSolver(own),
     "an iterator": lambda own, plain: FixedPointIterator(own, HJBFDMSolver(plain), FPFDMSolver(plain)),
     "the residual": lambda own, plain: MFGResidual(own, HJBFDMSolver(plain), FPFDMSolver(plain)),
-    "Howard's solver": lambda own, plain: HJBHowardSolver(own, None),
     "a graph's node": lambda own, plain: GraphMFGSolver([plain, own], None, [], []),
     "a regime": lambda own, plain: RegimeSwitchingIterator([plain, own], None, [], []),
     "a population": lambda own, plain: MultiPopulationIterator(types.SimpleNamespace(populations=[plain, own]), [], []),

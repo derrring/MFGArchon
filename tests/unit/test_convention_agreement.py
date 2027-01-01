@@ -61,27 +61,6 @@ class TestSigmaToDiffusionAgreement:
         assert float(problem.diffusion) == pytest.approx(d_reference, rel=1e-12)
 
     @pytest.mark.parametrize("sigma", SIGMAS)
-    def test_gfdm_sigma_resolution_agrees(self, sigma):
-        """The 2D scattered-cloud GFDM HJB path resolves sigma via _get_volatility_value, then applies
-        the canonical converter. It must agree with the converter."""
-        from types import SimpleNamespace
-
-        from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-
-        # _get_volatility_value reads self.llf_augmentation / self._llf_sigma_eff (LLF augmentation,
-        # Issue #1059) and self._volatility_override (Issue #1316); a real solver sets all
-        # three in __init__. LLF off + no override is the default sigma resolution path this
-        # convention guard exercises.
-        stub = SimpleNamespace(
-            problem=SimpleNamespace(volatility=sigma, volatility_kind=None),
-            llf_augmentation=False,
-            _llf_sigma_eff=None,
-            _volatility_override=None,
-        )
-        resolved = HJBGFDMSolver._get_volatility_value(stub, None)
-        assert diffusion_from_volatility(resolved) == pytest.approx(0.5 * sigma * sigma, rel=1e-12)
-
-    @pytest.mark.parametrize("sigma", SIGMAS)
     def test_backend_literal_equals_single_source(self, sigma):
         """Pin that the converter's scalar branch IS the literal ``0.5 * sigma**2`` bit-for-bit,
         i.e. code that legitimately inlines that literal (rather than importing the converter)

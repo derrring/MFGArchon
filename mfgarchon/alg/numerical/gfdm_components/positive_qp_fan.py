@@ -10,8 +10,8 @@ solver's status:
 - **The fan** of a node is a set of rays to nearby nodes whose adjacent angular gaps lie in ``[thin, theta0]``.
   Adjacent rays bound its sectors. In a sector with rays ``z0, z1`` a control is ``alpha = l0 z0 + l1 z1`` with
   ``l >= 0``, so its advection row ``l0 (u_j0 - u_i) + l1 (u_j1 - u_i)`` has non-negative off-diagonals and the
-  policy-evaluation matrix of ``HJBHowardSolver(discretisation="guarded_fan")`` is an M-matrix on interior rows.
-- **The policy** (`cone_policy`) is Howard's exact argmin over a node's sectors: in each sector the control that
+  matrix of a time step under a control is an M-matrix on interior rows.
+- **The policy** (`cone_policy`) is the exact argmin over a node's sectors: in each sector the control that
   minimises ``alpha . g + L(alpha)``, ``g`` the sector's gradient, then the sector of least value. For a quadratic
   control cost that control is the Euclidean projection of ``alpha* = -g / lambda`` onto the sector's cone, which
   is why the scheme admits ``QuadraticControlCost`` only.
@@ -57,7 +57,7 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components import joint_socp
 from mfgarchon.alg.numerical.gfdm_components.joint_socp import build_taylor_matrix_2d
-from mfgarchon.alg.numerical.gfdm_components.stencil_rows import Fans, StencilRows, sectors_of
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import AdvectionFans, StencilRows, sectors_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -370,7 +370,7 @@ class PositiveQPFanOperator:
     ----------
     laplacian : csr_matrix
         Shape ``(n, n)``: the positive rows of the interior nodes, zero rows elsewhere.
-    fans : Fans
+    fans : AdvectionFans
         The fans of the interior nodes.
     mirrored : np.ndarray
         The interior nodes whose Laplacian row is a mirror row.
@@ -506,7 +506,7 @@ class PositiveQPFanOperator:
         if unplaced:
             raise ValueError(_refusal(unplaced, points))
         self.laplacian = csr_matrix(coo_matrix((vals, (rows, cols)), shape=(n, n)))
-        self.fans = Fans(
+        self.fans = AdvectionFans(
             node=np.asarray(node, dtype=int),
             neighbor=np.column_stack([np.asarray(j0, dtype=int), np.asarray(j1, dtype=int)]),
             vector=np.stack([np.asarray(z, dtype=float).reshape(-1, 2) for z in (z0, z1)], axis=1),
@@ -591,7 +591,7 @@ def _refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
 
 @dataclass(frozen=True)
 class ConePolicy:
-    """A policy of ``HJBHowardSolver(discretisation="guarded_fan")``: per node, its sector and the control in it.
+    """A control on a stencil's fans: per node, its sector and the control in it.
 
     ``control`` has shape ``(n, 2)`` and is zero off the fan's nodes. ``node``, ``j0``, ``j1``, ``lam0``, ``lam1``
     give each fan node's sector and the control's non-negative coordinates along its rays.
@@ -613,7 +613,7 @@ class ConePolicy:
 
 
 def cone_policy(u: np.ndarray, sectors: dict, control_cost: QuadraticControlCost) -> ConePolicy:
-    """Howard's exact policy at ``u``: per node, the sector and the control minimising ``alpha . g + L(alpha)``.
+    """The exact policy at ``u``: per node, the sector and the control minimising ``alpha . g + L(alpha)``.
 
     In a sector, ``g = Z^{-T} (u_j0 - u_i, u_j1 - u_i)`` with ``Z = [z0 z1]``, and the control ranges over the
     cone ``{l0 z0 + l1 z1 : l >= 0}``. For ``L(alpha) = lambda / 2 |alpha|^2`` the minimiser is the Euclidean

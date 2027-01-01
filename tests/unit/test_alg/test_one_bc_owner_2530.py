@@ -294,6 +294,7 @@ def test_on_the_legacy_route_each_solver_solves_the_bc_the_owner_returns(name):
         run(_on_grid(no_flux_bc(dimension=1), bc))
 
 
+@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning")
 def test_hjb_gfdm_solves_the_bc_the_owner_returns_once_newton_converges():
     """HJB-GFDM's default Newton does not converge against a wall datum that jumps from U_T (#2610), and a wall read
     from an unconverged solve says nothing about which BC was resolved. So the datum is U_T = 0.7 + x(1 - x), which

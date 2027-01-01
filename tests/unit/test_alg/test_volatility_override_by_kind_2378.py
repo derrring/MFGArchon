@@ -93,7 +93,7 @@ def test_every_entry_point_taking_the_override_refuses_the_retired_names():
         "solve_fp_nd_full_system",
     ):
         assert known in takers, f"{known} is missing from the population: the walk no longer reaches it"
-    assert len(takers) >= 19, f"expected every solver entry point, found {len(takers)}"
+    assert len(takers) >= 17, f"expected every solver entry point, found {len(takers)}"
 
     wrong = []
     for qualname, (func, is_method) in sorted(takers.items()):

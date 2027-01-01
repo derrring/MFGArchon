@@ -62,7 +62,7 @@ class ConvergenceError(MFGSolverError, RuntimeError):
     ``mfgarchon.alg.numerical.hjb_solvers.ConvergenceError`` are this class. It is a ``RuntimeError`` too.
 
     Attributes:
-        solver_type: The solve that stopped ("newton", "fixed_point", "howard", ...).
+        solver_type: The solve that stopped ("newton", "fixed_point", "policy_iteration", ...).
         iterations: Steps the returned iterate took.
         residual: That iterate's residual, in the solve's own measure.
     """
