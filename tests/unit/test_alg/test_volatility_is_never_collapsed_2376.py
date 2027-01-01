@@ -79,20 +79,15 @@ def test_the_scalar_only_hjb_solver_refuses_by_name(volatility):
 
 
 def test_gfdm_falls_back_to_the_field_not_to_one():
-    """HJBGFDMSolver's pre-solve volatility is the field at the collocation points, never 1.0.
-
-    Before #2376 ``_get_volatility_value(None)`` returned ``float(getattr(problem, "sigma", 1.0))``: the
-    mean for an array, and 1.0 for a callable problem -- reached by a standalone Howard solve and by
-    the construction-time LLF base.
-    """
+    """HJBGFDMSolver's volatility before a solve is the field at the collocation points: neither its mean nor 1. The
+    Lax-Friedrichs viscosity reads it at construction."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
     points = np.linspace(0.0, 1.0, N).reshape(-1, 1)
     solver = HJBGFDMSolver(_problem(**FIELD), collocation_points=points)
-    np.testing.assert_allclose(solver._get_volatility_value(None), RAMP, rtol=0, atol=1e-15)
-    assert solver._get_volatility_value(3) == pytest.approx(RAMP[3], abs=1e-15)
+    np.testing.assert_allclose(solver._sigma_for_assembly(), RAMP, rtol=0, atol=1e-15)
     with pytest.raises(NotImplementedError, match="space-only volatility callable"):
-        HJBGFDMSolver(_problem(**CALLABLE), collocation_points=points)._get_volatility_value(None)
+        HJBGFDMSolver(_problem(**CALLABLE), collocation_points=points)._sigma_for_assembly()
     # A first-order fit has no second derivative, so the diffusion term would be 0
     with pytest.raises(ValueError, match="taylor_order"):
         HJBGFDMSolver(_problem(**FIELD), collocation_points=points, taylor_order=1)

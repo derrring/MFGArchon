@@ -27,18 +27,17 @@ from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator, require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import DEFAULT_NUMERICAL_HAMILTONIAN
-from mfgarchon.types.callable_protocols import evaluate_solver_source
+from mfgarchon.types.callable_protocols import CallableRefusedError, evaluate_solver_source
 from mfgarchon.types.held import as_handed
-from mfgarchon.utils.exceptions import ConvergenceError  # exported from hjb_solvers too
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical.linear_solve import real_array
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override
 
 from . import base_hjb
 from .base_hjb import BaseHJBSolver, _volatility_at_n, density_the_hjb_step_reads
-from .inner_solvers import HJBStep, checked_inner_solver, inner_solver_name
+from .inner_solvers import checked_inner_solver, inner_solver_name, solve_a_step
 from .numerical_hamiltonians import (
     PROBE_DENSITIES,
     HamiltonianAtNodes,
@@ -77,6 +76,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import ConstraintProtocol
     from mfgarchon.operators.differential.gradient import PartialDerivOperator
 
+    from .inner_solvers import HJBStep
     from .numerical_hamiltonians import NumericalHamiltonianForm
 
 
@@ -159,7 +159,8 @@ class HJBFDMSolver(BaseHJBSolver):
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
 
     Boundary conditions:
-        Dirichlet, Neumann and no-flux walls, and the periodic axes that the grid declares. Any other type is refused.
+        Dirichlet, Neumann, Robin and no-flux walls, and the periodic axes that the grid declares. Any other type is
+        refused.
 
     Example:
         >>> solver = HJBFDMSolver(problem, advection_scheme="gradient_upwind")
@@ -176,7 +177,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
     # The wall conditions this solver assembles; any other type is refused. A periodic axis is the geometry's
     # declaration, not a condition type.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.ROBIN})
 
     def __init__(
         self,
@@ -595,12 +596,10 @@ class HJBFDMSolver(BaseHJBSolver):
             spread = self._diffusion_term(U, volatility_at_n, volatility_tensor_at_n, time=time)
             return value.reshape(self.shape), (value - spread).reshape(self.shape)
 
-        def F(U: NDArray, after: NDArray) -> NDArray:
-            """The step's residual at U, where ``after`` is u at the next time level."""
+        def pde(U: NDArray, after: NDArray) -> NDArray:
+            """The equation's residual at U, where ``after`` is u at the next time level."""
             residual = (U - after) / self.dt + hamiltonian_at(U)[1]
-            if source_term is not None:
-                residual = residual - source_term
-            return np.where(wall, U - g_wall, residual)
+            return residual if source_term is None else residual - source_term
 
         def name_a_non_finite_read_at_the_start() -> None:
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
@@ -646,62 +645,37 @@ class HJBFDMSolver(BaseHJBSolver):
             named = {f"the value of numerical_hamiltonian {self._g.name!r}": np.where(wall, 0.0, g_values)}
             refuse_a_non_finite_read(solver, f"t={time:g}", named)
 
-        name = inner_solver_name(self.inner_solver)
-        try:
-            residual_at_U_next = F(U_next, U_next)
-            level = base_hjb.level_of_a_step(lambda U: F(U, U_next), U_next, a_row_reads_u_itself(bc, wall), self.dt)
-            u_next, U_guess = U_next - level, U_guess - level
-            step = HJBStep(
-                self.problem,
-                guess=U_guess,
-                u_next=u_next,
-                density=M_next,
+        U_solution = solve_a_step(
+            self,
+            u_next=U_next,
+            guess=U_guess,
+            density=M_next,
+            time=time,
+            t_idx=t_idx,
+            measure=self.measure,
+            pde=pde,
+            matrix=lambda U, F: self._step_jacobian(U, H, volatility_at_n, volatility_tensor_at_n, wall, F, time=time),
+            control=lambda U, F: self._rates_at(U, H, wall, F, time=time),
+            equation=lambda rates, after: self._step_equation(
+                rates,
+                after,
+                H,
+                self._diffusion_per_axis(volatility_at_n, volatility_tensor_at_n),
+                wall,
+                g_wall,
                 time=time,
-                walls=wall,
-                wall_values=g_wall,
-                level=level,
-                convex=self._convex_steps,
-                residual=lambda U: F(U, u_next),
-                matrix=lambda U: self._step_jacobian(
-                    U, H, volatility_at_n, volatility_tensor_at_n, wall, lambda V: F(V, u_next), time=time
-                ),
-                control=lambda U: self._rates_at(U, H, wall, lambda V: F(V, u_next), time=time),
-                equation=lambda rates: self._step_equation(
-                    rates,
-                    u_next,
-                    H,
-                    self._diffusion_per_axis(volatility_at_n, volatility_tensor_at_n),
-                    wall,
-                    g_wall,
-                    time=time,
-                    source_term=source_term,
-                ),
-                refuse_without_controls=self._refuse_a_step_without_controls,
-                measure=self.measure,
-                rtol=self.newton_tolerance,
-                bound=base_hjb.hjb_step_threshold(
-                    self.newton_tolerance, self.measure, u_next, residual_at_U_next, ~wall, self.problem
-                ),
-            )
-            U_solution = real_array(self.inner_solver(step), self.shape, f"The inner solver {name!r} returned")
-            solved = step.solved(U_solution)
-        except (NotImplementedError, ConvergenceError, NonFiniteReadError):
-            # Not a solve that failed: an operation that the residual does not support, an inner solve that already gave
-            # its answer, or an input refused where it was read. The first two are RuntimeErrors, which the clause below
-            # would take.
-            raise
-        except (np.linalg.LinAlgError, ValueError, RuntimeError) as error:
-            name_a_non_finite_read_at_the_start()
-            # No iterate to keep under "record"
-            raise ConvergenceError(
-                name, 0, float("inf"), f"HJBFDMSolver: the step at t={time:g}, solved by {name!r}, failed: {error}"
-            ) from error
-
-        if not solved:
-            name_a_non_finite_read_at_the_start()
-            self._inner_solve_failed(step.failure(U_solution, t_idx, name))
-
-        U_solution = U_solution + level
+                source_term=source_term,
+            ),
+            walls=wall,
+            wall_values=g_wall,
+            a_row_reads_u=a_row_reads_u_itself(bc, wall),
+            convex=self._convex_steps,
+            # In 1-D a line search would lose steps that full ones solve, for a user's own H and on the centered scheme
+            line_search="never" if U_next.ndim == 1 else "always",
+            rounding_solves=True,
+            refuse_without_controls=self._refuse_a_step_without_controls,
+            name_a_non_finite_read=name_a_non_finite_read_at_the_start,
+        )
 
         if constraint is not None:
             U_solution = base_hjb.projected_onto(constraint, U_solution, f"t={time:g}")
@@ -805,6 +779,13 @@ class HJBFDMSolver(BaseHJBSolver):
         """``(A, b)`` with A u = b the step to ``after`` under the control that ``rates`` gives. H is its control cost and
         terms that read no p, so, for a numerical Hamiltonian that is named, A u - b is at most the step's residual, and
         equal to it under the control at u."""
+        rates = real_array(rates, (self.N_total, self.dimension, 2), "step.equation(control) was handed")
+        if not np.all(rates >= 0):
+            raise CallableRefusedError(
+                f"step.equation(control) was handed {np.sum(~(rates >= 0))} rate(s) below 0 or not a number. A control is "
+                "two rates on each axis, to the left and to the right neighbour, and not a velocity with a sign. Under a "
+                "numerical Hamiltonian g of the caller's own they are dg/da and -dg/db."
+            )
         control_cost = self.problem.hamiltonian_class.control_cost
         still = as_handed(np.zeros(rates.shape[:2]))
         without_p = H(still) - control_cost.evaluate(still)

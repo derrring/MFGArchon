@@ -204,24 +204,8 @@ def _hjb_gfdm():
     p = _grid_problem()
     m = np.tile(np.ones(_N) / _N, (p.Nt + 1, 1))
     u = np.zeros((p.Nt + 1, _N))
-    # `inner_solver` defaults to 'newton'. The 'howard' branch is a SEPARATE source path and it
-    # discarded the source bitwise until #1991 -- `hjb_gfdm.py` records
-    # "|U(source) - U(no source)| = 0.000e+00 at two resolutions". Both honour it today (measured
-    # 2026-08-21, max|delta| = 1 on each), so this row's scope is the default branch and the other
-    # is unpinned here. Driving it needs `inner_solver='howard'` plus a monotonicity scheme.
     s = HJBGFDMSolver(p, collocation_points=np.linspace(0.0, 1.0, _N).reshape(-1, 1))
     return lambda f: s.solve_hjb_system(m, np.zeros(_N), u, **({"source_term": f} if f else {}))
-
-
-def _hjb_howard():
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
-
-    p = _grid_problem()
-    provider = HJBGFDMSolver(p, collocation_points=np.linspace(0.0, 1.0, _N).reshape(-1, 1))
-    with pytest.warns(UserWarning, match="non-SOCP"):
-        s = HJBHowardSolver(p, stencil_provider=provider, alpha_star=lambda t_idx, x, p, m: -p)
-    return lambda f: s.solve_hjb_system(None, np.zeros(_N), **({"source_term": f} if f else {}))
 
 
 def _fp_fvm():
@@ -281,10 +265,6 @@ _CASES = [
     # that path rather than adding to it; those refusals, and the exact solutions that carry a source,
     # are in tests/unit/test_alg/test_sl_exact_solutions.py.
     ("HJBSemiLagrangianSolver", _hjb_semi_lagrangian, "honours"),
-    # #1991: not a BaseHJBSolver, so no walk here found it; it swallowed the source through
-    # `**_unused`. It refuses rather than honours because a source already reaches it through the
-    # constructor's `running_cost`, filled by `HJBGFDMSolver(..., inner_solver="howard").solve_hjb_system(..., source_term=...)`.
-    ("HJBHowardSolver", _hjb_howard, "refuses"),
     # FPGFDMSolver's row went with the solver, withdrawn in #2583; its rebuild is #2584.
     # 2026-09-04 (#2020): both were "refuses", and both refusals were a bare argument-binding
     # TypeError -- the parameter was absent, which #2020's own body separates from a refusal
@@ -352,11 +332,8 @@ def _solver_classes() -> dict[str, tuple[type, str]]:
     Name -> (class, method name). Discovery must not be keyed on the property under audit, so no
     signature and no membership of `_CASES` takes part in choosing the population.
 
-    Keyed on HAVING the method, not on subclassing a base (#1991). Both walks in this file used
-    `issubclass(obj, (BaseHJBSolver, BaseFPSolver))`, and `HJBHowardSolver` subclasses neither: its
-    `solve_hjb_system` ended in `**_unused` and discarded `source_term` bitwise, invisible to both
-    tests and to the class-definition gate, which is also installed through those bases. At
-    `7c9f120b` this predicate admits exactly that one class beyond the old 21 and drops none.
+    Keyed on having the method and not on subclassing a base (#1991): a solver outside the bases is also outside the
+    gate at class definition, which they install.
     """
     found: dict[str, tuple[type, str]] = {}
     failed: list[str] = []
@@ -503,35 +480,3 @@ def test_the_swallowing_set_has_not_grown():
         f"Added means a new solver joined the #2020 defect. Removed means one was fixed -- update "
         f"_SWALLOWERS and the 'swallows' rows in _CASES."
     )
-
-
-def test_howard_refuses_a_volatility_field_its_constructor_owns():
-    """`HJBHowardSolver` is the one solver the class-definition gate cannot reach (#1991), so its
-    `volatility_field` refusal has no other witness. The swallow ratchet only sees an unnamed
-    `**kwargs`; a named parameter that is then ignored passes it. Review of #2307 mutated the
-    refusal to `if volatility_field is not None and False:` and 78 tests stayed green.
-
-    The presence half is the control: the same value through the constructor must move the answer,
-    or the refusal would be guarding a parameter that means nothing.
-    """
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
-
-    p = _grid_problem()
-    provider = HJBGFDMSolver(p, collocation_points=np.linspace(0.0, 1.0, _N).reshape(-1, 1))
-    u_terminal = (np.linspace(0.0, 1.0, _N) - 0.5) ** 2
-
-    def howard(**kwargs):
-        with pytest.warns(UserWarning, match="non-SOCP"):
-            return HJBHowardSolver(p, stencil_provider=provider, alpha_star=lambda t_idx, x, p, m: -p, **kwargs)
-
-    # 0.0 as well as 3.0: a truthiness check (`if volatility:`) refuses 3.0 and ignores 0.0,
-    # and 0.0 through the constructor is not a no-op -- it removes the diffusion.
-    for value in (3.0, 0.0):
-        with pytest.raises(NotImplementedError, match="does not accept volatility"):
-            howard().solve_hjb_system(None, u_terminal, volatility=value)
-
-    moved = np.abs(
-        howard(volatility=3.0).solve_hjb_system(None, u_terminal) - howard().solve_hjb_system(None, u_terminal)
-    )
-    assert moved.max() > 1e-3, f"volatility=3.0 through the constructor moved U by {moved.max():.3e}"

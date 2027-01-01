@@ -739,7 +739,7 @@ class NeighborhoodBuilder:
         Returns
         -------
         dict | None
-            Dictionary with neighbor_indices, grad_weights, lap_weights,
+            Dictionary with neighbor_indices, displacements, grad_weights, lap_weights,
             or None if Taylor matrix is unavailable.
         """
         taylor_data = self.taylor_matrices.get(point_idx)
@@ -786,6 +786,7 @@ class NeighborhoodBuilder:
 
         return {
             "neighbor_indices": neighbor_indices,
+            "displacements": neighborhood["points"] - self.collocation_points[point_idx],
             "grad_weights": grad_weights,
             "lap_weights": lap_weights,
         }

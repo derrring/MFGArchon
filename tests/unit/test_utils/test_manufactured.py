@@ -365,8 +365,7 @@ def test_a_generated_density_stays_positive_at_a_dirichlet_wall():
     assert walls.max() < 1e-12, f"m at the walls is not m_floor: off by {walls.max():.3e}"
 
 
-def test_robin_is_refused_and_says_where_the_blocker_is():
-    """Refusing is a behaviour; the message has to carry the reason or the next reader re-derives it."""
+def test_a_condition_without_a_profile_is_refused():
     geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
-    with pytest.raises(NotImplementedError, match="ROBIN"):
+    with pytest.raises(NotImplementedError, match="robin"):
         pair_for(geometry, BCType("robin"))

@@ -68,12 +68,8 @@ COEFFICIENT_SLOTS = Slots(("t", "x", "m"), fields=("m",))
 # A volatility or a diffusion may return one noise matrix for every point, read under `volatility_kind`.
 VOLATILITY_SLOTS = Slots(("t", "x", "m"), fields=("m",), fixed_return=True)
 HAMILTONIAN_SLOTS = Slots(("t", "x", "p", "m"), required=("p",), per_point=("p", "m"))
-# Howard's policy update reads the time index, not a time: its own slot.
-ALPHA_STAR_SLOTS = Slots(("t_idx", "x", "p", "m"), per_point=("p", "m"))
-HOWARD_RUNNING_COST_SLOTS = Slots(("t_idx",))
-# The matrix of HJB-FDM's Newton step: u and m are the whole grid's, as is what it returns.
+# The matrix of a Newton step: u and m are those of the whole grid or cloud, as is what it returns.
 JACOBIAN_SLOTS = Slots(("t", "u", "m"))
-CONTROL_LAGRANGIAN_SLOTS = Slots(("alpha",))
 # A graph's node plays x; its adjacency stays with it.
 NETWORK_HAMILTONIAN_SLOTS = Slots(("t", "node", "neighbors", "p", "m"))
 NODE_POTENTIAL_SLOTS = Slots(("t", "node"))

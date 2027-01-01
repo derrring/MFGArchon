@@ -54,11 +54,11 @@ _GATED = {
     # tests/unit/test_alg/test_fp_flux_bc_2581.py, and test_flux_bc_class_check_2581.py for every other class.
     "FPFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN", "FLUX"},
     "HJBFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN"},
-    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "FLUX"},
+    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "FLUX", "ROBIN"},
     "FPFVMSolver": {"NEUMANN", "NO_FLUX"},
     "FPParticleSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING"},
     "FPSLSolver": {"NEUMANN", "NO_FLUX"},
-    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX"},
+    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
     "HJBGFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
     "HJBSemiLagrangianSolver": {"NEUMANN", "NO_FLUX"},
     # #2512 S4, 2026-10-07: the gate runs from WeakForm*Solver.__init__ -> get_boundary_conditions().
@@ -84,11 +84,9 @@ _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNet
 #: Do a solver's boundary job without being solver subclasses, so no predicate here reaches them.
 #: Named, not discovered, and incomplete: other non-subclass classes branch on a BC type too.
 #:
-#: `HJBHowardSolver` reads `seg.bc_type` and branches on DIRICHLET (`_build_static`). `BoundaryHandler` asks only whether
-#: `segments` is empty, to name a condition "mixed" (`create_bc_config`). `ImplicitHeatSolver` forwards `bc` to
-#: `laplacian_operator` and otherwise names a segment only in its `__repr__`.
+#: `BoundaryHandler` asks only whether `segments` is empty, to name a condition "mixed" (`create_bc_config`).
+#: `ImplicitHeatSolver` forwards `bc` to `laplacian_operator` and otherwise names a segment only in its `__repr__`.
 _NOT_REACHED = {
-    "HJBHowardSolver": "mfgarchon.alg.numerical.hjb_solvers.hjb_howard",
     "ImplicitHeatSolver": "mfgarchon.alg.numerical.pde_solvers.implicit_heat",
     "BoundaryHandler": "mfgarchon.alg.numerical.gfdm_components.boundary_handler",
 }

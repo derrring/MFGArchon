@@ -123,10 +123,9 @@ def test_fem_reads_a_dirichlet_value_at_its_level(arm, d):
     assert np.abs(np.asarray(result)[:, on_wall] - exact[:, on_wall]).max() < 1e-12
 
 
-@pytest.mark.parametrize(("d", "inner"), [(1, "newton"), (1, "howard"), (2, "newton")])
-def test_gfdm_reads_a_dirichlet_value_at_its_level(d, inner):
+@pytest.mark.parametrize("d", [1, 2])
+def test_gfdm_reads_a_dirichlet_value_at_its_level(d):
     n = 11 if d == 1 else 7
-    kwargs = {} if inner == "newton" else {"inner_solver": "howard"}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=dirichlet_bc(dimension=d))
     u = _exact(_rate(_problem(grid), d), d)
     grid = TensorProductGrid(
@@ -136,7 +135,7 @@ def test_gfdm_reads_a_dirichlet_value_at_its_level(d, inner):
     )
     points = np.stack(np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij"), axis=-1).reshape(-1, d)
     exact = np.stack([u(t, tuple(points.T)) for t in np.linspace(0.0, T, NT + 1)])
-    solver = HJBGFDMSolver(_problem(grid), collocation_points=points, delta=3.0 / (n - 1), **kwargs)
+    solver = HJBGFDMSolver(_problem(grid), collocation_points=points, delta=3.0 / (n - 1))
     result = solver.solve_hjb_system(
         M_density=np.ones((NT + 1, len(points))), U_terminal=exact[-1], U_coupling_prev=exact
     )

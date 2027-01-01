@@ -51,6 +51,7 @@ from mfgarchon.utils.non_finite_read import NonFiniteReadError
 pytestmark = pytest.mark.filterwarnings("ignore")
 
 VALUE, SLOPE, FLAT, PERIODIC = BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, "periodic"
+ROBIN = BCType.ROBIN
 #: Per axis, the condition of its lower and of its upper face.
 WALLS = {
     "Dirichlet": [(VALUE, VALUE)] * 3,
@@ -62,8 +63,13 @@ WALLS = {
     "a slope, a value": [(SLOPE, VALUE), (FLAT, FLAT), (PERIODIC, PERIODIC)],
     "slopes that differ": [(SLOPE, FLAT), (SLOPE, SLOPE), (FLAT, SLOPE)],
     "periodic in x, two values": [(PERIODIC, PERIODIC), (VALUE, VALUE), (FLAT, FLAT)],
+    "Robin": [(ROBIN, ROBIN)] * 3,
+    "a value, Robin": [(VALUE, ROBIN), (FLAT, FLAT), (FLAT, FLAT)],
+    "two Robin conditions": [(FLAT, FLAT), (ROBIN, ROBIN), (PERIODIC, PERIODIC)],
 }
 LEVEL, RATE = 0.35, 0.4
+#: ``alpha`` and ``beta`` of ``alpha u + beta du/dn = g`` on the lower and on the upper face of an axis.
+OF_ROBIN = ((2.0, 0.5), (0.7, 1.6))
 
 
 class _Cost(ControlCostBase):
@@ -152,22 +158,28 @@ def _shape(walls, d):
         if lower == PERIODIC:
             return np.sin(2 * y + shift)
         turn = y if lower == upper else y / 2
-        return np.sin(turn) if lower == VALUE else np.cos(turn)
+        # On a Robin face both the value and the slope are 0
+        fades = np.prod(
+            [(1 - sign * np.cos(y)) / 2 for sign, kind in zip((1, -1), kinds[i], strict=True) if kind == ROBIN], axis=0
+        )
+        return fades * (np.sin(turn) if lower == VALUE else np.cos(turn) + 0.2 * (ROBIN in kinds[i]))
 
     def data(i, x):
         """The part of ``v`` along an axis that has the walls' data: ``LEVEL`` below, and an outward slope of ``RATE``, or of
         ``-RATE`` across from a value: an upwind momentum reads the wall's own datum only where v falls outward."""
         y, (lower, upper) = x[i] - START[i], kinds[i]
+        if lower == upper == ROBIN:
+            return LEVEL + RATE * (y - y**2 / LENGTH[i])
         if VALUE in (lower, upper):
             rise = 0.0 if walls == "Dirichlet" else -RATE if lower == VALUE else RATE
             return LEVEL + rise * y
         s, r = (RATE * (kind == SLOPE) for kind in (lower, upper))
         return -s * y + (r + s) * y**2 / (2 * LENGTH[i])
 
-    held = [i for i in range(d) if VALUE in kinds[i]]
-    if walls == "Dirichlet":
+    held = [i for i in range(d) if VALUE in kinds[i] or ROBIN in kinds[i]]
+    if walls == "Dirichlet" or (walls == "Robin" and d > 1):  # One slope on every wall, so 0 where v varies along them
         return lambda x: LEVEL + 0.5 * np.prod([wave(i, x) for i in range(d)], axis=0)
-    if held:  # v is one number on a face that holds a value
+    if held:  # v is one number on a face that holds a value, and so is its slope on a Robin face
         (c,) = held
         return lambda x: data(c, x) + wave(c, x) * (0.4 + 0.3 * sum(wave(i, x) for i in range(d) if i != c))
     return lambda x: (
@@ -189,16 +201,24 @@ def _conditions(walls, d, u, final, unit):
         return dirichlet_bc(dimension=d, value=of([np.array(low) for low in START[:d]]))
     if walls == "Neumann":
         return neumann_bc(dimension=d, value=lambda t: unit * RATE * (1 + final - t))
+    if walls == "Robin":
+        alpha, beta = OF_ROBIN[1]
+        level, slope = of([np.array(low) for low in START[:d]]), -unit * RATE * (d == 1)
+        return robin_bc(lambda t: alpha * level(t) + beta * slope * (1 + final - t), alpha, beta, dimension=d)
     segments = []
     for i, name in enumerate("xyz"[:d]):
         for side, kind in zip(("min", "max"), kinds[i], strict=True):
             if kind == PERIODIC:
                 continue
             corner = [np.array(START[j] if j != i else BOX[i][side == "max"]) for j in range(d)]
-            slope = unit * (-RATE if VALUE in kinds[i] else RATE) * (kind == SLOPE)
+            slope = unit * (-RATE if VALUE in kinds[i] or kind == ROBIN else RATE) * (kind in (SLOPE, ROBIN))
             value = of(corner) if kind == VALUE else (lambda t, slope=slope: slope * (1 + final - t)) if slope else 0.0
-            face = f"{name}_{side}"
-            segments.append(BCSegment(name=face, bc_type=kind, value=value, boundary=face))
+            face, weights = f"{name}_{side}", {}
+            if kind == ROBIN:
+                alpha, beta = OF_ROBIN[side == "max"]
+                weights = {"alpha": alpha, "beta": beta}
+                value = lambda t, a=alpha, b=beta, u=of(corner), s=value: a * u(t) + b * s(t)  # noqa: E731
+            segments.append(BCSegment(name=face, bc_type=kind, value=value, boundary=face, **weights))
     return BoundaryConditions(dimension=d, segments=segments)
 
 
@@ -710,9 +730,14 @@ REFUSED_AT_CONSTRUCTION = {
     ),
     "steps that differ": (lambda: {"problem": _graded()}, ValueError, "TensorProductGrid"),
     "Robin": (
-        lambda: {"problem": _plain((9,), robin_bc(1.0, alpha=1.0, beta=1.0, dimension=1))},
+        lambda: {"problem": _plain((9,), robin_bc(1.0, alpha=1.0, beta=0.0, dimension=1))},
         NotImplementedError,
-        "ROBIN|robin",
+        "beta",
+    ),
+    "Robin with an array": (
+        lambda: {"problem": _plain((9,), robin_bc(1.0, alpha=1.0, beta=np.array([0.0]), dimension=1))},
+        NotImplementedError,
+        "beta",
     ),
     "an advection scheme": (lambda: {"advection_scheme": "divergence_upwind"}, ValueError, "advection_scheme"),
     "a numerical Hamiltonian": (lambda: {"numerical_hamiltonian": "godunov"}, ValueError, "numerical_hamiltonian"),
