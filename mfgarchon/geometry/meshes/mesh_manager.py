@@ -52,7 +52,6 @@ class MeshPipeline:
             self.geometry = geometry
 
         self.output_dir = Path(output_dir) if output_dir else Path("./mesh_output")
-        self.output_dir.mkdir(exist_ok=True)
 
         self.verbose = verbose
         self.mesh_data: MeshData | None = None
@@ -191,6 +190,7 @@ class MeshPipeline:
         logger.info(f"💾 Stage 4: Exporting mesh in formats: {formats}")
 
         try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
             for fmt in formats:
                 filename = self.output_dir / f"mesh.{fmt}"
                 self.geometry.export_mesh(fmt, str(filename))
@@ -205,6 +205,7 @@ class MeshPipeline:
         if self.mesh_data is None:
             raise RuntimeError("Mesh data is None")
 
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         report_file = self.output_dir / "quality_report.txt"
 
         with open(report_file, "w") as f:

@@ -238,23 +238,27 @@ class BaseFPSolver(BaseNumericalSolver):
 
     def solve(self) -> np.ndarray:
         """
-        Solve the FP problem (delegates to solve_fp_system).
+        Solve the FP equation alone: ``solve_fp_system`` from the problem's initial density, handed nothing else.
 
-        This method satisfies the BaseMFGSolver interface. For FP solvers,
-        the primary interface is solve_fp_system() which accepts explicit
-        drift and diffusion fields.
+        That is a solve without a drift, and a solver that cannot do without the value function raises. Call
+        ``solve_fp_system`` to hand it a drift, a volatility or a source.
 
         Returns:
-            Density evolution M(t,x) using default parameters.
+            The density m(t, x), of shape (Nt+1, *spatial_shape)
 
         Raises:
-            NotImplementedError: The problem's domain is an implicit one, and m_initial a function, which was read at
-                random points.
+            NotImplementedError: The problem declares a ``source_term_fp``, which this entry does not hand over. Or its
+                domain is an implicit one, and m_initial a function, which was read at random points.
         """
         self._refuse_data_at_random_points("m_initial", self._with_data_of_its_own)
-        # Get initial condition from problem
-        m0 = self.problem.get_m_initial()
-        return self.solve_fp_system(m0)
+        if self.problem.source_term_fp is not None:
+            name = type(self).__name__
+            raise NotImplementedError(
+                f"{name}.solve() hands the problem's source_term_fp to no one, so it would return the density of a problem "
+                "without it. problem.solve() hands it on, and solve_fp_system(m0, source_term=...) takes one in a solver "
+                "that applies sources."
+            )
+        return self.solve_fp_system(self.problem.get_m_initial())
 
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
         """The density this solver's step holds at time level ``level`` (1, ..., Nt) whatever it is handed: the flat

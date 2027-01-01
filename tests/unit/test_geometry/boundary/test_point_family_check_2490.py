@@ -128,7 +128,7 @@ CASES = {
             _seg("exit", D, region={"x": (1.0, 1.0), "y": (0.3, 0.7)}),
             _seg("wall", NF, region={"x": (1.0, 1.0), "y": (0.2, 0.5)}, priority=1),
         ],
-        191,
+        196,
         2,
     ),
 }
@@ -140,8 +140,8 @@ def test_the_particle_reader_refuses_a_segment_governing_none_of_its_points(case
     """At f2dcb164 the particles kept all 200 under S3 to S7: the exit was dropped with no word. S2's exit governs a
     strip of x_max, which particles cross, so it is admitted. Each particle is read where its step crosses x_max (#2733),
     so the 5 that remain crossed it outside the strip; read where their steps ended, past the wall, 12 did. S8's wall
-    outranks the exit on y in (0.2, 0.5), where most particles cross, and 191 remain (190 read at the end). Both routes
-    the solver takes its BC by end in the one assignment the check follows."""
+    outranks the exit on y in (0.2, 0.5), and the 4 that leave crossed above it. Both routes the solver takes its BC by
+    end in the one assignment the check follows."""
     segments, expected, _ = CASES[case]
     if isinstance(expected, str):
         with pytest.raises(ValueError, match=f"FPParticleSolver: {expected}"):

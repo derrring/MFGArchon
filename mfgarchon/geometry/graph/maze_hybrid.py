@@ -381,9 +381,7 @@ class HybridMazeGenerator:
             grid_rows = region_rows // 2
             grid_cols = region_cols // 2
 
-            generator = MazeGeometry(grid_rows, grid_cols)
-            # generate() returns self to satisfy GeometryProtocol; the cell lattice is the Grid it wraps.
-            grid = generator.generate(seed=int(self.rng.integers(0, 2**31))).grid
+            grid = MazeGeometry(grid_rows, grid_cols, seed=int(self.rng.integers(0, 2**31))).grid
 
             # Convert to wall-based array
             maze = np.ones((region_rows, region_cols), dtype=np.int_)

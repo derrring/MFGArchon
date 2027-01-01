@@ -109,10 +109,8 @@ class RecursiveDivisionGenerator:
         Returns:
             Numpy array where 1 = wall, 0 = open space
         """
-        if seed is not None:
-            random.seed(seed)
-        elif self.config.seed is not None:
-            random.seed(self.config.seed)
+        seed = self.config.seed if seed is None else seed
+        draw = random if seed is None else random.Random(seed)
 
         # Initialize with all open space
         self.maze = np.zeros((self.config.rows, self.config.cols), dtype=np.int32)
@@ -129,11 +127,12 @@ class RecursiveDivisionGenerator:
             1,  # left
             self.config.rows - 2,  # bottom
             self.config.cols - 2,  # right
+            draw,
         )
 
         return self.maze
 
-    def _divide(self, top: int, left: int, bottom: int, right: int) -> None:
+    def _divide(self, top: int, left: int, bottom: int, right: int, draw: Any) -> None:
         """
         Recursively divide a chamber.
 
@@ -142,6 +141,7 @@ class RecursiveDivisionGenerator:
             left: Left boundary (inclusive)
             bottom: Bottom boundary (inclusive)
             right: Right boundary (inclusive)
+            draw: The generator of the walls and doors
         """
         height = bottom - top + 1
         width = right - left + 1
@@ -158,15 +158,15 @@ class RecursiveDivisionGenerator:
         else:
             # Use bias to decide
             orientation = (
-                SplitOrientation.HORIZONTAL if random.random() < self.config.split_bias else SplitOrientation.VERTICAL
+                SplitOrientation.HORIZONTAL if draw.random() < self.config.split_bias else SplitOrientation.VERTICAL
             )
 
         if orientation == SplitOrientation.HORIZONTAL:
-            self._divide_horizontally(top, left, bottom, right, height, width)
+            self._divide_horizontally(top, left, bottom, right, draw)
         else:
-            self._divide_vertically(top, left, bottom, right, height, width)
+            self._divide_vertically(top, left, bottom, right, draw)
 
-    def _divide_horizontally(self, top: int, left: int, bottom: int, right: int, height: int, width: int) -> None:
+    def _divide_horizontally(self, top: int, left: int, bottom: int, right: int, draw: Any) -> None:
         """Add horizontal wall with door(s)."""
         # Choose where to place wall (leave room for recursion)
         min_wall_pos = top + self.config.min_room_height - 1
@@ -175,7 +175,7 @@ class RecursiveDivisionGenerator:
         if min_wall_pos > max_wall_pos:
             return
 
-        wall_row = random.randint(min_wall_pos, max_wall_pos)
+        wall_row = draw.randint(min_wall_pos, max_wall_pos)
 
         # Add wall (extend beyond chamber to fill corners/intersections)
         for thickness_offset in range(self.config.wall_thickness):
@@ -186,13 +186,13 @@ class RecursiveDivisionGenerator:
                 self.maze[wall_row + thickness_offset, wall_left : wall_right + 1] = 1
 
         # Add door(s)
-        self._add_doors(wall_row, left, right, orientation=SplitOrientation.HORIZONTAL)
+        self._add_doors(wall_row, left, right, orientation=SplitOrientation.HORIZONTAL, draw=draw)
 
         # Recursively divide sub-chambers
-        self._divide(top, left, wall_row - 1, right)
-        self._divide(wall_row + self.config.wall_thickness, left, bottom, right)
+        self._divide(top, left, wall_row - 1, right, draw)
+        self._divide(wall_row + self.config.wall_thickness, left, bottom, right, draw)
 
-    def _divide_vertically(self, top: int, left: int, bottom: int, right: int, height: int, width: int) -> None:
+    def _divide_vertically(self, top: int, left: int, bottom: int, right: int, draw: Any) -> None:
         """Add vertical wall with door(s)."""
         # Choose where to place wall
         min_wall_pos = left + self.config.min_room_width - 1
@@ -201,7 +201,7 @@ class RecursiveDivisionGenerator:
         if min_wall_pos > max_wall_pos:
             return
 
-        wall_col = random.randint(min_wall_pos, max_wall_pos)
+        wall_col = draw.randint(min_wall_pos, max_wall_pos)
 
         # Add wall (extend beyond chamber to fill corners/intersections)
         for thickness_offset in range(self.config.wall_thickness):
@@ -212,11 +212,11 @@ class RecursiveDivisionGenerator:
                 self.maze[wall_top : wall_bottom + 1, wall_col + thickness_offset] = 1
 
         # Add door(s)
-        self._add_doors(wall_col, top, bottom, orientation=SplitOrientation.VERTICAL)
+        self._add_doors(wall_col, top, bottom, orientation=SplitOrientation.VERTICAL, draw=draw)
 
         # Recursively divide sub-chambers
-        self._divide(top, left, bottom, wall_col - 1)
-        self._divide(top, wall_col + self.config.wall_thickness, bottom, right)
+        self._divide(top, left, bottom, wall_col - 1, draw)
+        self._divide(top, wall_col + self.config.wall_thickness, bottom, right, draw)
 
     def _add_doors(
         self,
@@ -224,6 +224,7 @@ class RecursiveDivisionGenerator:
         start: int,
         end: int,
         orientation: SplitOrientation,
+        draw: Any,
     ) -> None:
         """
         Add door(s) in a wall.
@@ -233,6 +234,7 @@ class RecursiveDivisionGenerator:
             start: Start of wall span
             end: End of wall span
             orientation: Wall orientation
+            draw: The generator of the door positions
         """
         wall_length = end - start + 1
 
@@ -251,7 +253,7 @@ class RecursiveDivisionGenerator:
             if max_door_start < start:
                 max_door_start = start
 
-            door_start = random.randint(start, max_door_start)
+            door_start = draw.randint(start, max_door_start)
             door_positions.append(door_start)
 
         # Create doors
@@ -294,8 +296,7 @@ def add_loops(
         >>> perfect_maze = generator.generate()
         >>> braided_maze = add_loops(perfect_maze, loop_density=0.15)
     """
-    if seed is not None:
-        random.seed(seed)
+    draw = random if seed is None else random.Random(seed)
 
     maze_copy = maze.copy()
     height, width = maze.shape
@@ -325,7 +326,7 @@ def add_loops(
     # Remove random subset of walls
     num_to_remove = int(len(removable_walls) * loop_density)
     if num_to_remove > 0:
-        walls_to_remove = random.sample(removable_walls, num_to_remove)
+        walls_to_remove = draw.sample(removable_walls, num_to_remove)
 
         for r, c in walls_to_remove:
             maze_copy[r, c] = 0

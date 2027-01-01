@@ -1580,6 +1580,14 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             vol_repr = repr(vol)
         return f"MFGProblem(geometry={geom_type}, dim={dim}, T={self.T}, Nt={self.Nt}, volatility={vol_repr})"
 
+    def __getstate__(self) -> dict[str, Any]:
+        """The state without the Hamiltonian and the Lagrangian, which ``__setstate__`` derives again: one composed with a
+        soft wall holds a function that pickle cannot name."""
+        state = super().__getstate__()
+        state.pop("_hamiltonian", None)
+        state.pop("_lagrangian", None)
+        return state
+
     def __setstate__(self, state: dict[str, Any]) -> None:
         """
         Restore a pickled or copied problem.
@@ -1642,9 +1650,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     stacklevel=2,
                 )
 
-        # The derived Hamiltonian and Lagrangian are not restored: they are derived again below, from the inputs the
-        # pickle holds, by the construction's own steps. An earlier layout held them in the components' private slots,
-        # which are dropped.
+        # The derived Hamiltonian and Lagrangian are derived again below, from the inputs the pickle holds, by the
+        # construction's own steps. Earlier layouts held them on the problem or in the components' private slots, which
+        # are dropped.
         state.pop("_hamiltonian", None)
         state.pop("_lagrangian", None)
         for slot in ("_hamiltonian_class", "_lagrangian_class"):

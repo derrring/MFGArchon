@@ -1693,8 +1693,7 @@ class FPParticleSolver(BaseFPSolver):
             show_progress: Display progress bar
 
         Returns:
-            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape), and (Nt+2, *grid_shape) with a callable
-                drift or a volatility that is not a scalar (#2412)
+            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape)
         """
         # potential_field is the name here and drift_field the alias, as in solve_fp_system.
         if potential_field is not None:
@@ -2441,7 +2440,7 @@ class FPParticleSolver(BaseFPSolver):
         Returns
         -------
         np.ndarray
-            Density evolution on grid, shape (Nt+2, *grid_shape), one level more than the grid-drift path's (#2412)
+            Density evolution on grid, shape (Nt+1, *grid_shape)
         """
         from mfgarchon.types.pde_coefficients import DriftCallable
 
@@ -2454,7 +2453,7 @@ class FPParticleSolver(BaseFPSolver):
 
         # Get parameters
         params = self._get_grid_params()
-        Nt = params["Nt"]
+        Nt = params["n_time_points"] - 1  # the steps; the grid-drift solves call the number of levels Nt
         Dt = params["Dt"]
         dimension = params["dimension"]
         grid_shape = params["grid_shape"]
@@ -2586,6 +2585,14 @@ class FPParticleSolver(BaseFPSolver):
             # factor to apply. `m_at_particles` interpolates from `M_density_on_grid[t_idx]`, so this slice is the
             # density the drift callable sees on the first step.
             M_density_on_grid[0] = M_initial.copy()
+        elif self.density_mode != "query_only":
+            # From the particles, as every later level
+            M_density_on_grid[0] = self._normalize_density_nd(
+                self._estimate_density_from_particles_nd(init_p, coordinates, bounds, level=0),
+                spacings,
+                particles=init_p,
+                deposited=0 in self.deposited_levels,
+            )
 
         # Progress bar
         from mfgarchon.utils.progress import create_progress_bar, should_show_progress

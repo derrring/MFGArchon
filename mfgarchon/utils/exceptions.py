@@ -14,6 +14,12 @@ from typing import Any
 import numpy as np
 
 
+def _as_it_was(cls: type[BaseException], args: tuple[Any, ...], state: dict[str, Any]) -> BaseException:
+    made = cls.__new__(cls, *args)
+    made.__dict__.update(state)
+    return made
+
+
 class MFGSolverError(Exception):
     """
     Base exception for MFG solver errors with helpful context and suggestions.
@@ -53,6 +59,11 @@ class MFGSolverError(Exception):
                 full_message += f"\n   • {key}: {value}"
 
         super().__init__(full_message)
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle rebuilds an exception by calling its class with the message alone, which no subclass here takes. So it
+        is rebuilt without the constructor: a worker of a process pool can hand one back."""
+        return _as_it_was, (type(self), self.args, self.__dict__)
 
 
 class ConvergenceError(MFGSolverError, RuntimeError):

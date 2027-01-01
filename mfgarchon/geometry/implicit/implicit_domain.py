@@ -279,8 +279,10 @@ class ImplicitDomain(
         bounds = self.get_bounding_box()
         bbox_volume = np.prod(bounds[:, 1] - bounds[:, 0])
 
-        # Sample uniformly from bounding box
-        samples = np.random.uniform(low=bounds[:, 0], high=bounds[:, 1], size=(n_monte_carlo, self.dimension))
+        # A generator of its own, so that a domain has one volume and the program's random numbers stay as they are
+        samples = np.random.default_rng(0).uniform(
+            low=bounds[:, 0], high=bounds[:, 1], size=(n_monte_carlo, self.dimension)
+        )
 
         # Fraction inside domain
         inside = self.contains(samples)

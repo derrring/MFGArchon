@@ -59,7 +59,14 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
         _solver(31).solve_fp_system(m0, np.zeros((6, 31)))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="#2412: a level past the horizon")
-def test_a_drift_that_is_a_function_gives_the_time_levels_of_the_problem():
-    solved = _solver(11).solve_fp_system(np.ones(11), drift_field=lambda t, x, m: 0.0 * x[0], show_progress=False)
-    assert len(solved) == 6
+def test_a_drift_that_is_a_function_moves_the_particles_from_0_to_T():
+    """With no noise and speed 1 every particle moves by T = 0.2 in the problem's 5 steps, one more and it moves by 0.24
+    (#2412). Each level's density has the mean of its particles, the first level's included (#2821)."""
+    start = np.linspace(0.2, 0.6, 200)[:, None]
+    solver = _solver(21)
+    solved = solver.solve_fp_system(
+        initial_particles=start, drift_field=lambda t, x, m: np.ones_like(x[0]), volatility=0.0, show_progress=False
+    )
+    np.testing.assert_allclose(solver.M_particles_trajectory[-1], start + 0.2, rtol=0, atol=1e-12)
+    means = solved @ np.linspace(0.0, 1.0, 21) / solved.sum(axis=1)
+    np.testing.assert_allclose(means, 0.4 + np.linspace(0.0, 0.2, 6), rtol=0, atol=5e-3)
