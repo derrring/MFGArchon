@@ -40,12 +40,12 @@ def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
     _bk_d = _BackendDef()
     if backend_cfg.device != _bk_d.device:
         raise NotImplementedError(
-            f"config.backend.device={backend_cfg.device!r} is not yet threaded to solvers. Refs #1155."
+            f"config.backend.device={backend_cfg.device!r}: no solver reads it. Leave it at {_bk_d.device!r}."
         )
 
     if backend_cfg.precision != _bk_d.precision:
         raise NotImplementedError(
-            f"config.backend.precision={backend_cfg.precision!r} is not yet threaded to solvers. Refs #1155."
+            f"config.backend.precision={backend_cfg.precision!r}: no solver reads it. Leave it at {_bk_d.precision!r}."
         )
 
     return kwargs
@@ -66,6 +66,5 @@ def check_logging_config(logging_cfg: LoggingConfig) -> None:
     ]
     if non_default:
         raise NotImplementedError(
-            f"config.logging has non-default values ({', '.join(non_default)}) "
-            "that are not yet threaded to solvers. Refs #1155."
+            f"config.logging: no solver reads {', '.join(non_default)}. Leave the section at its defaults."
         )
