@@ -169,6 +169,8 @@ class FPParticleSolver(BaseFPSolver):
     # GPU paths refuse it.
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
+    _with_data_of_its_own = "solve_fp_system(initial_particles=..., drift_field=...), the drift being a function"
+
     # A particle wall reflects (no-flux, Neumann, reflecting: see reflective_types) or absorbs (Dirichlet: a particle
     # that crosses it is removed, or marked NaN under preserve_indices). Robin is refused. A periodic axis is the
     # geometry's, not a BC type.

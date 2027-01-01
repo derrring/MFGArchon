@@ -22,7 +22,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import _BOUNDARY_CONDITIONS_AS_BUILT
 from mfgarchon.core.model import _COMPOSED_BY_A_PROBLEM
-from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -151,6 +151,13 @@ def test_a_problem_of_the_models_form_loads_from_an_earlier_layout():
     then.components.boundary_conditions = no_flux_bc(dimension=1)
     with pytest.raises(NotImplementedError, match=r"components\.boundary_conditions"):
         then.solve(Nt=8)
+
+
+def test_an_implicit_domain_of_an_earlier_layout_keeps_its_number_of_points():
+    """Its volume gave the number, and its problem's arrays have that length; the domain held it under this name."""
+    domain = Hyperrectangle(np.array([[0.0, 31.4]]))
+    vars(domain)["_num_spatial_points_cached"] = 314
+    assert pickle.loads(pickle.dumps(domain)).num_spatial_points == 314
 
 
 def test_the_file_that_was_written_at_8be0c154_loads(monkeypatch):
