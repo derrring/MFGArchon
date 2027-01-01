@@ -2,9 +2,8 @@
 MFGarchon Computation Backends
 
 This module provides different computational backends for MFG solving:
-- PyTorch: CUDA/MPS acceleration with neural network support
+- PyTorch: CUDA/MPS acceleration
 - JAX: XLA compilation with GPU/TPU support
-- Numba: CPU JIT compilation for imperative algorithms
 - NumPy: CPU baseline for compatibility
 
 Auto-selection returns the NumPy backend; torch and jax must be asked for by name.

@@ -392,12 +392,14 @@ def test_the_two_ends_of_a_periodic_axis_are_one_point(walls):
 
 
 def _on_the_torus(count, band=0.0, **options):
-    """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points."""
+    """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points. The
+    points' own geometry is given beside the problem's, and agrees with it."""
     if isinstance(options.get("stencil"), JointSOCP):
         pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     points = qmc.Sobol(d=2, scramble=True, seed=42).random(count)
     points = points[np.abs(points[:, 0] - 0.5) < 0.5 - band]
     torus = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], periodic_dims=(0, 1))
+    options["collocation_geometry"] = Hyperrectangle(np.array([[0.0, 1.0]] * 2), periodic_dims=(0, 1))
     return HJBGFDMSolver(_problem(torus), collocation_points=points, newton_tolerance=1e-10, **options), points
 
 
@@ -548,10 +550,11 @@ def test_what_is_given_on_the_grid_reaches_the_points_by_position(case):
     assert error < 0.01, error
 
 
-def _on_the_interval(n=21, walls=None, **options):
+def _on_the_interval(n=21, walls=None, periodic=False, **options):
     """A solver at ``n`` equal steps on [0, 1], and its points."""
     walls = no_flux_bc(dimension=1) if walls is None else walls
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=walls)
+    ends = {"periodic_dims": (0,)} if periodic else {"boundary_conditions": walls}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], **ends)
     points = _grid_nodes(1, n)
     return HJBGFDMSolver(_problem(grid), collocation_points=points, delta=0.15, **options), points
 
@@ -599,6 +602,16 @@ REFUSED_AT_CONSTRUCTION = {
     "stencils by their name": ({"stencil": "joint_socp"}, TypeError, "stencil"),
     "a viscosity with no bound": ({"llf_augmentation": True}, ValueError, "llf_l_H"),
     "a viscosity with a negative bound": ({"llf_augmentation": True, "llf_l_H": -1.0}, ValueError, "llf_l_H"),
+    "walls, and points on a circle": (
+        {"collocation_geometry": Hyperrectangle(np.array([[0.0, 1.0]]), periodic_dims=(0,))},
+        ValueError,
+        "periodic",
+    ),
+    "a circle, and points between walls": (
+        {"periodic": True, "collocation_geometry": Hyperrectangle(np.array([[0.0, 1.0]]))},
+        ValueError,
+        "periodic",
+    ),
 }
 
 

@@ -190,7 +190,7 @@ class BaseBackend(ABC):
             - "low_latency": Low kernel launch overhead (<10μs)
             - "high_bandwidth": High memory bandwidth (>100 GB/s)
             - "unified_memory": CPU/GPU share memory
-            - "jit_compilation": JIT compilation support (JAX, Numba)
+            - "jit_compilation": JIT compilation support (JAX)
 
         Returns
         -------

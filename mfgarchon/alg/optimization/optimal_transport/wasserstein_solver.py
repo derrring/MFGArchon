@@ -67,11 +67,10 @@ class WassersteinSolverResult:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the 'experimental, not in this release' error."""
+    """The one refusal of this solver, for the reason ``detail``."""
     return NotImplementedError(
-        f"WassersteinMFGSolver is EXPERIMENTAL and not available in this release "
-        f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
-        f"track #1342 for completion."
+        f"WassersteinMFGSolver cannot be used: {detail}. What it would compute has not been checked against a known "
+        "solution. problem.solve() solves the coupled system."
     )
 
 
@@ -141,9 +140,7 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
             self.ot = ot
             self.scipy_opt = scipy.optimize
         except ImportError as e:
-            raise ImportError(
-                f"Wasserstein solver requires POT and scipy: {e}. Install with: pip install mfgarchon[optimization]"
-            ) from e
+            raise ImportError(f"Wasserstein solver requires POT and scipy: {e}. Install with: pip install pot") from e
 
     def _setup_discretization(self) -> None:
         """Setup temporal and spatial discretization."""

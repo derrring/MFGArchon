@@ -41,6 +41,9 @@
     "tests/integration/test_three_mode_api.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/integration/test_warm_start_nameerror_1285.py\tUserWarning\tHJB newton_tolerance (N.Ne-N) is looser ",
     "tests/integration/test_warm_start_nameerror_1285.py\tUserWarning\tinitial density mass N.N on the grid mea",
+    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py\tUserWarning\tdH_dm consistency could not be evaluated",
+    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py\tUserWarning\tdH_dp[N] consistency could not be evalua",
+    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py\tUserWarning\toptimal_control[N] could not be compared",
     "tests/unit/test_alg/test_callback_abort_is_not_convergence_1684.py\tUserWarning\tHJB newton_tolerance (N.Ne-N) is looser ",
     "tests/unit/test_alg/test_callback_abort_is_not_convergence_1684.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_alg/test_contact_loop_2733.py\tUserWarning\tinitial density mass is not known: this ",
@@ -73,7 +76,6 @@
     "tests/unit/test_operators/test_constructors_refuse_3128.py\tUserWarning\tinitial density mass is not known: this ",
     "tests/unit/test_operators/test_interaction_energy.py\tUserWarning\tinitial density mass is not known: this ",
     "tests/unit/test_utils/test_mass_conservation_error_1672.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/unit/test_utils/test_runtime_validation.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/validation/test_duality_convergence.py\tUserWarning\tinitial density mass N.N on the grid mea"
+    "tests/unit/test_utils/test_runtime_validation.py\tUserWarning\tinitial density mass N.N on the grid mea"
   ]
 }

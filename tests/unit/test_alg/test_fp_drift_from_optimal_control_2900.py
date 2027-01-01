@@ -679,11 +679,11 @@ def _moreau_yosida_own():
 FVM_REFUSES = {
     "walls not one uniform condition": (
         lambda: _problem(_steep(_OwnControl), walls="no_flux_per_face"),
-        "FP FVM solver supports only uniform boundary conditions",
+        "one boundary condition",
     ),
     "Dirichlet walls": (
         lambda: _problem(_steep(_OwnControl), walls="dirichlet"),
-        r"FP FVM \(v1\) does not support Dirichlet BC",
+        "Dirichlet",
     ),
     "a volatility that is not one constant": (
         lambda: MFGProblem(
@@ -692,7 +692,7 @@ FVM_REFUSES = {
             conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0 * x[0], T=0.5),
             Nt=10,
         ),
-        "FP FVM solver supports only scalar/None volatility",
+        "scalar volatility",
     ),
     "a control cost that is not quadratic": (
         lambda: _problem(_moreau_yosida_own()),

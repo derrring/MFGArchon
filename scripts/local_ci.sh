@@ -212,9 +212,9 @@ step "Ruff lint (full ruleset, includes tests/ which CI does not)"
 
 # ci.yml's scope and flags: others here would let the two disagree (#2107). `--follow-imports=silent` leaves out the
 # errors of dependencies without annotations.
-step "MyPy type gate (config subpackage -- mirrors the blocking job in ci.yml)"
+step "MyPy type gate (config and factory -- mirrors the blocking job in ci.yml)"
 # A control first, since a silenced mypy passes too: a file with a type error that mypy must report. It sees a setting
-# for the whole subpackage, and not one inside another file. The probe's name stays fixed, since .gitignore lists it:
+# for the whole of config, and not one for factory or inside another file. The probe's name stays fixed, since .gitignore lists it:
 # under another one, a killed run's leftover could be committed.
 # -P for the reason given at RUFF.
 printf '# MUTATED -- local_ci.sh mypy control. A leftover means a gate run was killed; DELETE THIS\n# FILE (rm -f mfgarchon/config/_gate_probe.py): it is untracked and gitignored, so git neither restores\n# nor lists it.\ndef _gate_probe() -> int:\n    x: int = "not an int"\n    return x\n' > "$MYPY_PROBE"
@@ -233,7 +233,7 @@ code -- or the probe was not written whole. Nothing about the type gate was veri
 fi
 rm -f "$MYPY_PROBE"
 
-_mypy_out=$("$PY" -P -m mypy mfgarchon/config --follow-imports=silent 2>&1)
+_mypy_out=$("$PY" -P -m mypy mfgarchon/config mfgarchon/factory --follow-imports=silent 2>&1)
 _mypy_rc=$?
 printf '%s\n' "$_mypy_out"
 # mypy's exit status does not say whether it could not run or found an error, so that is read off its output. What is
@@ -255,7 +255,7 @@ if [[ -n "$_mypy_env_fault" ]]; then
   cannot_run "$_mypy_env_fault, so mypy could not analyse the subject -- this is not a type error in
 the code. See its output above. Install the dev extra into $PY and re-run."
 fi
-check $_mypy_rc "mfgarchon/config type-checks clean (the gate that otherwise only runs on GitHub)"
+check $_mypy_rc "mfgarchon/config and mfgarchon/factory type-check clean (the gate that otherwise only runs on GitHub)"
 
 step "Workflow integrity"
 # A workflow that parses can still be dead: GitHub rejects a file whose `needs:` names a job that is not there, and
@@ -323,8 +323,8 @@ step "Layering check (a lower layer does not import an upper one)"
 "${PYS[@]}" scripts/check_layering.py --root .
 check $? "no upward import beside the listed ones, and every listed one exists"
 
-# Errors and files read, for each package that mypy scans; the mypy step above gates `config` alone. It fails in both
-# directions.
+# Errors and files read, for each package that mypy scans; the mypy step above gates `config` and `factory`
+# alone. It fails in both directions.
 step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"

@@ -362,8 +362,8 @@ class ConditionsMixin:
     # Declared for a type checker: MFGProblem holds them
     components: MFGComponents | None
     is_custom: bool
-    m_init: np.ndarray
-    u_fin: np.ndarray
+    m_initial: np.ndarray
+    u_terminal: np.ndarray
     dimension: int
     geometry: GeometryProtocol
 

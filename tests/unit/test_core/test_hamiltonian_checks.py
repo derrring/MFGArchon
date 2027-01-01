@@ -466,6 +466,12 @@ ACCEPTED = {
     "a value whose rounding hides its derivatives": lambda: hm.SeparableHamiltonian(
         hm.QuadraticControlCost(), potential=lambda t, x: 1e14, coupling=lambda m: m**2, coupling_dm=lambda m: 2.0 * m
     ),
+    "large terms that cancel, which H does not show": lambda: hm.SeparableHamiltonian(
+        hm.QuadraticControlCost(10.0),
+        potential=lambda t, x: -1e7,
+        coupling=lambda m: 1e7 * m,
+        coupling_dm=lambda m: 1e7,
+    ),
     "a dm that raises, which no solver reads": lambda: _raising(dm=1),
     "a control undefined at p = 0": lambda: _of(_undefined("optimal_control", _at_rest)),
     "one point, as it says": lambda: _OnePoint(hm.QuadraticControlCost()),
@@ -475,6 +481,13 @@ ACCEPTED = {
 @pytest.mark.parametrize("name", list(ACCEPTED))
 def test_a_hamiltonian_with_nothing_wrong_is_accepted(name):
     _build(ACCEPTED[name]())
+
+
+def test_a_derivative_that_is_a_little_off_is_warned_about():
+    """Too close to the finite difference to refuse, and too far from it to say nothing (#2913)."""
+    slightly = _altered("dp", lambda value, p: 1.005 * value)
+    with pytest.warns(UserWarning, match=r"dH_dp\[0\] may be inconsistent with H"):
+        _build(slightly)
 
 
 def test_a_hamiltonian_that_says_it_reads_one_point_answers_a_batch_right_or_not_at_all():
