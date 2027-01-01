@@ -922,9 +922,9 @@ REFUSED_BY_THE_SOLVE = {
     ),
     "a step past the limit of a weakly correlated tensor in 3-D": (
         lambda: _run(
-            _shared(no_flux_bc(dimension=3), 3, final=0.151),
+            _shared(no_flux_bc(dimension=3), 3, final=0.189),
             d=3,
-            volatility=0.2 * np.eye(3) + 0.1,
+            volatility=0.25 * np.eye(3) + 0.05,
             volatility_kind="tensor",
         ),
         ValueError,

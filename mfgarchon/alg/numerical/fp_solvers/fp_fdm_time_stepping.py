@@ -1589,8 +1589,8 @@ def solve_fp_nd_full_system(
                 if advection_scheme == "divergence_centered"
                 else "'divergence_upwind' preserves positivity only under a CFL-type "
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
-                "diffusion (sigma > 0). Beside the cross terms of a tensor it does not preserve it at any dt, and a "
-                "finer grid is what helps."
+                "diffusion (sigma > 0). The cross terms of a tensor can go negative at any dt: where a smaller step "
+                "does not help, a finer grid does."
             )
             # The gate and its threshold are the shared owner's. The clip stays inline because this loop needs `min_val`
             # for its own sub-threshold warning.
@@ -1672,7 +1672,7 @@ def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
     its positive part.
     """
     d, a = A.shape[-1], A / np.multiply.outer(h, h)
-    # all axes at once: 2 tr(a), and more where a diagonal entry is negative, as one of A + m dA/dm can be
+    # the set of the axes whose a_ii is positive: all of them, but for an indefinite A + m dA/dm
     largest = np.sum(np.maximum(np.diagonal(a, axis1=-2, axis2=-1), 0.0), axis=-1)
     if is_diagonal_tensor(A):
         return 2 * largest
@@ -1727,7 +1727,8 @@ def _refuse_a_step_past_the_explicit_limit(
     raise ValueError(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
         f"{1.0 / worst:.15g} at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
-        f"diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half a spacing wide at a wall), with "
+        f"positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half "
+        f"a spacing wide at a wall), with "
         f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that spreads faster and Sigma reads the density m. Past it the "
         f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
         f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
