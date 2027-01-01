@@ -2044,11 +2044,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if not np.isfinite(mass) or mass <= 0.0:
             from mfgarchon.utils.validation.functions import _draws_its_nodes
 
-            if mass == 0.0 and _draws_its_nodes(self.geometry):
+            if mass == 0.0 and callable(self.components.m_initial) and _draws_its_nodes(self.geometry):
                 raise ValueError(
                     f"m_initial is 0 at all {self.num_spatial_points} points that were drawn at random in this "
                     f"{type(self.geometry).__name__}. If it lies on a small part of the domain, draw more: assign "
-                    "domain.num_spatial_points before the problem is built."
+                    f"domain.num_spatial_points before the problem is built. Otherwise check {self._initial_density_source()}."
                 )
             raise ValueError(
                 f"m_initial has total mass {mass!r} on the {measure} measure. Initial density must "

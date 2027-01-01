@@ -1292,7 +1292,7 @@ class ImplicitGeometry(Geometry):
         if found < n_samples:
             raise RuntimeError(
                 f"Rejection sampling failed: {found} of {n_samples} points found in {attempts} draws from the bounding "
-                f"box. The domain fills about {found / max(attempts, 1):.1e} of it. Give a tighter box, or a larger max_attempts."
+                f"box, of which the domain fills about {found / max(attempts, 1):.1e}"
             )
 
         return np.vstack(particles)[:n_samples]

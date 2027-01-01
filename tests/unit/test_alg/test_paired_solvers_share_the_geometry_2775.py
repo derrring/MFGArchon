@@ -24,6 +24,7 @@ from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin import MeshlessGalerkinFPSolver, MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import Hyperrectangle, Hypersphere, PointCloudGeometry, TensorProductGrid
@@ -345,16 +346,29 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     )
 
 
-@pytest.mark.parametrize("solver", [HJBGFDMSolver, MeshlessGalerkinFPSolver])
-def test_a_solver_alone_does_not_take_data_held_at_random_points(solver):
-    """With as many points as the domain draws, the arrays fit, and u(T) and m(0) would be read at the wrong points."""
-    box = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))
-    box.num_spatial_points = 36
+@pytest.mark.parametrize(
+    ("solver", "data", "level"), [(HJBGFDMSolver, "u_terminal", -1), (MeshlessGalerkinFPSolver, "m_initial", 0)]
+)
+def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, level):
+    """With as many points as the domain draws the values fit, and would be read at the wrong points. Values of the
+    user's own are at the solver's points."""
     points = TensorProductGrid(
         bounds=[(0.0, 1.0)] * 2, Nx_points=[6, 6], boundary_conditions=no_flux_bc(dimension=2)
     ).get_spatial_grid()
-    problem = _problem(box)
-    problem.components.boundary_conditions = no_flux_bc(dimension=2)
-    alone = solver(problem, points, delta=0.5)
-    with pytest.raises(NotImplementedError, match="36 random points"):
-        alone.solve()
+    given = {"u_terminal": lambda x: x[0] ** 2, "m_initial": lambda x: 1.0 + x[0]}
+
+    def alone(given):
+        box = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))
+        box.num_spatial_points = 36
+        hamiltonian = SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
+        components = MFGComponents(hamiltonian=hamiltonian, boundary_conditions=no_flux_bc(dimension=2), **given)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            return solver(
+                MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points, delta=0.5
+            )
+
+    with pytest.raises(NotImplementedError, match=data):
+        alone(given).solve()
+    values = given[data](points.T)
+    np.testing.assert_allclose(alone({**given, data: values}).solve()[level], values, atol=1e-12)

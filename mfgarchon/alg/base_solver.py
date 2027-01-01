@@ -344,16 +344,17 @@ class BaseNumericalSolver(BaseMFGSolver):
         )
 
     def _refuse_data_at_random_points(self, data: str, instead: str) -> None:
-        """Refuse a standalone solve on a domain that draws its points at random: the problem holds ``data`` at points that
-        nobody kept (#2778), so an array of a fitting length would be read at this solver's points as if it were there."""
+        """Refuse a standalone solve whose problem read ``data``, a function of the user's, at points that its domain drew
+        at random and nobody kept (#2778): an array of a fitting length would be read as if it stood at this solver's
+        points. An array of the user's own is taken as given."""
         from mfgarchon.utils.validation.functions import _draws_its_nodes
 
-        geometry = self.problem.geometry
-        if _draws_its_nodes(geometry):
+        problem = self.problem
+        if _draws_its_nodes(problem.geometry) and callable(getattr(problem.components, data)):
             raise NotImplementedError(
-                f"{type(self).__name__}.solve() takes {data} from the problem, which holds it at "
-                f"{self.problem.num_spatial_points} random points of its {type(geometry).__name__}, and not at this "
-                f"solver's points. Call {instead}, with {data} evaluated at the solver's points."
+                f"{type(self).__name__}.solve() takes {data} from the problem, which read it at "
+                f"{problem.num_spatial_points} random points of its {type(problem.geometry).__name__}, and not at this "
+                f"solver's points. Call {instead}."
             )
 
     @abstractmethod
