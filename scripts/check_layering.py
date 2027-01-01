@@ -92,7 +92,6 @@ EXCEPTIONS: tuple[tuple[str, str, str], ...] = (  # problem.solve() orchestrates
 
 # (module, mechanism). A further use of a listed mechanism in the same module is not reported.
 COMPUTED: tuple[tuple[str, str], ...] = (
-    ("mfgarchon.geometry", "__import__"),
     ("mfgarchon.geometry.boundary", "__getattr__"),
     ("mfgarchon.geometry.boundary", "import_module"),
     ("mfgarchon.geometry.meshes", "__getattr__"),
