@@ -206,8 +206,8 @@ class FPFVMSolver(BaseFPSolver):
             bc_type = bc.type
         except ValueError as exc:
             raise NotImplementedError(
-                "FPFVMSolver takes one boundary condition for the whole boundary, and was given one that differs from "
-                "segment to segment."
+                "FPFVMSolver takes one boundary condition for the whole boundary, and was given one that is stated "
+                "segment by segment."
             ) from exc
         return [bc_type] * ndim
 

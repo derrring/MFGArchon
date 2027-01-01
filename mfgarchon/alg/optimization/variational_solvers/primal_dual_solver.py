@@ -49,7 +49,7 @@ def _experimental_unavailable(detail: str) -> NotImplementedError:
     """The one refusal of this solver, for the reason ``detail``."""
     return NotImplementedError(
         f"PrimalDualMFGSolver cannot be used: {detail}. What it would compute has not been checked against a known "
-        "solution. problem.solve() solves the coupled system."
+        "solution. An MFGProblem's solve() solves the coupled system."
     )
 
 

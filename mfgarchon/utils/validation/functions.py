@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import inspect
+import os.path
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,10 @@ if TYPE_CHECKING:
 
     from mfgarchon.geometry.protocol import GeometryProtocol
     from mfgarchon.types.repeated_nodes import RepeatedNodes
+
+#: Where the library's own files are. A warning about a problem is given at the first line outside. Cut from the path as it
+#: is spelt in ``sys.path``, since a frame's file name keeps that spelling.
+LIBRARY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "")
 
 # --- Finite-difference consistency checking -----
 #
@@ -1126,7 +1131,7 @@ def _compare_derivative(
 
     finite = bool(np.isfinite([h_minus, h_center, h_plus, analytical]).all())
     smooth = finite and abs(forward - backward) <= _SMOOTHNESS_RTOL * max(abs(forward), abs(backward), 1.0)
-    size = terms + max(abs(h_minus), abs(h_center), abs(h_plus), 1.0)
+    size = max(terms, abs(h_minus), abs(h_center), abs(h_plus), 1.0)
     noise_bound = float(np.finfo(float).eps) * size / step
 
     return _FDComparison(

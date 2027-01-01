@@ -450,7 +450,8 @@ Building a problem on a grid compares them at a few points, and refuses what sho
   `__call__` written without the potential is refused where the wall is not zero.
 
 **What the comparison cannot settle is a `UserWarning`, and the problem is built:** a relative gap between $10^{-4}$ and
-$10^{-2}$, a kink at one of the points, a method that raises or is not finite at some of them.
+$10^{-2}$, a larger one that rounding may explain since $V$ or $f$ is large, a kink at one of the points, a method that
+raises or is not finite at some of them.
 
 The points are the node nearest the centre, the ends of the axes through it and a few nodes between, at $t = 0$, $T/2$ and
 $T$, two values of $m$, and three of $p$ whose components have both signs and stay below about 1.4 in size in 1-D.

@@ -10,7 +10,7 @@ OPTIONAL_PACKAGES = {
     "gmsh": ("the generation of meshes", "pip install gmsh"),
     "jax": ("the JAX backend", "pip install jax"),
     "torch": ("the PyTorch backend", "pip install torch"),
-    "cupy": ("SparseSolver(backend='cupy')", "pip install cupy-cuda13x (or cupy-cuda12x, for CUDA 12)"),
+    "cupy": ("SparseSolver(backend='cupy') on CUDA 13 (cupy-cuda12x for CUDA 12)", "pip install cupy-cuda13x"),
     "networkit": ("a graph backend for large networks", "pip install networkit"),
     "networkx": ("a graph backend beside igraph", "pip install networkx"),
     "numba": ("compiled tensor operators", "pip install numba"),
@@ -179,11 +179,13 @@ def show_optional_features() -> None:
     Example:
         >>> import mfgarchon
         >>> mfgarchon.show_optional_features()  # doctest: +SKIP
-        cvxpy     1.5.2                   the monotone stencils of HJB-GFDM
-        gmsh      pip install gmsh        the generation of meshes
+        cvxpy     1.5.2                    the monotone stencils of HJB-GFDM
+        gmsh      pip install gmsh         the generation of meshes
     """
+    installed = importlib.metadata.packages_distributions()
     for package, (used_for, command) in OPTIONAL_PACKAGES.items():
-        print(f"{package:<9} {get_package_version(command.split()[-1]) or command:<23} {used_for}")
+        names = installed.get(package)  # the distributions that hold it, each under its own name
+        print(f"{package:<9} {get_package_version(names[0]) if names else command:<24} {used_for}")
 
 
 # Pre-check common dependencies for module-level flags

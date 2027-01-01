@@ -212,9 +212,9 @@ step "Ruff lint (full ruleset, includes tests/ which CI does not)"
 
 # ci.yml's scope and flags: others here would let the two disagree (#2107). `--follow-imports=silent` leaves out the
 # errors of dependencies without annotations.
-step "MyPy type gate (config subpackage -- mirrors the blocking job in ci.yml)"
+step "MyPy type gate (config and factory -- mirrors the blocking job in ci.yml)"
 # A control first, since a silenced mypy passes too: a file with a type error that mypy must report. It sees a setting
-# for the whole subpackage, and not one inside another file. The probe's name stays fixed, since .gitignore lists it:
+# for the whole of config, and not one for factory or inside another file. The probe's name stays fixed, since .gitignore lists it:
 # under another one, a killed run's leftover could be committed.
 # -P for the reason given at RUFF.
 printf '# MUTATED -- local_ci.sh mypy control. A leftover means a gate run was killed; DELETE THIS\n# FILE (rm -f mfgarchon/config/_gate_probe.py): it is untracked and gitignored, so git neither restores\n# nor lists it.\ndef _gate_probe() -> int:\n    x: int = "not an int"\n    return x\n' > "$MYPY_PROBE"

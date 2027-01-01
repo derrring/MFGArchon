@@ -337,9 +337,8 @@ class FPNetworkSolver(BaseFPSolver):
         elif callable(potential_field):
             # A callable value function
             raise NotImplementedError(
-                "FPNetworkSolver does not yet support callable potential_field. "
-                "Pass precomputed value function as np.ndarray. "
-                "Support for callable potential_field coming in Phase 2."
+                "FPNetworkSolver takes potential_field as an array of the value function at the time levels and nodes, "
+                "and was given a function."
             )
         else:
             raise TypeError(f"potential_field must be None, np.ndarray, or Callable, got {type(potential_field)}")

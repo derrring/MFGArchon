@@ -13,7 +13,7 @@ has an owner -- it is derived from the enum by this file's own parametrisation. 
 
 `GraphApplicator` is indexed by its own alphabet and over TWO axes, (`GraphBCType` × `field_type`),
 because THREE of its five arms branch on the field type inside themselves — DIRICHLET pins only the
-value field, ABSORBING does opposite things to the two halves, SOURCE injects only into the density.
+value field, ABSORBING does opposite things to the two halves, SOURCE holds the density alone.
 NEUMANN and CUSTOM do not, so four of the ten cells are two labels over one code path; that is the
 honest cost of indexing by the specification rather than by the branch, and it is recorded here
 rather than left for a reader to discover. Both axes are derived, the second from `apply`'s own
@@ -298,7 +298,7 @@ def test_each_cell_either_applies_or_refuses(name, cls, call, field, bc_type):
 #:
 #: The SECOND axis is `field_type`. THREE of the five arms of `GraphApplicator.apply` branch on it
 #: inside themselves -- DIRICHLET pins only the value field (#1471), ABSORBING does opposite things
-#: to the two halves (#1478), SOURCE injects only into the density -- so the dispatch surface is the
+#: to the two halves (#1478), SOURCE holds the density alone -- so the dispatch surface is the
 #: product and a single-`field_type` table sees one column of it. NEUMANN (a bare `pass`) and CUSTOM
 #: (which applies its rule to either field) do NOT read `field_type`, so their four cells are two
 #: labels over one code path each. Ten cells cover seven distinct paths, and saying so here is
@@ -422,12 +422,8 @@ def test_no_graph_cell_refuses_by_accident():
     Not hypothetical: `_graph_condition` records a two-argument callable raising `TypeError` from
     inside the CUSTOM arm, which read exactly like a branch that had been fixed to refuse.
 
-    This is a sweep and not a line inside the parametrised cell above, and the difference is
-    load-bearing. Until #1948 step 2, four of the ten cells carried `xfail(strict=True)`, which absorbs a
-    failing assertion as an expected failure -- measured 2026-09-10: with the NEUMANN arm raising
-    `TypeError`, the same assertion written inside the cell left the file at `50 passed, 6 xfailed`.
-    Those four were the cells step 2 changed. No cell carries a mark now; the sweep stays the one
-    place every cell's refusal is checked.
+    This is a sweep and not a line inside the parametrised cell above: an `xfail(strict=True)` on a cell
+    would absorb the failing assertion as an expected failure.
 
     `NotImplementedError` is the refusal the rest of this family raises and what #1948 asks for
     ("an unhandled type must raise with the type named"). `_apply_and_classify` returns its message
