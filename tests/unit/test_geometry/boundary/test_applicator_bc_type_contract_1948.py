@@ -474,10 +474,8 @@ def test_each_graph_cell_either_applies_or_refuses(bc_type, field_type):
     )
 
     if outcome == "refused":
-        # Whether the refusal is a DELIBERATE one is asserted by
-        # `test_no_graph_cell_refuses_by_accident`, which sweeps every cell in one place. It was split
-        # out while four of these cells carried `xfail(strict=True)`, which would have absorbed a
-        # check placed here (#1948 step 2 removed the marks).
+        # That the refusal is deliberate is what `test_no_graph_cell_refuses_by_accident` asks.
+        assert (bc_type, field_type) not in _GRAPH_DECLARED_IDENTITY, f"declared an identity, and refused: {result}"
         return
 
     if (bc_type, field_type) in _GRAPH_DECLARED_IDENTITY:
@@ -496,7 +494,9 @@ def test_each_graph_cell_either_applies_or_refuses(bc_type, field_type):
 
 
 @pytest.mark.parametrize(
-    "value", [2.5, lambda t, node: 0.0, math.nan, math.inf], ids=["non_zero", "callable", "nan", "inf"]
+    "value",
+    [2.5, -2.5, lambda t, node: 0.0, math.nan, math.inf],
+    ids=["an inflow", "an outflow", "callable", "nan", "inf"],
 )
 def test_a_non_zero_graph_neumann_flux_is_refused(value):
     """Graph NEUMANN is zero flux; `apply` leaves both fields unchanged for it. A flux it would drop is
