@@ -156,7 +156,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
         self._warmup_sweeps = 0
 
         # The warm-up's sweep map reads the solvers' signatures through the base class
-        self._init_solver_signatures(self.hjb_solver, self.fp_solver)
+        self._init_solver_signatures(self.hjb_solver, self.fp_solver, drift_field)
 
     @verdict_reads_inner_failures(
         lambda self: [self.hjb_solver],

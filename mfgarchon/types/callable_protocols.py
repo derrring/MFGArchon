@@ -191,12 +191,9 @@ def frozen_by_keyword(fn: Any, names: Collection[str]) -> dict[str, Any]:
 class FrozenSlotError(TypeError):
     """The refusal of a partial the library would override, naming what it froze in ``frozen``."""
 
-    def __init__(self, message: str, frozen: list[str]) -> None:
+    def __init__(self, message: str, frozen: Collection[str] = ()) -> None:  # pickle calls it with the message alone
         super().__init__(message)
-        self.frozen = frozen
-
-    def __reduce__(self) -> tuple[Any, ...]:
-        return type(self), (self.args[0], self.frozen)
+        self.frozen = list(frozen)
 
 
 def refuse_overridden(fn: Any, passes: Collection[str], *, role: str) -> None:

@@ -188,12 +188,10 @@ class ImplicitDomain(
         representations. This method estimates the number of points by computing
         the volume and assuming a typical mesh spacing of 0.1.
 
-        The result is **cached on first call**: ``compute_volume`` uses Monte-Carlo sampling without a fixed seed, so
-        later calls would return other values. A caller sizes an array by it and then fills the array from the spatial grid.
+        A caller sizes an array by it and then fills the array from the spatial grid, so the first result is kept.
 
         Note: For actual discretization, use sample_uniform() or meshfree methods.
         """
-        # Cached: a Monte-Carlo volume differs from one call to the next
         if self._num_spatial_points_cached is not None:
             return self._num_spatial_points_cached
 

@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -195,15 +195,10 @@ class VoronoiMazeGenerator:
         Returns:
             Numpy array where 1 = wall, 0 = open space
         """
-        if seed is not None:
-            random.seed(seed)
-            np.random.seed(seed)
-        elif self.config.seed is not None:
-            random.seed(self.config.seed)
-            np.random.seed(self.config.seed)
+        seed = self.config.seed if seed is None else seed
 
         # Step 1: Generate random seed points
-        self.points = self._generate_seed_points()
+        self.points = self._generate_seed_points(np.random if seed is None else np.random.RandomState(seed))
 
         # Optional: Lloyd's relaxation for more uniform distribution
         if self.config.relaxation_iterations > 0:
@@ -216,14 +211,14 @@ class VoronoiMazeGenerator:
         self.delaunay = Delaunay(self.points)
 
         # Step 4: Find spanning tree using Kruskal's algorithm
-        self.spanning_edges = self._kruskals_spanning_tree()
+        self.spanning_edges = self._kruskals_spanning_tree(random if seed is None else random.Random(seed))
 
         # Step 5: Carve maze from Voronoi + spanning tree
         self.maze = self._carve_maze()
 
         return self.maze
 
-    def _generate_seed_points(self) -> NDArray:
+    def _generate_seed_points(self, draw: Any) -> NDArray:
         """
         Generate random seed points for Voronoi cells.
 
@@ -233,7 +228,7 @@ class VoronoiMazeGenerator:
         padding = self.config.padding
 
         # Generate points within padded boundaries
-        points = np.random.rand(self.config.num_points, 2)
+        points = draw.rand(self.config.num_points, 2)
         points[:, 0] = points[:, 0] * (self.config.cols - 2 * padding) + padding
         points[:, 1] = points[:, 1] * (self.config.rows - 2 * padding) + padding
 
@@ -280,7 +275,7 @@ class VoronoiMazeGenerator:
 
         return relaxed_points
 
-    def _kruskals_spanning_tree(self) -> list[tuple[int, int]]:
+    def _kruskals_spanning_tree(self, draw: Any) -> list[tuple[int, int]]:
         """
         Find minimum spanning tree using Kruskal's algorithm.
 
@@ -316,7 +311,7 @@ class VoronoiMazeGenerator:
         edges = list(unique_edges)
 
         # Shuffle for random spanning tree
-        random.shuffle(edges)
+        draw.shuffle(edges)
 
         # Kruskal's algorithm
         spanning_tree = []

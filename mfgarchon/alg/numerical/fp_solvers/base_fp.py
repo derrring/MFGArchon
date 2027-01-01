@@ -235,9 +235,10 @@ class BaseFPSolver(BaseNumericalSolver):
 
     def solve(self) -> np.ndarray:
         """
-        Solve the FP equation alone, from the problem's initial density and with no drift.
+        Solve the FP equation alone: ``solve_fp_system`` from the problem's initial density, handed nothing else.
 
-        ``solve_fp_system`` takes a drift, a volatility and a source.
+        That is a solve without a drift, and a solver that cannot do without the value function raises. Call
+        ``solve_fp_system`` to hand it a drift, a volatility or a source.
 
         Returns:
             The density m(t, x), of shape (Nt+1, *spatial_shape)
@@ -249,8 +250,8 @@ class BaseFPSolver(BaseNumericalSolver):
             name = type(self).__name__
             raise NotImplementedError(
                 f"{name}.solve() hands the problem's source_term_fp to no one, so it would return the density of a problem "
-                "without it. Solve the coupled system with problem.solve(), or pass the source yourself: "
-                f"{name}.solve_fp_system(m0, source_term=...)."
+                "without it. problem.solve() hands it on, and solve_fp_system(m0, source_term=...) takes one in a solver "
+                "that applies sources."
             )
         return self.solve_fp_system(self.problem.get_m_initial())
 

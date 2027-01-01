@@ -27,7 +27,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -180,10 +180,10 @@ class Grid(_RefusesWritesOnceBuilt):
         """
         return [n for n in self.get_neighbors(cell) if not n.visited]
 
-    def random_cell(self) -> Cell:
-        """Get a random cell from the grid."""
-        row = random.randint(0, self.rows - 1)
-        col = random.randint(0, self.cols - 1)
+    def random_cell(self, draw: Any = random) -> Cell:
+        """A random cell of the grid, drawn by ``draw``, the ``random`` module or a ``random.Random``."""
+        row = draw.randint(0, self.rows - 1)
+        col = draw.randint(0, self.cols - 1)
         return self.cells[row][col]
 
     def all_cells(self) -> list[Cell]:
@@ -300,24 +300,23 @@ class MazeGeometry(GraphGeometry):
             Returns self to satisfy GeometryProtocol. Access the raw
             Grid object via self.grid if needed.
         """
-        if seed is not None:
-            random.seed(seed)
+        draw = random if seed is None else random.Random(seed)
         self.grid = Grid(self.rows, self.cols)
 
         if self.algorithm == MazeAlgorithm.RECURSIVE_BACKTRACKING:
-            self._recursive_backtracking()
+            self._recursive_backtracking(draw)
         elif self.algorithm == MazeAlgorithm.WILSONS:
-            self._wilsons()
+            self._wilsons(draw)
         elif self.algorithm == MazeAlgorithm.ELLERS:
-            self._ellers()
+            self._ellers(draw)
         elif self.algorithm == MazeAlgorithm.GROWING_TREE:
-            self._growing_tree()
+            self._growing_tree(draw)
         else:
             raise ValueError(f"Unknown algorithm: {self.algorithm}")
 
         return self
 
-    def _recursive_backtracking(self):
+    def _recursive_backtracking(self, draw: Any) -> None:
         """
         Recursive Backtracking (Depth-First Search) algorithm.
 
@@ -339,7 +338,7 @@ class MazeGeometry(GraphGeometry):
         - High exploration difficulty
         """
         stack = []
-        start_cell = self.grid.random_cell()
+        start_cell = self.grid.random_cell(draw)
         start_cell.visited = True
         stack.append(start_cell)
 
@@ -348,14 +347,14 @@ class MazeGeometry(GraphGeometry):
             unvisited = self.grid.get_unvisited_neighbors(current)
 
             if unvisited:
-                neighbor = random.choice(unvisited)
+                neighbor = draw.choice(unvisited)
                 current.link(neighbor)
                 neighbor.visited = True
                 stack.append(neighbor)
             else:
                 stack.pop()
 
-    def _wilsons(self):
+    def _wilsons(self, draw: Any) -> None:
         """
         Wilson's algorithm using loop-erased random walks.
 
@@ -377,16 +376,16 @@ class MazeGeometry(GraphGeometry):
         - Greater structural diversity
         """
         unvisited = self.grid.all_cells()
-        first = random.choice(unvisited)
+        first = draw.choice(unvisited)
         first.visited = True
         unvisited.remove(first)
 
         while unvisited:
-            cell = random.choice(unvisited)
+            cell = draw.choice(unvisited)
             path = [cell]
 
             while not cell.visited:
-                cell = random.choice(self.grid.get_neighbors(cell))
+                cell = draw.choice(self.grid.get_neighbors(cell))
 
                 if cell in path:
                     position = path.index(cell)
@@ -400,7 +399,7 @@ class MazeGeometry(GraphGeometry):
                 if path[i] in unvisited:
                     unvisited.remove(path[i])
 
-    def _ellers(self):
+    def _ellers(self, draw: Any) -> None:
         """
         Eller's algorithm for efficient row-by-row maze generation.
 
@@ -440,7 +439,7 @@ class MazeGeometry(GraphGeometry):
                 neighbor = row_cells[col + 1]
 
                 # Join if different sets and (random choice OR last row)
-                should_join = row_idx == self.rows - 1 or random.random() > 0.5
+                should_join = row_idx == self.rows - 1 or draw.random() > 0.5
                 if current_row_sets[col] != current_row_sets[col + 1] and should_join:
                     # Link cells horizontally
                     cell.link(neighbor)
@@ -465,8 +464,8 @@ class MazeGeometry(GraphGeometry):
 
                 for set_id, cols_in_set in sets_in_row.items():
                     # Choose how many vertical connections for this set
-                    num_connections = random.randint(1, max(1, len(cols_in_set)))
-                    chosen_cols = random.sample(cols_in_set, num_connections)
+                    num_connections = draw.randint(1, max(1, len(cols_in_set)))
+                    chosen_cols = draw.sample(cols_in_set, num_connections)
 
                     for col in chosen_cols:
                         cell = row_cells[col]
@@ -486,7 +485,7 @@ class MazeGeometry(GraphGeometry):
 
                 current_row_sets = next_row_sets
 
-    def _growing_tree(self, selection_strategy: str = "mixed") -> None:
+    def _growing_tree(self, draw: Any, selection_strategy: str = "mixed") -> None:
         """
         Growing Tree algorithm - generalized framework for maze generation.
 
@@ -517,7 +516,7 @@ class MazeGeometry(GraphGeometry):
         Reference: Jamis Buck, "Mazes for Programmers" (2015)
         """
         active = []
-        start_cell = self.grid.random_cell()
+        start_cell = self.grid.random_cell(draw)
         start_cell.visited = True
         active.append(start_cell)
 
@@ -531,20 +530,20 @@ class MazeGeometry(GraphGeometry):
                 current = active[0]
             elif selection_strategy == "random":
                 # Simplified Prim's
-                current = random.choice(active)
+                current = draw.choice(active)
             elif selection_strategy == "mixed":
                 # 50% newest (DFS-like), 50% random (Prim's-like)
-                if random.random() < 0.5:
+                if draw.random() < 0.5:
                     current = active[-1]
                 else:
-                    current = random.choice(active)
+                    current = draw.choice(active)
             else:
                 raise ValueError(f"Unknown selection strategy: {selection_strategy}")
 
             unvisited = self.grid.get_unvisited_neighbors(current)
 
             if unvisited:
-                neighbor = random.choice(unvisited)
+                neighbor = draw.choice(unvisited)
                 current.link(neighbor)
                 neighbor.visited = True
                 active.append(neighbor)

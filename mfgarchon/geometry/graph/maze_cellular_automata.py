@@ -31,9 +31,8 @@ Author: MFGarchon Team
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -135,15 +134,10 @@ class CellularAutomataGenerator:
         Returns:
             Numpy array where 1 = wall, 0 = open space
         """
-        if seed is not None:
-            random.seed(seed)
-            np.random.seed(seed)
-        elif self.config.seed is not None:
-            random.seed(self.config.seed)
-            np.random.seed(self.config.seed)
+        seed = self.config.seed if seed is None else seed
 
         # Initialize with random walls
-        self.maze = self._initialize_random()
+        self.maze = self._initialize_random(np.random if seed is None else np.random.RandomState(seed))
 
         # Apply CA rules iteratively
         for _ in range(self.config.num_iterations):
@@ -161,9 +155,9 @@ class CellularAutomataGenerator:
 
         return self.maze
 
-    def _initialize_random(self) -> NDArray:
+    def _initialize_random(self, draw: Any) -> NDArray:
         """Initialize maze with random walls."""
-        maze = np.random.random((self.config.rows, self.config.cols))
+        maze = draw.random((self.config.rows, self.config.cols))
         return (maze < self.config.initial_wall_prob).astype(np.int32)
 
     def _apply_ca_step(self) -> NDArray:

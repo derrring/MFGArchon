@@ -47,7 +47,7 @@ def test_every_example_of_the_module_runs(module_name):
         assert examples, f"{module_name} has no examples: take it off the list"
         said: list[str] = []
         for example in examples:
-            doctest.DocTestRunner(optionflags=doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE).run(
+            doctest.DocTestRunner(verbose=False, optionflags=doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE).run(
                 example, out=said.append
             )
     assert not said, "".join(said)[:4000]

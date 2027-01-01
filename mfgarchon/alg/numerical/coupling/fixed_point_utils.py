@@ -813,6 +813,26 @@ def _what_the_router_read(problem: Any, fp_solver: Any, M: np.ndarray, cross_den
     return ", ".join(read)
 
 
+def refuse_a_drift_the_solver_does_not_take(
+    fp_solver: Any, fp_sig_params: Any, drift_convention: Any, drift_field: Any
+) -> None:
+    """Refuse the caller's ``drift_field`` over an FP solver whose signature does not have it, and an array over one that
+    reads an array of that name as U."""
+    from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
+
+    name = "this FP solver" if fp_solver is None else type(fp_solver).__name__
+    if "drift_field" not in fp_sig_params:
+        raise ValueError(
+            f"drift_field= was given, and {name}.solve_fp_system takes none: it forms its drift from the value function. "
+            "On a grid, FPFDMSolver, FPFVMSolver and FPParticleSolver take one."
+        )
+    if drift_convention == DriftConvention.VALUE_FUNCTION and isinstance(drift_field, np.ndarray):
+        raise ValueError(
+            f"drift_field= was given as an array, which {name}.solve_fp_system would read as the value function. "
+            "Give the drift as a function of (t, x, m), or use an FP solver that takes its values, such as FPFDMSolver."
+        )
+
+
 def resolve_fp_drift_kwargs(
     problem: object,
     fp_sig_params: set[str],
@@ -828,8 +848,8 @@ def resolve_fp_drift_kwargs(
     """How the value function enters ``solve_fp_system``: as a potential, from which the solver forms its drift, or as
     a velocity.
 
-    - **An explicit ``drift_field``** is handed over as it is. It is refused for a solver whose signature does not
-      have it, and an array for one that reads an array of that name as U (``DriftConvention.VALUE_FUNCTION``).
+    - **An explicit ``drift_field``** is handed over as it is. `refuse_a_drift_the_solver_does_not_take` says
+      which solver does not take it.
     - **A smooth separable H**: U as ``potential_field``. The solver forms $\\alpha = -c\\,\\nabla U$, or reads
       ``optimal_control`` itself (FVM, particle and the weak-form solvers).
     - **A smooth separable H whose drift is not its control cost's** (``drift_is_the_control_costs``), with a
@@ -870,20 +890,7 @@ def resolve_fp_drift_kwargs(
     drift_kwargs: dict = {}
 
     if drift_field_override is not None:
-        from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
-
-        name = "this FP solver" if fp_solver is None else type(fp_solver).__name__
-        if "drift_field" not in params:
-            raise ValueError(
-                f"drift_field= was given, and {name}.solve_fp_system takes none: it forms its drift from the value "
-                "function, so the density would be transported with no drift. Leave drift_field= out, or use an FP solver "
-                "that takes one, such as FPFDMSolver."
-            )
-        if drift_convention == DriftConvention.VALUE_FUNCTION and isinstance(drift_field_override, np.ndarray):
-            raise ValueError(
-                f"drift_field= was given as an array, which {name}.solve_fp_system would read as the value function. "
-                "Give the drift as a function of (t, x, m), or use an FP solver that takes its values, such as FPFDMSolver."
-            )
+        refuse_a_drift_the_solver_does_not_take(fp_solver, params, drift_convention, drift_field_override)
         drift_kwargs["drift_field"] = drift_field_override
     else:
         from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention

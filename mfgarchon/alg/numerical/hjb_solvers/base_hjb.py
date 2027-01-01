@@ -106,13 +106,17 @@ def report_inner_solve_failure(
     )
 
 
-def _volume(geometry: Any) -> float:
-    """|Omega|: the sum of a mesh's elements, the volume of an implicit domain (an estimate where it has no formula), and
-    of any other geometry the volume of its box."""
+def _volume(problem: Any) -> float:
+    """What the problem's measure gives the whole domain: |Omega|, and on a network the number of nodes. A measure that is
+    an average over points does not know it. Then it is the sum of a mesh's elements, the volume of an implicit domain
+    (an estimate where that has no formula), and of any other geometry the volume of its box."""
     from mfgarchon.geometry.base import UnstructuredMesh
     from mfgarchon.geometry.implicit import ImplicitDomain
 
-    if isinstance(geometry, UnstructuredMesh) and geometry.mesh_data is not None:
+    measure, geometry = problem.spatial_measure(), problem.geometry
+    if not measure.is_an_average:
+        return float(np.sum(measure.weights))
+    if isinstance(geometry, UnstructuredMesh):
         return float(np.sum(geometry.mesh_data.compute_element_volumes()))
     if isinstance(geometry, ImplicitDomain):
         return float(geometry.compute_volume())
@@ -285,7 +289,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
 
     def solve(self) -> np.ndarray:
         """
-        Solve the HJB equation alone, against a frozen density: the uniform ``m = 1 / |Omega|`` at every time.
+        Solve the HJB equation alone, against a frozen density: the uniform one of mass 1 at every time.
 
         That is the problem without a population only where the coupling vanishes at that density. Otherwise H is
         evaluated at it, and a terminal coupling's derivative is added to u(T) at it. For the mean field game use
@@ -321,7 +325,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         Nt_points = self.problem.Nt + 1  # Nt intervals
 
         spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis
-        m_uniform = np.ones((Nt_points, *spatial_shape)) / _volume(self.problem.geometry)
+        m_uniform = np.ones((Nt_points, *spatial_shape)) / _volume(self.problem)
 
         # u(T) at the frozen density: a terminal coupling adds its derivative there
         U_terminal = self.problem.terminal_value(
