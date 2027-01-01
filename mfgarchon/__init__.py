@@ -63,19 +63,7 @@ from .utils.notebooks.reporting import (  # noqa: E402, F401
 # Optional dependency utilities
 def show_optional_features() -> None:
     """
-    Display status of all optional features and dependencies.
-
-    Prints a formatted table showing which optional dependencies are installed
-    and available, along with installation instructions for missing features.
-
-    Example:
-        >>> import mfgarchon
-        >>> mfgarchon.show_optional_features()
-        MFGarchon Optional Features
-        ==================================================
-        pytorch        : ✓ Available
-        jax            : ✗ Not installed
-        ...
+    Print each optional package: its version, or the command that installs it, and what the library uses it for.
     """
     from .utils.dependencies import show_optional_features as _show_features
 

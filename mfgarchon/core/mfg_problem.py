@@ -1015,7 +1015,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._refuse_retired_parameter_keys(self.components.parameters)
 
         self.u_terminal: NDArray  # Terminal condition u(T, x)
-        self.m_initialial: NDArray  # Initial density m(0, x)
+        self.m_initial: NDArray  # Initial density m(0, x)
 
         # Every piece of state the construction derives from its inputs, by the one deriver an unpickled or copied
         # problem calls too, before anything reads it. A components BC on a network, which no network solver reads, is

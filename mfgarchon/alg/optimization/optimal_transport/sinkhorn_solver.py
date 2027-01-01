@@ -139,9 +139,7 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
 
             self.ot = ot
         except ImportError as e:
-            raise ImportError(
-                f"Sinkhorn solver requires POT library: {e}. Install with: pip install mfgarchon[optimization]"
-            ) from e
+            raise ImportError(f"Sinkhorn solver requires POT library: {e}. Install with: pip install pot") from e
 
     def _setup_discretization(self) -> None:
         """Setup temporal and spatial discretization."""

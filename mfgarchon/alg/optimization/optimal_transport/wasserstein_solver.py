@@ -141,9 +141,7 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
             self.ot = ot
             self.scipy_opt = scipy.optimize
         except ImportError as e:
-            raise ImportError(
-                f"Wasserstein solver requires POT and scipy: {e}. Install with: pip install mfgarchon[optimization]"
-            ) from e
+            raise ImportError(f"Wasserstein solver requires POT and scipy: {e}. Install with: pip install pot") from e
 
     def _setup_discretization(self) -> None:
         """Setup temporal and spatial discretization."""

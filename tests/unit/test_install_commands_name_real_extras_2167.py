@@ -18,19 +18,6 @@ EXTRAS = re.compile(r"""(?:mfgarchon|(?:-e\s+)?["']?\.)["']?\[([A-Za-z0-9_,.\- ]
 EXTRA_FLAG = re.compile(r"--extra[= ]+([A-Za-z0-9_.\-]+)")
 GROUP_FLAG = re.compile(r"--(?:only-|no-)?group[= ]+(?:[^\s:]*:)?([A-Za-z0-9_.\-]+)")
 
-#: Hints of the library that name an extra which does not exist (#2267). Who repairs one deletes its line.
-KNOWN = {
-    ("mfgarchon/alg/optimization/optimal_transport/__init__.py", "optimization"),
-    ("mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py", "optimization"),
-    ("mfgarchon/alg/optimization/optimal_transport/wasserstein_solver.py", "optimization"),
-    ("mfgarchon/backends/jax_backend.py", "jax"),
-    ("mfgarchon/utils/dependencies.py", "gpu"),
-    ("mfgarchon/utils/dependencies.py", "neural"),
-    ("mfgarchon/utils/dependencies.py", "performance"),
-    ("mfgarchon/utils/dependencies.py", "reinforcement"),
-    ("mfgarchon/utils/dependencies.py", "visualization"),
-}
-
 
 def test_every_install_command_names_a_real_extra():
     pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
@@ -53,4 +40,4 @@ def test_every_install_command_names_a_real_extra():
             named |= {(name, found) for found in found_extras | found_groups}
             missing |= {(name, found) for found in (found_extras - extras) | (found_groups - groups)}
     assert {("README.md", "nn"), (".github/workflows/ci.yml", "dev")} <= named, "the search lost what it searches"
-    assert missing == KNOWN
+    assert not missing
