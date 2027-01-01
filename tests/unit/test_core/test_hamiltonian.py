@@ -458,7 +458,7 @@ def test_a_hamiltonians_lagrangian_is_the_one_it_came_from(d):
     """And the Hamiltonian and the proximal step of that Lagrangian are right, though the searches over alpha pass controls
     whose momentum is outside ``p_bounds``."""
     hamiltonian = DriftingHamiltonian()
-    lagrangian = hamiltonian.legendre_transform(p_bounds=(-3.0, 3.0))
+    lagrangian = hamiltonian.legendre_transform(p_bounds=(-3.0, 0.45))
     for best in (np.array([0.3, -1.1]), np.array([-2.5, 0.0])):
         p, b = best[:d], SHIFT[:d]
         a = b - p / LAM
