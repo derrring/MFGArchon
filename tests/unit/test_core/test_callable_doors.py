@@ -58,7 +58,7 @@ from mfgarchon.types.callable_protocols import (
     NoEntryPerPointError,
     ReadsDisagreeError,
 )
-from mfgarchon.utils.drift_helpers import composite_drift
+from mfgarchon.utils.drift_helpers import composite_drift, zero_drift
 from mfgarchon.utils.manufactured import ManufacturedPair
 from mfgarchon.utils.numerical.particle.sampling import sample_from_density
 from mfgarchon.utils.pde_coefficients import CoefficientField, resolve_diffusion_source
@@ -988,3 +988,19 @@ def test_a_hamiltonian_written_as_a_class_is_compared_where_a_solve_reads_it(ove
     else:
         with pytest.raises(ReadsDisagreeError):
             solve()
+
+
+@pytest.mark.parametrize("solver", [FPFDMSolver, FPParticleSolver])
+def test_no_drift_beside_a_drift_leaves_it_as_it_is(solver):
+    """FP-FDM takes a drift's components first and the particle solver last, and `zero_drift` is a drift of both."""
+
+    def wind(t, x, m):
+        return np.stack([0.1 + 0.0 * x[0], 0.2 * x[0]], axis=0 if solver is FPFDMSolver else -1)
+
+    posed = problem(SHAPE)
+    seed = {} if solver is FPFDMSolver else {"num_particles": 500, "seed": 0}
+    alone, beside = (
+        solver(posed, **seed).solve_fp_system(posed.m_initial, drift_field=drift)
+        for drift in (wind, composite_drift([zero_drift(), wind]))
+    )
+    np.testing.assert_array_equal(beside, alone)

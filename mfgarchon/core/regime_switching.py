@@ -86,20 +86,24 @@ class RegimeSwitchingConfig:
     def stationary_distribution(self) -> NDArray:
         """The stationary distribution, pi @ Q = 0 with sum(pi) = 1, of shape (K,).
 
+        It is found from the rates off the diagonal by elimination (Grassmann, Taksar and Heyman), which subtracts
+        nothing, in logarithms, so rates and probabilities may differ by any order of magnitude. A regime that the chain
+        leaves for good has probability 0.
+
         Raises
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
-            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
-            up to row sums of 1e-10.
+            distribution of its own. Every positive rate counts here. Also if a rate is not finite.
         """
-        from scipy.linalg import null_space
         from scipy.sparse.csgraph import connected_components
 
-        moves = ~(np.asarray(self.transition_matrix) <= 0)  # a NaN counts, and `null_space` refuses it
-        count, group = connected_components(moves, connection="strong")
-        source, target = np.nonzero(moves)
+        Q = np.asarray(self.transition_matrix, dtype=float)
+        if not np.all(np.isfinite(Q)):
+            raise ValueError("transition_matrix has a rate that is not finite")
+        rates = np.where(np.eye(len(Q)) > 0, 0.0, np.maximum(Q, 0.0))
+        count, group = connected_components(rates > 0, connection="strong")
+        source, target = np.nonzero(rates)
         left = np.unique(group[source[group[source] != group[target]]])
         if count - len(left) > 1:
             msg = (
@@ -108,15 +112,18 @@ class RegimeSwitchingConfig:
             )
             raise ValueError(msg)
 
-        ns = null_space(self.transition_matrix.T)
-        if ns.shape[1] == 0:
-            msg = "Generator matrix has no null space — check validity"
-            raise ValueError(msg)
-        pi = ns[:, 0].real
-        pi = pi / pi.sum()
-        # Entries negative at round-off
-        pi = np.maximum(pi, 0.0)
-        pi = pi / pi.sum()
+        closed = np.flatnonzero(~np.isin(group, left))
+        with np.errstate(divide="ignore"):
+            log_rate = np.log(rates[np.ix_(closed, closed)])
+        for n in range(len(closed) - 1, 0, -1):
+            # regime n is left out: a visit to it goes on to i < n with the rates it leaves at
+            log_rate[:n, n] -= np.logaddexp.reduce(log_rate[n, :n])
+            log_rate[:n, :n] = np.logaddexp(log_rate[:n, :n], log_rate[:n, n, None] + log_rate[n, :n])
+        log_pi = np.zeros(len(closed))
+        for n in range(1, len(closed)):
+            log_pi[n] = np.logaddexp.reduce(log_pi[:n] + log_rate[:n, n])
+        pi = np.zeros(len(Q))
+        pi[closed] = np.exp(log_pi - np.logaddexp.reduce(log_pi))
         return pi
 
     def transition_rate(self, from_regime: int, to_regime: int) -> float:

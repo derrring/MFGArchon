@@ -181,11 +181,12 @@ class NetworkData(_RefusesWritesOnceBuilt):
 
         self.is_connected = self._check_connectivity()
 
+        degrees = np.asarray((A != 0).sum(axis=1)).ravel()  # neighbours, not weights
         metadata = getattr(self, "metadata", {})
         metadata.update(
             {
-                "average_degree": np.mean(np.array(A.sum(axis=1)).flatten()),
-                "max_degree": np.max(np.array(A.sum(axis=1)).flatten()),
+                "average_degree": np.mean(degrees),
+                "max_degree": np.max(degrees),
                 "density": self.num_edges / (self.num_nodes * (self.num_nodes - 1) / 2),
                 "clustering_coefficient": self._compute_clustering_coefficient(),
             }

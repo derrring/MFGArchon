@@ -1,44 +1,6 @@
-"""`FDMApplicator` and `InterpolationApplicator` impose the same inhomogeneous Neumann value. #2141
-
-FIXED. Handed the same `neumann_bc(value=g)`, before #2141:
-
-    FDMApplicator             imposed du/dn = -g at the low wall        <- the sign arm, fixed first
-    InterpolationApplicator   ignored g entirely: g=0 and g=0.7 BIT-IDENTICAL   <- the value arm, fixed second
-
-The sign arm was a one-character defect in `enforcement.py`'s non-zero-gradient branch, which wrote
-the min wall as `u[1] - g*h` (du/dx = +g, hence du/dn = -g against the outward normal -x) where
-both walls want `neighbour + g*h`. It is the same decision #1265 had already fixed on the sibling
-ghost path in `a0f40fe1`; this file's two implementations had drifted apart.
-
-The value-drop arm read the segment's value in `enforce_values` and dropped it at the
-`_enforce_boundary_1d` dispatch, which called `enforce_neumann_value_nd` with a literal 0.0; it now
-passes g and the spacing.
-
-The sign arm was reached through the public API before the fix -- not only in this file. Measured
-at `aad4aecd` on a 9-point 2-D grid, `HJBFDMSolver.solve_hjb_system` with `neumann_bc(value=0.7)`
-returned du/dn = -0.700000 at the low wall and +0.700000 at the high. `problem.solve()` does NOT
-reach it, because `FPFDMSolver` refuses an inhomogeneous Neumann value first (#1686), and a 1-D
-population therefore measures zero calls and misses the defect entirely.
-
-Before the fix, every Neumann face of the second row took `enforce_neumann_value_nd`'s zero-value
-branch (`InterpolationApplicator` defaults to `extrapolation_order=2`): `u[0] = (4*u[1] - u[2])/3`,
-the point where the second-order one-sided difference of du/dn vanishes, so it imposed du/dn = 0 at
-second order whatever g was asked for. A zero value still takes that branch; a non-zero one now
-imposes u[wall] = u[neighbour] + g*h, at first order.
-
-MEASURED AT THE APPLICATOR, NOT THROUGH A SOLVE, and that is the point of this file. Driving the
-pre-fix tree through `HJBSemiLagrangianSolver` reproduced `du/dn = -0.7` at N = 11 and then drifted
-with resolution (-0.40, -0.95, -1.53, -2.10 at N = 21, 41, 61, 81 with dt scaled to h), because the
-converged boundary gradient is whatever the interior dynamics leave once a homogeneous wall has been
-imposed. Those numbers were a property of the fixture's dynamics -- they are recorded here as the
-reason this file does not measure that way, and they are NOT a current description of the tree. The
-assertions below are a property of the applicators, hold for every field tried, and involve no dt,
-no CFL and no mesh.
-
-Both halves retired through this file's own mechanism: the `xfail(strict=True)` cells reported
-XPASS once their applicator imposed the requested derivative, and each recorded-defect test failed
-carrying the instruction to delete itself.
-"""
+"""`FDMApplicator.enforce_values` and `InterpolationApplicator.enforce_values` write the value at a wall with which the
+wall's condition holds, with n the outward normal at each wall. Checked on the written field and not through a solve, whose
+slope at a wall also depends on what the interior does."""
 
 from __future__ import annotations
 
@@ -72,48 +34,28 @@ def _enforced(applicator_name: str, field_name: str, g: float) -> np.ndarray:
     return np.asarray(applicator.enforce_values(field, neumann_bc(value=g, dimension=1), spacing=_SPACING))
 
 
-def _normal_derivative(field: np.ndarray, wall: str) -> float:
-    """`du/dn`, with the OUTWARD normal: -x at the left wall, +x at the right.
-
-    Getting this wrong is the whole subject of the file, so it is one function used by every
-    assertion rather than a sign written out at each call site.
-    """
-    if wall == "left":
-        return float(-(field[1] - field[0]) / _DX)
-    return float((field[-1] - field[-2]) / _DX)
-
-
-@pytest.mark.parametrize("field_name", sorted(_FIELDS))
-def test_the_right_wall_of_the_fdm_applicator_is_correct(field_name):
-    """POSITIVE CONTROL. One wall of one applicator does impose the requested derivative.
-
-    Without it, every failure below is consistent with "this file measures `du/dn` wrongly" or "no
-    applicator can express a boundary datum". This is the cell that says the harness can see a
-    correct imposition when there is one, and it is why the left-wall result reads as a sign error
-    rather than as a broken measurement.
-    """
-    enforced = _enforced("FDMApplicator", field_name, _G)
-
-    assert _normal_derivative(enforced, "right") == pytest.approx(_G, abs=1e-12), (
-        f"the FDM applicator's right wall no longer imposes du/dn = {_G}; the control this file "
-        f"rests on is gone and the left-wall verdict below cannot be read as a sign error."
-    )
-
-
 @pytest.mark.parametrize("field_name", sorted(_FIELDS))
 @pytest.mark.parametrize("applicator_name", sorted(_APPLICATORS))
-def test_every_applicator_imposes_the_requested_derivative_at_the_left_wall(applicator_name, field_name):
-    """THE CONTRACT. `du/dn = g` is a statement about the OUTWARD normal, so it does not change sign
-    with the wall. Both applicators were xfails here until their half of #2141 was fixed; each cell is
-    now what catches its defect coming back -- the sign for `FDMApplicator`, the dropped value for
-    `InterpolationApplicator`.
-    """
-    enforced = _enforced(applicator_name, field_name, _G)
+def test_every_applicator_imposes_the_requested_derivative_at_both_walls(applicator_name, field_name):
+    u = _enforced(applicator_name, field_name, _G)
+    outward = [(u[0] - u[1]) / _DX, (u[-1] - u[-2]) / _DX]
+    np.testing.assert_allclose(outward, _G, rtol=0, atol=1e-12)
 
-    assert _normal_derivative(enforced, "left") == pytest.approx(_G, abs=1e-9), (
-        f"{applicator_name} imposed du/dn = {_normal_derivative(enforced, 'left'):+.4f} at the left "
-        f"wall for a requested {_G:+.4f}."
-    )
+
+def test_a_robin_wall_reads_its_own_coefficients_and_value():
+    """u = 2 + x - 3 x^2, whose one-sided second-order difference is exact, so each wall's condition gives u back there."""
+    u = 2.0 + _X - 3.0 * _X**2
+    walls = {"x_min": (1.5, 0.3, u[0], -1.0), "x_max": (0.4, 2.0, u[-1], 1.0 - 6.0)}  # alpha, beta, u, du/dn
+    segments = [
+        BCSegment(name=face, bc_type=BCType.ROBIN, alpha=a, beta=b, value=a * wall + b * slope, boundary=face)
+        for face, (a, b, wall, slope) in walls.items()
+    ]
+    given = np.r_[7.0, u[1:-1], 7.0]
+    applicator = InterpolationApplicator(dimension=1)
+    bc = BoundaryConditions(dimension=1, segments=segments)
+    np.testing.assert_allclose(applicator.enforce_values(given.copy(), bc, spacing=_SPACING), u, rtol=0, atol=1e-13)
+    with pytest.raises(TypeError, match="spacing"):
+        applicator.enforce_values(given.copy(), bc)
 
 
 def test_each_axis_imposes_the_value_at_its_own_spacing():

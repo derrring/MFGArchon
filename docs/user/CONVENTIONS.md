@@ -1219,9 +1219,33 @@ in every dimension.
 **$L = D - A$, positive semidefinite, with $D_{ii} = \sum_j w_{ij}$ the weighted degree.** It enters diffusion with a minus
 sign, $\partial_t m = -\tfrac{\sigma^2}{2} L m + \dots$, so the graph Laplace operator is $\Delta_G = -L$.
 
-*Not yet met (#2429, #1951):* the one function that would form $L$ from an adjacency matrix does not exist, and several
-places form it themselves. `node_degrees` counts neighbours on the igraph and networkit backends and sums weights on networkx.
-`LaplacianCoupling.compute_fp_source` returns $+\kappa (Lm)_i$, the opposite sign.
+A node's **degree** is how many neighbours it has, whatever the weights: `node_degrees` of a network backend, and
+`average_degree` and `max_degree` in a network's metadata. The weighted degree $D_{ii}$ is the sum of its row of the adjacency
+matrix.
+
+*Not yet met (#2429):* the one function that would form $L$ from an adjacency matrix does not exist, and several places form it
+themselves.
+
+### Sources that join nodes or regimes
+
+Where each node of a graph, or each regime, has its own HJB and FP equation, the term that joins them is a source on the
+**right-hand side** of both, as `source_term_hjb` and `source_term_fp` are (§ 2): a positive $S^{\mathrm{hjb}}_i$ raises
+$u_i$, and a positive $S^{\mathrm{fp}}_i$ adds mass to $i$.
+
+**A positive strength brings joined nodes together, in both equations.**
+
+| coupling | $S^{\mathrm{hjb}}_i$ | $S^{\mathrm{fp}}_i$ |
+|---|---|---|
+| `AdjacencyCoupling(A, alpha=, beta=)`, its defaults | $\alpha \sum_{j} A_{ij} (u_j - u_i)$ | $\beta \sum_{j} A_{ij} (m_j - m_i)$ |
+| `LaplacianCoupling(A, kappa=)` | $-\kappa (L u)_i$ | $-\kappa (L m)_i$ |
+| `RegimeSwitchingIterator`, generator $Q$ | $\sum_{j \neq i} Q_{ij} (u_j - u_i)$ | $\sum_{j \neq i} (Q_{ji} m_j - Q_{ij} m_i)$ |
+
+- **The third row is the general one**: an agent in $i$ moves to $j$ at the rate $Q_{ij}$, and the two sources are adjoint
+  whatever $Q$ is, so mass is conserved.
+- **The first two are one coupling where $\alpha = \beta = \kappa$**, and for a symmetric $A$ it is the third with
+  $Q_{ij} = \kappa A_{ij}$. Where $A$ is not symmetric, its two sources are not adjoint, and the total mass need not be
+  conserved.
+- `coupling_hjb=` and `coupling_fp=` of `AdjacencyCoupling` are your own terms, with the sign of the same right-hand sides.
 
 ### Particles at a wall
 

@@ -43,6 +43,7 @@ def test_a_matrix_that_is_no_generator_is_refused(Q, names, said):
     [
         (PAIR, [6 / 7, 1 / 7]),
         (1e-17 * PAIR, [6 / 7, 1 / 7]),
+        (np.array([[-1.0, 1.0, 0.0], [1.0, -1.0, 1e-20], [0.0, 1e-20, -1e-20]]), [1 / 3, 1 / 3, 1 / 3]),
         (np.array([[-1.0, 1.0, 0.0], [0.0, -2.0, 2.0], [4.0, 0.0, -4.0]]), [4 / 7, 2 / 7, 1 / 7]),
         (np.array([[-1.0, 1.0, 0.0], [0.0, -2.0, 2.0], [0.0, 0.0, 0.0]]), [0.0, 0.0, 1.0]),
         (np.zeros((1, 1)), [1.0]),
@@ -53,6 +54,7 @@ def test_a_matrix_that_is_no_generator_is_refused(Q, names, said):
     ids=[
         "two regimes",
         "two that switch seldom",
+        "one that is seldom left",
         "a cycle",
         "one that is not left",
         "one regime",

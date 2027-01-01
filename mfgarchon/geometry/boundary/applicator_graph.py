@@ -619,9 +619,8 @@ class GraphApplicator(BaseGraphApplicator):
         """Combinatorial degree: how many neighbours each node has.
 
         `(adj != 0).sum(axis=1)`, not `adj.sum(axis=1)`: the latter is the weighted degree, the node strength, by which
-        a leaf of a weighted graph need not be told from an interior node. The network backends do not agree on it:
-        `node_degrees` is the combinatorial degree on igraph and networkit and the strength on networkx, so it is
-        computed here from the adjacency. A graph Laplacian `D - A`, and a bound on its spectrum, need the strength.
+        a leaf of a weighted graph need not be told from an interior node. A graph Laplacian `D - A`, and a bound on its
+        spectrum, need the strength.
         """
         # The attribute is optional
         try:

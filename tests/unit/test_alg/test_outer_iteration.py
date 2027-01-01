@@ -262,6 +262,35 @@ def test_data_that_vary_along_one_axis_give_the_1d_solve(route, axis):
             np.testing.assert_allclose(two, np.broadcast_to(other, two.shape), rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("coupling", ["Adjacency", "Laplacian", "RegimeSwitching"])
+def test_joined_components_come_together(coupling):
+    """Two components joined at the strength k, each constant in x and without a cost. Their densities differ by
+    exp(-2 k t) of what they do at 0, and their values by exp(-2 k (T - t)) of what they do at T. With a source of the
+    other sign the difference grows."""
+    k, T, ends = 0.5, 0.4, ((1.0, 0.0), (1.5, 1.0))
+    joined = np.ones((2, 2)) - np.eye(2)
+    problems = [
+        MFGProblem(
+            model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=0.3),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[5], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x, m=m: m, u_terminal=lambda x, u=u: u, T=T),
+            Nt=40,
+        )
+        for m, u in ends
+    ]
+    hjbs, fps = [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems]
+    budget = {"max_iterations": 60, "tolerance": 1e-10}
+    if coupling == "RegimeSwitching":
+        chain = RegimeSwitchingConfig(transition_matrix=k * (joined - np.eye(2)))
+        result = RegimeSwitchingIterator(problems, chain, hjbs, fps, **budget).solve()
+    else:
+        by = AdjacencyCoupling(joined, alpha=k, beta=k) if coupling == "Adjacency" else LaplacianCoupling(joined, k)
+        result = GraphMFGSolver(problems, by, hjbs, fps, **budget).solve()
+    t = np.linspace(0.0, T, 41)[:, None]
+    for (one, two), exact in ((result.M, 0.5 * np.exp(-2 * k * t)), (result.U, np.exp(-2 * k * (T - t)))):
+        np.testing.assert_allclose(two - one, np.broadcast_to(exact, one.shape), rtol=5e-3)
+
+
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])
 def test_a_problems_sources_reach_its_equations(route):
     """With no coupling cost, a constant source c of the HJB equation adds c (T - t) to u and leaves m, and one of the FP
