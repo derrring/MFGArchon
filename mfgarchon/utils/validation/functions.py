@@ -587,18 +587,24 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
 
     result = ValidationResult()
 
-    def refuse(name: str, value: Any, where: str = "") -> None:
+    def refuse(name: str, value: Any, where: str = "", **handed: np.ndarray) -> None:
+        # ``handed`` is what the call was given, one row per point
         values = np.asarray(value, dtype=float)
         if not np.all(np.isfinite(values)):
-            bad = int(np.sum(~np.isfinite(values)))
+            entries = np.argwhere(~np.isfinite(values))
+            first = tuple(int(i) for i in entries[0])
             at = f" {where}" if where else ""
+            if handed and values.ndim and all(len(rows) == len(values) for rows in handed.values()):
+                there = " at " + ", ".join(f"{slot}={rows[first[0]].tolist()}" for slot, rows in handed.items())
+            else:
+                there = f" at index {first}" if first and not handed else ""
             result.add_error(
-                f"{name} is non-finite where the solvers read it: {bad} of {values.size} values{at} are NaN or "
-                "infinite (#2974).",
+                f"{name} is non-finite where the solvers read it: {len(entries)} of {values.size} values{at} are NaN or "
+                f"infinite, the first {float(values[first])}{there} (#2974).",
                 location=name,
             )
 
-    def read(name: str, call: Any, where: str) -> None:
+    def read(name: str, call: Any, where: str, **handed: np.ndarray) -> None:
         # ``call`` is the solve's own read of the source, so what it returns is what the solver reads. A return that
         # holds no number reaches here only from a read that converts nothing, whose reader at use raises on it, and is
         # left to that reader, as one that cannot be evaluated is.
@@ -606,7 +612,7 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
             value = _floats_entry_by_entry(call())
         except (*_EVALUATION_ERRORS, NoEntryPerPointError):  # the probe's own batch, which the solve does not hand
             return
-        refuse(name, value, where)
+        refuse(name, value, where, **handed)
 
     def held(bound: Any, slots: Any, **state: Any) -> Any:
         # A node's held source is handed its own slots only, as the network solvers hand them.
@@ -697,6 +703,8 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
                     "volatility",
                     lambda k=n: field.read_callable(k, probe, m, problem.dt),
                     f"at the interior probe nodes, t={n * dt:g}",
+                    x=probe,
+                    m=m,
                 )
         for operator in operators:
             for parameter, (attr, slots) in held_sources(operator).items():
@@ -712,12 +720,15 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
                             name,
                             lambda o=operator, a=attr, s=t: _read_of_the_potential(o, a, x, s),
                             f"at the interior probe nodes, t={t:g}",
+                            x=probe,
                         )
                 elif slots == DENSITY_SLOTS:
                     read(
                         name,
                         lambda o=operator, a=attr: _read_of_the_density(o, a, m, _own_rows(m), m.size),
                         "at the interior probe nodes",
+                        x=probe,
+                        m=m,
                     )
                 else:
                     raise TypeError(
@@ -740,10 +751,12 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
                     field_name,
                     lambda f=field_name, s=t, c=convert: c(_call_problem_source(problem, f, t=s, x=probe, m=m, v=None)),
                     f"at the interior probe nodes, t={t:g}",
+                    x=probe,
+                    m=m,
                 )
         if callable(problem.state_penalty):
             wall = _remembered(problem.state_penalty, REGION_SLOTS, "state_penalty")
-            read("state_penalty", lambda: wall_values(wall, x), "at the interior probe nodes")
+            read("state_penalty", lambda: wall_values(wall, x), "at the interior probe nodes", x=probe)
     stop_if_refused()
 
     # A boundary segment's callable value, at each probe node on a face of the box, read with the segment that governs
@@ -824,9 +837,17 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
                 "coupling_cost",
                 lambda s=t: np.asarray(_coupling_part(binding.energy, binding.nodes, m_all, grid, s)).reshape(-1)[rows],
                 f"at m_initial, at the interior probe nodes, t={t:g}",
+                x=probe,
+                m=m_all[rows],
             )
     if problem._terminal_energy is not None:
-        read("terminal_coupling", lambda: problem.terminal_value(m_all), f"at m_initial, t={float(problem.T):g}")
+        read(
+            "terminal_coupling",
+            lambda: np.asarray(problem.terminal_value(m_all)).reshape(-1),
+            f"at m_initial, t={float(problem.T):g}",
+            x=grid,
+            m=m_all,
+        )
     stop_if_refused()
     try:
         v_all = np.asarray(problem.terminal_value(m_all), dtype=float).reshape(-1)
@@ -840,12 +861,17 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
                 "source_term_hjb",
                 lambda s=t: _call_problem_source(problem, "source_term_hjb", t=s, x=probe, m=m, v=v),
                 f"at the interior probe nodes, t={t:g}",
+                x=probe,
+                m=m,
+                v=v,
             )
     if problem.nonlocal_operator is not None and rows:
         read(
             "nonlocal_operator",
             lambda: np.asarray(problem.nonlocal_operator @ v_all).reshape(-1)[rows],
             "applied to the terminal value, at the interior probe nodes",
+            x=probe,
+            v=v_all[rows],
         )
     stop_if_refused()
 

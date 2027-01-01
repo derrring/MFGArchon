@@ -10,3 +10,5 @@
   along the axes alone (#3366).
 - **`to_numpy` copies a JAX array** (#1924), of `backends.compat` and of the JAX backend. It gave a read-only view, through which
   PyTorch could change the JAX array.
+- The refusal of an input that is non-finite where the solvers read it names the first such value, and the node, the density and the
+  value function of that read (#2982).
