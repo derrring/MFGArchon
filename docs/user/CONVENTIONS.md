@@ -1180,7 +1180,8 @@ covariance, full in every dimension. The owners are `estimate_kde_bandwidth`, `k
 At a wall that reflects the particles the reflection estimator adds the kernel at the point's image across it, one image per
 wall, so the density's normal derivative vanishes there for a kernel narrower than the domain. At a wall where they leave it
 adds none: the density falls towards an exit, and the estimate at the exit itself is of the order of the kernel's width
-times that slope, not 0. On a periodic axis the kernel wraps, and its standard deviation is the one about the sample's
+times that slope, not 0. Which wall reflects is read at the grid's nodes, so a door that holds none of them is not seen.
+On a periodic axis the kernel wraps, and its standard deviation is the one about the sample's
 circular mean, so that the density does not depend on where the axis is cut (`centred_on_periodic_axes`).
 
 *Not yet met (#2556):* these take a number as an absolute width: `ParticleMeasure.to_density`, `torch_utils.GaussianKDE`,

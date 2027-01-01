@@ -80,11 +80,12 @@ class KDEMethod(StrEnum):
     - STANDARD: Nothing (at a wall it reads about half the density)
     - REFLECTION: Its mirror image (has boundary/adjacent redistribution)
     - RENORMALIZATION: Truncated kernel normalization (has boundary spikes)
-    - BETA: Beta kernel (Chen 1999) - smooth, optimal MSE, recommended
+    - BETA: Beta kernel (Chen 1999). It does not read the boundary condition, so it is too low beside an exit
     - CIC: Cloud-in-Cell deposition - exact mass conservation, O(h^2) accuracy
 
-    At a wall where particles leave, REFLECTION and RENORMALIZATION put nothing back. On a periodic axis every method
-    wraps but BETA, whose kernel is cut at both ends and which is refused there.
+    At a wall where particles leave, REFLECTION and RENORMALIZATION put nothing back there, and the slice is scaled to the
+    mass of the particles still inside. On a periodic axis every method wraps but BETA, whose kernel is cut at both ends and
+    which is refused there.
 
     Reference:
         Chen, S. X. (1999). "Beta kernel estimators for density functions."
@@ -95,7 +96,7 @@ class KDEMethod(StrEnum):
     STANDARD = "standard"  # Standard KDE, no boundary correction
     REFLECTION = "reflection"  # Reflection/ghost particle method (Schuster 1985)
     RENORMALIZATION = "renormalization"  # Kernel renormalization method
-    BETA = "beta"  # Beta kernel (Chen 1999) - recommended for bounded domains
+    BETA = "beta"  # Beta kernel (Chen 1999)
     CIC = "cic"  # Cloud-in-Cell: exact mass conservation
 
 
@@ -229,7 +230,7 @@ class FPParticleSolver(BaseFPSolver):
         if kde_method == KDEMethod.BETA and periodic_axes(problem.geometry):
             raise ValueError(
                 "FPParticleSolver: kde_method='beta' on a periodic axis. Its kernel is cut at the axis's two ends, so the "
-                "density there would have two values for one point (#2804). Every other kde_method wraps."
+                "density there would have two values for one point. Every other kde_method wraps."
             )
         self.kde_method = kde_method
 
@@ -659,7 +660,7 @@ class FPParticleSolver(BaseFPSolver):
             return density.reshape(shape)
 
         # At the first level the density is the caller's own, which need not vanish at an exit, and no particle has
-        # left; after it the kernel's part beyond an exit is not put back.
+        # left; after it the kernel's part beyond an exit is not put back there.
         if level > 0 and self._reflecting is None:
             self._reflecting = self._walls_that_reflect(axes, bounds)
         reflects = self._reflecting if level > 0 else None

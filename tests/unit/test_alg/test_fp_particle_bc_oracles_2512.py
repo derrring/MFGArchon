@@ -219,7 +219,8 @@ def test_the_density_converges_to_the_exact_one_at_its_order(name: str):
 
 @pytest.mark.parametrize("kde_method", ["reflection", "renormalization"])
 def test_the_density_falls_towards_a_door_and_not_towards_the_wall_beside_it(kde_method: str):
-    """The exit is 0.4 <= y <= 0.6 on x_max, and the reading is the density on that face over the one two cells inside."""
+    """The exit is 0.4 <= y <= 0.6 on x_max, and the reading is the density on that face over the one two cells inside.
+    The level holds the mass of the particles still inside."""
     door = BCSegment(name="door", bc_type=BCType.DIRICHLET, value=0.0, region={"x": (1.0, 1.0), "y": (0.4, 0.6)})
     box = np.array([[0.0, 1.0], [0.0, 1.0]])
     bc = BoundaryConditions(dimension=2, segments=[door], default_bc=BCType.NO_FLUX, domain_bounds=box)
@@ -230,15 +231,15 @@ def test_the_density_falls_towards_a_door_and_not_towards_the_wall_beside_it(kde
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
         Nt=nt,
     )
-    last = np.mean(
-        [
-            FPParticleSolver(problem, num_particles=8000, seed=seed, kde_method=kde_method).solve_fp_system(
-                np.ones(shape), potential_field=np.zeros((nt + 1, *shape)), show_progress=False
-            )[-1]
-            for seed in SEEDS
-        ],
-        axis=0,
-    )
+    at_the_end = []
+    for seed in SEEDS:
+        solver = FPParticleSolver(problem, num_particles=8000, seed=seed, kde_method=kde_method)
+        M = solver.solve_fp_system(np.ones(shape), potential_field=np.zeros((nt + 1, *shape)), show_progress=False)
+        inside = np.isfinite(solver.M_particles_trajectory[-1]).all(axis=1).sum() / 8000
+        assert 0.0 < inside < 1.0
+        assert problem.geometry.integrate(M[-1]) == pytest.approx(inside, rel=1e-12)
+        at_the_end.append(M[-1])
+    last = np.mean(at_the_end, axis=0)
     from_the_door = np.abs(np.linspace(0.0, 1.0, shape[1]) - 0.5)
     ratio = last[-1] / last[-3]
     assert ratio[from_the_door < 0.1].max() < 0.6

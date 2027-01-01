@@ -124,19 +124,18 @@ class _Problem:
         return self._bc
 
 
-@pytest.mark.parametrize("solver", ["FP-FDM", "FP-FVM", "FP-SL", "FP-Particle"])
+@pytest.mark.parametrize("solver", ["FP-FDM", "FP-FVM", "FP-SL", "reflection", "renormalization", "standard", "cic"])
 def test_every_fp_solver_returns_twin_nodes_equal(solver):
     problem, n = _problem_1d(), 21
     x = np.linspace(0.0, 1.0, n)
     m0 = 1.0 + 0.5 * np.cos(2 * np.pi * x)
     U = np.stack([0.3 * np.sin(2 * np.pi * x) + 0.2 * x] * (problem.Nt + 1))
-    make = {
-        "FP-FDM": lambda: FPFDMSolver(problem),
-        "FP-FVM": lambda: FPFVMSolver(problem),
-        "FP-SL": lambda: FPSLSolver(problem),
-        "FP-Particle": lambda: FPParticleSolver(problem, num_particles=4000, seed=0),
-    }[solver]
-    M = np.asarray(make().solve_fp_system(m0, potential_field=U, show_progress=False))
+    on_the_grid = {"FP-FDM": FPFDMSolver, "FP-FVM": FPFVMSolver, "FP-SL": FPSLSolver}
+    if solver in on_the_grid:
+        fp = on_the_grid[solver](problem)
+    else:
+        fp = FPParticleSolver(problem, num_particles=4000, seed=0, kde_method=solver)
+    M = np.asarray(fp.solve_fp_system(m0, potential_field=U, show_progress=False))
     np.testing.assert_allclose(M[:, 0], M[:, -1], atol=1e-12 * np.abs(M).max())
 
 
