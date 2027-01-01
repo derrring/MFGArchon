@@ -375,8 +375,7 @@ def sample_from_density_numpy(density: np.ndarray, grid: np.ndarray, N: int, see
     np.ndarray
         Sampled particles, shape (N,)
     """
-    if seed is not None:
-        np.random.seed(seed)
+    draw = np.random if seed is None else np.random.RandomState(seed)
 
     dx = grid[1] - grid[0]
     total_mass = np.sum(density) * dx
@@ -386,7 +385,7 @@ def sample_from_density_numpy(density: np.ndarray, grid: np.ndarray, N: int, see
     cdf = np.cumsum(pdf)
     cdf_with_zero = np.concatenate([[0], cdf])
 
-    U = np.random.rand(N)
+    U = draw.rand(N)
     indices = np.searchsorted(cdf_with_zero, U)
     indices = np.clip(indices, 1, len(grid))
 

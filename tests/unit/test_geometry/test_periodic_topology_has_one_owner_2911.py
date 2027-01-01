@@ -279,11 +279,19 @@ def test_the_sampler_measures_distance_round_a_periodic_axis(wraps):
 
 
 @pytest.mark.parametrize(
-    ("dimension", "wraps", "count"), [(2, (), 9), (2, (0,), 9), (3, (), 14), (3, (1,), 30), (4, (0, 1, 2), 5)]
+    ("dimension", "wraps", "count", "low"),
+    [(2, (), 9, 0), (2, (0,), 9, 0), (3, (), 98, 0), (3, (1,), 30, 0), (4, (0, 1, 2), 5, 0), (2, (), 9, 2**20)],
 )
-def test_a_box_places_the_boundary_points_asked_for_on_its_walls(dimension, wraps, count):
-    box = Hyperrectangle(np.array([[0.0, 1.0]] * dimension), periodic_dims=wraps)
+def test_a_box_places_the_boundary_points_asked_for_on_its_walls(dimension, wraps, count, low):
+    """Spread over each face, and not on its diagonal, which leaves a disc of radius 0.35 without one (#3167). Far from
+    the origin each corner has its own normal (#3168)."""
+    box = Hyperrectangle(np.array([[low, low + 1.0]] * dimension), periodic_dims=wraps)
     points, normals = CollocationSampler(box).sample_boundary(count)
+    points = points - low
+    if count == 98:
+        face = points[points[:, 0] == 0.0]
+        anywhere = np.stack(np.meshgrid([0.0], *[np.linspace(0.0, 1.0, 21)] * 2), axis=-1).reshape(-1, 3)
+        assert np.linalg.norm(anywhere[:, None] - face, axis=-1).min(axis=1).max() < 0.3
     assert len(points) == count
     assert len(np.unique(np.where(np.isin(np.arange(dimension), wraps), points % 1.0, points), axis=0)) == count
     on_a_wall = np.where(np.isin(points, [0.0, 1.0]), 2 * points - 1, 0.0)

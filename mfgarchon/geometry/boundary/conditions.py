@@ -2653,7 +2653,8 @@ def _region_name_cover(segment: BCSegment, face: BoundaryFace, geometry: Any = N
         if mask is None:
             raise ValueError(
                 f"{type(geometry).__name__} has no grid faces, so marked region {name!r} cannot be resolved to a "
-                "face (Issue #2472)."
+                "face (Issue #2472). Place the segment by boundary=..., the name of a face, or by region=..., a range of "
+                "each axis."
             )
         covered, partial = _region_faces(mask)
         return "whole" if face in covered else "partial" if face in partial else "none"

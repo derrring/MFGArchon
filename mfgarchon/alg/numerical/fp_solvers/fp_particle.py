@@ -199,12 +199,10 @@ class FPParticleSolver(BaseFPSolver):
 
         # `self._rng` is a private Generator or the global numpy state.
         #
-        #   seed=<int> -> a private Generator, independent of anything else touching np.random. Every draw derives from
-        #                 it, the initial sample through a seed taken from it.
-        #   seed=None  -> `np.random`, the global stream, for the Brownian increments on every path. The initial sample
-        #                 differs by path (#2620): np.random.seed reaches it only in 1-D, with an ndarray drift, or with
-        #                 none and a scalar volatility. On the nD and callable-drift paths it is drawn from OS entropy,
-        #                 and on the GPU from torch's global stream.
+        #   seed=<int> -> a private Generator, independent of anything else touching np.random.
+        #   seed=None  -> `np.random`, the global stream.
+        # Every draw of every path derives from it. A sampler that takes a seed gets one drawn from it
+        # (`_seed_of_a_sample`).
         #
         # `choice`, `uniform`, `normal` and `standard_normal` exist on both; `randn` does not exist on Generator.
         self.seed = seed
@@ -283,13 +281,9 @@ class FPParticleSolver(BaseFPSolver):
         # A BC passed here is this solver's own, so DIRICHLET(g) is a prescribed density and an absorbing wall refuses g
         # != 0. Otherwise the problem's shared BC, translated: there DIRICHLET(g) is an exit, u = g for the HJB and m =
         # 0 for this solver.
-        if boundary_conditions is not None:
-            self.boundary_conditions = self._fp_own_bc(boundary_conditions)
-        else:
-            self.boundary_conditions = self._fp_view_of_shared(problem.get_boundary_conditions())
-
-        # Refuse a type this solver cannot honor.
-        self._validate_bc_support(self.boundary_conditions)
+        self._boundary_conditions = boundary_conditions
+        # Refuses a type this solver cannot honor.
+        self.boundary_conditions = self.get_boundary_conditions()
         self._refuse_inhomogeneous_dirichlet(self.boundary_conditions)
         # The per-point path reads each particle at the box's faces by segment, so a segment it reads at no part of them
         # is refused. Both routes above end here, and this is the only assignment of the solver's BC. The fast path
@@ -891,14 +885,19 @@ class FPParticleSolver(BaseFPSolver):
             coordinates=coordinates,
             num_samples=num_particles,
             jitter=True,
-            # Taken from this solver's stream, so the sampler follows `seed` too. 2**32 - 1 is the largest seed
-            # np.random.RandomState takes, which sample_from_density builds.
-            seed=None if self.seed is None else int(self._rng.integers(0, 2**32 - 1)),
+            seed=self._seed_of_a_sample(),
             # A jitter that lands outside the particles' domain, the box included, is redrawn within its cell: the
             # contact loop starts every step inside it. The domain's own method, which takes points as an array by the
             # geometry's contract, on a subclass the user wrote too.
             navigable=lambda points, domain=self._particle_domain(): domain.contains(points),
         )
+
+    def _seed_of_a_sample(self) -> int:
+        """A seed for a sampler that takes one, drawn from this solver's stream. 2**32 - 1 is the largest that
+        ``np.random.RandomState`` takes."""
+        if self.seed is None:
+            return int(np.random.randint(0, 2**32 - 1, dtype=np.int64))
+        return int(self._rng.integers(0, 2**32 - 1))
 
     def _leave_out_nodes_inside_an_obstacle(self, x_grid: np.ndarray, probs: np.ndarray) -> np.ndarray:
         """The 1-D grid path's node probabilities with the nodes outside the domain left out, or a refusal.
@@ -1673,6 +1672,12 @@ class FPParticleSolver(BaseFPSolver):
         if M_initial is None and initial_particles is None:
             raise ValueError("Either M_initial or initial_particles is required")
 
+        if initial_particles is not None and isinstance(drift_field, np.ndarray):
+            raise NotImplementedError(
+                "FPParticleSolver starts from initial_particles= where the drift is a function of (t, x, m) or none. Beside "
+                "a value function or a drift given as an array it samples M_initial, and would start from other particles."
+            )
+
         # Handle drift_field parameter. No drift handed forms none: its zero U reads no drift coefficient.
         self._drift_free = drift_field is None
         if drift_field is None:
@@ -1703,16 +1708,13 @@ class FPParticleSolver(BaseFPSolver):
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPParticleSolver.solve_fp_system"
         )
-        if isinstance(volatility, (int, float)):
+        if isinstance(volatility, (int, float)) and initial_particles is None:
             # Constant isotropic volatility σ
             effective_sigma = float(volatility)
-        elif isinstance(volatility, np.ndarray) or callable(volatility):
-            # Spatially varying or state-dependent volatility
-            # Route to callable drift solver which supports this
-            # Note: If drift_field is None, we need to handle pure diffusion case
+        elif isinstance(volatility, (int, float, np.ndarray)) or callable(volatility):
+            # The path of a drift given as a function takes these volatilities, and particles to start from.
             if drift_field is None:
-                # Pure diffusion with spatially varying coefficient
-                # Use callable drift path with zero drift
+
                 def zero_drift(t, x, m):
                     return 0.0  # a constant holds at every particle
 
@@ -1722,6 +1724,8 @@ class FPParticleSolver(BaseFPSolver):
                     volatility=volatility,
                     volatility_kind=volatility_kind,
                     show_progress=show_progress,
+                    initial_particles=initial_particles,
+                    drift_needs_density=False,
                 )
             else:
                 # The ndarray-drift CPU and GPU paths consume one scalar sigma, installed below, so a field or a tensor
@@ -2282,7 +2286,7 @@ class FPParticleSolver(BaseFPSolver):
             x_grid_gpu,
             self.num_particles,
             self.backend,
-            seed=None if self.seed is None else int(self._rng.integers(0, 2**32 - 1)),
+            seed=self._seed_of_a_sample(),
         )
 
         # Initial density: the internal GPU KDE, or the deposit (`_gpu_density`)

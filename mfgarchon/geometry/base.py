@@ -1266,8 +1266,7 @@ class ImplicitGeometry(Geometry):
         """
         if n_samples < 0:
             raise ValueError(f"n_samples must not be negative, got {n_samples}")
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         bounds = self.get_bounding_box()
         dim = self.dimension
@@ -1278,7 +1277,7 @@ class ImplicitGeometry(Geometry):
 
         while found < n_samples and attempts < max_total_attempts:
             batch_size = min(n_samples, 1000)
-            candidates = np.random.uniform(low=bounds[:, 0], high=bounds[:, 1], size=(batch_size, dim))
+            candidates = draw.uniform(low=bounds[:, 0], high=bounds[:, 1], size=(batch_size, dim))
 
             inside = self.contains(candidates)
             if np.isscalar(inside):

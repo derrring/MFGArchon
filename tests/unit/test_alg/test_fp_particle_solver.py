@@ -88,14 +88,22 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
         _solver(31).solve_fp_system(m0, np.zeros((6, 31)))
 
 
-def test_a_drift_that_is_a_function_moves_the_particles_from_0_to_T():
+@pytest.mark.parametrize(
+    ("drift", "speed", "volatility"),
+    [
+        ({"drift_field": lambda t, x, m: np.ones_like(x[0])}, 1.0, {"volatility": 0.0}),
+        ({}, 0.0, {"volatility": 0.0}),
+        ({}, 0.0, {"volatility": np.zeros(21), "volatility_kind": "field"}),
+    ],
+)
+def test_the_particles_it_is_given_move_from_0_to_T(drift, speed, volatility):
     """With no noise and speed 1 every particle moves by T = 0.2 in the problem's 5 steps, one more and it moves by 0.24
-    (#2412). Each level's density has the mean of its particles, the first level's included (#2821)."""
+    (#2412), and the density given beside them is not sampled instead. Each level's density has the mean of its particles,
+    the first level's included (#2821)."""
     start = np.linspace(0.2, 0.6, 200)[:, None]
     solver = _solver(21)
-    solved = solver.solve_fp_system(
-        initial_particles=start, drift_field=lambda t, x, m: np.ones_like(x[0]), volatility=0.0, show_progress=False
-    )
-    np.testing.assert_allclose(solver.M_particles_trajectory[-1], start + 0.2, rtol=0, atol=1e-12)
+    given = {} if drift else {"M_initial": np.exp(-50.0 * (np.linspace(0.0, 1.0, 21) - 0.4) ** 2)}
+    solved = solver.solve_fp_system(initial_particles=start, **given, **drift, **volatility, show_progress=False)
+    np.testing.assert_allclose(solver.M_particles_trajectory[-1], start + speed * 0.2, rtol=0, atol=1e-12)
     means = solved @ np.linspace(0.0, 1.0, 21) / solved.sum(axis=1)
-    np.testing.assert_allclose(means, 0.4 + np.linspace(0.0, 0.2, 6), rtol=0, atol=5e-3)
+    np.testing.assert_allclose(means, 0.4 + speed * np.linspace(0.0, 0.2, 6), rtol=0, atol=5e-3)

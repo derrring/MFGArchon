@@ -341,18 +341,31 @@ def _create_fem_pair(
 def get_recommended_scheme(problem: MFGProblem) -> NumericalScheme:
     """
     The scheme ``problem.solve()`` runs when none is given: `MESH_DEFAULT` on an unstructured mesh, and `GRID_DEFAULT`
-    on every other geometry.
-
-    It reads the geometry's type and nothing else of the problem. `GRID_DEFAULT` needs a grid: on an implicit domain or
-    a network the pair's own check refuses it.
+    on a grid. It reads the geometry and nothing else of the problem.
 
     Args:
         problem: MFG problem
 
     Returns:
         NumericalScheme
+
+    Raises:
+        ValueError: The geometry is neither, and ``problem.solve()`` solves on no other.
     """
+    from mfgarchon.geometry.base import CartesianGrid
     from mfgarchon.geometry.protocol import GeometryType
 
-    on_a_mesh = getattr(problem.geometry, "geometry_type", None) == GeometryType.UNSTRUCTURED_MESH
-    return MESH_DEFAULT if on_a_mesh else GRID_DEFAULT
+    geometry = problem.geometry
+    if geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
+        return MESH_DEFAULT
+    if isinstance(geometry, CartesianGrid):
+        return GRID_DEFAULT
+    raise ValueError(
+        f"problem.solve() solves on a TensorProductGrid or an unstructured mesh, and the domain of this problem is a "
+        f"{type(geometry).__name__}. "
+        + (
+            "On a network NetworkHJBSolver and FPNetworkSolver solve one equation each."
+            if problem.is_network
+            else "Give a mesh of the domain, such as Mesh2D or Mesh3D makes, or a grid on its box."
+        )
+    )
