@@ -541,12 +541,12 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
             return (1 + t / dt) * sum(part(i, y) for i, y in enumerate(x))
 
         setting = {"final": dt, "shape": shape, "steps": 1, "periodic": periodic, "sigma": 0.0}
-        carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * np.cos(_turn(x)), **setting, **whole)
+        carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * (1 + np.cos(_turn(x))), **setting, **whole)
         for i, a in enumerate(speed):
             if i not in periodic:
                 ends = np.moveaxis(a, i, 0)
                 ends[0], ends[-1] = np.maximum(ends[0], 0.0), np.minimum(ends[-1], 0.0)
-        expected = _mass(m * at_the_feet(speed)) + dt * _mass(np.cos(_turn(x)) * phi)
+        expected = _mass(m * at_the_feet(speed)) + dt * _mass((1 + np.cos(_turn(x))) * phi)
         np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-13)
 
 
