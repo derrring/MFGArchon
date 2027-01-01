@@ -30,11 +30,15 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.types import BCSegment
 
 #: A row is exact on the polynomials of degree k where it misses their derivative by at most this times
-#: ``sum_j |w_ij| |x_j - x_i|^k``. It leaves room for weights that an optimiser found.
-_ON_POLYNOMIALS = 1e-5
+#: ``sum_j |w_ij| |x_j - x_i|^k``. The library's fit leaves out a term that only neighbours of almost no weight tell
+#: (`SVD_TOL`), and its Laplacian can then miss by 4e-4 where the solution is a good one. A Laplacian that lacks one of its
+#: second derivatives misses by about 1.
+_ON_POLYNOMIALS = 1e-2
 #: The same for a constant, where k is 0. It is at rounding, because what is left multiplies u itself, by a weight that grows
 #: as 1 / h^2.
 _ON_CONSTANTS = 1e-12
+#: How far a vector of `Fans` may end from its neighbour, in units of its length.
+_ON_A_NEIGHBOUR = 1e-5
 #: What rounding may leave of a weight that has to be at least 0, in units of its row's largest.
 _OF_THE_SIGN = 1e-12
 #: The angle in radians below which two rays are one, and a gap between two sectors is none.
@@ -112,9 +116,11 @@ class StencilRows:
     normal derivative it reads the row of ``normal_derivative``, and at a Dirichlet node none. The other rows need only be
     finite.
 
-    `checked_rows` refuses rows that belong to another equation. Three things it cannot see are the caller's to answer for: that
-    a row stands at its own node, since one that is exact at a node is exact at every other; that a neighbour does not lie
-    behind an obstacle; and that a row of ``folded`` belongs to its wall.
+    `checked_rows` refuses rows that belong to another equation. Four things it cannot see are the caller's to answer for:
+    that a row stands at its own node, since one that is exact at a node is exact at every other; that a neighbour does not
+    lie behind an obstacle; that a row of ``folded`` belongs to its wall; and that no row has large weights which cancel on
+    a polynomial and not on other functions, since a row is measured against its own weights. A row that misses a
+    polynomial by less than a hundredth of them passes.
 
     Attributes
     ----------
@@ -129,17 +135,18 @@ class StencilRows:
         positive weight at its own node and none at another. None: no sign is refused, and the scheme need not be monotone.
     normal_derivative
         ``normal_derivative @ u`` is the outward normal derivative, which equals the condition's value. None is
-        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use, and `PositiveQPFan`'s are the difference to a
-        node inside, not divided by the distance.
+        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use, and `PositiveQPFan`'s are the difference
+        to a node inside, not divided by the distance.
     exact
-        Whether the rows are exact on polynomials, the gradient's and the normal derivative's of degree 1 and the Laplacian's
-        of degree 2, which is then checked, with the vector to a neighbour's nearest image. False is for rows that are consistent without being so, as
-        of radial basis functions: that they are is then the caller's word, and a constant is checked alone.
+        Whether the rows are exact on polynomials, the gradient's and the normal derivative's of degree 1 and the
+        Laplacian's of degree 2, which is then checked, with the vector to a neighbour's nearest image. False is for rows
+        that are consistent without being so, as of radial basis functions: that they are is then the caller's word, and a
+        constant is checked alone.
     folded
-        The nodes, by index, whose rows are exact on functions alone that meet a condition folded into them. At a wall it is
-        that the normal derivative is 0: a mirror image's weight is added to its node's, or the wall takes the value of a node
-        inside. On a periodic axis it is the period, where the row reaches half of it or more. They are checked on a constant
-        alone.
+        The nodes, by index, whose rows are exact on functions alone that meet a condition folded into them. At a wall it
+        is that the normal derivative is 0: a mirror image's weight is added to its node's, or the wall takes the value of
+        a node inside. On a periodic axis it is the period, where the row reaches half of it or more. They are checked on a
+        constant alone.
     """
 
     laplacian: Any
@@ -151,7 +158,12 @@ class StencilRows:
 
 
 def checked_rows(
-    given: Any, cloud: Cloud, pde_nodes: NDArray, said: str, remedy: Callable[[NDArray], str] | None = None
+    given: Any,
+    cloud: Cloud,
+    pde_nodes: NDArray,
+    said: str,
+    remedy: Callable[[NDArray], str] | None = None,
+    exact_slopes: bool = True,
 ) -> StencilRows:
     """``given`` as a step reads it: its matrices in CSR, and ``normal_derivative`` with a row at each node whose condition
     gives a slope. Rows that a step would read as another equation are refused.
@@ -162,6 +174,7 @@ def checked_rows(
         pde_nodes: The nodes whose row is the equation's, by index
         said: What a refusal calls the stencil
         remedy: What to do about rows that are not exact at these nodes, for a refusal
+        exact_slopes: Whether the slope at a wall is checked on linear functions, and not on a constant alone
     """
     if not isinstance(given, StencilRows):
         raise CallableRefusedError(f"{said} returned a {type(given).__name__}, and a StencilRows is read there.")
@@ -223,7 +236,8 @@ def checked_rows(
             (f"gradient[{k}]", G, {(j,): float(j == k) for j in axes}, inside) for k, G in enumerate(gradient or ())
         ]
         name = "normal . gradient" if given.normal_derivative is None else "normal_derivative"
-        checks.append((name, normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded)))
+        if exact_slopes:
+            checks.append((name, normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded)))
         checks.append(("laplacian", laplacian, {(j,): 0.0 for j in axes}, inside))
         checks.append(("laplacian", laplacian, {(j, k): 2.0 * (j == k) for j in axes for k in range(j, d)}, inside))
         for name, A, wanted, nodes in checks:
@@ -343,7 +357,7 @@ def _checked_fans(
     refuse_at(~(area > _ANGLE * size[:, 0] * size[:, 1]), "the two rays of a sector do not span an angle")
     for k in range(2):
         missed = np.linalg.norm(vector[:, k] - cloud.vectors(node, neighbor[:, k]), axis=1)
-        off = ~(missed <= _ON_POLYNOMIALS * size[:, k]) & ~np.isin(node, folded)
+        off = ~(missed <= _ON_A_NEIGHBOUR * size[:, k]) & ~np.isin(node, folded)
         refuse_at(off, "a vector does not go to its neighbour")
     gaps = np.zeros(n, dtype=bool)
     gaps[nodes_with_a_gap(fans, pde_nodes, n)] = True

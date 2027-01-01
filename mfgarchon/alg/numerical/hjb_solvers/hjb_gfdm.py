@@ -191,9 +191,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     @property
     def rows(self) -> StencilRows:
-        """The stencil in use. ``rows.gradient[k] @ u`` is du/dx_k and ``rows.laplacian @ u`` is Delta u, at the nodes whose
-        rows `StencilRows` says are read. Newton's step reads them, and Howard's with fans; without fans Howard's takes one-sided
-        differences from the same weights in d >= 2."""
+        """The stencil in use. ``rows.gradient[k] @ u`` is du/dx_k and ``rows.laplacian @ u`` is Delta u, at the nodes
+        whose rows `StencilRows` says are read. Newton's step reads them, and Howard's with fans; without fans Howard's
+        takes one-sided differences from the same weights in d >= 2."""
         return self._rows
 
     def __init__(
@@ -287,9 +287,15 @@ class HJBGFDMSolver(BaseHJBSolver):
                   ``llf_augmentation`` reads it, are refused beside it, and `neighborhoods`, `taylor_matrices` and
                   `approximate_derivatives` have nothing to read.
                 Every stencil is checked, the library's too, and refused where a row that a step reads belongs to another
-                equation: it must be 0 on a constant, and exact on linear functions in the gradient and on quadratic ones in
-                the Laplacian, but for the rows that ``StencilRows.folded`` names. So a point without enough neighbours for
-                its fit is refused.
+                equation: it must be 0 on a constant, and exact on linear functions in the gradient and in a wall's slope
+                and on quadratic ones in the Laplacian, but for the rows that ``StencilRows.folded`` names. So a point
+                without enough neighbours for its fit is refused.
+                The library's fit is not checked for its slopes at walls, and one of them can be wrong (#3352). Where the
+                neighbours of a wall's node lie on two lines along the wall, a distance h apart, as on a grid with one
+                spacing twice the other, the fit gives the slope times $1 / (1 + h^2 / 4)$ at second order, with h in the
+                unit of length of the problem. So a condition whose value is not 0 is solved with another value: 1 % off
+                at h = 0.2, and far off at h = 10. A ``delta`` that reaches a third line gives the slope, and at third
+                order one that reaches a fourth.
                 A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row, except
                 with fans: ``PositiveQPFan`` writes a value-copy row there. Its parameters and ``JointSOCP``'s are
                 documented on `gfdm_components.PositiveQPFan` and `gfdm_components.JointSOCP`, and both need cvxpy.
@@ -725,16 +731,17 @@ class HJBGFDMSolver(BaseHJBSolver):
             periods=periods,
             points_with_images=(places, node),
         )
-        advice = None
+        advice, fitted = None, self.stencil is None or isinstance(self.stencil, JointSOCP)
         if isinstance(self.stencil, PositiveQPFan):
             given = self._positive_qp_fan_rows(self.stencil)
-        elif self.stencil is None or isinstance(self.stencil, JointSOCP):
+        elif fitted:
             given, advice = self._fitted_rows(cloud), self._what_the_fit_lacks
         else:
             given = self.stencil(cloud)
         if getattr(given, "fans", None) is not None:
             self._refuse_outside_the_scope_of_fans(head)
-        rows = checked_rows(given, cloud, np.flatnonzero(self._pde_rows()), head, advice)
+        # The fit's slope at a wall whose neighbours lie on two lines is not exact (see ``stencil``)
+        rows = checked_rows(given, cloud, np.flatnonzero(self._pde_rows()), head, advice, exact_slopes=not fitted)
         if self.inner_solver == "howard" and self._gfdm_operator is None and rows.fans is None:
             raise ValueError(
                 f"{head}: inner_solver='howard' reads the fans of a caller's stencil, and its StencilRows has none. Give it "

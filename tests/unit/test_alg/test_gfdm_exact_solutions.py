@@ -639,7 +639,7 @@ def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil, inner)
 @pytest.mark.parametrize("whose", ["the problem's", "the solver's own"])
 def test_a_boundary_condition_declared_after_the_build(whose):
     """The problem's is read at the solve, and one given to the solver stays (#1118). It gives the walls another kind of
-    row."""
+    row. One that is refused leaves nothing behind."""
     right = _boundary_conditions("Neumann", 1)
     problem = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=5.0)
@@ -648,6 +648,12 @@ def test_a_boundary_condition_declared_after_the_build(whose):
     solver = HJBGFDMSolver(problem, collocation_points=points, delta=0.5, **own)
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=7.0) if own else right
     assert _solve(solver, "Neumann", points)[1] < 1e-5
+    if not own:
+        problem.components.boundary_conditions = ONE_WALL
+        with pytest.raises(ValueError, match="no segment governs"):
+            _solve(solver, "Neumann", points)
+        problem.components.boundary_conditions = right
+        assert _solve(solver, "Neumann", points)[1] < 1e-5
 
 
 ONE_WALL = BoundaryConditions(dimension=1, segments=[BCSegment(name="a", bc_type=BCType.NO_FLUX, boundary="x_min")])

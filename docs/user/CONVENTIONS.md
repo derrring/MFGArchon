@@ -1275,9 +1275,11 @@ finite-difference gradients of one coexist.
 x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
 
 **A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
-on quadratic ones in the Laplacian.** Any other is refused, whichever construction gave it. `exact=False` says that the rows
-are consistent without being exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at
-a wall, which are a difference not divided by the distance. Both are checked on a constant alone.
+on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is refused,
+whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant alone, and the
+docstring of `stencil` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
+exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at a wall, which are a
+difference not divided by the distance. Both are checked on a constant alone.
 
 ### A shared Dirichlet condition
 

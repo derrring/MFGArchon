@@ -274,7 +274,8 @@ def _another_place(rows):
 
 
 def _a_positive_weight(rows):
-    more = csr_matrix(([1.0, -1.0], ([0, 0], [48, 0])), shape=(49, 49))
+    """At one node of the wall x = 0, the difference of second order, ``(3 u_0 - 4 u_1 + u_2) / 2h``."""
+    more = csr_matrix(([3.0, -6.0, 3.0], ([3, 3, 3], [3, 10, 17])), shape=(49, 49))
     return {"normal_derivative": rows.normal_derivative + more}
 
 

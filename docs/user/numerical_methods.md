@@ -205,8 +205,8 @@ assert result.converged
   `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
 - The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
 - **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient or a normal derivative
-  that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is for rows that are
-  consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
+  that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is
+  for rows that are consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
 - **That the scheme is monotone is yours to ensure,** unless you give `fans`. They are the sectors around each point in which
   policy iteration looks for its control, in two dimensions with `inner_solver="howard"`. A stencil with them is refused
   where it is not monotone.
