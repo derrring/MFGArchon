@@ -702,6 +702,10 @@ class _Doubled(_LaxFriedrichs):
         return super().__call__(H, 2 * a, 2 * b)
 
 
+def _falling():
+    return CongestionHamiltonian(QuadraticControlCost(1.0), lambda m: -(1.0 + m), congestion_factor_dm=lambda m: -1.0)
+
+
 def _graded():
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)],
@@ -720,7 +724,7 @@ def _graded():
 
 REFUSED_AT_CONSTRUCTION = {
     "an H that falls with |p|": (
-        lambda: {"problem": _plain((9,), hamiltonian=_Tilted(lambda x, p, m: -np.sum(p**2, axis=-1)))},
+        lambda: {"problem": _plain((9,), hamiltonian=_falling())},
         NotImplementedError,
         "decreas",
     ),

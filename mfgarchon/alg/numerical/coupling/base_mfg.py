@@ -101,7 +101,9 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
                 "solver sets it; a solver written to the protocol sets `self.problem` to the problem it was built for."
             )
         theirs, own = (solver_problem.T, solver_problem.Nt), (problem.T, problem.Nt)
-        if theirs[1] != own[1] or not math.isclose(theirs[0], own[0], rel_tol=1e-12):
+        if theirs[1] != own[1] or not math.isclose(
+            theirs[0], own[0], rel_tol=1e-7
+        ):  # A T in single precision is the same T
             raise ValueError(
                 f"{context}: the {side} solver was built for a problem with T={theirs[0]} and Nt={theirs[1]}, and the "
                 f"problem being solved has T={own[0]} and Nt={own[1]}. A solver steps on its own problem's time grid. "

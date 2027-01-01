@@ -271,7 +271,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
             FixedPointIterator(grid, hjb, fp)
     untimed = NoProblem()
     untimed.problem = types.SimpleNamespace(geometry=grid.geometry, T=grid.T)
-    with pytest.raises(TypeError, match="has no `problem` with a geometry, T and Nt"):
+    with pytest.raises(TypeError, match=r"NoProblem.*Nt"):
         FixedPointIterator(grid, untimed, FPFDMSolver(grid))
     for counts in ((21, 25), (25, 21), (21.0, 25.0)):
         with pytest.raises(

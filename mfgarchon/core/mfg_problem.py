@@ -694,8 +694,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             source_term_hjb, source_term_fp: Source terms ``S(t, x, v, m)`` on the right-hand sides of the HJB and FP
                 equations. A positive source_term_hjb is a cost: it raises u, and repels
             nonlocal_operator: An integro-differential term J[v]: a matrix or a LinearOperator, which ``@`` applies to u
-                at the points where the HJB solver holds it, one entry per point; on a grid these are its nodes, in C
-                order
+                as the HJB solver is handed it, one entry per point; on a grid these are its nodes, in C order
             state_penalty, state_penalty_scale: A soft wall ``state_penalty(x)``, a cost, positive where the region is
                 expensive, and the factor that multiplies it. It is composed into H's potential when the problem is
                 built

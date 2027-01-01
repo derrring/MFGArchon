@@ -122,14 +122,14 @@ def compose_hjb_source(
 
 
 def _applied(operator: Any, u: NDArray) -> Any:
-    """``operator @ u`` with u as a vector, one entry for each point at which the HJB solver holds it. That number is the
-    solver's and not always the geometry's, so an operator of another size is refused here and not where the problem is
-    built."""
+    """``operator @ u`` with u as a vector, one entry for each point at which the HJB solver is handed it. That number is
+    the solve's and not always the geometry's, so an operator of another size is refused here and not where the problem is
+    built. One whose ``shape`` is not a tuple states none."""
     size = np.size(u)
-    shape = tuple(getattr(operator, "shape", (size, size)))
-    if shape != (size, size):
+    shape = getattr(operator, "shape", None)
+    if isinstance(shape, tuple) and shape != (size, size):
         raise ValueError(
-            f"nonlocal_operator has shape {shape}, and the HJB solver holds u at {size} points, so its shape is "
+            f"nonlocal_operator has shape {shape}, and the HJB solver is handed u at {size} points, so its shape is "
             f"({size}, {size})."
         )
     return operator @ np.ravel(u)

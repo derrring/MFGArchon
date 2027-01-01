@@ -10,8 +10,8 @@
   bandwidths and does not read `k`.
 - **A `nonlocal_operator` can be given on a grid of two or more dimensions** (#2978). It is handed u as a vector, in C order:
   an object whose `@` read the grid's array reshapes the vector itself. One whose shape is not (N, N), for the N points at
-  which the HJB solver holds u, is refused: of shape (1, N) or (N,) it added one number to every point.
-- A `state_penalty` that does arithmetic on the tuple `x`, or reads a coordinate that is not there, is refused by its name
+  which the HJB solver is handed u, is refused: of shape (1, N) or (N,) it added one number to every point.
+- A `state_penalty` that subtracts from the tuple `x`, or reads a coordinate that is not there, is refused by its name
   (#2682).
 - **A `BCSegment` of type ROBIN states its `beta`, and so does `uniform_bc("robin")`** (#2586). Without one it was the
   Dirichlet condition $u = g$.
