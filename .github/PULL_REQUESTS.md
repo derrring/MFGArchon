@@ -5,8 +5,9 @@ These sections bind as `AGENTS.md` does. A section named here that is not in thi
 
 ### Local patches are the anti-pattern (user ruling, 2026-10-12)
 
-A fix names the fact that was wrong, leaves it one owner, and deletes the other places that decide it in the same PR. When a
-correction needs a correction, go back to the plan and rewrite.
+A fix names the fact that was wrong and leaves it one owner: in the same PR the other places that decide it are deleted or read the
+owner, and where the parts are built apart, the owner refuses a mismatch where they meet. When a correction needs a correction, go
+back to the plan and rewrite.
 
 - **A partial fix needs the user's word** and an open issue that lists the places left.
 - **What comes first:** a wrong answer without an error from `problem.solve()`'s default. Any other defect is an issue

@@ -25,8 +25,8 @@ seed without effect, a change to the caller's own data, or a budget that is not 
 
 ## What is not committed
 
-Anything else. Above all, not a test that passes when the library is wrong, and not a second test of a fact that a kept test
-already guards.
+Anything else. Above all a test that passes when the library is wrong, an expected value copied from the library's own output, a
+test that scans the library's source, and a second test of a fact that a kept test already guards.
 
 ## Adding, changing and deleting
 
