@@ -1586,8 +1586,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         raises on and :meth:`_face_resolution` reads.
 
         Refused when ``default_bc`` is unset -- the remedy is to set it or to cover every face -- and when it is
-        ROBIN: ``default_bc`` is a bare ``BCType``, and this class carries no default alpha/beta, so the segment would
-        take ``BCSegment``'s ``alpha=1.0, beta=0.0``, which is the Dirichlet corner of the Robin family.
+        ROBIN: ``default_bc`` is a bare ``BCType``, and this class carries no default alpha/beta.
         """
         if self.default_bc is None:
             return (
@@ -1599,8 +1598,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         if self._resolve_default_bc(context) == BCType.ROBIN:
             return (
                 f"{context}: default_bc is ROBIN, but default_bc is a bare BCType -- it carries no alpha and no "
-                "beta, and this class has no default alpha/beta -- so a location no segment governs would get "
-                "BCSegment's alpha=1.0, beta=0.0, which is a DIRICHLET wall, not a Robin one. Give every face an "
+                "beta, and this class has no default alpha/beta. Give every face an "
                 "explicit BCSegment carrying its own alpha and beta (an unplaced segment says 'the rest'), or "
                 "choose a default_bc whose condition needs no coefficients (#2042)."
             )
@@ -2192,7 +2190,7 @@ def uniform_bc(
     dimension: int | None = None,
     domain_bounds: np.ndarray | None = None,
     alpha: float = 1.0,
-    beta: float = 0.0,
+    beta: float | None = None,
 ) -> BoundaryConditions:
     """
     Create uniform boundary conditions (same type on all boundaries).
@@ -2204,7 +2202,7 @@ def uniform_bc(
             BC is attached to a Geometry (lazy binding).
         domain_bounds: Optional domain bounds array (dimension, 2)
         alpha: Robin coefficient for u term (only for Robin BC)
-        beta: Robin coefficient for du/dn term (only for Robin BC)
+        beta: Robin coefficient for du/dn term, which a Robin BC states
 
     Returns:
         BoundaryConditions with single uniform segment

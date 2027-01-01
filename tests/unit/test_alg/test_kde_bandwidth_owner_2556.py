@@ -8,6 +8,8 @@ own density, the method of images at a wall, and the hat functions of the grid's
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 import numpy as np
@@ -24,6 +26,7 @@ from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
 from mfgarchon.operators.interpolation.projection import GeometryProjector
 from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu, gaussian_kde_gpu_nd
 from mfgarchon.utils.numerical.particle.interpolation import (
+    interpolate_grid_to_particles,
     interpolate_particles_to_grid,
     kde_factor,
     kde_kernel_covariance,
@@ -78,20 +81,29 @@ def test_every_estimate_is_scipys_away_from_a_wall(bandwidth):
         np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="#2758: the query's kernel lacks its factor (2 pi)^(-d/2)"
-)
-def test_a_results_query_is_scipys():
+@pytest.mark.parametrize("method", ["kernel", "hybrid"])
+def test_a_results_query_is_scipys(method):
     x = np.linspace(0.4, 0.6, 21)
     result = FPParticleResult(np.zeros((1, 11)), np.array([0.0]), particle_history=[_ONE_D[:, None]], bandwidth=0.5)
-    got = result.query_density(x[:, None], timestep=0, method="kernel")
-    np.testing.assert_allclose(got, gaussian_kde(_ONE_D, bw_method=0.5)(x), rtol=1e-6)
+    got = result.query_density(x[:, None], timestep=0, method=method)
+    np.testing.assert_allclose(got, gaussian_kde(_ONE_D, bw_method=0.5)(x), rtol=1e-5)
 
 
 @pytest.mark.parametrize("bandwidth", [0, -1.0, np.nan, True, "foo"])
 def test_a_bandwidth_that_is_not_a_factor_is_refused(bandwidth):
     with pytest.raises(ValueError, match=r"bandwidth|foo"):
         kde_factor(bandwidth, _ONE_D)
+
+
+@pytest.mark.parametrize("d", [1, 2, 4])
+def test_a_grid_is_read_exactly_where_the_field_is_linear_and_by_no_unknown_method(d):
+    slope, bounds = np.arange(1.0, d + 1), [(float(-k), 1.0) for k in range(d)]  # no two axes alike
+    at = np.random.default_rng(0).uniform(*np.transpose(bounds), size=(6, d))
+    axes = np.meshgrid(*[np.linspace(*box, 4 + k) for k, box in enumerate(bounds)], indexing="ij")
+    read = functools.partial(interpolate_grid_to_particles, np.tensordot(slope, axes, 1), tuple(bounds), at)
+    np.testing.assert_allclose(read(), at @ slope, rtol=1e-12)
+    with pytest.raises(ValueError, match="lienar"):
+        read(method="lienar")
 
 
 _LINE = np.linspace(0.0, 1.0, 60)

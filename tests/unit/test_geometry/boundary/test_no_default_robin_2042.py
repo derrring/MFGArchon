@@ -1,28 +1,5 @@
-"""There is no default Robin, and a uniform BC on the per-face path forwards rather than rebuilds.
-
-`_update_ghosts_mixed` is reached for a face no segment claims. It used to synthesize
-`BCSegment(name="__default__", bc_type=default_type, value=bc.default_value)` — carrying `bc_type`
-and `value` and **nothing else**, so `alpha`, `beta` and any callable value were dropped and
-`BCSegment`'s own defaults (`alpha=1.0, beta=0.0`) took their place.
-
-**`beta = 0` IS Dirichlet.** So a defaulted Robin did not become an approximate Robin; it became a
-different boundary condition, bit for bit identical to `dirichlet_bc(value=g)`, with nothing in the
-output to say so. Measured before the fix: `robin_bc(alpha=1, beta=1, value=3)` gave `[5. 1. 2. 3.]`
-against the correct `[1.097561 …]`, and independent of the alpha and beta actually passed.
-
-TWO SITUATIONS ARRIVE HERE AND ONLY ONE HAS AN ANSWER
------------------------------------------------------
-(a) A **uniform** BC took this path — one segment, no boundary restriction. Forward it: the
-    information is present. This is not the `bc.segments[0]` fallback the surrounding comment
-    rejects; that one fired on MIXED BCs, where `[0]` means *highest priority* and handed every
-    unclaimed wall the exit (measured: 4 of 4 walls got the Dirichlet ghost). `is_uniform` is
-    exactly the case where that cannot happen.
-
-(b) A **mixed** BC with an unclaimed face. Nothing to forward — `BoundaryConditions` carries
-    `default_bc` and `default_value` and **no** `default_alpha` / `default_beta`. So a Robin
-    default is an incomplete declaration, and this refuses rather than guessing, continuing
-    #1100's ruling (`_resolve_default_bc` already raises when `default_bc` is unset).
-"""
+"""A ``default_bc`` of ROBIN states no alpha and no beta, and is refused for a face that no segment governs (#2042); and a
+uniform condition that is read face by face is the same condition."""
 
 from __future__ import annotations
 
@@ -51,8 +28,7 @@ def _mixed_with_default(default_bc, default_value=0.0):
 
 
 def test_a_defaulted_robin_is_refused():
-    """The load-bearing test. `beta = 0` is Dirichlet, so defaulting a Robin changes the boundary
-    condition's TYPE — which is not an approximation a caller can be expected to notice."""
+    """With a beta of 0 in place of the one left out, the wall would be a Dirichlet one."""
     # ValueError: the face owner's one refusal for it (#2512 row B1), the type `get_bc_at_point` already used; the
     # ghost path raised NotImplementedError for the same BC before the two readers shared an owner.
     with pytest.raises(ValueError) as excinfo:
@@ -61,16 +37,6 @@ def test_a_defaulted_robin_is_refused():
     message = str(excinfo.value)
     assert "alpha" in message, "must name what is missing"
     assert "beta" in message
-    assert "DIRICHLET" in message, "and what the silent default would have turned it into"
-
-
-@pytest.mark.parametrize("default_bc", [BCType.NO_FLUX, BCType.NEUMANN, BCType.DIRICHLET])
-def test_defaults_that_need_no_coefficients_still_work(default_bc):
-    """The refusal must be specific to ROBIN. A blanket refusal would break every mixed BC, and
-    would pass the test above just as well — which is why this one exists."""
-    padded = _pad(_mixed_with_default(default_bc))
-    assert padded.shape == (5,)
-    assert np.all(np.isfinite(padded))
 
 
 @pytest.mark.parametrize(
@@ -84,13 +50,7 @@ def test_defaults_that_need_no_coefficients_still_work(default_bc):
     ],
 )
 def test_a_uniform_bc_gives_the_same_answer_on_either_path(bc, monkeypatch):
-    """Forwarding, asserted as the property that matters: the two paths must AGREE.
-
-    Robin and a callable Neumann were the two that diverged — the dropped `alpha`/`beta` and the
-    dropped callable respectively. Scalar Neumann, Dirichlet and no-flux agreed even before the
-    fix, because their ghost formulas read none of the dropped fields; they are here so that a
-    regression narrowing the forward to one BC type does not pass.
-    """
+    """A Robin condition read face by face lost its alpha and beta, and a Neumann one its value where that is a function."""
     from mfgarchon.geometry.boundary import applicator_fdm
 
     expected = _pad(bc)

@@ -26,6 +26,7 @@ from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
 from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
+from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, InnerNewton
@@ -307,23 +308,34 @@ def test_a_drift_that_is_given_moves_the_density_in_place_of_the_controls(iterat
 
 def test_a_nonlocal_operator_reaches_the_hjb_equation():
     """On a u that is flat in x, -u_t = K u with K's rows summing to 2 multiplies u by 1 / (1 - 2 dt) at each step back.
-    K's columns do not sum to 2. Mutants: K dropped, or transposed."""
+    K's columns do not sum to 2. One solve of a meshless solver at points of its own takes an operator of their number.
+    Mutants: K dropped, or transposed, or sized by the grid."""
+
+    def problem(operator):
+        return MFGProblem(
+            model=Model(
+                hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0), coupling=lambda m: 0.0 * m),
+                volatility=0.3,
+            ),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[5], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 1.0, T=0.3),
+            Nt=6,
+            nonlocal_operator=operator,
+        )
+
     K = np.random.default_rng(0).uniform(size=(5, 5))
     K *= 2.0 / K.sum(axis=1, keepdims=True)
-    problem = MFGProblem(
-        model=Model(
-            hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0), coupling=lambda m: 0.0 * m),
-            volatility=0.3,
-        ),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[5], boundary_conditions=no_flux_bc(dimension=1)),
-        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 1.0, T=0.3),
-        Nt=6,
-        nonlocal_operator=K,
-    )
-    result = _solve("FixedPoint", [problem], sweeps=60, tolerance=1e-11, damping=DampingPolicy.constant(1.0))
+    coupled = problem(K)
+    result = _solve("FixedPoint", [coupled], sweeps=60, tolerance=1e-11, damping=DampingPolicy.constant(1.0))
     assert result.converged
-    expected = (1.0 - 2.0 * problem.dt) ** -np.arange(6.0, -1.0, -1.0)
+    expected = (1.0 - 2.0 * coupled.dt) ** -np.arange(6.0, -1.0, -1.0)
     np.testing.assert_allclose(result.U, np.broadcast_to(expected[:, None], result.U.shape), rtol=1e-6)
+
+    meshless, ones = problem(np.full((11, 11), 2.0 / 11)), np.ones((7, 11))
+    stencil = TaylorLeastSquares(delta=0.32, k_neighbors=6)
+    solver = HJBGFDMSolver(meshless, collocation_points=np.linspace(0.0, 1.0, 11)[:, None], stencil=stencil)
+    u = solver.solve_hjb_system(ones, ones[0], ones, source_term=compose_hjb_source(meshless, ones, ones))
+    np.testing.assert_allclose(u[0], 1.0 + 2.0 * 0.3, rtol=1e-9)
 
 
 @pytest.mark.parametrize("route", ["Graph", "RegimeSwitching"])
@@ -346,7 +358,6 @@ def _wave(x):
     return np.cos(3.0 * x[0])
 
 
-OPERATOR = "an operator on u"
 SOURCE_OF_M = ({"source_term_hjb": lambda t, x, v, m: 2.0 * m}, {"coupling": 2.0})
 #: One term given in two ways, and where the collocation points lie: at the grid's nodes in their order, at some of them
 #: in another order, or off them.
@@ -358,12 +369,17 @@ TERMS = {
         {"potential": lambda x: 2.0 * _wave(x)},
         "some nodes",
     ),
-    OPERATOR: ({"nonlocal_operator": _wave}, {"source_term_hjb": lambda t, x, v, m: _wave(x) * v}, "some nodes"),
+    "an operator on u": (
+        {"nonlocal_operator": _wave},
+        {"source_term_hjb": lambda t, x, v, m: _wave(x) * v},
+        "some nodes",
+    ),
 }
 
 
 @pytest.mark.parametrize("route", ["FixedPoint", "Graph"])
-@pytest.mark.parametrize(("term", "d"), [(term, d) for term in TERMS for d in (1, 2) if (term, d) != (OPERATOR, 2)])
+@pytest.mark.parametrize("d", [1, 2])
+@pytest.mark.parametrize("term", TERMS)
 def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, route, d):
     """The iterates and a source's array lie at the grid's nodes, and HJB-GFDM's points need not. Mutants: the points
     handed beside the nodes' density, the nearest node's value for a point's, the axes swapped."""

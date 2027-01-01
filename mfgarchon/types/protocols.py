@@ -117,10 +117,10 @@ class HJBSolverProtocol(Protocol):
     this protocol does not declare.
 
     A solver handed to a coupling loop also carries ``problem``, the problem it was built for: the loop compares its
-    geometry with the problem it solves, and refuses a solver without one by name. A solver whose DOFs sit at points
-    of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop
-    requires them to equal the points of the problem it solves, bit for bit; on an implicit domain, whose data have no
-    fixed points (#2778), it refuses them.
+    geometry, T and Nt with those of the problem it solves, and refuses a solver without one by name. A solver whose
+    DOFs sit at points of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs'
+    order, and the loop requires them to equal the points of the problem it solves, bit for bit; on an implicit domain,
+    whose data have no fixed points (#2778), it refuses them.
     """
 
     def solve(
@@ -147,10 +147,10 @@ class FPSolverProtocol(Protocol):
     this protocol does not declare.
 
     A solver handed to a coupling loop also carries ``problem``, the problem it was built for: the loop compares its
-    geometry with the problem it solves, and refuses a solver without one by name. A solver whose DOFs sit at points
-    of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop
-    requires them to equal the points of the problem it solves, bit for bit; on an implicit domain, whose data have no
-    fixed points (#2778), it refuses them.
+    geometry, T and Nt with those of the problem it solves, and refuses a solver without one by name. A solver whose
+    DOFs sit at points of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs'
+    order, and the loop requires them to equal the points of the problem it solves, bit for bit; on an implicit domain,
+    whose data have no fixed points (#2778), it refuses them.
     """
 
     def solve(

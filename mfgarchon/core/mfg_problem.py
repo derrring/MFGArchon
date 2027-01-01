@@ -104,7 +104,14 @@ def wall_values(penalty: Any, x: Any) -> NDArray:
     """The soft wall's values at ``x``, as the Hamiltonian's composed potential reads them: the bound
     ``state_penalty``'s return as floats, so a return that holds no number is NaN there. The one read of the wall,
     which the composition and `_refuse_a_non_finite_source` both make."""
-    return np.asarray(penalty(x=x), dtype=float)
+    from mfgarchon.core.hamiltonian import real_values
+
+    try:
+        return np.asarray(real_values(penalty(x=x), "state_penalty"), dtype=float)
+    except (LookupError, TypeError) as error:
+        raise ValueError(
+            f"state_penalty(x) raised {type(error).__name__} at x = {x}, one entry per coordinate: {error}"
+        ) from error
 
 
 def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: NDArray, t: float) -> NDArray:
@@ -686,7 +693,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 where nothing reads it
             source_term_hjb, source_term_fp: Source terms ``S(t, x, v, m)`` on the right-hand sides of the HJB and FP
                 equations. A positive source_term_hjb is a cost: it raises u, and repels
-            nonlocal_operator: LinearOperator for integro-differential terms J[v]
+            nonlocal_operator: An integro-differential term J[v]: a matrix or a LinearOperator, which ``@`` applies to u
+                as the HJB solver is handed it, one entry per point; on a grid these are its nodes, in C order
             state_penalty, state_penalty_scale: A soft wall ``state_penalty(x)``, a cost, positive where the region is
                 expensive, and the factor that multiplies it. It is composed into H's potential when the problem is
                 built
@@ -2623,8 +2631,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         Args:
             Nt: Number of time steps, an integer of at least 1, in place of the one given at construction. Another Nt
                 builds the problem again, which only the model/domain/conditions form admits; the components= form
-                refuses it. Not with ``hjb_solver`` and ``fp_solver``, which hold the time grid of the problem they
-                were built for.
+                refuses it. ``hjb_solver`` and ``fp_solver`` given beside it are built for a problem with this Nt
             max_iterations: Maximum fixed-point iterations (unstated: 100)
             tolerance: Bound on the relative L2 change of one fixed-point sweep (unstated: 1e-6;
                 docs/user/CONVENTIONS.md § 9)
@@ -2639,8 +2646,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 settings: build the pair with ``create_paired_solvers(problem, scheme, hjb_config={...})`` and pass it
                 as ``hjb_solver`` and ``fp_solver``.
             scheme: A NumericalScheme, or its value as a string
-            hjb_solver: An HJB solver built for this problem
-            fp_solver: An FP solver built for this problem
+            hjb_solver: An HJB solver built for this problem, or with Nt=, for this problem with that Nt
+            fp_solver: An FP solver built for the same
 
         Returns:
             SolverResult with U (value function), M (density), convergence info

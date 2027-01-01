@@ -50,6 +50,35 @@ def test_a_particle_on_the_last_node_takes_the_drift_there():
     np.testing.assert_allclose(second[away] - first[away], -0.05 / 2, rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("reader", ["drift_field", "volatility"])
+@pytest.mark.parametrize("start", ["a density", "particles"])
+@pytest.mark.parametrize("mode", ["grid_only", "query_only"])
+def test_a_coefficient_that_reads_m_is_handed_the_density(mode, start, reader):
+    """Without a drift, between reflecting walls, the density is ``1 + 0.9 exp(-(pi sigma)^2 t / 2) cos(pi x)``."""
+    problem, n, sigma = _solver(41).problem, 4000, 1.0
+    x, off = np.linspace(0.0, 1.0, 41), {}  # the last read of each step: the reads before it try it at repeated points
+
+    def density(t, x):
+        return 1 + 0.9 * np.exp(-((np.pi * sigma) ** 2) * t / 2) * np.cos(np.pi * x)
+
+    def reads_m(t, x, m):
+        if np.size(m) == n:
+            off[t] = np.mean(np.abs(m - density(t, x[0])))
+        return (sigma if reader == "volatility" else 0.0) + 0.0 * x[0]
+
+    given = {"drift_field": lambda t, x: 0.0 * x[0], "volatility": sigma, reader: reads_m}
+    given |= {"volatility_kind": "field"} if reader == "volatility" else {}
+    if start == "a density":
+        given["M_initial"] = density(0.0, x)
+    else:
+        given["initial_particles"] = np.interp((np.arange(n) + 0.5) / n, x + 0.9 * np.sin(np.pi * x) / np.pi, x)[
+            :, None
+        ]
+    FPParticleSolver(problem, num_particles=n, density_mode=mode, seed=3).solve_fp_system(**given, show_progress=False)
+    assert len(off) == problem.Nt
+    assert max(off.values()) < 0.1, off
+
+
 @pytest.mark.parametrize(("value", "error"), [(np.nan, NonFiniteReadError), (-5.0, ValueError)])
 def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     """Sampled uniformly instead, it would solve another problem (#1071)."""

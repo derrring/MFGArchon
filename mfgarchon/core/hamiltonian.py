@@ -724,11 +724,27 @@ def _bound_potential(owner: Any) -> BoundCallable:
     return bound_attribute(owner, "_potential", POTENTIAL_SLOTS, role="potential")
 
 
+def real_values(value: Any, what: str) -> Any:
+    """``value``, which ``what`` returned, refused where an entry has an imaginary part: numpy's conversion to float
+    drops it."""
+    if not np.iscomplexobj(value):
+        return value
+    value = np.asarray(value)
+    if np.any(value.imag != 0):
+        raise CallableRefusedError(f"{what} returned complex values, and a Hamiltonian is real. Return real numbers.")
+    return value.real
+
+
+def _real(owner: Any, name: str, value: Any) -> Any:
+    return real_values(value, f"{type(owner).__name__}.{name.lstrip('_')}")
+
+
 def _read_of_the_potential(owner: Any, name: str, x: Any, t: float) -> NDArray:
     """``owner.<name>``, a function of t and x, read at them as the Hamiltonians' evaluation reads it: converted to
     floats as numpy converts, so an entry that holds no number (None) is NaN where the solver reads it. The
     construction check reads a held potential through it too."""
-    return np.asarray(bound_attribute(owner, name, POTENTIAL_SLOTS, role=name.lstrip("_"))(x=x, t=t), dtype=float)
+    value = bound_attribute(owner, name, POTENTIAL_SLOTS, role=name.lstrip("_"))(x=x, t=t)
+    return np.asarray(_real(owner, name, value), dtype=float)
 
 
 def _unpaired_density(
@@ -771,8 +787,8 @@ def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, 
     batch raises, and the problem's check refuses it when it takes the Hamiltonian."""
     read = bound_attribute(owner, name, DENSITY_SLOTS, role=name.lstrip("_"))
     if count is None:
-        return float(read(m=m, cross_density=cross_density))
-    values = np.asarray(read(m=np.asarray(m), cross_density=cross_density), dtype=float).ravel()
+        return float(_real(owner, name, read(m=m, cross_density=cross_density)))
+    values = np.asarray(_real(owner, name, read(m=np.asarray(m), cross_density=cross_density)), dtype=float).ravel()
     if values.size not in (1, count):
         what = f"{type(owner).__name__}.{name.lstrip('_')}"
         raise CallableRefusedError(_unpaired_density(what, np.size(m), count, returned=values.size))
