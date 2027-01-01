@@ -169,9 +169,8 @@ if __name__ == "__main__":
         "--check-baseline",
         metavar="FILE",
         help=(
-            "Ratchet mode (CI guard): compare current counts to FILE and exit 1 ONLY if any "
-            "category increased (a new fail-fast violation was introduced). Counts may ratchet "
-            "down freely; regenerate the baseline with --write-baseline after fixing violations."
+            "Compare the counts with FILE and exit 1 if one of them differs. A count that fell is "
+            "recorded with --write-baseline; one that rose is repaired."
         ),
     )
 
@@ -211,17 +210,15 @@ if __name__ == "__main__":
             (c, counts.get(c, 0), baseline.get(c, 0)) for c in categories if counts.get(c, 0) < baseline.get(c, 0)
         ]
         if improved:
-            print("Fail-fast violations DECREASED — please tighten the baseline (run --write-baseline):")
+            print("FAIL: fewer violations than the baseline records. Record it, or as many new ones would pass:")
             for c, cur, base in improved:
                 print(f"  {c}: {base} -> {cur} ({cur - base})")
         if regressed:
             print("FAIL: new fail-fast violations introduced (no new broad/bare except, silent pass, or hasattr):")
             for c, cur, base in regressed:
                 print(f"  {c}: {base} -> {cur} (+{cur - base})")
-            print(
-                "If a decrease is expected, regenerate the baseline: python scripts/check_fail_fast.py "
-                "--path mfgarchon --write-baseline scripts/fail_fast_baseline.json"
-            )
+        if improved or regressed:
+            print(f"  python scripts/check_fail_fast.py --path {args.path} --write-baseline {args.check_baseline}")
             sys.exit(1)
         print(f"OK: no new fail-fast violations vs baseline (counts: {counts})")
         sys.exit(0)

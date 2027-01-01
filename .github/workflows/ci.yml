@@ -166,7 +166,7 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -e . --group dev
-        # Every job that runs pytest installs the pinned ruff; test_install_commands_name_real_extras_2167.py checks it.
+        # The suite runs the gate's head, which needs the pinned ruff.
         RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
         if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi
         pip install "ruff==$RUFF_PIN"
