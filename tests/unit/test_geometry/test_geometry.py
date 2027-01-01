@@ -57,14 +57,15 @@ class TestHyperrectangle:
         domain = Hyperrectangle(np.array([[0, 2], [0, 3]]))
         assert np.abs(domain.compute_volume() - 6.0) < 1e-10  # 2 × 3
 
-    @pytest.mark.parametrize(("dimension", "count"), [(1, 100), (2, 100), (3, 1000), (10, 10_000)])
+    @pytest.mark.parametrize(("dimension", "count"), [(1, 1_000), (2, 10_000), (3, 10_000)])
     def test_a_domains_points_do_not_depend_on_the_unit_of_length(self, dimension, count):
         """A problem samples its domain when it is built: a count that grows with the side takes the machine's memory
         (#3347). A number of one's own is the one that is drawn."""
         boxes = [Hyperrectangle(np.array([[0.0, side]] * dimension)) for side in (0.01, 1.0, 1000.0)]
         assert [box.num_spatial_points for box in boxes] == [count] * 3
-        boxes[0].num_spatial_points = 7
-        assert boxes[0].get_spatial_grid().shape == (7, dimension)
+        ball = Hypersphere(center=np.zeros(dimension), radius=1000.0)
+        ball.num_spatial_points = 7
+        assert ball.get_spatial_grid().shape == (7, dimension)
 
 
 class TestHypersphere:

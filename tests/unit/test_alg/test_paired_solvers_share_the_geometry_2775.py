@@ -157,7 +157,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         FixedPointIterator(solved, HJBFEMSolver(solved), FPFEMSolver(built))
 
     grid, box = _problem(_grid()), _box()
-    points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
+    points = np.linspace(0.0, 1.0, 101)[:, None]
     gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3)
     for side, hjb, fp in (
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), MeshlessGalerkinFPSolver(box, points, delta=0.05)),
@@ -321,7 +321,7 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     mesh = _problem(_mesh(moved=False))
     FixedPointIterator(mesh, HJBFEMSolver(mesh), FPParticleSolver(mesh, seed=7))
     box = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
-    points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
+    points = np.linspace(0.0, 1.0, 101)[:, None]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the rebuild's density mass is not this pin's subject
         rebuild = box.with_conditions(
@@ -343,3 +343,18 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     FixedPointIterator(
         cloud, MeshlessGalerkinHJBSolver(cloud, points, delta=0.05), MeshlessGalerkinFPSolver(cloud, points, delta=0.05)
     )
+
+
+@pytest.mark.parametrize("solver", [HJBGFDMSolver, MeshlessGalerkinFPSolver])
+def test_a_solver_alone_does_not_take_data_held_at_random_points(solver):
+    """With as many points as the domain draws, the arrays fit, and u(T) and m(0) would be read at the wrong points."""
+    box = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))
+    box.num_spatial_points = 36
+    points = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2, Nx_points=[6, 6], boundary_conditions=no_flux_bc(dimension=2)
+    ).get_spatial_grid()
+    problem = _problem(box)
+    problem.components.boundary_conditions = no_flux_bc(dimension=2)
+    alone = solver(problem, points, delta=0.5)
+    with pytest.raises(NotImplementedError, match="36 random points"):
+        alone.solve()

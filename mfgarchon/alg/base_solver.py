@@ -343,6 +343,19 @@ class BaseNumericalSolver(BaseMFGSolver):
             "Ensure problem has 'geometry' with 'dimension' attribute or 'dimension' property."
         )
 
+    def _refuse_data_at_random_points(self, data: str, instead: str) -> None:
+        """Refuse a standalone solve on a domain that draws its points at random: the problem holds ``data`` at points that
+        nobody kept (#2778), so an array of a fitting length would be read at this solver's points as if it were there."""
+        from mfgarchon.utils.validation.functions import _draws_its_nodes
+
+        geometry = self.problem.geometry
+        if _draws_its_nodes(geometry):
+            raise NotImplementedError(
+                f"{type(self).__name__}.solve() takes {data} from the problem, which holds it at "
+                f"{self.problem.num_spatial_points} random points of its {type(geometry).__name__}, and not at this "
+                f"solver's points. Call {instead}, with {data} evaluated at the solver's points."
+            )
+
     @abstractmethod
     def discretize(self) -> None:
         """Set up the spatial and temporal discretization."""

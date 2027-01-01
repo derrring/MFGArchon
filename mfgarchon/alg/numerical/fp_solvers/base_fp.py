@@ -243,7 +243,11 @@ class BaseFPSolver(BaseNumericalSolver):
 
         Returns:
             Density evolution M(t,x) using default parameters.
+
+        Raises:
+            NotImplementedError: The problem's domain is an implicit one, which holds m_initial at random points.
         """
+        self._refuse_data_at_random_points("m_initial", "solve_fp_system(M_initial)")
         # Get initial condition from problem
         m0 = self.problem.get_m_initial()
         return self.solve_fp_system(m0)

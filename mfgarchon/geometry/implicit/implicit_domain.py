@@ -39,10 +39,6 @@ from mfgarchon.geometry.protocols import (
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.geometry.traits import BoundaryDef, ConnectivityType, StructureType
 from mfgarchon.types.callable_protocols import read_region
-from mfgarchon.utils.mfg_logging import get_logger
-
-# Module logger
-logger = get_logger(__name__)
 
 # An interval end that no surface bounds: a segment's own end, or the line's ends at infinity.
 _NO_SURFACE = -1
@@ -188,14 +184,16 @@ class ImplicitDomain(
         """
         The number of points `get_spatial_grid` gives, at which a problem on this domain holds its data.
 
-        By default 100 in one and two dimensions, 1,000 in three and 10,000 above: it depends on the dimension alone, so
-        the same domain in another unit of length has as many (#3347). Assign another number before a problem is built:
-        ``domain.num_spatial_points = 2500``. `FPParticleSolver` reads and returns densities on a grid of N^(1/d) nodes
-        per axis, N being this number.
+        By default 1,000 in one dimension and 10,000 above, whatever the size of the domain and its unit of length
+        (#3347). A density that lies on a small part of the domain needs more: a part of share s is missed by all N points
+        with probability (1 - s)^N. Assign the number before a problem is built: ``domain.num_spatial_points = 40_000``.
+        A union, an intersection or a difference has a number of its own and does not read those of its parts.
+
+        `FPParticleSolver` on this domain returns densities on a grid of about N^(1/d) nodes per axis.
         """
         if self._num_spatial_points_cached is not None:
             return self._num_spatial_points_cached
-        return 10 ** min(max(self.dimension, 2), 4)
+        return 1_000 if self.dimension == 1 else 10_000
 
     @num_spatial_points.setter
     def num_spatial_points(self, n: int) -> None:
@@ -1049,9 +1047,8 @@ class ImplicitDomain(
             use sample_uniform(n_points) directly.
 
         Example:
-            >>> rect = Hyperrectangle([[0, 1], [0, 1]])
-            >>> points = rect.get_collocation_points()
-            >>> points.shape  # (100, 2)
+            >>> Hypersphere(center=[0, 0], radius=1).get_collocation_points().shape
+            (10000, 2)
         """
         return self.sample_uniform(self.num_spatial_points)
 
