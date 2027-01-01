@@ -18,6 +18,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core import hamiltonian as hm
+from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.exceptions import ConvergenceError
 
 if TYPE_CHECKING:
@@ -659,9 +660,23 @@ REFUSED = {
         "volatility",
     ),
     "no Lagrangian": (lambda: hm.DualHamiltonian(L1), TypeError, "L1ControlCost"),
+    **{
+        f"a complex {name}": (
+            lambda name=name, f=f: hm.SeparableHamiltonian(L1, **{name: f})(
+                0.0, (np.zeros(3),), np.ones((3, 1)), np.array([0.5, -0.1, 0.2])
+            ),
+            CallableRefusedError,
+            name,
+        )
+        for name, f in [
+            ("coupling", lambda m: np.emath.sqrt(m)),
+            ("potential", lambda x: np.emath.sqrt(x[0] - 0.5)),
+        ]
+    },
 }
 
 
+@pytest.mark.filterwarnings("ignore::numpy.exceptions.ComplexWarning")
 @pytest.mark.parametrize("name", list(REFUSED))
 def test_what_would_be_read_as_another_game_is_refused(name):
     build, error, named = REFUSED[name]
@@ -673,6 +688,7 @@ def test_what_would_be_read_as_another_game_is_refused(name):
 def test_numpys_numbers_are_numbers():
     assert hm.QuadraticControlCost(np.float32(0.5)).lambda_ == 0.5
     assert hm.SeparableHamiltonian(L1, population_index=np.int64(2)).population_index == 2
+    assert hm.SeparableHamiltonian(L1, potential=lambda x: 2.0 * x[0] + 0j)(0.0, (1.0,), np.zeros(1), 0.5) == -2.0
 
 
 def frozen(base, **values):

@@ -253,32 +253,3 @@ __all__ = [
 
 # Version information
 __version__ = "1.0.0"
-
-
-# Optional dependency checks with helpful error messages
-def _check_optional_dependencies():
-    """Check for optional dependencies and provide helpful messages."""
-    dependencies = {
-        "gmsh": "pip install gmsh",
-        "meshio": "pip install meshio",
-        "pyvista": "pip install pyvista",
-    }
-
-    missing = []
-    for dep, install_cmd in dependencies.items():
-        try:
-            __import__(dep)
-        except ImportError:
-            missing.append(f"{dep} ({install_cmd})")
-
-    if missing:
-        import warnings
-
-        warnings.warn(
-            f"Optional dependencies missing for full geometry functionality: {', '.join(missing)}",
-            ImportWarning,
-        )
-
-
-# Check dependencies on import
-_check_optional_dependencies()

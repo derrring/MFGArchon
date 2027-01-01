@@ -163,7 +163,9 @@ class GraphMFGSolver(BaseCouplingIterator):
             raise ValueError(f"Need {N} FP solvers for {N} nodes, got {len(fp_solvers)}")
         # Each node's pair is checked: one volatility, one geometry, and a pair a coupled solve accepts
         for _k in range(N):
-            assert_paired_solver_sigma(hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]")
+            assert_paired_solver_sigma(
+                hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]", problem=problems[_k]
+            )
             assert_paired_solver_geometry(
                 hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]", problem=problems[_k]
             )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 import numbers
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
@@ -64,7 +65,8 @@ def _declared_points(solver: Any) -> Any:
 
 
 def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str, *, problem: Any) -> None:
-    """Refuse an HJB and FP pair that does not hold its values at the points of the problem that the loop solves.
+    """Refuse an HJB and FP pair that does not hold its values at the points, and at the times, of the problem that the
+    loop solves.
 
     The loop hands each half the problem's initial density and terminal value, and the other half's arrays, point
     for point. Every loop that pairs an HJB and an FP solver calls this, once per pair.
@@ -72,6 +74,7 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
     On each side:
 
     - The solver carries ``problem``, the problem it was built for.
+    - That problem has the solved problem's T and Nt: a solver steps by its own problem's.
     - That problem's geometry has the solved problem's points, by `how_points_differ`: two equal grids or meshes
       built apart are one geometry. An `ImplicitDomain` is one only with itself, as one object.
     - A solver whose DOFs are its own points declares them as ``dof_points``, an (N, d) array in the DOFs' order
@@ -84,18 +87,27 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
 
     A pair that declares ``n_dof`` on both sides is also checked by that count.
 
-    Not checked here: the boundary conditions, T and Nt (#2446), and the volatility (`assert_paired_solver_sigma`).
+    Not checked here: the boundary conditions, and the volatility (`assert_paired_solver_sigma`).
     """
     from mfgarchon.geometry.implicit.implicit_domain import ImplicitDomain
     from mfgarchon.geometry.protocol import how_points_differ
 
     for side, solver in (("HJB", hjb_solver), ("FP", fp_solver)):
         solver_problem = getattr(solver, "problem", None)
-        if solver_problem is None:
+        if any(getattr(solver_problem, name, None) is None for name in ("geometry", "T", "Nt")):
             raise TypeError(
-                f"{context}: the {side} solver, {type(solver).__name__}, has no `problem`, so the geometry it "
-                "discretizes cannot be compared with the problem being solved (#2775). Every built-in HJB and FP "
+                f"{context}: the {side} solver, {type(solver).__name__}, has no `problem` with a geometry, T and Nt, so "
+                "what it discretizes cannot be compared with the problem being solved (#2775). Every built-in HJB and FP "
                 "solver sets it; a solver written to the protocol sets `self.problem` to the problem it was built for."
+            )
+        theirs, own = (solver_problem.T, solver_problem.Nt), (problem.T, problem.Nt)
+        if theirs[1] != own[1] or not math.isclose(
+            theirs[0], own[0], rel_tol=1e-7
+        ):  # A T in single precision is the same T
+            raise ValueError(
+                f"{context}: the {side} solver was built for a problem with T={theirs[0]} and Nt={theirs[1]}, and the "
+                f"problem being solved has T={own[0]} and Nt={own[1]}. A solver steps on its own problem's time grid. "
+                "Build the solvers from the problem being solved."
             )
         how = how_points_differ(solver_problem.geometry, problem.geometry)
         if how is None:
@@ -227,7 +239,7 @@ def assert_paired_solver_sigma(
                 f"each solver reads "
                 f"its own problem's volatility, so the interior would diffuse at the solver's value while the "
                 f"boundary conditions read this problem's. Build the solvers from the problem being solved, or "
-                f"pass volatility= (with volatility_kind for an array) to the coupling loop (#2378)."
+                f"pass volatility= (with volatility_kind for an array) to a coupling loop that takes it (#2378)."
             )
 
 

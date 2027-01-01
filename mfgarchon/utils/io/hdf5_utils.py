@@ -34,24 +34,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import h5py
+
 import numpy as np
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-# Optional dependency with graceful fallback
-try:
-    import h5py
-
-    HDF5_AVAILABLE = True
-except ImportError:
-    HDF5_AVAILABLE = False
-
-
-def _check_hdf5_available() -> None:
-    """Check if h5py is available, raise helpful error if not."""
-    if not HDF5_AVAILABLE:
-        raise ImportError("h5py is required for HDF5 support. Install with: pip install h5py")
 
 
 def save_solution(
@@ -82,15 +70,12 @@ def save_solution(
         t_grid: Optional temporal grid coordinates
 
     Raises:
-        ImportError: If h5py not installed
         ValueError: If U and M shapes don't match
 
     Example:
         >>> save_solution(U, M, {'converged': True, 'iterations': 47},
         ...               'solution.h5')
     """
-    _check_hdf5_available()
-
     if U.shape != M.shape:
         raise ValueError(f"U and M must have same shape: U{U.shape} vs M{M.shape}")
 
@@ -156,7 +141,6 @@ def load_solution(
         - metadata: Dictionary with convergence info and parameters
 
     Raises:
-        ImportError: If h5py not installed
         FileNotFoundError: If file doesn't exist
         KeyError: If file missing required datasets
 
@@ -164,8 +148,6 @@ def load_solution(
         >>> U, M, metadata = load_solution('solution.h5')
         >>> print(f"Converged: {metadata['converged']}")
     """
-    _check_hdf5_available()
-
     filepath = Path(filename)
     if not filepath.exists():
         raise FileNotFoundError(f"HDF5 file not found: {filepath}")
@@ -237,8 +219,6 @@ def save_checkpoint(
         ... }
         >>> save_checkpoint(state, 'checkpoint.h5')
     """
-    _check_hdf5_available()
-
     filepath = Path(filename)
     filepath.parent.mkdir(parents=True, exist_ok=True)
 
@@ -296,7 +276,6 @@ def load_checkpoint(filename: str | Path) -> dict[str, Any]:
         Dictionary with solver state including U, M, iteration, residuals
 
     Raises:
-        ImportError: If h5py not installed
         FileNotFoundError: If checkpoint file doesn't exist
 
     Example:
@@ -305,8 +284,6 @@ def load_checkpoint(filename: str | Path) -> dict[str, Any]:
         >>> solver.M = state['M']
         >>> solver.resume(from_iteration=state['iteration'])
     """
-    _check_hdf5_available()
-
     filepath = Path(filename)
     if not filepath.exists():
         raise FileNotFoundError(f"Checkpoint file not found: {filepath}")
@@ -367,8 +344,6 @@ def get_hdf5_info(filename: str | Path) -> dict[str, Any]:
         >>> print(f"Solution shape: {info['U_shape']}")
         >>> print(f"Converged: {info['metadata']['converged']}")
     """
-    _check_hdf5_available()
-
     filepath = Path(filename)
     if not filepath.exists():
         raise FileNotFoundError(f"HDF5 file not found: {filepath}")
@@ -409,7 +384,6 @@ save_hdf5 = save_solution
 load_hdf5 = load_solution
 
 __all__ = [
-    "HDF5_AVAILABLE",
     "get_hdf5_info",
     "load_checkpoint",
     "load_hdf5",

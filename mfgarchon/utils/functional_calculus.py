@@ -423,19 +423,11 @@ def create_particle_measure(
             np.random.seed(seed)
         particles = np.random.uniform(xmin, xmax, size=num_particles)
     elif method == "sobol":
-        # Quasi-random Sobol sequence using scipy directly
-        try:
-            from scipy.stats import qmc
+        from scipy.stats import qmc
 
-            sobol = qmc.Sobol(d=1, scramble=True, seed=seed)
-            quasi_samples = sobol.random(num_particles)
-            # Scale to domain
-            particles = xmin + (xmax - xmin) * quasi_samples[:, 0]
-        except ImportError:
-            # Fallback to random if scipy not available
-            if seed is not None:
-                np.random.seed(seed)
-            particles = np.random.uniform(xmin, xmax, size=num_particles)
+        quasi_samples = qmc.Sobol(d=1, scramble=True, seed=seed).random(num_particles)
+        # Scale to domain
+        particles = xmin + (xmax - xmin) * quasi_samples[:, 0]
     else:
         raise ValueError(f"Unknown particle method: {method}")
 

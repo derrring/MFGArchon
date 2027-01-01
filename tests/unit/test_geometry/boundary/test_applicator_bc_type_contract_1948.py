@@ -39,7 +39,7 @@ import pytest
 import numpy as np
 import numpy.typing as npt
 
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, uniform_bc
 from mfgarchon.geometry.boundary.applicator_fdm import FDMApplicator
 from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator, GraphBCType, NodeBC
 from mfgarchon.geometry.boundary.applicator_implicit import ImplicitApplicator
@@ -630,7 +630,11 @@ def _gate_cases():
         )
     for t in BCType:
         refuses.append((f"NodeBC[BCType.{t.name}]", lambda t=t: NodeBC(nodes=[0], bc_type=t), TypeError, "GraphBCType"))
-        accepts.append((f"BCSegment[{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t, value=0.0).bc_type is t))
+        accepts.append(
+            (f"BCSegment[{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t, value=0.0, beta=1.0).bc_type is t)
+        )
+    refuses.append(("BCSegment[ROBIN, no beta]", lambda: BCSegment(name="s", bc_type=BCType.ROBIN), ValueError, "beta"))
+    refuses.append(("uniform_bc[ROBIN, no beta]", lambda: uniform_bc("robin", dimension=1), ValueError, "beta"))
     for t in GraphBCType:
         refuses.append(
             (f"BCSegment[GraphBCType.{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t), TypeError, "BCType")

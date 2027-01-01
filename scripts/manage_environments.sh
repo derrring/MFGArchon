@@ -64,62 +64,11 @@ create_dev_env() {
     print_status "Development environment ready!"
 }
 
-# Function to create performance-optimized environment
-create_performance_env() {
-    print_info "Creating performance environment (mfg_performance)..."
-
-    conda env create -f conda_performance.yml -n mfg_performance || {
-        print_warning "Environment creation failed, trying update..."
-        conda env update -f conda_performance.yml -n mfg_performance
-    }
-
-    print_status "Activating environment and installing MFGarchon..."
-    source $(conda info --base)/etc/profile.d/conda.sh
-    conda activate mfg_performance
-    pip install -e .
-
-    print_status "Performance environment ready!"
-}
-
-# Function to create NumPy 2.0+ testing environment
-create_numpy2_env() {
-    print_info "Creating NumPy 2.0+ testing environment (mfg_numpy2)..."
-
-    cat > /tmp/numpy2_env.yml << EOF
-name: mfg_numpy2
-channels:
-  - conda-forge
-  - defaults
-dependencies:
-  - python=3.12
-  - "numpy>=2.0"
-  - "scipy>=1.10"
-  - matplotlib>=3.5
-  - jupyter>=1.0
-  - pytest>=6.0
-  - pip
-  - pip:
-    - -e .
-EOF
-
-    conda env create -f /tmp/numpy2_env.yml || {
-        print_warning "NumPy 2.0+ not available yet, creating preview environment..."
-
-        conda create -n mfg_numpy2 python=3.12 scipy matplotlib jupyter pytest pip -y
-        source $(conda info --base)/etc/profile.d/conda.sh
-        conda activate mfg_numpy2
-        pip install --pre --extra-index-url https://pypi.anaconda.org/scientific-python-nightly-wheels/simple numpy
-        pip install -e .
-    }
-
-    print_status "NumPy 2.0+ testing environment ready!"
-}
-
 # Function to verify environments
 verify_environments() {
     print_info "Verifying MFGarchon environments..."
 
-    local envs=("mfg_dev" "mfg_performance" "mfg_numpy2")
+    local envs=("mfg_dev")
 
     for env in "${envs[@]}"; do
         if conda env list | grep -q "^$env "; then
@@ -143,13 +92,6 @@ try:
     print('✅ MFGarchon import successful')
 except Exception as e:
     print(f'❌ MFGarchon import failed: {e}')
-
-try:
-    from mfgarchon.utils.numpy_compat import get_numpy_info
-    info = get_numpy_info()
-    print(f'Recommended integration: {info[\"recommended_method\"]}')
-except Exception as e:
-    print(f'❌ NumPy compatibility check failed: {e}')
 "
             echo "---"
         else
@@ -160,11 +102,11 @@ except Exception as e:
 
 # Function to clean environments
 clean_environments() {
-    print_warning "This will remove all MFGarchon environments. Continue? (y/N)"
+    print_warning "This will remove the environment mfg_dev. Continue? (y/N)"
     read -r response
 
     if [[ "$response" =~ ^[Yy]$ ]]; then
-        local envs=("mfg_dev" "mfg_performance" "mfg_numpy2")
+        local envs=("mfg_dev")
 
         for env in "${envs[@]}"; do
             if conda env list | grep -q "^$env "; then
@@ -206,7 +148,7 @@ activate_env() {
     local env_name="$1"
 
     if [[ -z "$env_name" ]]; then
-        print_error "Please specify environment name (mfg_dev, mfg_performance, mfg_numpy2)"
+        print_error "Please specify environment name (mfg_dev)"
         return 1
     fi
 
@@ -235,20 +177,6 @@ case "$1" in
         check_conda
         create_dev_env
         ;;
-    "create-performance")
-        check_conda
-        create_performance_env
-        ;;
-    "create-numpy2")
-        check_conda
-        create_numpy2_env
-        ;;
-    "create-all")
-        check_conda
-        create_dev_env
-        create_performance_env
-        create_numpy2_env
-        ;;
     "verify")
         check_conda
         verify_environments
@@ -266,15 +194,12 @@ case "$1" in
         activate_env "$2"
         ;;
     *)
-        echo "Usage: $0 {create-dev|create-performance|create-numpy2|create-all|verify|clean|info|activate <env_name>}"
+        echo "Usage: $0 {create-dev|verify|clean|info|activate <env_name>}"
         echo
         echo "Commands:"
         echo "  create-dev         Create development environment"
-        echo "  create-performance Create performance-optimized environment"
-        echo "  create-numpy2      Create NumPy 2.0+ testing environment"
-        echo "  create-all         Create all environments"
         echo "  verify             Verify all environments"
-        echo "  clean              Remove all MFGarchon environments"
+        echo "  clean              Remove the environment mfg_dev"
         echo "  info               Show environment information"
         echo "  activate <name>    Activate specific environment"
         echo

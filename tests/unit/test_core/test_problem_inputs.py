@@ -19,6 +19,8 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import MFGSolverConfig, PicardConfig
 from mfgarchon.core.coupling_costs import CombinedCost, InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import (
@@ -34,6 +36,8 @@ from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 from mfgarchon.geometry.meshes import Mesh1D
 from mfgarchon.operators.interaction import GaussianKernel
 from mfgarchon.operators.interaction.energy_functionals import PotentialEnergy
+from mfgarchon.types.callable_protocols import CallableRefusedError
+from mfgarchon.utils.validation import ValidationError
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -309,11 +313,42 @@ def test_a_problem_with_one_input_changed_is_the_fresh_build_of_all_of_them(name
         return np.concatenate([np.ravel(result.U), np.ravel(result.M)])
 
     rebuilt = change(by_model(**beside), *changed.values())
-    fresh = solved(by_model(**changed, **beside))
+    built = by_model(**changed, **beside)
+    fresh = solved(built)
     np.testing.assert_array_equal(solved(rebuilt, **({"Nt": 8} if name == "solve(Nt=)" else {})), fresh)
+    if name == "solve(Nt=)":
+        pair = {"hjb_solver": HJBFDMSolver(built), "fp_solver": FPFDMSolver(built)}
+        np.testing.assert_array_equal(solved(rebuilt, Nt=8, **pair), fresh)
     for left_out in ("source_term_hjb", "source_term_fp", "nonlocal_operator", "state_penalty_scale"):
         less = {k: v for k, v in beside.items() if k != left_out}
         assert np.abs(solved(by_model(**changed, **less)) - fresh).max() > 1e-4
+
+
+@pytest.mark.parametrize(
+    ("named", "call"),
+    [
+        ("Nt=", lambda: by_model().solve(Nt=8, hjb_solver=HJBFDMSolver(by_model()), fp_solver=FPFDMSolver(by_model()))),
+        (
+            "nonlocal_operator",
+            lambda: by_model(nonlocal_operator=np.ones((1, by_model().geometry.num_spatial_points))).solve(
+                max_iterations=1, verbose=False
+            ),
+        ),
+        ("state_penalty", lambda: by_model(state_penalty=lambda x: np.maximum(0.0, x - 0.5))),
+        ("state_penalty", lambda: by_model(state_penalty=lambda x: x[2])),
+        ("state_penalty", lambda: by_model(state_penalty=lambda x: np.emath.sqrt(x[0] - 0.5))),
+    ],
+    ids=[
+        "solvers of the problem's own number of steps",
+        "an operator that returns one number",
+        "a wall of a number x",
+        "a wall of a third coordinate",
+        "a wall of complex values",
+    ],
+)
+def test_a_part_that_does_not_fit_the_problem_is_refused(named, call):
+    with pytest.raises((ValueError, ValidationError, CallableRefusedError), match=re.escape(named)):
+        call()
 
 
 @pytest.mark.parametrize(

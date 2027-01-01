@@ -21,6 +21,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.optimize import minimize
 
 from mfgarchon.types.callable_protocols import (
     STATE_CONSTRAINT_SLOTS,
@@ -29,7 +30,6 @@ from mfgarchon.types.callable_protocols import (
     line_coordinates,
 )
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numerical.integration import trapezoid
 
 from .base_variational import BaseVariationalSolver, VariationalSolverResult
 
@@ -37,12 +37,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 logger = get_logger(__name__)
-try:
-    from scipy.optimize import minimize
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
@@ -97,9 +91,6 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         )
         super().__init__(problem)
         self.solver_name = "PrimalDualMFG"
-
-        if not SCIPY_AVAILABLE:
-            raise ImportError("SciPy is required for PrimalDualMFGSolver")
 
         # Solver configuration
         self.primal_solver = primal_solver
@@ -409,7 +400,7 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         # Mass conservation
         mass_errors = []
         for i in range(self.Nt):
-            total_mass = trapezoid(density[i, :], x=self.x_grid)
+            total_mass = np.trapezoid(density[i, :], x=self.x_grid)
             mass_errors.append(abs(total_mass - 1.0))
         constraints["mass_conservation"] = max(mass_errors)
 

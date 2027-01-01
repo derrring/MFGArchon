@@ -3,6 +3,7 @@ solves, through one owner, `assert_paired_solver_geometry`."""
 
 from __future__ import annotations
 
+import types
 import warnings
 from functools import partial
 
@@ -58,21 +59,22 @@ _COUPLERS = [
 ]
 
 
-def _problem(domain, conditions=None):
+def _problem(domain, conditions=None, *, T=0.3, Nt=4, volatility=0.3):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the density's mass on these measures is not this pin's subject
         return MFGProblem(
             model=Model(
-                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.3
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+                volatility=volatility,
             ),
             domain=domain,
             conditions=conditions
             or Conditions(
                 u_terminal=lambda x: sum((xi - 0.7) ** 2 for xi in x),
                 m_initial=lambda x: np.exp(-10 * sum((xi - 0.3) ** 2 for xi in x)),
-                T=0.3,
+                T=T,
             ),
-            Nt=4,
+            Nt=Nt,
         )
 
 
@@ -267,6 +269,10 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
     for side, hjb, fp in (("HJB", NoProblem(), FPFDMSolver(grid)), ("FP", HJBFDMSolver(grid), NoProblem())):
         with pytest.raises(TypeError, match=rf"^FixedPointIterator: the {side} solver, NoProblem, has no `problem`"):
             FixedPointIterator(grid, hjb, fp)
+    untimed = NoProblem()
+    untimed.problem = types.SimpleNamespace(geometry=grid.geometry, T=grid.T)
+    with pytest.raises(TypeError, match=r"NoProblem.*Nt"):
+        FixedPointIterator(grid, untimed, FPFDMSolver(grid))
     for counts in ((21, 25), (25, 21), (21.0, 25.0)):
         with pytest.raises(
             ValueError, match=r"^FixedPointIterator: paired HJB and FP solvers report different DOF counts"
@@ -282,12 +288,28 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         FixedPointIterator(grid, DeclaresAndFails(grid, None), FPFDMSolver(grid))
 
 
+@pytest.mark.parametrize(
+    ("other", "named"),
+    [({"T": 0.300001}, "T=0.300001"), ({"Nt": 8}, "Nt=8"), ({"volatility": 0.6}, "volatility|σ")],
+    ids=["T", "Nt", "volatility"],
+)
+def test_a_pair_built_for_another_time_grid_or_volatility_is_refused(other, named):
+    """The loop would solve the equations that the two solvers were built for, and report them as the problem's."""
+    solved, built = _problem(_grid()), _problem(_grid(), **other)
+    for name, make in _COUPLERS:
+        if name == "MFGResidual" and "volatility" in other:
+            continue  # the Newton solver that builds it compares them
+        for of_hjb, of_fp in ((built, built), (built, solved), (solved, built)):
+            with pytest.raises(ValueError, match=rf"^{name}.*({named})"):
+                make(solved, HJBFDMSolver(of_hjb), FPFDMSolver(of_fp))
+
+
 def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admitted():
     """Each loop constructs where the check admits the pair: a half that declares points declares the solved problem's,
     and a half that declares none was built for the solved geometry; on an implicit domain, neither half declares:
 
-    - HJB-FDM built from an equal grid built separately, through every loop; at bbf94e5e that pair solved equal to the
-      one built from the problem itself;
+    - HJB-FDM built from an equal grid built separately and a T that differs by rounding, through every loop; at bbf94e5e
+      the pair on an equal grid solved equal to the one built from the problem itself;
     - a meshless pair on one cloud, and a meshless HJB on the grid's nodes beside an FDM FP; and one whose caller moves
       its cloud after building it, which declares the points it was built on (#2779);
     - HJB-FEM P1 beside FP-FEM P1 on a mesh whose DOF coordinates, computed through scikit-fem's element map, are off
@@ -298,7 +320,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       solved or from a rebuild that shares its domain object: compared by identity only;
     - a meshless pair on a PointCloudGeometry of its cloud, which the implicit-domain refusal advises.
     """
-    grid, twin = _problem(_grid()), _problem(_grid())
+    grid, twin = _problem(_grid()), _problem(_grid(), T=3 * 0.1)
+    assert twin.T != grid.T
     for _, make in _COUPLERS:
         make(grid, HJBFDMSolver(twin), FPFDMSolver(grid))
     FixedPointIterator(

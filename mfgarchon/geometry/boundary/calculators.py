@@ -180,8 +180,8 @@ class RobinCalculator:
 
     def __init__(
         self,
-        alpha: float = 1.0,
-        beta: float = 0.0,
+        alpha: float,
+        beta: float,
         rhs_value: float = 0.0,
         grid_type: GridType = GridType.CELL_CENTERED,
     ):

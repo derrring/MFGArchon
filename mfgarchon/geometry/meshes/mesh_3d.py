@@ -557,10 +557,7 @@ class Mesh3D(_MeshGeneratorBase):
         if self.mesh_data is None:
             raise RuntimeError("Failed to generate mesh data")
 
-        try:
-            import meshio
-        except ImportError:
-            raise ImportError("meshio required for mesh export") from None
+        import meshio
 
         cells = [("tetra", self.mesh_data.elements)]
 

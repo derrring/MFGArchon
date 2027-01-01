@@ -36,7 +36,6 @@ import numpy as np
 from scipy.sparse import csr_matrix, lil_matrix
 
 from mfgarchon.types.callable_protocols import REGION_SLOTS, _remembered, line_coordinates
-from mfgarchon.utils.numpy_compat import trapezoid
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -322,7 +321,6 @@ class Nitsche1DPoissonSolver:
         u_exact_nodes = _remembered(u_exact, REGION_SLOTS, "u_exact")(x=line_coordinates(self.nodes))
         error_squared = (u_numerical - u_exact_nodes) ** 2
 
-        # Trapezoidal rule (NumPy 2.0+ compatible)
-        l2_error_squared = trapezoid(error_squared, self.nodes)
+        l2_error_squared = np.trapezoid(error_squared, self.nodes)
 
         return np.sqrt(l2_error_squared)

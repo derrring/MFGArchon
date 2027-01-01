@@ -543,7 +543,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
 
     # Robin BC coefficients: alpha*u + beta*du/dn = g, each a constant (`segment_robin_coefficients`)
     alpha: float | Any = 1.0  # Weight on u (Dirichlet term)
-    beta: float | Any = 0.0  # Weight on du/dn (Neumann term)
+    beta: float | Any | None = None  # Weight on du/dn (Neumann term). A ROBIN segment states it
 
     # Boundary matching: str for named boundaries ("x_min", "left"), int for Gmsh physical group tags
     boundary: str | int | None = None
@@ -633,6 +633,11 @@ class BCSegment(_RefusesWritesOnceBuilt):
                 f"Got {len(active_specs)} categories: {', '.join(active_specs)}. "
                 f"Use either: (1) rectangular domain (boundary, region), "
                 f"(2) SDF domain (sdf_region, normal_direction), or (3) marked regions (region_name)."
+            )
+        if self.bc_type == BCType.ROBIN and self.beta is None:
+            raise ValueError(
+                f"BCSegment {self.name!r} is ROBIN and states no beta=, the weight of du/dn in alpha*u + beta*du/dn = g. "
+                "Give it. With beta=0.0 the condition is alpha*u = g."
             )
         # Bind a callable value now, so one written (x, t) or with unnamed parameters is refused when the segment is
         # built, not when a solver first reads it.

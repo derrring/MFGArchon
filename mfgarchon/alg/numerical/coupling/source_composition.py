@@ -121,6 +121,20 @@ def compose_hjb_source(
     return ComposedHJBSource(problem, m_current, u_current, binding, reader)
 
 
+def _applied(operator: Any, u: NDArray) -> Any:
+    """``operator @ u`` with u as a vector, one entry for each point at which the HJB solver is handed it. That number is
+    the solve's and not always the geometry's, so an operator of another size is refused here and not where the problem is
+    built. One whose ``shape`` is not a tuple states none."""
+    size = np.size(u)
+    shape = getattr(operator, "shape", None)
+    if isinstance(shape, tuple) and shape != (size, size):
+        raise ValueError(
+            f"nonlocal_operator has shape {shape}, and the HJB solver is handed u at {size} points, so its shape is "
+            f"({size}, {size})."
+        )
+    return operator @ np.ravel(u)
+
+
 class ComposedHJBSource:
     """The HJB source a problem declares, composed for a solver (`compose_hjb_source`).
 
@@ -146,7 +160,7 @@ class ComposedHJBSource:
 
         - ``source_term_hjb``: its value at ``(t, x, v_t, m)``
         - ``coupling_cost``: the bound cost's delta F / delta m at ``m`` (`_coupling_part`)
-        - ``nonlocal_operator``: the operator ``@ v_t``
+        - ``nonlocal_operator``: the operator ``@ v_t`` (`_applied`)
 
         They are in this order, and summed in it. ``x`` is as a call reads it: `evaluate_solver_source` calls a closure
         the library composed with the solver's own x. ``from_nodes`` is the solver's map to ``x`` where the iterates lie
@@ -172,7 +186,7 @@ class ComposedHJBSource:
             out["coupling_cost"] = _coupling_part(bound.energy, bound.nodes, m_t, x, t)
         if "nonlocal_operator" in fields:
             out["nonlocal_operator"] = read_where_the_iterates_lie(
-                lambda at: problem.nonlocal_operator @ v_t, x, from_nodes
+                lambda at: _applied(problem.nonlocal_operator, v_t), x, from_nodes
             )
         return out
 

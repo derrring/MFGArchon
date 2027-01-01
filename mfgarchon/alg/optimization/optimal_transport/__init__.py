@@ -11,21 +11,13 @@ Neither solver can be constructed in this release: each raises NotImplementedErr
 from mfgarchon.alg.base_solver import BaseOptimizationSolver
 
 try:
-    import scipy.optimize
-    import scipy.sparse  # noqa: F401
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
-
-try:
     import ot  # noqa: F401  # Python Optimal Transport library
 
     POT_AVAILABLE = True
 except ImportError:
     POT_AVAILABLE = False
 
-if SCIPY_AVAILABLE and POT_AVAILABLE:
+if POT_AVAILABLE:
     from .sinkhorn_solver import (
         SinkhornMFGSolver,
         SinkhornSolverConfig,
@@ -63,14 +55,8 @@ if SCIPY_AVAILABLE and POT_AVAILABLE:
 else:
     import warnings
 
-    missing_deps = []
-    if not SCIPY_AVAILABLE:
-        missing_deps.append("scipy")
-    if not POT_AVAILABLE:
-        missing_deps.append("POT (Python Optimal Transport)")
-
     warnings.warn(
-        f"Optimal transport solvers require {', '.join(missing_deps)}. Install with: pip install pot",
+        "Optimal transport solvers require POT (Python Optimal Transport). Install with: pip install pot",
         ImportWarning,
     )
 
@@ -83,4 +69,4 @@ else:
     ALL_OT_SOLVERS = []
 
 # Always export availability info
-__all__.extend(["POT_AVAILABLE", "SCIPY_AVAILABLE"])
+__all__.extend(["POT_AVAILABLE"])

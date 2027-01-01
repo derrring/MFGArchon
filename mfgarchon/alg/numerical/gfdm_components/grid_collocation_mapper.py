@@ -223,7 +223,8 @@ class GridCollocationMapper:
         For 1D: Uses linear interpolation between sorted collocation points
         For 2D+: Uses Delaunay triangulation with barycentric coordinates
         """
-        from scipy.spatial import Delaunay
+        from scipy.sparse import csr_matrix, lil_matrix
+        from scipy.spatial import Delaunay, cKDTree
 
         axes = [self.grid_axes[k] for k in self._active]
         ndim = len(axes)
@@ -238,8 +239,6 @@ class GridCollocationMapper:
         try:
             # Delaunay does not take 1D points
             if ndim == 1:
-                from scipy.sparse import lil_matrix
-
                 interp_matrix = lil_matrix((n_grid, n_coll))
 
                 coll_x = coll[:, 0]
@@ -272,8 +271,6 @@ class GridCollocationMapper:
                 tri = Delaunay(coll)
                 simplex_indices = tri.find_simplex(grid_points)
 
-                from scipy.sparse import lil_matrix
-
                 interp_matrix = lil_matrix((n_grid, n_coll))
 
                 for i, (pt, simplex_idx) in enumerate(zip(grid_points, simplex_indices, strict=True)):
@@ -286,8 +283,6 @@ class GridCollocationMapper:
                             interp_matrix[i, j] = weight
                     else:
                         # Outside: the nearest point
-                        from scipy.spatial import cKDTree
-
                         if self._coll_tree is None:
                             self._coll_tree = cKDTree(coll)
                         _, nearest_idx = self._coll_tree.query(pt)
@@ -298,7 +293,5 @@ class GridCollocationMapper:
             raise RuntimeError(f"Failed to build interpolation matrix: {e}") from e
 
         # An image has its original's column
-        from scipy.sparse import csr_matrix
-
         onto = (np.ones(n_coll), (np.arange(n_coll), self._cloud_indices))
         self._interp_matrix = self._interp_matrix @ csr_matrix(onto, shape=(n_coll, self.n_points))

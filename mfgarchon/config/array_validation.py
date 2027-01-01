@@ -20,7 +20,6 @@ from numpy.typing import NDArray  # noqa: TC002  (pydantic 2.12.5 needs runtime 
 
 from mfgarchon.config.core import BaseConfig
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numpy_compat import trapezoid
 
 logger = get_logger(__name__)
 
@@ -204,7 +203,7 @@ class MFGArrays(BaseConfig):
 
             dx = grid_config.dx
             for t_idx in range(v.shape[0]):
-                mass_at_t = trapezoid(v[t_idx], dx=dx)
+                mass_at_t = np.trapezoid(v[t_idx], dx=dx)
                 if not np.isclose(mass_at_t, 1.0, rtol=validation_config.mass_conservation_rtol):
                     if t_idx == 0:
                         warnings.warn(
@@ -284,7 +283,7 @@ class MFGArrays(BaseConfig):
 
             dx = grid_config.dx
             for t_idx in range(M_solution.shape[0]):
-                mass_at_t = trapezoid(M_solution[t_idx], dx=dx)
+                mass_at_t = np.trapezoid(M_solution[t_idx], dx=dx)
                 if not np.isclose(mass_at_t, 1.0, rtol=validation_config.mass_conservation_rtol):
                     if t_idx == 0:
                         warnings.warn(
@@ -330,7 +329,7 @@ class MFGArrays(BaseConfig):
         dx = self.grid_config.dx
         mass_history = []
         for t_idx in range(self.M_solution.shape[0]):
-            mass_at_t = trapezoid(self.M_solution[t_idx], dx=dx)
+            mass_at_t = np.trapezoid(self.M_solution[t_idx], dx=dx)
             mass_history.append(mass_at_t)
 
         stats["mass_conservation"] = {

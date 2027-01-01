@@ -954,6 +954,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **Space is the domain's:** `grid.Nx`, `.Nx_points`, `.coordinates` (one read-only array per axis), `.num_spatial_points` and
   `.get_spacing(axis)`. There is no `problem.Nx`, `problem.xSpace` or `problem.dx`.
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
+  Solvers handed beside it are built for a problem with that `Nt`.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
@@ -1181,8 +1182,7 @@ At a wall the reflection estimator adds the kernel at the point's image across i
 normal derivative vanishes there for a kernel narrower than the domain.
 
 *Not yet met (#2556):* these take a number as an absolute width: `ParticleMeasure.to_density`, `torch_utils.GaussianKDE`,
-`ParticleDensityQuery(bandwidth=)`, `beta_kde`, `create_ghost_particles` and the Wendland kernel of `gaussian_kde_gpu`. With a
-callable drift and no initial density, `FPParticleSolver` uses Scott's rule whatever `kde_bandwidth` is.
+`ParticleDensityQuery(bandwidth=)`, `beta_kde`, `create_ghost_particles` and the Wendland kernel of `gaussian_kde_gpu`.
 
 ---
 

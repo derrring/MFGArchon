@@ -46,15 +46,6 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.meshes.mesh_data import MeshData
 
 
-def _import_skfem():
-    """Import scikit-fem with clear error message."""
-    try:
-        import skfem
-    except ImportError:
-        raise ImportError("scikit-fem is required for FEM assembly. Install with: pip install scikit-fem") from None
-    return skfem
-
-
 def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
     """
     Convert MFGarchon MeshData to scikit-fem Mesh.
@@ -67,9 +58,8 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
 
     Raises:
         ValueError: If element_type is not supported, or a vertex numbered below the last used one is in no element.
-        ImportError: If scikit-fem is not installed.
     """
-    skfem = _import_skfem()
+    import skfem
 
     nodes = mesh_data.vertices.T.astype(np.float64)  # (dim, N)
     elements = mesh_data.elements.T.astype(np.int64)  # (nodes_per_elem, M)
@@ -164,7 +154,8 @@ def skfem_to_meshdata(mesh: skfem.Mesh) -> MeshData:
     elements = mesh.t.T.astype(np.int64)  # (M, nodes_per_elem)
 
     # Map skfem mesh type to element string
-    skfem = _import_skfem()
+    import skfem
+
     # In skfem 12.0.1 ``MeshHex is MeshHex1`` (linear), and ``MeshHex2`` (P2-geometry) subclasses it, so the ``MeshHex``
     # isinstance test below catches both; ``MeshHex2`` is listed for parity with the other families.
     #

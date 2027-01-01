@@ -146,9 +146,7 @@ def get_available_features() -> dict[str, bool]:
         "pytorch": is_available("torch"),
         "jax": is_available("jax"),
         "gymnasium": is_available("gymnasium"),
-        "igraph": is_available("igraph"),
         "networkx": is_available("networkx"),
-        "plotly": is_available("plotly"),
         "bokeh": is_available("bokeh"),
         "polars": is_available("polars"),
         "numba": is_available("numba"),
@@ -189,16 +187,3 @@ def show_optional_features() -> None:
         names = filter(None, (command.split()[-1], *installed.get(package, ())))
         version = next(filter(None, map(get_package_version, names)), None)
         print(f"{package:<9} {version or command:<24} {used_for}")
-
-
-# Pre-check common dependencies for module-level flags
-TORCH_AVAILABLE = is_available("torch")
-JAX_AVAILABLE = is_available("jax")
-GYMNASIUM_AVAILABLE = is_available("gymnasium")
-IGRAPH_AVAILABLE = is_available("igraph")
-NETWORKX_AVAILABLE = is_available("networkx")
-PLOTLY_AVAILABLE = is_available("plotly")
-BOKEH_AVAILABLE = is_available("bokeh")
-POLARS_AVAILABLE = is_available("polars")
-NUMBA_AVAILABLE = is_available("numba")
-CUPY_AVAILABLE = is_available("cupy")
