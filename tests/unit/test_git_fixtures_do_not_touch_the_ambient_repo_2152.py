@@ -2,8 +2,8 @@
 
 `git -C <dir>` and `cwd=` set the working directory. `GIT_DIR` names the repository and wins over both, and git sets it for
 a hook that runs in a linked worktree. `scripts/git_env.py` takes such variables away, and `tests/conftest.py` calls it.
-Each assertion is on the repository that the environment names. With `GIT_DIR` set, a read through the new one would come
-back from the same wrong place that the write went to.
+The first test asserts on the repository that the environment names. With `GIT_DIR` set, a read through the new one
+would come back from the same wrong place that the write went to.
 """
 
 import importlib.util
@@ -85,4 +85,4 @@ def test_every_variable_that_git_calls_local_is_dropped(tmp_path):
     names = _run(["git", "rev-parse", "--local-env-vars"], REPO).split()
     assert "GIT_DIR" in names
     left = _run([sys.executable, "-c", SCRUBBED + "print(*os.environ)"], tmp_path, **dict.fromkeys(names, "/decoy"))
-    assert not set(names) & set(left.split()) - GIT_ENV.KEEP
+    assert not set(names) & set(left.split())

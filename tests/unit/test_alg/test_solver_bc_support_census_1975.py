@@ -84,11 +84,9 @@ _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNet
 #: Do a solver's boundary job without being solver subclasses, so no predicate here reaches them.
 #: Named, not discovered, and incomplete: other non-subclass classes branch on a BC type too.
 #:
-#: ~~"Apply BC segments"~~ [CORRECTED 2026-08-17] -- true of one of the three. `HJBHowardSolver`
-#: reads `seg.bc_type` and branches on DIRICHLET (`_build_static`). `BoundaryHandler` probes
-#: `segments` for truthiness only, to classify "mixed" (`create_bc_config`). `ImplicitHeatSolver`
-#: forwards `bc` to `laplacian_operator` and otherwise mentions a segment
-#: only inside a `__repr__` f-string (:293). The roster is right; the verb was not.
+#: `HJBHowardSolver` reads `seg.bc_type` and branches on DIRICHLET (`_build_static`). `BoundaryHandler` asks only whether
+#: `segments` is empty, to name a condition "mixed" (`create_bc_config`). `ImplicitHeatSolver` forwards `bc` to
+#: `laplacian_operator` and otherwise names a segment only in its `__repr__`.
 _NOT_REACHED = {
     "HJBHowardSolver": "mfgarchon.alg.numerical.hjb_solvers.hjb_howard",
     "ImplicitHeatSolver": "mfgarchon.alg.numerical.pde_solvers.implicit_heat",
