@@ -318,15 +318,13 @@ step "Single-source ratchet"
 "${PYS[@]}" scripts/check_single_source.py --baseline scripts/single_source_baseline.json
 check $? "no new site restating a single-owner quantity"
 
-# A lower layer of mfgarchon does not import an upper one (user ruling, 2026-11-11, #2938). The script lists the
-# exceptions. An unlisted one fails, and so does a listed one that is gone.
+# The script lists the exceptions. An upward import that it does not list fails, and so does a line whose import is gone.
 step "Layering check (a lower layer does not import an upper one)"
 "${PYS[@]}" scripts/check_layering.py --root .
-check $? "every upward import, unresolved owner and dynamic site is listed, and every listed one exists"
+check $? "no upward import beside the listed ones, and every listed one exists"
 
-# One count for each package that mypy scans, `config` included; the mypy step above gates `config` alone. It fails in
-# both directions. A package that mypy's settings exclude has a status and no count, since its silence is not zero
-# errors.
+# Errors and files read, for each package that mypy scans; the mypy step above gates `config` alone. It fails in both
+# directions.
 step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
