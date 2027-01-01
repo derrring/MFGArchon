@@ -1,0 +1,1 @@
+- `import mfgarchon` no longer imports nbformat, which only the notebook reports use.

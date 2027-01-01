@@ -77,11 +77,10 @@ class SinkhornSolverResult:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the 'experimental, not in this release' error."""
+    """The one refusal of this solver, for the reason ``detail``."""
     return NotImplementedError(
-        f"SinkhornMFGSolver is EXPERIMENTAL and not available in this release "
-        f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
-        f"track #1342 for completion."
+        f"SinkhornMFGSolver cannot be used: {detail}. What it would compute has not been checked against a known "
+        "solution. problem.solve() solves the coupled system."
     )
 
 
@@ -139,9 +138,7 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
 
             self.ot = ot
         except ImportError as e:
-            raise ImportError(
-                f"Sinkhorn solver requires POT library: {e}. Install with: pip install mfgarchon[optimization]"
-            ) from e
+            raise ImportError(f"Sinkhorn solver requires POT library: {e}. Install with: pip install pot") from e
 
     def _setup_discretization(self) -> None:
         """Setup temporal and spatial discretization."""

@@ -146,8 +146,7 @@ def _axis_layout(
     else:
         raise NotImplementedError(
             f"FVM advection boundary closure not implemented for bc_type={bc_type!r}. "
-            "Supported: no_flux/neumann/reflecting (zero-flux) and periodic. "
-            "Dirichlet advection is deferred (Issue #422 scope note)."
+            "Supported: no_flux/neumann/reflecting (zero-flux) and periodic."
         )
 
     volumes: float | np.ndarray

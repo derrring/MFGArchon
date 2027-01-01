@@ -19,7 +19,7 @@
     },
     "core": {
       "files": 14,
-      "errors": 37
+      "errors": 32
     },
     "extensions": {
       "files": 2,
@@ -27,7 +27,7 @@
     },
     "factory": {
       "files": 4,
-      "errors": 2
+      "errors": 0
     },
     "geometry": {
       "files": 71,

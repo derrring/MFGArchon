@@ -13,7 +13,7 @@ has an owner -- it is derived from the enum by this file's own parametrisation. 
 
 `GraphApplicator` is indexed by its own alphabet and over TWO axes, (`GraphBCType` × `field_type`),
 because THREE of its five arms branch on the field type inside themselves — DIRICHLET pins only the
-value field, ABSORBING does opposite things to the two halves, SOURCE injects only into the density.
+value field, ABSORBING does opposite things to the two halves, SOURCE holds the density alone.
 NEUMANN and CUSTOM do not, so four of the ten cells are two labels over one code path; that is the
 honest cost of indexing by the specification rather than by the branch, and it is recorded here
 rather than left for a reader to discover. Both axes are derived, the second from `apply`'s own
@@ -298,7 +298,7 @@ def test_each_cell_either_applies_or_refuses(name, cls, call, field, bc_type):
 #:
 #: The SECOND axis is `field_type`. THREE of the five arms of `GraphApplicator.apply` branch on it
 #: inside themselves -- DIRICHLET pins only the value field (#1471), ABSORBING does opposite things
-#: to the two halves (#1478), SOURCE injects only into the density -- so the dispatch surface is the
+#: to the two halves (#1478), SOURCE holds the density alone -- so the dispatch surface is the
 #: product and a single-`field_type` table sees one column of it. NEUMANN (a bare `pass`) and CUSTOM
 #: (which applies its rule to either field) do NOT read `field_type`, so their four cells are two
 #: labels over one code path each. Ten cells cover seven distinct paths, and saying so here is
@@ -422,12 +422,8 @@ def test_no_graph_cell_refuses_by_accident():
     Not hypothetical: `_graph_condition` records a two-argument callable raising `TypeError` from
     inside the CUSTOM arm, which read exactly like a branch that had been fixed to refuse.
 
-    This is a sweep and not a line inside the parametrised cell above, and the difference is
-    load-bearing. Until #1948 step 2, four of the ten cells carried `xfail(strict=True)`, which absorbs a
-    failing assertion as an expected failure -- measured 2026-09-10: with the NEUMANN arm raising
-    `TypeError`, the same assertion written inside the cell left the file at `50 passed, 6 xfailed`.
-    Those four were the cells step 2 changed. No cell carries a mark now; the sweep stays the one
-    place every cell's refusal is checked.
+    This is a sweep and not a line inside the parametrised cell below: an `xfail(strict=True)` on a cell
+    would absorb the failing assertion as an expected failure.
 
     `NotImplementedError` is the refusal the rest of this family raises and what #1948 asks for
     ("an unhandled type must raise with the type named"). `_apply_and_classify` returns its message
@@ -474,10 +470,8 @@ def test_each_graph_cell_either_applies_or_refuses(bc_type, field_type):
     )
 
     if outcome == "refused":
-        # Whether the refusal is a DELIBERATE one is asserted by
-        # `test_no_graph_cell_refuses_by_accident`, which sweeps every cell in one place. It was split
-        # out while four of these cells carried `xfail(strict=True)`, which would have absorbed a
-        # check placed here (#1948 step 2 removed the marks).
+        # That the refusal is deliberate is what `test_no_graph_cell_refuses_by_accident` asks.
+        assert (bc_type, field_type) not in _GRAPH_DECLARED_IDENTITY, f"declared an identity, and refused: {result}"
         return
 
     if (bc_type, field_type) in _GRAPH_DECLARED_IDENTITY:
@@ -496,7 +490,9 @@ def test_each_graph_cell_either_applies_or_refuses(bc_type, field_type):
 
 
 @pytest.mark.parametrize(
-    "value", [2.5, lambda t, node: 0.0, math.nan, math.inf], ids=["non_zero", "callable", "nan", "inf"]
+    "value",
+    [2.5, -2.5, lambda t, node: 0.0, math.nan, math.inf],
+    ids=["an inflow", "an outflow", "callable", "nan", "inf"],
 )
 def test_a_non_zero_graph_neumann_flux_is_refused(value):
     """Graph NEUMANN is zero flux; `apply` leaves both fields unchanged for it. A flux it would drop is
@@ -545,23 +541,21 @@ def test_the_gate_reads_default_bc_and_not_only_the_segments():
 
 
 def test_the_refusing_branch_still_refuses_if_the_gate_is_bypassed():
-    """Defence in depth, pinned explicitly because the gate makes it unreachable.
-
-    `MeshfreeApplicator`'s NO_FLUX branch used to be a bare `pass` whose own comment said the
-    boundary values "should match nearby interior" and then did nothing. It now raises. With the
-    declaration withdrawn the gate refuses NO_FLUX first, so reverting the branch to `pass` passes
-    the whole table -- measured. A correct fix made an existing target unreachable, which is how a
-    pin quietly stops pinning.
-
-    This calls with a subclass that declares NO_FLUX while inheriting the parent's `apply`, which is
-    exactly the shape a future subclass would have.
-    """
+    """`MeshfreeApplicator` has no branch that imposes NO_FLUX, and `InterpolationApplicator` none for an extrapolation.
+    Each refuses past the gate too, which only a subclass that declares the type reaches: it inherits the parent's
+    enforcement, and without the refusal its field would come back unchanged."""
 
     class _DeclaresNoFlux(MeshfreeApplicator):
         _SUPPORTED_BC_TYPES = frozenset({BCType.DIRICHLET, BCType.ROBIN, BCType.NO_FLUX})
 
     with pytest.raises(NotImplementedError, match="derivative operators"):
         _DeclaresNoFlux(_sphere()).apply(_RADIAL.copy(), _uniform_bc(BCType.NO_FLUX, 2), _CLOUD)
+
+    class _DeclaresExtrapolation(InterpolationApplicator):
+        _SUPPORTED_BC_TYPES = InterpolationApplicator._SUPPORTED_BC_TYPES | {BCType.EXTRAPOLATION_LINEAR}
+
+    with pytest.raises(NotImplementedError, match="has no enforcement"):
+        _DeclaresExtrapolation(dimension=1).enforce_values(_LINE.copy(), _uniform_bc(BCType.EXTRAPOLATION_LINEAR, 1))
 
 
 @pytest.mark.parametrize("bc_type", [BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC])

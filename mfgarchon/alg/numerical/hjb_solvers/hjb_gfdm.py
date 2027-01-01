@@ -2332,7 +2332,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 "inner_solver='howard' does not support multiplicative kinetic congestion c(m) "
                 "(CongestionHamiltonian): Howard hardcodes the unit-quadratic Lagrangian "
                 "(1/2)|alpha|^2 with no c(m) factor, so the value function silently decouples from "
-                "the congestion. Use inner_solver='newton' (deferred, Issue #1071/#1118 PR2)."
+                "the congestion. Use inner_solver='newton'."
             )
 
         control_cost = getattr(H_class, "control_cost", None)

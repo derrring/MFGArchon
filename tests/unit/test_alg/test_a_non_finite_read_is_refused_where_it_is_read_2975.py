@@ -937,10 +937,9 @@ def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
 
 
 def test_the_composed_source_sums_its_three_parts_in_one_order():
-    """`ComposedHJBSource` sums source, coupling and nonlocal in one order, the primitive's, and `parts` reads the same
-    parts by name. Summed in another order the value moves in its last bits, and two parts are the same either way, so
-    only three parts can tell: X17, the sum reversed, changed U and M through problem.solve() at FDM_UPWIND. The reversed
-    order differs here, so the pin can see it."""
+    """`ComposedHJBSource` sums source, coupling and nonlocal in one order, and `parts` reads the same parts by name.
+    Summed in another order the value moves in its last bits, and two parts are the same either way, so only three parts
+    can tell. The reversed order differs here, so that the test sees it."""
     from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 
     weights = np.random.default_rng(3).normal(scale=0.37, size=(11, 11))

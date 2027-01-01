@@ -46,11 +46,10 @@ except ImportError:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the 'experimental, not in this release' error."""
+    """The one refusal of this solver, for the reason ``detail``."""
     return NotImplementedError(
-        f"PrimalDualMFGSolver is EXPERIMENTAL and not available in this release "
-        f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
-        f"track #1342 for completion."
+        f"PrimalDualMFGSolver cannot be used: {detail}. What it would compute has not been checked against a known "
+        "solution. An MFGProblem's solve() solves the coupled system."
     )
 
 

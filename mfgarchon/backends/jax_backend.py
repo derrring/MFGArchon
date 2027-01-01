@@ -61,10 +61,7 @@ class JAXBackend(BaseBackend):
         **kwargs,
     ):
         if not JAX_AVAILABLE:
-            raise ImportError(
-                "JAX backend requested but JAX is not installed. "
-                "Install with: pip install 'mfgarchon[jax]' or 'pip install jax jaxlib'"
-            )
+            raise ImportError("JAX backend requested but JAX is not installed. Install with: pip install jax")
 
         self.jit_compile = jit_compile
         # The JIT cache slots, None until compiled.

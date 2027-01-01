@@ -60,7 +60,7 @@ _UNASSEMBLED_TENSOR_REFUSAL = (
     "problem.solve(hjb_solver=HJBSemiLagrangianSolver(problem), fp_solver=FPFDMSolver(problem)). "
     "FPFDMSolver's explicit cross-derivative stencil does not preserve positivity: on a density with "
     "near-zero regions it can refuse a step that goes negative, and a finer Nt shrinks the undershoot "
-    "without removing it. One converter for every assembled operator is #2378 part 3."
+    "without removing it."
 )
 
 # The differences of the gradient. There is no divergence form, since the HJB equation is not a conservation law.
