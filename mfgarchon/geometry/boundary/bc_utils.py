@@ -403,7 +403,8 @@ def _refuse_a_shared_robin(boundary_conditions: Any, consumer: str) -> NoReturn:
         "wall, so the HJB's coefficients do not say what the FP's are (#2512). "
         f"Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'ROBIN')}. For agents who "
         "leave there at the rate D*alpha/beta, give the FP solver a ROBIN segment at the same place, with the same alpha "
-        "and beta and with value 0, beside what its other walls are. FPFDMSolver and FPFEMSolver take one."
+        "and beta and with value 0, beside its other walls: DIRICHLET with value 0 at an exit, whatever leaving costs, and "
+        "NO_FLUX at a wall that reflects. FPFDMSolver and FPFEMSolver take one."
     )
 
 

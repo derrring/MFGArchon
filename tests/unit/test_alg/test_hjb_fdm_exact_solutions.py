@@ -169,7 +169,7 @@ def _shape(walls, d):
         ``-RATE`` across from a value: an upwind momentum reads the wall's own datum only where v falls outward."""
         y, (lower, upper) = x[i] - START[i], kinds[i]
         if lower == upper == ROBIN:
-            return LEVEL + (walls != "Robin" or d == 1) * RATE * (y - y**2 / LENGTH[i])
+            return LEVEL + RATE * (y - y**2 / LENGTH[i])
         if VALUE in (lower, upper):
             rise = 0.0 if walls == "Dirichlet" else -RATE if lower == VALUE else RATE
             return LEVEL + rise * y
@@ -731,6 +731,11 @@ REFUSED_AT_CONSTRUCTION = {
     "steps that differ": (lambda: {"problem": _graded()}, ValueError, "TensorProductGrid"),
     "Robin": (
         lambda: {"problem": _plain((9,), robin_bc(1.0, alpha=1.0, beta=0.0, dimension=1))},
+        NotImplementedError,
+        "beta",
+    ),
+    "Robin with an array": (
+        lambda: {"problem": _plain((9,), robin_bc(1.0, alpha=1.0, beta=np.array([0.0]), dimension=1))},
         NotImplementedError,
         "beta",
     ),

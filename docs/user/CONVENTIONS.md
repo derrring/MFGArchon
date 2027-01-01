@@ -1305,8 +1305,9 @@ $\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wal
   FP-FEM takes it for a constant $D$ and a constant $g$.
 - **HJB-FDM and HJB-FEM take the HJB's.** HJB-GFDM takes $\alpha = 0$, $\beta = 1$ alone.
 - **With $\alpha / \beta < 0$ the step has to be short.** Agents then enter in proportion to $m$, and both $m$ and $u$ grow
-  from the wall, on a half-line without drift at the rate $D (\alpha / \beta)^2$. An implicit step is right only where
-  $\Delta t$ times the rate is well below 1, and a longer one can give a wrong result without an error.
+  from the wall. With $k = |\alpha / \beta|$ and no drift the rate is $D k^2$ on a half-line, and at most $D (k^2 + 2 k / L)$
+  between two such walls at a distance $L$. A drift into the wall adds to it. An implicit step is right only where $\Delta t$
+  times the rate is well below 1, and a longer one can give a wrong result without an error: halve the step and compare.
 - **$\beta = 0$ is a Dirichlet condition,** and is refused under this name.
 
 ### A prescribed flux at the FP

@@ -135,8 +135,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         linear_solve : callable, optional
             ``linear_solve(A, b, x0) -> x``, an x near x0 with A x = b, for each linear system of a step. A is a
             scipy.sparse CSR matrix, and b, x0 and x have shape (N,). x0 is the density of the step before, and 0 for the
-            part of a step that a FLUX wall or the datum of a ROBIN wall adds. None (default) is a direct solve, whose cost grows fast above two
-            dimensions.
+            part of a step that a FLUX wall or the datum of a ROBIN wall adds. None (default) is a direct solve, whose cost
+            grows fast above two dimensions.
 
             What it returns is the density, so the step judges it: its L1 error is held to the step's share, by dt, of
             1e-10 of the mass, beside an allowance for rounding that grows as 1 / dx^2. An iterative method needs a relative

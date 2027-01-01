@@ -2374,8 +2374,8 @@ def robin_bc(
         J.n = D*(alpha/beta)*m          i.e.   D d_n m = (v_n - D*alpha/beta) * m
 
     It scales with ``D`` and inversely with ``beta``, never with ``v_n``: coefficients with the same ``D*alpha/beta``
-    give the same wall. With ``alpha/beta < 0`` agents enter in proportion to ``m``, which a long time step gets wrong
-    without an error (``docs/user/CONVENTIONS.md``).
+    give the same wall. With ``alpha/beta < 0`` agents enter in proportion to ``m``, and a long time step gives a wrong
+    ``m``, and a wrong ``u`` on the HJB side, without an error (``docs/user/CONVENTIONS.md``).
 
     **The trap.** The reflecting condition's own coefficients are ``(alpha, beta) = (D_pH(x, grad u).n, D)``, so
     ``alpha = -v_n``, NOT ``+v_n``, wherever the FP transport velocity is ``v = -D_pH``. That also follows from the
