@@ -31,7 +31,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.linalg import pinv
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
@@ -49,8 +48,8 @@ if TYPE_CHECKING:
 # Near-zero checks (distances, denominators)
 ZERO_TOL = 1e-14
 
-# A combination of terms whose singular value is below this counts as one that the neighbours do not tell. It is in the units
-# of the weighted matrix, so the unit of length enters.
+# A combination of terms whose singular value is below this, or below the rounding of the largest one, counts as one that the
+# neighbours do not tell. It is in the units of the weighted matrix, so the unit of length enters.
 SVD_TOL = 1e-12
 
 # Condition number above which a stencil is reported as ill-conditioned, in a warning. It decides nothing else: such a
@@ -103,18 +102,21 @@ def points_with_images(points: np.ndarray, geometry: Any) -> tuple[np.ndarray, n
     return create_periodic_ghost_points(points, np.column_stack(geometry.get_bounds()), geometry.periodic_dimensions)
 
 
-def _exact_slopes(WA: np.ndarray, U: np.ndarray, S: np.ndarray, Vt: np.ndarray, slopes: list[bool]) -> np.ndarray:
+def _exact_slopes(Vt: np.ndarray, untold: np.ndarray, slopes: np.ndarray) -> np.ndarray:
     """``Vt`` of the fit ``Vt.T @ diag(1 / S) @ U.T``, changed in the columns ``slopes`` so that the fit gives the slopes of
-    a linear function exactly. ``WA`` is the weighted matrix that it fits, with a column for each derivative.
+    a linear function exactly. The rows of ``untold`` are the combinations of derivatives that the neighbours do not
+    tell, orthonormal to those of ``Vt``.
 
-    Where the neighbours do not tell every derivative apart, the fit of least norm shares a slope among those that look like
-    it there, such as y and y^2 on the lines y = 0 and y = h, in a proportion that depends on the unit of length. What
-    the slopes then miss on a linear function is added from the fit of a linear function to the same values.
+    The fit of least norm shares a slope among the derivatives that look like it there, such as y and y^2 on the lines
+    y = 0 and y = h, in a proportion that depends on the unit of length. The slopes given here are those of the fit, among
+    the ones equally near to the values, whose higher derivatives are smallest. A linear function needs none of them, so
+    its slopes are exact. A term that is told has a 0 in ``untold`` and takes no part.
     """
-    linear = WA[:, slopes]
-    missed = np.eye(linear.shape[1]) - (Vt[:, slopes].T / S) @ U.T @ linear
+    # Where the slopes are told, the singular values of this matrix are above about reach^(1 - order), reach being that of
+    # the neighbourhood in the unit of length, and where they are not, the smallest one is rounding.
+    share = np.linalg.pinv(untold[:, ~slopes], rcond=1e-10) @ untold[:, slopes]
     changed = Vt.copy()
-    changed[:, slopes] += (missed @ pinv(linear, atol=SVD_TOL, rtol=0.0) @ U * S).T
+    changed[:, slopes] -= Vt[:, ~slopes] @ share
     return changed
 
 
@@ -312,8 +314,8 @@ class TaylorOperator(DifferentialOperator):
 
     A point with fewer neighbors than derivatives has no stencil: the constructor warns, its rows of `gradient` and
     `laplacian` are zero, and `get_derivative_weights` returns None there. A point whose neighbors do not determine
-    every derivative is warned of too. It takes the least-squares solution of least norm, and its first derivatives are
-    then made exact on linear functions, as far as the neighbors determine these.
+    every derivative is warned of too. It takes the least-squares solution of least norm, but for the first derivatives:
+    those are exact on linear functions, as far as the neighbors determine these (`_exact_slopes`).
 
     Near a domain boundary the neighbors lie on one side and are fewer, so stencils are worse conditioned there;
     `get_boundary_conditioning_analysis` compares the two groups. A larger delta, or `adaptive_params`, gives such a
@@ -623,7 +625,7 @@ class TaylorOperator(DifferentialOperator):
     def _build_taylor_matrices(self):
         """Precompute Taylor expansion matrices for all points."""
         self.taylor_matrices: list[dict | None] = []
-        slopes = [sum(beta) == 1 for beta in self.multi_indices]
+        slopes = np.array([sum(beta) == 1 for beta in self.multi_indices])
 
         for i in range(self._n_points):
             neighborhood = self.neighborhoods[i]
@@ -658,16 +660,16 @@ class TaylorOperator(DifferentialOperator):
             WA = sqrt_W @ A
             try:
                 U, S, Vt = np.linalg.svd(WA, full_matrices=False)
-                rank = np.sum(SVD_TOL < S)
+                rank = np.sum(max(SVD_TOL, max(WA.shape) * np.finfo(float).eps * S[0]) < S)
 
                 # Every singular value is below the cutoff: no stencil
                 if rank == 0:
                     self.taylor_matrices.append(None)
                     continue
 
-                U, S, Vt = U[:, :rank], S[:rank], Vt[:rank]
-                if rank < self.n_derivatives:
-                    Vt = _exact_slopes(WA, U, S, Vt, slopes)
+                U, S, Vt, untold = U[:, :rank], S[:rank], Vt[:rank], Vt[rank:]
+                if len(untold):
+                    Vt = _exact_slopes(Vt, untold, slopes)
 
                 # Over the singular values kept
                 if S[-1] > ZERO_TOL:

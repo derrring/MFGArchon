@@ -52,8 +52,9 @@ FACES = {"x_min": (0, -1), "x_max": (0, 1), "y_min": (1, -1), "y_max": (1, 1)}
 SLOPE = 0.4
 #: Of the disc about (1/2, 1/2).
 RADIUS = 0.45
-#: Of a square with no node at 1, for what depends on the unit of length. The others have the side 1.
-SIDE = 10.0
+#: Of a square with no node at 1, for what depends on the unit of length. The others have the side 1. In the wide one the
+#: terms that the neighbours do not tell are rounding above 1e-12.
+SIDE, WIDE = 10.0, 3000.0
 
 
 def _sigma(x):
@@ -235,7 +236,7 @@ def _on_a_wall(walls, x):
     if walls.startswith("a disc"):
         return np.abs(_disc_sdf(x)) < 1e-9
     axes = {"periodic": (), "periodic in x": x[1:]}.get(walls, x)
-    return np.any([np.isin(y, (0.0, 1.0, SIDE)) for y in axes] or [0.0 * x[0]], axis=0)
+    return np.any([np.isin(y, (0.0, 1.0, SIDE, WIDE)) for y in axes] or [0.0 * x[0]], axis=0)
 
 
 def _solve(solver, walls, points, **volatility):
@@ -312,7 +313,7 @@ def _two_lines(delta, d, order=2):
 
 
 def _three_lines(delta, d):
-    """The same along x, for x and x^3 and a node inside."""
+    """The same along x, for x and x^3 and a node inside, on the wide square."""
     return _two_lines(delta, d, order=3)
 
 
@@ -335,11 +336,10 @@ def _callers_fans(delta, d):
 
 
 def _solved(d, walls, n, inner="newton", stencil=_least_squares):
-    on_few_lines = stencil in (_two_lines, _three_lines)
-    on_grid = d == 1 or walls.startswith("periodic") or stencil is _callers_fans or on_few_lines
-    side, nodes = (SIDE, [n, 2 * n - 1]) if on_few_lines else (1.0, [n] * d)
-    if stencil is _two_lines:
-        nodes = nodes[::-1]
+    on_grid = d == 1 or walls.startswith("periodic") or stencil in (_callers_fans, _two_lines, _three_lines)
+    side, nodes = {_two_lines: (SIDE, [2 * n - 1, n]), _three_lines: (WIDE, [n, 2 * n - 1])}.get(
+        stencil, (1.0, [n] * d)
+    )
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
