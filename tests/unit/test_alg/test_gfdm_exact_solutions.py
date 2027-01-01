@@ -12,13 +12,16 @@ error is round-off, on one coarse cloud. Where a wall admits neither, the error 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 import numpy as np
+from scipy.sparse import csr_matrix, eye
 from scipy.stats import qmc
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import JointSOCP, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import Fans, JointSOCP, PositiveQPFan, StencilRows
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_operator
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, HJBHowardSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -285,10 +288,56 @@ def _howard_on_its_own(provider, walls, how):
     )
 
 
+def _own_fit(cloud):
+    """A caller's stencil: a quadratic fitted to the nearest points, the images across a seam among them."""
+    places, node = cloud.points_with_images
+    n, d = cloud.points.shape
+    products = [(j, k) for j in range(d) for k in range(j, d)]
+    rows = np.zeros((d + 1, n, n))
+    for i, x in enumerate(cloud.points):
+        z = places - x
+        near = np.argsort(np.sum(z**2, axis=1))[: 6 if d == 1 else 25]
+        size = np.max(np.abs(z[near]))
+        z = z[near] / size
+        weight = np.exp(-4 * np.sum(z**2, axis=1))
+        terms = np.column_stack([np.ones(len(z)), z, *(z[:, j] * z[:, k] for j, k in products)])
+        fit = np.linalg.pinv(weight[:, None] * terms) * weight
+        second = sum(2 * w for w, (j, k) in zip(fit[1 + d :], products, strict=True) if j == k)
+        for row, w in zip(rows, [*(fit[1 : 1 + d] / size), second / size**2], strict=True):
+            np.add.at(row[i], node[near], w)
+    *gradient, laplacian = map(csr_matrix, rows)
+    return StencilRows(gradient=gradient, laplacian=laplacian)
+
+
+def _own_fans(cloud):
+    """A caller's monotone stencil on the nodes of a grid: five points, a sector for each quadrant, and at a wall the
+    difference to the next node."""
+    x, n = cloud.points, len(cloud.points)
+    cells = round(n**0.5) - 1
+    at = {(round(a * cells), round(b * cells)): i for i, (a, b) in enumerate(x)}
+    walls = {b.index: b.normal for b in cloud.boundary}
+    laplacian, normal, sectors = np.zeros((n, n)), np.zeros((n, n)), []
+    for (a, b), i in at.items():
+        if i in walls:
+            normal[i, [i, at[a - round(walls[i][0]), b - round(walls[i][1])]]] = cells, -cells
+            continue
+        around = [at[a + 1, b], at[a, b + 1], at[a - 1, b], at[a, b - 1]]
+        laplacian[i, [i, *around]] = np.array([-4, 1, 1, 1, 1]) * cells**2
+        sectors += [(i, around[k], around[k - 1]) for k in range(4)]
+    node, neighbor = np.array(sectors)[:, 0], np.array(sectors)[:, 1:]
+    fans = Fans(node=node, neighbor=neighbor, vector=x[neighbor] - x[node][:, None])
+    return StencilRows(laplacian=csr_matrix(laplacian), fans=fans, normal_derivative=csr_matrix(normal))
+
+
+def _reach(stencil, delta):
+    """A radius for the library's stencils, which a caller's does not read."""
+    return {} if callable(stencil) else {"delta": delta}
+
+
 def _solved(d, walls, n, inner="newton", stencil=None):
-    if stencil is not None:
+    if isinstance(stencil, (JointSOCP, PositiveQPFan)):
         pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
-    on_grid = d == 1 or walls.startswith("periodic") or inner == "upwind_per_axis"
+    on_grid = d == 1 or walls.startswith("periodic") or inner == "upwind_per_axis" or stencil is _own_fans
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
@@ -301,7 +350,7 @@ def _solved(d, walls, n, inner="newton", stencil=None):
         _problem(grid, volatility=9.0) if alone and inner != "the problem's sigma" else _problem(grid),
         collocation_points=points,
         boundary_indices=boundary,
-        delta=(3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1),
+        **_reach(stencil, (3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1)),
         inner_solver="newton" if alone else inner,
         stencil=stencil,
         newton_tolerance=1e-10,
@@ -321,7 +370,9 @@ ON_ITS_OWN = {
 
 
 def _name(value):
-    return value if isinstance(value, str) else str(value) if isinstance(value, int) else type(value).__name__
+    if isinstance(value, (str, int)):
+        return str(value)
+    return getattr(value, "__name__", type(value).__name__)
 
 
 QUADRATIC = [(d, walls, "newton", None) for d in (1, 2) for walls in ("Dirichlet", "Neumann", "one slope")]
@@ -338,6 +389,8 @@ LINEAR += [(2, "Neumann, linear", "upwind_projection", None), (1, "Dirichlet, li
 #: Its half-stencils are balanced only on a grid, and there for a slope along one axis.
 LINEAR += [(2, f"Dirichlet, along {axis}", "upwind_per_axis", None) for axis in "xy"]
 QUADRATIC += [(1, "Dirichlet", "the problem's sigma", None)]
+QUADRATIC += [(d, walls, "newton", _own_fit) for d in (1, 2) for walls in ("Neumann", "each face its own")]
+LINEAR += [(2, "Neumann, linear", "howard", _own_fans)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)
@@ -350,9 +403,11 @@ SECOND = [(d, walls, "newton", None) for d in (1, 2) for walls in ("no flux", "p
 SECOND += [(2, walls, "newton", None) for walls in ("periodic in x", "a disc", "a disc with an exit")]
 SECOND += [(1, walls, "howard", None) for walls in ("no flux", "periodic")]
 SECOND += [(1, "periodic", "newton", JointSOCP()), (2, "periodic in x", "newton", JointSOCP())]
+SECOND += [(2, "periodic", "newton", _own_fit)]
 FIRST = [(2, "no flux", "howard", None), (2, "no flux or zero slope", "howard", PositiveQPFan())]
 FIRST += [(2, "Dirichlet", "howard", PositiveQPFan()), (1, "no flux", "its own walls", None)]
 FIRST += [(2, "periodic", "howard", JointSOCP()), (1, "periodic", "upwind_per_axis", None)]
+FIRST += [(2, "no flux", "howard", _own_fans)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), SECOND + FIRST, ids=_name)
@@ -556,7 +611,8 @@ def _on_the_interval(n=21, walls=None, periodic=False, **options):
     ends = {"periodic_dims": (0,)} if periodic else {"boundary_conditions": walls}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], **ends)
     points = _grid_nodes(1, n)
-    return HJBGFDMSolver(_problem(grid), collocation_points=points, delta=0.15, **options), points
+    options = _reach(options.get("stencil"), 0.15) | options
+    return HJBGFDMSolver(_problem(grid), collocation_points=points, **options), points
 
 
 @pytest.mark.parametrize(("stencil", "inner"), [(None, "newton"), (JointSOCP(), "newton"), (None, "howard")], ids=_name)
@@ -582,24 +638,76 @@ def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil, inner)
 
 @pytest.mark.parametrize("whose", ["the problem's", "the solver's own"])
 def test_a_boundary_condition_declared_after_the_build(whose):
-    """The problem's is read at the solve, and one given to the solver stays (#1118)."""
-    right = _boundary_conditions("Dirichlet", 1)
+    """The problem's is read at the solve, and one given to the solver stays (#1118). It gives the walls another kind of
+    row. One that is refused leaves nothing behind."""
+    right = _boundary_conditions("Neumann", 1)
     problem = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=5.0)
     own = {"boundary_conditions": right} if whose == "the solver's own" else {}
     points = _grid_nodes(1, 7)
     solver = HJBGFDMSolver(problem, collocation_points=points, delta=0.5, **own)
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=7.0) if own else right
-    assert _solve(solver, "Dirichlet", points)[1] < 1e-5
+    assert _solve(solver, "Neumann", points)[1] < 1e-5
+    if not own:
+        problem.components.boundary_conditions = ONE_WALL
+        with pytest.raises(ValueError, match="no segment governs"):
+            _solve(solver, "Neumann", points)
+        problem.components.boundary_conditions = right
+        assert _solve(solver, "Neumann", points)[1] < 1e-5
 
 
 ONE_WALL = BoundaryConditions(dimension=1, segments=[BCSegment(name="a", bc_type=BCType.NO_FLUX, boundary="x_min")])
+
+
+def _own_fit_but(change):
+    """`_own_fit` with ``change(rows)`` in place of some of its rows."""
+
+    def stencil(cloud):
+        rows = _own_fit(cloud)
+        return replace(rows, **change(rows))
+
+    return {"stencil": stencil}
+
+
+def _no_row_at_the_walls(rows):
+    inside = csr_matrix(np.diag(np.r_[0.0, np.ones(19), 0.0]))
+    return {"gradient": [inside @ rows.gradient[0]]}
+
 
 REFUSED_AT_CONSTRUCTION = {
     "a wall that no segment governs": ({"walls": ONE_WALL}, ValueError, "no segment governs"),
     "a boundary condition of another type": ({"boundary_conditions": {"type": "dirichlet"}}, TypeError, "dict"),
     "an inner solver of another name": ({"inner_solver": "policy"}, ValueError, "inner_solver"),
     "stencils by their name": ({"stencil": "joint_socp"}, TypeError, "stencil"),
+    "a caller's Laplacian of half the size": (
+        _own_fit_but(lambda rows: {"laplacian": 0.5 * rows.laplacian}),
+        ValueError,
+        "laplacian",
+    ),
+    "a caller's gradient of the other sign": (
+        _own_fit_but(lambda rows: {"gradient": [-rows.gradient[0]]}),
+        ValueError,
+        "gradient",
+    ),
+    "a caller's row that reads a constant": (
+        _own_fit_but(lambda rows: {"laplacian": rows.laplacian + 1e-6 * eye(21), "exact": False}),
+        ValueError,
+        "laplacian",
+    ),
+    "a caller's slope at a wall of the other sign": (
+        _own_fit_but(
+            lambda rows: {"normal_derivative": csr_matrix(np.diag(np.r_[1.0, np.zeros(19), -1.0])) @ rows.gradient[0]}
+        ),
+        ValueError,
+        "normal_derivative",
+    ),
+    "a caller's stencil without a slope at a wall": (_own_fit_but(_no_row_at_the_walls), ValueError, "slope"),
+    "a caller's stencil beside a parameter of the fit": (
+        {"stencil": _own_fit, "taylor_order": 3},
+        ValueError,
+        "taylor_order",
+    ),
+    "a fit with too few neighbours": ({"delta": 0.04, "neighborhood_mode": "radius"}, ValueError, "neighbours"),
     "a viscosity with no bound": ({"llf_augmentation": True}, ValueError, "llf_l_H"),
     "a viscosity with a negative bound": ({"llf_augmentation": True, "llf_l_H": -1.0}, ValueError, "llf_l_H"),
     "walls, and points on a circle": (

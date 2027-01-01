@@ -10,8 +10,8 @@
       "errors": 0
     },
     "alg": {
-      "files": 94,
-      "errors": 336
+      "files": 95,
+      "errors": 334
     },
     "config": {
       "files": 5,
@@ -31,7 +31,7 @@
     },
     "geometry": {
       "files": 71,
-      "errors": 157
+      "errors": 156
     },
     "operators": {
       "files": 38,

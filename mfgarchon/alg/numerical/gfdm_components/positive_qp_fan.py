@@ -1,6 +1,6 @@
 """The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())``.
 
-Both are built once per cloud, for its interior nodes, and each row is admitted by a certificate, never by a
+Both are built for the interior nodes of a cloud, and each row is admitted by a certificate, never by a
 solver's status:
 
 - **The Laplacian row** of a node is the positive P2 row: ``min ||L||^2`` subject to ``A^T L = e_lap`` and
@@ -57,6 +57,7 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components import joint_socp
 from mfgarchon.alg.numerical.gfdm_components.joint_socp import build_taylor_matrix_2d
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import Fans, StencilRows, sectors_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -369,10 +370,14 @@ class PositiveQPFanOperator:
     ----------
     laplacian : csr_matrix
         Shape ``(n, n)``: the positive rows of the interior nodes, zero rows elsewhere.
+    fans : Fans
+        The fans of the interior nodes.
+    mirrored : np.ndarray
+        The interior nodes whose Laplacian row is a mirror row.
     sectors : dict
         Arrays ``node``, ``j0``, ``j1`` (int) and ``z0``, ``z1`` (rays, shape ``(m, 2)``) and ``zinv`` (shape
         ``(m, 2, 2)``, the inverse of the matrix with columns ``z0``, ``z1``), one entry per sector, grouped by
-        node.
+        node: ``fans`` as `cone_policy` reads them.
     copy_rows : dict
         Each of ``reflecting_nodes`` mapped to its nearest interior node (`value_copy_rows`).
     report : dict
@@ -501,18 +506,13 @@ class PositiveQPFanOperator:
         if unplaced:
             raise ValueError(_refusal(unplaced, points))
         self.laplacian = csr_matrix(coo_matrix((vals, (rows, cols)), shape=(n, n)))
-        z0a, z1a = np.asarray(z0, dtype=float).reshape(-1, 2), np.asarray(z1, dtype=float).reshape(-1, 2)
-        self.sectors = {
-            "node": np.asarray(node, dtype=int),
-            "j0": np.asarray(j0, dtype=int),
-            "j1": np.asarray(j1, dtype=int),
-            "z0": z0a,
-            "z1": z1a,
-            "zinv": np.linalg.inv(np.stack([z0a, z1a], axis=2)),
-        }
-        incomplete = _incomplete_fans(self.sectors, np.asarray(interior_indices, dtype=int), n)
-        if incomplete:
-            raise ValueError(_refusal(dict.fromkeys(incomplete, "its fan's sectors do not cover the plane"), points))
+        self.fans = Fans(
+            node=np.asarray(node, dtype=int),
+            neighbor=np.column_stack([np.asarray(j0, dtype=int), np.asarray(j1, dtype=int)]),
+            vector=np.stack([np.asarray(z, dtype=float).reshape(-1, 2) for z in (z0, z1)], axis=1),
+        )
+        self.mirrored = np.array(sorted(mirrored), dtype=int)
+        self.sectors = sectors_of(self.fans)
         self.copy_rows = value_copy_rows(
             points, interior_indices, np.zeros(0, dtype=int) if reflecting_nodes is None else reflecting_nodes
         )
@@ -530,6 +530,15 @@ class PositiveQPFanOperator:
             "mirror_relative_residual_max": mirror_residual_max,
             "n_value_copy_rows": len(self.copy_rows),
         }
+
+    def rows(self) -> StencilRows:
+        """What a step reads: the Laplacian, the fans, and at a wall that reflects the value-copy rows."""
+        n = self.laplacian.shape[0]
+        nodes, nearest = (np.array(list(of), dtype=int) for of in (self.copy_rows.keys(), self.copy_rows.values()))
+        ones = np.ones(len(nodes))
+        copies = csr_matrix((np.r_[ones, -ones], (np.r_[nodes, nodes], np.r_[nodes, nearest])), shape=(n, n))
+        folded = np.r_[self.mirrored, nodes]
+        return StencilRows(laplacian=self.laplacian, fans=self.fans, normal_derivative=copies, folded=folded)
 
     @staticmethod
     def _mirror(
@@ -568,14 +577,6 @@ class PositiveQPFanOperator:
                 "off-centre weights: no weights meeting the P2 moments were found there"
             )
         return row, np.r_[i, sources]
-
-
-def _incomplete_fans(sectors: dict, interior: np.ndarray, n: int) -> list[int]:
-    """The interior nodes whose sector apertures do not sum to a full turn: a fan with a gap no sector spans."""
-    z0, z1 = sectors["z0"], sectors["z1"]
-    aperture = np.arctan2(z0[:, 0] * z1[:, 1] - z0[:, 1] * z1[:, 0], np.einsum("ij,ij->i", z0, z1))
-    total = np.bincount(sectors["node"], weights=aperture, minlength=n)
-    return [int(i) for i in interior if abs(total[i] - 2.0 * np.pi) > 1e-9]
 
 
 def _refusal(unplaced: dict[int, str], points: np.ndarray) -> str:

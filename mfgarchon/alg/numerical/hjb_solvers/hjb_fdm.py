@@ -159,7 +159,8 @@ class HJBFDMSolver(BaseHJBSolver):
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
 
     Boundary conditions:
-        Dirichlet, Neumann and no-flux walls, and the periodic axes that the grid declares. Any other type is refused.
+        Dirichlet, Neumann, Robin and no-flux walls, and the periodic axes that the grid declares. Any other type is
+        refused.
 
     Example:
         >>> solver = HJBFDMSolver(problem, advection_scheme="gradient_upwind")
@@ -176,7 +177,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
     # The wall conditions this solver assembles; any other type is refused. A periodic axis is the geometry's
     # declaration, not a condition type.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.ROBIN})
 
     def __init__(
         self,

@@ -38,6 +38,7 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import closed_rows
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import cone_policy
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import sectors_of
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     InnerSolveFailure,
     checked_inner_budget,
@@ -197,8 +198,8 @@ class HJBHowardSolver:
         potential, a coupling or a `state_penalty` enters only through `running_cost`.
     stencil_provider : HJBGFDMSolver
         Gives the collocation points and the weights of D_lap and D_grad: `JointSOCP`'s, else those of its
-        operator's `get_derivative_weights`. Under `discretisation="guarded_fan"` it gives the Laplacian and the
-        fans of `stencil=PositiveQPFan()` and the check of the boundary types.
+        operator's `get_derivative_weights`. Under `discretisation="guarded_fan"` it gives its `rows`, which have
+        fans.
     alpha_star : Callable | None
         The control update, `alpha_star(t_idx, x, p, m)`, bound by these names; see `AlphaStarFn`. For
         `H = |p|²/(2c)` pass `lambda t_idx, x, p, m: -p / c`. It is unique where H is differentiable in p.
@@ -218,11 +219,11 @@ class HJBHowardSolver:
           control. In more than one dimension it is not consistent on an irregular cloud
           (`_build_per_axis_upwind_pair`).
         - `"central"`: the D_grad weights. Consistent, and not monotone where the advection dominates.
-        - `"guarded_fan"`: the Laplacian and the fans of `HJBGFDMSolver(stencil=PositiveQPFan())`, in two
-          dimensions. The policy is the exact minimiser over each node's fan sectors
+        - `"guarded_fan"`: the Laplacian and the fans of the provider's `rows`, in two dimensions, which
+          `stencil=PositiveQPFan()` has. The policy is the exact minimiser over each node's fan sectors
           (`positive_qp_fan.cone_policy`), and every interior row of the policy-evaluation matrix is an M-matrix
-          row. The boundary rows are the provider's: a Dirichlet point's value row and a reflecting point's
-          value-copy row. Needs `control_cost` and `use_provider_bc_rows=True`.
+          row. The boundary rows are the provider's: a Dirichlet point's value row, and `rows`' normal derivative
+          where the condition gives a slope. Needs `control_cost` and `use_provider_bc_rows=True`.
     max_iter : int
         The most iterations of one backward step.
     tol : float
@@ -247,8 +248,8 @@ class HJBHowardSolver:
     Raises
     ------
     RuntimeError
-        If the provider has neither `JointSOCP`'s stencils nor an operator with `get_derivative_weights`; under
-        `"guarded_fan"`, if it has no positive-QP fan or no boundary type check. At a solve: when a point has
+        If the provider has neither `JointSOCP`'s stencils nor an operator with `get_derivative_weights`, as with a
+        function for its stencil; under `"guarded_fan"`, if its `rows` have no fans. At a solve: when a point has
         neither a stencil nor a provider boundary row, and when policy evaluation returns a non-finite value.
     TypeError
         Without `alpha_star`, except under `"guarded_fan"`; for a callable with a parameter that names none of its
@@ -257,10 +258,8 @@ class HJBHowardSolver:
         For an unknown `discretisation`; under `"guarded_fan"`, with `alpha_star` or `control_lagrangian`, without
         a `QuadraticControlCost`, or without `use_provider_bc_rows`; with `control_cost` under another
         discretisation; for a negative scalar volatility, an array volatility without `volatility_kind`, or
-        `volatility_kind="field"` without a volatility. At a solve: under `"guarded_fan"`, when a boundary point
-        has a condition the provider cannot close, or the BC reflects on other faces, or gives a value-copy row at
-        other points, than its operator was built with; and when a volatility is neither a scalar nor a field of
-        shape `(n,)`.
+        `volatility_kind="field"` without a volatility. At a solve: when a volatility is neither a scalar nor a field
+        of shape `(n,)`.
     NotImplementedError
         For a tensor volatility; and at a solve, for `cross_density`, `source_term` or `volatility` passed to
         `solve_hjb_system`, and for a Robin condition in the provider's boundary rows other than α = 0, β = 1.
@@ -321,18 +320,16 @@ class HJBHowardSolver:
                     "bounded costs, but not for an L1 cost's policy, regularized or not, where they did not converge; "
                     "and HJBGFDMSolver(stencil=JointSOCP())."
                 )
-            if getattr(stencil_provider, "_positive_qp_fan", None) is None or not callable(
-                getattr(stencil_provider, "_positive_qp_fan_closure", None)
-            ):
+            if getattr(getattr(stencil_provider, "rows", None), "fans", None) is None:
                 raise RuntimeError(
-                    "HJBHowardSolver(discretisation='guarded_fan') reads its Laplacian, its fans and its boundary type "
-                    "check from a stencil_provider built with HJBGFDMSolver(stencil=PositiveQPFan()), "
-                    "and this one does not carry them (#1689)."
+                    "HJBHowardSolver(discretisation='guarded_fan') reads its Laplacian and its fans from its "
+                    "stencil_provider's rows, as HJBGFDMSolver(stencil=PositiveQPFan()) has them, and this one's have no "
+                    "fans (#1689)."
                 )
             if not use_provider_bc_rows:
                 raise ValueError(
                     "HJBHowardSolver(discretisation='guarded_fan') needs use_provider_bc_rows=True: its boundary rows "
-                    "are the provider's BC rows, which its boundary type check admits (#1689)."
+                    "are the provider's (#1689)."
                 )
         else:
             if alpha_star is None:
@@ -413,7 +410,7 @@ class HJBHowardSolver:
         # True: the provider's boundary rows. False: the ones that `_howard_step` writes.
         self.use_provider_bc_rows = bool(use_provider_bc_rows)
 
-        self._static: dict | None = None  # lazy-built on first solve
+        self._static: dict | None = None  # built at the first solve, and under guarded_fan at each
 
     # ---- Static precompute (lazy) -------------------------------------
 
@@ -426,15 +423,14 @@ class HJBHowardSolver:
         n = pts.shape[0]
         dimension = pts.shape[1]
         if self.discretisation == "guarded_fan":
-            # The provider's certified operator (#1689): positive Laplacian rows and fan sectors on its interior
-            # nodes; the boundary nodes are its boundary_indices, whose rows are the provider's BC rows.
-            fan = s._positive_qp_fan
+            # The provider's rows, which it checked and builds again where its walls change (#1689): positive Laplacian
+            # rows and fan sectors on its interior nodes. The boundary nodes' rows are its BC rows.
             return {
                 "pts": pts,
                 "n": n,
                 "dimension": dimension,
-                "D_lap": fan.laplacian,
-                "sectors": fan.sectors,
+                "D_lap": s.rows.laplacian,
+                "sectors": sectors_of(s.rows.fans),
                 "boundary_idx": np.asarray(s.boundary_indices, dtype=int),
                 "is_dirichlet": None,
                 "nearest_int": None,
@@ -566,14 +562,7 @@ class HJBHowardSolver:
         u_new = u_next.copy()
 
         # The provider's boundary rows, the same in every iteration of this step; None: the rows written below.
-        if guarded:
-            # The scheme's boundary rows are a Dirichlet point's value row and a reflecting point's value-copy row; the
-            # provider's closure refuses what it cannot close, on the BC whose rows are read next, and a BC whose
-            # reflecting faces or value-copy points are not the ones its operator was built with.
-            self.stencil_provider._positive_qp_fan_closure()
-            bc_rows = self.stencil_provider._positive_qp_fan_bc_rows(t_idx)
-        else:
-            bc_rows = self.stencil_provider._value_form_bc_rows(t_idx) if self.use_provider_bc_rows else None
+        bc_rows = self.stencil_provider._value_form_bc_rows(t_idx) if self.use_provider_bc_rows else None
         if isinstance(volatility, np.ndarray):
             diffusion_operator = diags(diffusion_from_volatility(volatility, kind="field")) @ D_lap
         else:
@@ -738,7 +727,7 @@ class HJBHowardSolver:
                 "HJBHowardSolver.solve_hjb_system does not accept volatility: pass it to "
                 "HJBHowardSolver(volatility=...), which owns it (Issue #1991)."
             )
-        if self._static is None:
+        if self._static is None or self.discretisation == "guarded_fan":
             self._static = self._build_static()
         static = self._static
         n = static["n"]

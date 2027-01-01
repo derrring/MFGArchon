@@ -34,6 +34,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.numerical.kernels import create_kernel
 
 if TYPE_CHECKING:
@@ -47,14 +48,15 @@ if TYPE_CHECKING:
 # Near-zero checks (distances, denominators)
 ZERO_TOL = 1e-14
 
-# SVD singular value cutoff for rank determination
+# A combination of terms whose singular value is below this counts as one that the neighbours do not tell. It is in the units
+# of the weighted matrix, so the unit of length enters.
 SVD_TOL = 1e-12
 
 # Condition number above which a stencil is reported as ill-conditioned, in a warning. It decides nothing else: such a
 # stencil is used, and its weights are the same.
 #
-# The relative error of the weights is bounded by about the condition number times 1.1e-16, so at 1e12 they can be down
-# to about 4 reliable digits, which can be on par with the truncation error, and a stencil below the threshold gives no
+# The condition number depends on the unit of length. The relative error of the weights can reach its square times 1.1e-16,
+# and can be far below the number itself times 1.1e-16, so a stencil below the threshold can have lost digits without a
 # warning. `_validate_stencils(cond_threshold=)` takes a stricter value.
 COND_THRESHOLD = 1e12
 
@@ -71,20 +73,34 @@ def closed_rows(stencils: dict[int, dict], n_points: int, axis: int | None = Non
     its ``"lap_weights"``, or with ``axis`` its ``"grad_weights"`` along that axis. A point without a stencil has a
     zero row.
 
-    The row sum is subtracted at the point itself. That is right for weights that sum to zero, as `JointSOCP`'s do, and
-    for `TaylorOperator`'s, which multiply the deviations and do not. Entries add up, since a periodic axis can bring an
-    index in twice, once by each image. A ghost has a negative index and no column, so it counts as the point itself.
+    The weight of the point itself multiplies 0 and is not read: the entry there is minus the sum of the others. Entries
+    add up, since a periodic axis can bring an index in twice, once by each image. A ghost has a negative index and no
+    column, so it counts as the point itself.
     """
     rows, columns, values = ([np.empty(0, dtype=kind)] for kind in (int, int, float))
     for i, stencil in stencils.items():
         indices = np.asarray(stencil["neighbor_indices"], dtype=int)
         w = stencil["lap_weights"] if axis is None else stencil["grad_weights"][axis]
-        w = np.asarray(w, dtype=float)[indices >= 0]
+        others = (indices >= 0) & (indices != i)
+        w = np.asarray(w, dtype=float)[others]
         rows.append(np.full(len(w) + 1, i))
-        columns.append(np.append(indices[indices >= 0], i))
+        columns.append(np.append(indices[others], i))
         values.append(np.append(w, -w.sum()))
     entries = np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))
     return csr_matrix(entries, shape=(n_points, n_points))
+
+
+def points_with_images(points: np.ndarray, geometry: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of each.
+    Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here minus the
+    centre's."""
+    if not periodic_axes(geometry):
+        return points, np.arange(len(points))
+
+    from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
+
+    # create_periodic_ghost_points takes the (d, 2) form of the bounds
+    return create_periodic_ghost_points(points, np.column_stack(geometry.get_bounds()), geometry.periodic_dimensions)
 
 
 class DifferentialOperator(ABC):
@@ -379,10 +395,6 @@ class TaylorOperator(DifferentialOperator):
                 # One more than the number of derivatives, since the center is counted and gives no equation
                 self.k_neighbors = max(k_neighbors, n_derivatives + 1)
 
-        from mfgarchon.geometry.protocols import SupportsPeriodic
-
-        self._is_periodic = isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) > 0
-
         self.multi_indices = self._build_multi_indices()
         self.n_derivatives = len(self.multi_indices)
 
@@ -449,18 +461,8 @@ class TaylorOperator(DifferentialOperator):
     # =========================================================================
 
     def points_with_images(self) -> tuple[np.ndarray, np.ndarray]:
-        """The points a stencil can take, the images across a periodic axis included, and the index in the cloud of
-        each. Whoever looks for a neighbour searches these, and the neighbour's displacement is its position here
-        minus the centre's."""
-        if not self._is_periodic:
-            return self._points, np.arange(self._n_points)
-
-        from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
-
-        # create_periodic_ghost_points takes the (d, 2) form of the bounds
-        bounds = np.column_stack(self._geometry.get_bounds())
-        periodic_dims = self._geometry.periodic_dimensions
-        return create_periodic_ghost_points(self._points, bounds, periodic_dims)
+        """`points_with_images` of this operator's points."""
+        return points_with_images(self._points, self._geometry)
 
     def _build_neighborhoods(self):
         """Build neighborhood structure for all points."""
@@ -972,7 +974,7 @@ class TaylorOperator(DifferentialOperator):
 
         Notes:
             κ = σ_max / σ_min over the singular values the stencil keeps, so a rank-deficient stencil can show a small
-            one. The weights lose about log10(κ) of float64's 16 digits.
+            one. The weights lose up to about twice log10(κ) of float64's 16 digits, and κ depends on the unit of length.
         """
         cond_numbers = []
         for taylor_data in self.taylor_matrices:

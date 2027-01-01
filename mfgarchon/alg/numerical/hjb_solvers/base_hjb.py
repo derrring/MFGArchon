@@ -283,7 +283,8 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         Raises:
             NotImplementedError: The problem declares an HJB source (`hjb_source_fields`: ``source_term_hjb``,
                 ``nonlocal_operator``, a ``coupling_cost``), which this entry has no route for; the message names the
-                routes that do. A coupling cost this solver does not bind is refused for that instead.
+                routes that do. A coupling cost this solver does not bind is refused for that instead. Or the problem's
+                domain is an implicit one, and u_terminal a function, which was read at random points.
 
         Example:
             >>> from mfgarchon import MFGProblem
@@ -304,6 +305,10 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             >>> HJBFDMSolver(problem).solve().shape
             (51, 101)
         """
+        self._refuse_data_at_random_points(
+            "u_terminal",
+            "solve_hjb_system(M_density, U_terminal, U_coupling_prev), with u_terminal evaluated at the solver's points",
+        )
         Nt_points = self.problem.Nt + 1  # Nt intervals
 
         spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis

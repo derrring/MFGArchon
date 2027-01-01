@@ -777,9 +777,9 @@ def _why_an_own_control_is_not_a_velocity_here(
     ``(Nt + 1, *grid shape)``. Whether the solve then reads the velocity is the solver's own decision: FP-FDM
     refuses, at its first solve, one that its step would drop.
 
-    Three more conditions are enforced elsewhere. FP-FDM takes walls of three kinds, NO_FLUX, DIRICHLET and FLUX,
-    with a problem's zero NEUMANN read as NO_FLUX, and a grid periodic on every axis; on each of them the velocity
-    route equals the value-function route. It refuses a grid periodic on some axes only when it is built.
+    Three more conditions are enforced elsewhere. FP-FDM takes walls of four kinds, NO_FLUX, DIRICHLET, FLUX and ROBIN,
+    with a problem's zero NEUMANN read as NO_FLUX, and a grid periodic on every axis; on each of them the velocity route
+    equals the value-function route. It refuses a grid periodic on some axes only when it is built.
     `MultiPopulationIterator` refuses a grid that is not 1-D."""
     from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 

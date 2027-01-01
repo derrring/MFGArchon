@@ -24,6 +24,7 @@ from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin import MeshlessGalerkinFPSolver, MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import Hyperrectangle, Hypersphere, PointCloudGeometry, TensorProductGrid
@@ -157,7 +158,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         FixedPointIterator(solved, HJBFEMSolver(solved), FPFEMSolver(built))
 
     grid, box = _problem(_grid()), _box()
-    points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
+    points = np.linspace(0.0, 1.0, 101)[:, None]
     gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3)
     for side, hjb, fp in (
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), MeshlessGalerkinFPSolver(box, points, delta=0.05)),
@@ -321,7 +322,7 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     mesh = _problem(_mesh(moved=False))
     FixedPointIterator(mesh, HJBFEMSolver(mesh), FPParticleSolver(mesh, seed=7))
     box = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
-    points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
+    points = np.linspace(0.0, 1.0, 101)[:, None]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the rebuild's density mass is not this pin's subject
         rebuild = box.with_conditions(
@@ -343,3 +344,31 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     FixedPointIterator(
         cloud, MeshlessGalerkinHJBSolver(cloud, points, delta=0.05), MeshlessGalerkinFPSolver(cloud, points, delta=0.05)
     )
+
+
+@pytest.mark.parametrize(
+    ("solver", "data", "level"), [(HJBGFDMSolver, "u_terminal", -1), (MeshlessGalerkinFPSolver, "m_initial", 0)]
+)
+def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, level):
+    """With as many points as the domain draws the values fit, and would be read at the wrong points. Values of the
+    user's own are at the solver's points."""
+    points = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2, Nx_points=[6, 6], boundary_conditions=no_flux_bc(dimension=2)
+    ).get_spatial_grid()
+    given = {"u_terminal": lambda x: x[0] ** 2, "m_initial": lambda x: 1.0 + x[0]}
+
+    def alone(given):
+        box = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))
+        box.num_spatial_points = 36
+        hamiltonian = SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
+        components = MFGComponents(hamiltonian=hamiltonian, boundary_conditions=no_flux_bc(dimension=2), **given)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            return solver(
+                MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points, delta=0.5
+            )
+
+    with pytest.raises(NotImplementedError, match=data):
+        alone(given).solve()
+    values = given[data](points.T)
+    np.testing.assert_allclose(alone({**given, data: values}).solve()[level], values, atol=1e-12)

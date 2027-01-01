@@ -547,7 +547,7 @@ included. A `drift_field` that is a function returns node values, `(d, *grid_sha
 
 **A separable $H$ that is not as the library ships it** is never driven by $-c\,\nabla u$. A solver that evaluates
 `optimal_control` takes it. FP-FDM takes it as a velocity, on a tensor grid that is periodic on every axis or on none, with
-`NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET` or `FLUX` walls, one population above 1-D, with `divergence_upwind` and
+`NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET`, `FLUX` or `ROBIN` walls, one population above 1-D, with `divergence_upwind` and
 a volatility that is not a full tensor. Every other route refuses it and says what was run.
 
 **The solvers that evaluate `optimal_control` themselves** hand it the time $t_n$ of the step's start, $u^n$ and the density
@@ -1272,6 +1272,19 @@ changes size invalidates a matrix built from the old one.
 *Not yet met (#2429):* the pointwise and the bulk normals of a signed distance differ at a singular point, and three
 finite-difference gradients of one coexist.
 
+### A stencil on points
+
+`HJBGFDMSolver(stencil=)` takes `None`, `JointSOCP(...)`, `PositiveQPFan(...)` or a function `stencil(cloud)` that returns a
+`StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
+x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
+
+**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
+on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is refused,
+whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant alone, and the
+docstring of `stencil` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
+exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at a wall, which are a
+difference not divided by the distance. Both are checked on a constant alone.
+
 ### A shared Dirichlet condition
 
 On a shared condition `DIRICHLET(g)` is $u = g$ for the HJB and an exit, $m = 0$, for the FP, which does not read $g$. To
@@ -1296,10 +1309,23 @@ The owner is `bc_utils.fp_view_of_shared_bc`.
 On a shared condition a ROBIN face is the HJB's, $\alpha u + \beta\, \partial u / \partial n = g$, and is refused at the FP
 whatever its coefficients. The FP solver is given its own.
 
-**An FP Robin condition is one on the total flux** $J = \alpha^* m - D \nabla m$: `ROBIN(alpha, beta, g)` means
+**An FP Robin condition is one on the total flux** $J = \alpha^* m - \nabla (D m)$: `ROBIN(alpha, beta, g)` means
 $J \cdot n = (D / \beta)(\alpha m - g)$. With $g = 0$ it is an exit at a finite rate, $J \cdot n$ proportional to $m$. It is not
-$\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wall. `FPFEMSolver` alone takes it, for a constant
-$D$.
+$\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wall.
+
+- **In a coupled solve** an exit at a finite rate is the HJB's `ROBIN(alpha, beta, g)` on the shared condition, where
+  $g / \alpha$ is the cost of leaving, and `ROBIN(alpha, beta, 0)` with the same $\alpha$ and $\beta$ given to the FP solver. The
+  FP half is then the adjoint of the HJB half: agents leave at the rate $D \alpha / \beta$ per unit of $m$. As $\alpha / \beta$
+  grows it becomes the Dirichlet exit.
+- **FP-FDM and FP-FEM take it,** and every other FP solver refuses it. FP-FDM takes it on its implicit step, with $D$ at the
+  node and $g$ a number or a function of $t$ and $x$; a $g$ that is not 0 is refused beside a volatility that reads $m$.
+  FP-FEM takes it for a constant $D$ and a constant $g$.
+- **HJB-FDM and HJB-FEM take the HJB's.** HJB-GFDM takes $\alpha = 0$, $\beta = 1$ alone.
+- **With $\alpha / \beta < 0$ the step has to be short.** Agents then enter in proportion to $m$, and both $m$ and $u$ grow
+  from the wall. With $k = |\alpha / \beta|$ and no drift the rate is $D k^2$ on a half-line, and at most $D (k^2 + 2 k / L)$
+  between two such walls at a distance $L$. A drift into the wall adds to it. An implicit step is right only where $\Delta t$
+  times the rate is well below 1, and a longer one can give a wrong result without an error: halve the step and compare.
+- **$\beta = 0$ is a Dirichlet condition,** and is refused under this name.
 
 ### A prescribed flux at the FP
 

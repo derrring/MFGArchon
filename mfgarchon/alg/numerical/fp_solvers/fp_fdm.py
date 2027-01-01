@@ -78,7 +78,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
           the whole step of a volatility tensor that is not constant and diagonal or is beside a callable drift
         - A volatility σ(t, x, m) is read at the density the implicit step solves for, by an iteration
         - Central differences for diffusion terms
-        - Supports periodic, Dirichlet, and no-flux boundary conditions
+        - Supports periodic, Dirichlet and no-flux boundary conditions, and on its implicit step a prescribed flux and a
+          Robin condition on the flux
 
     Geometry:
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
@@ -90,10 +91,12 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
     _scheme_family = SchemeFamily.FDM
     _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient
 
-    # FP-FDM assembles Dirichlet, Neumann and no-flux boundary rows, and a prescribed flux (FLUX) on its implicit step.
-    # Robin, REFLECTING and the extrapolation types have no stencil here and are refused. A periodic axis is the
-    # geometry's, not a BC type.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX})
+    # FP-FDM assembles Dirichlet, Neumann and no-flux boundary rows, and a prescribed flux (FLUX) and a condition on the
+    # flux (ROBIN) on its implicit step. REFLECTING and the extrapolation types have no stencil here and are refused. A
+    # periodic axis is the geometry's, not a BC type.
+    _SUPPORTED_BC_TYPES: frozenset = frozenset(
+        {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX, BCType.ROBIN}
+    )
 
     #: No FP solver applies a Neumann value: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared
     #: NEUMANN(g != 0) and an explicit NEUMANN.
@@ -119,8 +122,9 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         problem : Any
             MFG problem definition
         boundary_conditions : BoundaryConditions | None
-            The FP's own BC: here ``DIRICHLET(g)`` is a prescribed density m = g. When None, the problem's shared BC
-            (`MFGProblem.get_boundary_conditions`), the one the HJB reads, and a ``DIRICHLET(g)`` there is an exit:
+            The FP's own BC: here ``DIRICHLET(g)`` is a prescribed density m = g, and ``ROBIN(alpha, beta, g)`` the
+            total flux J.n = (D/beta)(alpha m - g), with g = 0 an exit at a finite rate. When None, the problem's shared
+            BC (`MFGProblem.get_boundary_conditions`), the one the HJB reads, and a ``DIRICHLET(g)`` there is an exit:
             absorbing, m = 0.
         advection_scheme : str
             Advection term discretization (default: "divergence_upwind").
@@ -131,8 +135,8 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         linear_solve : callable, optional
             ``linear_solve(A, b, x0) -> x``, an x near x0 with A x = b, for each linear system of a step. A is a
             scipy.sparse CSR matrix, and b, x0 and x have shape (N,). x0 is the density of the step before, and 0 for the
-            part of a step that a FLUX wall adds. None (default) is a direct solve, whose cost grows fast above two
-            dimensions.
+            part of a step that a FLUX wall or the datum of a ROBIN wall adds. None (default) is a direct solve, whose cost
+            grows fast above two dimensions.
 
             What it returns is the density, so the step judges it: its L1 error is held to the step's share, by dt, of
             1e-10 of the mass, beside an allowance for rounding that grows as 1 / dx^2. An iterative method needs a relative
