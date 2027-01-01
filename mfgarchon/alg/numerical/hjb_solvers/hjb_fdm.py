@@ -350,9 +350,6 @@ class HJBFDMSolver(BaseHJBSolver):
         except (AttributeError, IndexError, TypeError):
             pass  # no spacing or no scalar volatility: nothing to log
 
-    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
-        return None if self.constraint is None else "its constraint bounds u"
-
     def solve_hjb_system(
         self,
         M_density: NDArray | None = None,

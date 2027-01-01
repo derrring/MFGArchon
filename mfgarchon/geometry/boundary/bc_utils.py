@@ -10,7 +10,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
-    from .conditions import BoundaryConditions
     from .types import BCType
 
 
@@ -356,36 +355,6 @@ def fp_view_of_shared_bc(boundary_conditions: Any, *, consumer: str) -> Any:
     if not changes:
         return boundary_conditions  # nothing to translate: the caller keeps the geometry's own object
     return replace(boundary_conditions, **changes)
-
-
-def is_the_fp_half_of(fp_bc: BoundaryConditions, hjb_bc: BoundaryConditions) -> bool:
-    """Whether a crowd under ``fp_bc`` has the walls that an agent has under ``hjb_bc``: an exit, m = 0, where
-    the HJB has DIRICHLET(g), and no flux where it has NO_FLUX or NEUMANN(g), whose g is what an agent pays there.
-
-    Compared as declared (`BoundaryConditions.declares_the_same_as`), but for the segments' names, unless each of the
-    two is one condition on the whole boundary. So False may also be the answer for the same walls in segments of another
-    form or order. It is the answer for a ROBIN on the HJB's side.
-    """
-    from dataclasses import replace
-
-    from .conditions import _same_condition
-    from .types import BCType
-
-    if hjb_bc.default_bc == BCType.ROBIN or any(seg.bc_type == BCType.ROBIN for seg in hjb_bc.segments):
-        return False
-    free = [replace(seg, value=0.0) if seg.bc_type == BCType.NEUMANN else seg for seg in hjb_bc.segments]
-    default_value = 0.0 if hjb_bc.default_bc == BCType.NEUMANN else hjb_bc.default_value
-    wanted = fp_view_of_shared_bc(
-        replace(hjb_bc, segments=free, default_value=default_value), consumer="is_the_fp_half_of"
-    )
-    everywhere, wanted_everywhere = fp_bc.uniform_segment, wanted.uniform_segment
-    if everywhere is not None and wanted_everywhere is not None:
-        return _same_condition(everywhere, wanted_everywhere)
-
-    def unnamed(bc: BoundaryConditions) -> BoundaryConditions:
-        return replace(bc, segments=[replace(seg, name="") for seg in bc.segments])
-
-    return unnamed(wanted).declares_the_same_as(unnamed(fp_bc))
 
 
 def _separate_bc_advice(consumer: str, kept: str) -> str:

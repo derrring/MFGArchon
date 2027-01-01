@@ -14,8 +14,6 @@ import numpy as np
 
 from mfgarchon.config.core import validate_tolerance
 
-from .base_mfg import the_boundary_conditions_of
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -110,23 +108,21 @@ class Exploitability:
 
     Args:
         tolerance: The bound, in the units of the value function, per unit of mass; it is not relative. The solve stops at
-            the first sweep with ``abs(E) <= tolerance``: a pair of solvers that are not adjoint to each other can give a
-            value below 0, by its own error of discretization.
+            the first sweep with ``abs(E) <= tolerance``: E can be below 0 by the errors that are named below.
 
     Attributes:
         values: E at each sweep of the last solve, from its second sweep on. An object serves one solve at a time.
 
-    Refused, by name, since the sum above is then not the cost of an agent:
+    **The pair it reads** is `HJBFDMSolver` and `FPFDMSolver`, which is the default on a grid, each with the scheme that it has
+    by default and between the walls of the problem's own conditions. With a quadratic control cost E is then the cost in the
+    discrete game, up to the error of the inner solves. With `L1ControlCost` or `BoundedControlCost` the two solvers
+    discretize the control differently, and E is off by the error of discretization. Any other pair is refused, and so is a
+    subclass, a ``constraint=``, another ``numerical_hamiltonian=`` or ``advection_scheme=``, or ``boundary_conditions=`` of
+    the Fokker-Planck solver's own. With another pair write a stop of your own.
 
-    - a Hamiltonian that is not a `SeparableHamiltonian` or `QuadraticMFGHamiltonian` with a control cost of the library's,
-      a source of the Fokker-Planck equation, a source or an operator of the HJB equation that names u, a volatility that
-      names m, a drift given to the coupling solver
-    - a pair of solvers between different walls. The Fokker-Planck solver is to have an exit where the HJB solver has a
-      DIRICHLET condition, and no flux where it has a NEUMANN condition or no flux. A ROBIN condition is refused
-    - a solver built from another problem, and one with an option that changes the equation, as ``constraint=`` of
-      `HJBFDMSolver` or ``implicit_domain=`` of `FPParticleSolver` does
-
-    A solver of your own is taken at its word: it is to solve its problem's equation.
+    **The problem it reads** has a `SeparableHamiltonian` or `QuadraticMFGHamiltonian` with a control cost of the library's, and
+    no cost or motion that the sum leaves out. Refused are a source of the Fokker-Planck equation, a source or an operator of
+    the HJB equation that names u, a volatility that names m, and a drift given to the coupling solver.
 
     Example:
         >>> from mfgarchon.alg.numerical.coupling import Exploitability, FictitiousPlayIterator
@@ -192,11 +188,10 @@ def _why_an_agents_cost_is_not_read(solver: BaseCouplingIterator) -> list[str]:
 
     The sum rests on three facts. An agent pays for its control, and beside it only what does not depend on it. The HJB
     solve gives the least of these costs at the density it was handed. And the crowd of the Fokker-Planck solve moves by
-    the control that attains it, between the walls that the agent has.
+    the control that attains it, between the walls that the agent has. The first is the problem's. The other two are held
+    by the one pair that is admitted here, by what it is and not by what it is not.
     """
-    from mfgarchon.alg.base_solver import BaseNumericalSolver
     from mfgarchon.core.hamiltonian import why_the_cost_is_not_the_hamiltonians
-    from mfgarchon.geometry.boundary.bc_utils import is_the_fp_half_of
     from mfgarchon.types.callable_protocols import SOURCE_TERM_SLOTS, VOLATILITY_SLOTS, bind_user_callable
 
     problem, source = solver.problem, solver.problem.source_term_hjb
@@ -213,23 +208,39 @@ def _why_an_agents_cost_is_not_read(solver: BaseCouplingIterator) -> list[str]:
         "the coupling solver was given a drift_field": solver.drift_field is not None,
     }
     reasons = [reason for reason, holds in found.items() if holds]
-    pair = solver.hjb_solver, solver.fp_solver
-    for half in pair:
+    for half, as_it_is_read in ((solver.hjb_solver, _of_the_hjb_solver), (solver.fp_solver, _of_the_fp_solver)):
+        why = as_it_is_read(half)
         if half.problem is not problem:
-            reasons.append(f"{type(half).__name__} was built from another problem")
-    # A solver that is not built on the library's base class is taken at its word
-    of_the_library = [half for half in pair if isinstance(half, BaseNumericalSolver)]
-    for half in of_the_library:
-        if why := half._why_it_solves_another_equation(volatility):
-            reasons.append(f"{type(half).__name__} does not solve the problem's equation: {why}")
-    if len(of_the_library) == 2 and not is_the_fp_half_of(
-        the_boundary_conditions_of(solver.fp_solver), the_boundary_conditions_of(solver.hjb_solver)
-    ):
-        reasons.append(
-            "the boundary_conditions of the Fokker-Planck solver are not declared as the other half of the HJB solver's, "
-            "an exit for a DIRICHLET and no flux for a NEUMANN or a wall; without its own it takes the problem's"
-        )
+            why = [*why, "it was built from another problem"]
+        reasons += [f"{type(half).__name__}: {reason}" for reason in why]
     return reasons
+
+
+def _of_the_hjb_solver(half: Any) -> list[str]:
+    """Why ``half`` is not an `HJBFDMSolver` with the equation that it solves by default. Empty where it is."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import DEFAULT_NUMERICAL_HAMILTONIAN, HJBFDMSolver
+
+    if type(half) is not HJBFDMSolver:
+        return ["the HJB solver that is read is HJBFDMSolver"]
+    given = {
+        "constraint": half.constraint is not None,
+        "advection_scheme": not half.use_upwind,
+        "numerical_hamiltonian": half.use_upwind and half.numerical_hamiltonian != DEFAULT_NUMERICAL_HAMILTONIAN,
+    }
+    return [f"it was given {name}=" for name, holds in given.items() if holds]
+
+
+def _of_the_fp_solver(half: Any) -> list[str]:
+    """Why ``half`` is not an `FPFDMSolver` with the equation that it solves by default. Empty where it is."""
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+
+    if type(half) is not FPFDMSolver:
+        return ["the Fokker-Planck solver that is read is FPFDMSolver"]
+    given = {
+        "boundary_conditions": half._own_bc,
+        "advection_scheme": half.advection_scheme != "divergence_upwind",
+    }
+    return [f"it was given {name}=" for name, holds in given.items() if holds]
 
 
 def _running_cost(sweep: CoupledSweep) -> NDArray:
@@ -243,11 +254,6 @@ def _running_cost(sweep: CoupledSweep) -> NDArray:
     problem: MFGProblem = solver.problem
     points = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, problem.dimension)
     shape = sweep.M.shape[1:]
-    if len(points) != int(np.prod(shape)):
-        raise ValueError(
-            f"Exploitability reads a density at the geometry's {len(points)} points, and this pair of solvers holds it at "
-            f"{int(np.prod(shape))}"
-        )
     source = compose_hjb_source(
         problem, sweep.M, sweep.U, binding=solver._hjb_coupling_binding, reader="Exploitability"
     )

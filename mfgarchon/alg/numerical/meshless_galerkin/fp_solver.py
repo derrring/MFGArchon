@@ -33,10 +33,7 @@ from scipy import sparse
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.nitsche import refuse_what_nitsche_cannot_place
-from mfgarchon.alg.numerical.meshless_galerkin.pairing import (
-    checked_streamline_diffusion_scale,
-    why_the_scale_changes_the_equation,
-)
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import checked_streamline_diffusion_scale
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.utils.pde_coefficients import assert_quadratic_drift
@@ -94,9 +91,6 @@ class MeshlessGalerkinFPSolver(WeakFormFPSolver):
         # SUPG streamline-diffusion strength on the advection; 0 = off (default), 1 = canonical SUPG. A coupled solve
         # refuses a pair whose two values differ (`pairing.pair_mismatch`).
         self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinFPSolver")
-
-    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
-        return why_the_scale_changes_the_equation(self._sd_scale)
 
     def _validate_bc_support(self, bc: object) -> None:
         """The base check, and a DIRICHLET whose value is not provably zero refused.

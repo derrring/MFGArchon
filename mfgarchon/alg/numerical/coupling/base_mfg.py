@@ -52,18 +52,6 @@ def refuse_a_capped_exit_in_a_coupled_solve(fp_solvers: Any, where: str) -> None
             )
 
 
-def the_boundary_conditions_of(solver: Any) -> Any:
-    """The boundary conditions that ``solver`` solves with: those it was given (``boundary_conditions=``), which outrank
-    the problem's, in its equation's reading of them.
-
-    The ``boundary_conditions`` attribute is asked first. A solver without one, as the weak-form family, answers through
-    ``get_boundary_conditions()``, which on an FP solver ends in the FP's reading of the shared conditions: a shared
-    Dirichlet exit absorbs there, its value dropped.
-    """
-    resolved = getattr(solver, "boundary_conditions", None)
-    return resolved if resolved is not None else solver.get_boundary_conditions()
-
-
 def _declared_points(solver: Any) -> Any:
     """``solver.dof_points``, or None for a solver that declares none. An AttributeError raised while a declared
     ``dof_points`` is read propagates, where ``getattr`` with a default would read it as no declaration."""

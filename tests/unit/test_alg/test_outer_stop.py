@@ -8,16 +8,12 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import Exploitability, FictitiousPlayIterator, FixedPointIterator
-from mfgarchon.alg.numerical.fem import FPFEMSolver, HJBFEMSolver
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
-from mfgarchon.config import DampingPolicy
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.coupling_costs import InteractionCost
 from mfgarchon.core.hamiltonian import L1ControlCost, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import ObstacleConstraint, dirichlet_bc, no_flux_bc
-from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
-from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 from mfgarchon.operators.interaction.kernels import GaussianKernel
 
 pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")  # It is 2, and meant.
@@ -118,20 +114,6 @@ def test_a_callers_stop_ends_the_solve_at_the_pair_its_sweep_started_from():
     np.testing.assert_array_equal(result.M, seen[-1][1])
 
 
-def _that_lags_the_hamiltonian():
-    line = Mesh1D(bounds=(0.0, 1.0), num_elements=4)
-    line.generate_mesh()
-    line.boundary_conditions = no_flux_bc(dimension=1)
-    problem = MFGProblem(
-        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0)), volatility=0.3),
-        domain=line,
-        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
-        Nt=2,
-    )
-    solvers = HJBFEMSolver(problem, use_newton=False), FPFEMSolver(problem)
-    return FixedPointIterator(problem, *solvers, damping=DampingPolicy.fictitious_play())
-
-
 def _small(of_the_pair=None, **of_the_problem):
     return lambda: _fictitious_play(_problem(n=11, **of_the_problem), **(of_the_pair or {}))
 
@@ -140,8 +122,11 @@ def _with_a_solver_of_another_problem():
     return FictitiousPlayIterator(_problem(n=11), HJBFDMSolver(_problem(n=11)), FPFDMSolver(_problem(n=11)))
 
 
-NODES = np.linspace(0, 1, 11)[:, None]
-A_DISC_LESS = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0]])), Hypersphere(center=[0.5], radius=0.1))
+class MyHJBSolver(HJBFDMSolver):
+    """It may solve what it likes."""
+
+
+SMOOTH = {"control": QuadraticControlCost(1.0)}
 # What is refused, by the name of the input
 REFUSED = {
     "tolerance": _small(),
@@ -152,21 +137,14 @@ REFUSED = {
     "OfMyOwn": _small(hamiltonian=OfMyOwn),
     "another problem": _with_a_solver_of_another_problem,
     "boundary_conditions": _small({"of_the_fp": {"boundary_conditions": dirichlet_bc(value=3.0, dimension=1)}}),
-    "use_newton": _that_lags_the_hamiltonian,
     "constraint": _small({"of_the_hjb": {"constraint": ObstacleConstraint(np.full(11, 9.0), constraint_type="upper")}}),
-    "diffusion_method": _small({"hjb": HJBSemiLagrangianSolver, "of_the_hjb": {"diffusion_method": "none"}}),
-    "gradient_clip_threshold": _small({"hjb": HJBSemiLagrangianSolver, "of_the_hjb": {"gradient_clip_threshold": 0.5}}),
-    "llf_augmentation": _small(
-        {
-            "hjb": HJBGFDMSolver,
-            "of_the_hjb": {"collocation_points": NODES, "delta": 0.3, "llf_augmentation": True, "llf_l_H": 3.0},
-        }
+    "numerical_hamiltonian": _small({"of_the_hjb": {"numerical_hamiltonian": "rouy_tourin"}}),
+    "HJBFDMSolver.*advection_scheme": _small({"of_the_hjb": {"advection_scheme": "gradient_centered"}}),
+    "FPFDMSolver.*advection_scheme": _small(
+        {"of_the_fp": {"advection_scheme": "divergence_centered"}}, volatility=1.0, **SMOOTH
     ),
-    "implicit_domain": _small(
-        {"fp": FPParticleSolver, "of_the_fp": {"implicit_domain": A_DISC_LESS}},
-        control=QuadraticControlCost(1.0),
-        initial=lambda x: 1.0 * (abs(x[0] - 0.5) > 0.15),
-    ),
+    "MyHJBSolver": _small({"hjb": MyHJBSolver}),
+    "FPParticleSolver": _small({"fp": FPParticleSolver}, **SMOOTH),
 }
 
 

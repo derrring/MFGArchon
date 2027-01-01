@@ -411,9 +411,10 @@ print(result.converged, gain.values[-1])
   forgets the first ones sooner, such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, needs fewer sweeps.
 - It judges the density. The $u$ of the result is the damping's average of the earlier value functions;
   `sweep.change["l2distu_rel"]` is its distance from the value function at that density, and a stop can bound both.
-- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, a separable Hamiltonian, and two solvers that solve
-  the problem's own equations between the same walls. Its docstring lists what it refuses. A solver of your own is taken at
-  its word.
+- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, a separable Hamiltonian, and the two solvers of the
+  default pair on a grid, `HJBFDMSolver` and `FPFDMSolver`, with their default schemes and the problem's own walls. Anything
+  else is refused. With a kink in the Hamiltonian the gain is exact up to the error of discretization, so refine the grid
+  before you ask for a smaller tolerance.
 
 A function of your own is handed each sweep as a `CoupledSweep` and returns True to stop:
 

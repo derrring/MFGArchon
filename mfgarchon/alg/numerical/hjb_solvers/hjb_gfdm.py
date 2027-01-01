@@ -2096,17 +2096,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         """
         return resolve_diffusion_source(source, index=point_idx, points=self.collocation_points)
 
-    def _why_it_solves_another_equation(self, volatility: Any) -> str | None:
-        if self.llf_augmentation:
-            return "its llf_augmentation adds to the diffusion"
-        if self._use_ghost_nodes:
-            return "use_ghost_nodes=True halves the diffusion at a wall (#3085)"
-        if self._collocation_geometry is not self.problem.geometry:
-            return "its points lie in a collocation_geometry of its own"
-        if set(self.boundary_indices) != set(self._detect_boundary_indices(self.collocation_points)):
-            return "its boundary_indices are not the points on the walls"
-        return None
-
     def solve_hjb_system(
         self,
         M_density: np.ndarray | None = None,
