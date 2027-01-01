@@ -548,10 +548,11 @@ def test_what_is_given_on_the_grid_reaches_the_points_by_position(case):
     assert error < 0.01, error
 
 
-def _on_the_interval(n=21, walls=None, **options):
+def _on_the_interval(n=21, walls=None, periodic=False, **options):
     """A solver at ``n`` equal steps on [0, 1], and its points."""
     walls = no_flux_bc(dimension=1) if walls is None else walls
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=walls)
+    ends = {"periodic_dims": (0,)} if periodic else {"boundary_conditions": walls}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], **ends)
     points = _grid_nodes(1, n)
     return HJBGFDMSolver(_problem(grid), collocation_points=points, delta=0.15, **options), points
 
@@ -599,6 +600,16 @@ REFUSED_AT_CONSTRUCTION = {
     "stencils by their name": ({"stencil": "joint_socp"}, TypeError, "stencil"),
     "a viscosity with no bound": ({"llf_augmentation": True}, ValueError, "llf_l_H"),
     "a viscosity with a negative bound": ({"llf_augmentation": True, "llf_l_H": -1.0}, ValueError, "llf_l_H"),
+    "walls, and points on a circle": (
+        {"collocation_geometry": Hyperrectangle(np.array([[0.0, 1.0]]), periodic_dims=(0,))},
+        ValueError,
+        "periodic",
+    ),
+    "a circle, and points between walls": (
+        {"periodic": True, "collocation_geometry": Hyperrectangle(np.array([[0.0, 1.0]]))},
+        ValueError,
+        "periodic",
+    ),
 }
 
 

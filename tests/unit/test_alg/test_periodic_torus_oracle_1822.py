@@ -1,8 +1,7 @@
 """A periodic FP solve must reproduce the torus the grid describes. Issue #1822.
 
-The seam invariant in ``test_periodic_capability_invariant_1822.py`` asks whether ``m[0]`` and
-``m[-1]`` agree. That is necessary and it is not sufficient: a wrap of cell ``N-1`` to cell ``0`` on
-an endpoint-inclusive grid solves the problem on a torus one cell too long, and a datum symmetric
+That ``m[0]`` and ``m[-1]`` agree is necessary and not sufficient: a wrap of cell ``N-1`` to cell ``0``
+on an endpoint-inclusive grid solves the problem on a torus one cell too long, and a datum symmetric
 about the midpoint keeps the duplicated pair equal all the way to the end. So ``FPFVMSolver`` is
 measured here against laws computed independently of any discretisation:
 

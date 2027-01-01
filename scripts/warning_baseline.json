@@ -73,7 +73,6 @@
     "tests/unit/test_operators/test_constructors_refuse_3128.py\tUserWarning\tinitial density mass is not known: this ",
     "tests/unit/test_operators/test_interaction_energy.py\tUserWarning\tinitial density mass is not known: this ",
     "tests/unit/test_utils/test_mass_conservation_error_1672.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/unit/test_utils/test_runtime_validation.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/validation/test_duality_convergence.py\tUserWarning\tinitial density mass N.N on the grid mea"
+    "tests/unit/test_utils/test_runtime_validation.py\tUserWarning\tinitial density mass N.N on the grid mea"
   ]
 }
