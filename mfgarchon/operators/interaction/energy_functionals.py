@@ -67,6 +67,9 @@ if TYPE_CHECKING:
 
     from .convolution import ConvolutionCouplingOperator
 
+#: Distances that ``QuadraticInteractionEnergy.flat_derivative_at`` forms in one array.
+_DISTANCES_AT_ONCE = 1_000_000
+
 
 @runtime_checkable
 class EnergyFunctional(Protocol):
@@ -401,7 +404,7 @@ class QuadraticInteractionEnergy(_RefusesWritesOnceBuilt):
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
         """``(K * m)(x)`` at points ``x`` that need not be nodes: the bound quadrature applied at x, ``sum_j K(|x - y_j|)
-        w_j m_j`` over the nodes y_j, formed densely, O(n N). Autonomous: ``t`` is ignored. Refused by name when the
+        w_j m_j`` over the nodes y_j, O(n N) in time and formed a block of points at a time. Autonomous: ``t`` is ignored. Refused by name when the
         energy was not given its ``nodes``."""
         arr = as_single_population(m, self._w, "QuadraticInteractionEnergy")
         if self._nodes is None:
@@ -416,9 +419,14 @@ class QuadraticInteractionEnergy(_RefusesWritesOnceBuilt):
                 f"QuadraticInteractionEnergy.flat_derivative_at: x has points of dimension {pts.shape[1]}, and the "
                 f"nodes are of dimension {self._nodes.shape[1]}"
             )
-        diff = pts[:, None, :] - self._nodes[None, :, :]
-        r = np.sqrt(np.einsum("ijk,ijk->ij", diff, diff))
-        return np.asarray(self._conv.kernel(r) @ (self._w * arr), dtype=float)
+        weighted = self._w * arr
+        out = np.empty(len(pts))
+        rows = max(1, _DISTANCES_AT_ONCE // len(self._nodes))
+        for start in range(0, len(pts), rows):
+            block = slice(start, start + rows)
+            diff = pts[block, None, :] - self._nodes[None, :, :]
+            out[block] = self._conv.kernel(np.sqrt(np.einsum("ijk,ijk->ij", diff, diff))) @ weighted
+        return out
 
     def second_variation(self, m: NDArray, *, t: float = 0.0) -> NDArray:
         """``delta^2 F / delta m^2 = K(x - y)``, the raw kernel matrix, shape ``(N, N)``.

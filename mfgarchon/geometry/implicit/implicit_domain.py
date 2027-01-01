@@ -59,9 +59,8 @@ class SegmentIntervals:
     intervals, so a segment that runs along an obstacle's face is in the domain there, as `contains` says.
     A point of the segment is in an interval where `contains` holds there, up to rounding within about an ulp of a
     surface, in space, and short of the overflow and underflow limits each leaf states: a segment that grazes a face can
-    disagree with `contains` over a long stretch of its parameter. Two further exceptions are known: a `Hypersphere`
-    much smaller than its distance from the segment's start can be missed whole while `contains` rejects its centre
-    (#2793), and near a zero coordinate the seam join below can join a gap across a crack wider than an ulp (#2794).
+    disagree with `contains` over a long stretch of its parameter. One further exception is known: near a zero coordinate
+    the seam join below can join a gap across a crack wider than an ulp (#2794).
 
     Two surfaces that are one wall in floating point, such as a union's shared face at 0.3 and 0.1 + 0.2, or a ball's
     end at 0.65 - 0.35, leave each leaf's interval ending at its own surface, a gap no point between them can occupy.

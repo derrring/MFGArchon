@@ -1174,7 +1174,16 @@ def checked_control(
     return _checked_shape(alpha, np.shape(p), p=p, m=m, reader=reader, source=source, method=method, admit_1_at_0d=True)
 
 
-def checked_value(value: Any, m: Any, *, reader: str, source: Any, p: Any = None, method: str = "__call__") -> NDArray:
+def checked_value(
+    value: Any,
+    m: Any,
+    *,
+    reader: str,
+    source: Any,
+    p: Any = None,
+    method: str = "__call__",
+    points: tuple[int, ...] | None = None,
+) -> NDArray:
     """What ``source.<method>`` returned for density ``m``, read only if it is one value per point, m's shape.
 
     ``checked_control``'s sibling for the methods whose return is one value per point, ``__call__`` and ``dm``: it shares
@@ -1184,10 +1193,19 @@ def checked_value(value: Any, m: Any, *, reader: str, source: Any, p: Any = None
     shape () that is not a number, ``None`` for instance, passes here, and its reader decides: the one reader of
     ``validate_hamiltonian_consistency`` counts it as a probe the source could not be evaluated at.
 
-    No other form is admitted. The checks a problem makes when it is built read through here, and the solvers do not.
+    No other form is admitted. ``points`` is the shape wanted where a caller hands one density for a batch of ``p``, and
+    None is m's. The checks a problem makes when it is built read through here, and the solvers read H through here
+    by ``eval_H_batch``.
     """
     return _checked_shape(
-        value, np.shape(m), p=p, m=m, reader=reader, source=source, method=method, admit_1_at_0d=False
+        value,
+        np.shape(m) if points is None else points,
+        p=p,
+        m=m,
+        reader=reader,
+        source=source,
+        method=method,
+        admit_1_at_0d=False,
     )
 
 

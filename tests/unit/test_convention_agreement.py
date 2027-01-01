@@ -68,10 +68,10 @@ class TestSigmaToDiffusionAgreement:
         the single source, not a silent fork.
 
         Scope (Issue #1569): this is an identity of the ``0.5*sigma**2`` expression, NOT a guard on
-        any backend kernel -- no numpy/jax/numba/torch code is imported or called here, so a backend
+        any backend kernel -- no numpy/jax/torch code is imported or called here, so a backend
         that drifted its own literal to ``0.5*sigma`` would NOT trip this. The numpy path's D
-        *application* is pinned behaviorally by each solver's exact solutions; the jax/numba/
-        torch D-application (optional, off-paper backends) has no convention pin yet."""
+        *application* is pinned behaviorally by each solver's exact solutions; the jax/torch
+        D-application (optional, off-paper backends) has no convention pin yet."""
         assert 0.5 * sigma**2 == diffusion_from_volatility(sigma)
 
     @pytest.mark.parametrize("sigma", SIGMAS)

@@ -415,10 +415,9 @@ run time is not supported.
 | `__call__`, `dm` | $()$ | $(N,)$ |
 
 A return of `optimal_control` or `dp` in any other shape is refused at every read, naming the reader, the method and the
-shapes (`checked_control` in `core/hamiltonian.py`). `__call__` and `dm` are checked when the problem is built, at a few points.
-
-*Not yet met (#2481):* a solver does not check the shape that `__call__` returns, and may broadcast a single value over the
-whole field.
+shapes (`checked_control` in `core/hamiltonian.py`). A return of `__call__` is refused in the same way at every read of a
+solver on a grid, a mesh or a point cloud, and when the problem is built (`checked_value`). `dm` is checked when the problem
+is built, at a few points.
 
 ### What construction compares
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .protocols import GridType
+from .protocols import FieldData, GridType
 
 
 @dataclass
@@ -380,9 +380,9 @@ def ghost_cell_advection_diffusion_no_flux(
 # =============================================================================
 
 
-def ghost_cell_linear_extrapolation(
-    interior_values: tuple[float, float],
-) -> float:
+def ghost_cell_linear_extrapolation[T: FieldData](
+    interior_values: tuple[T, T],
+) -> T:
     """
     Compute ghost cell value using linear extrapolation.
 
@@ -422,9 +422,9 @@ def ghost_cell_linear_extrapolation(
     return 2.0 * u_0 - u_1
 
 
-def ghost_cell_quadratic_extrapolation(
-    interior_values: tuple[float, float, float],
-) -> float:
+def ghost_cell_quadratic_extrapolation[T: FieldData](
+    interior_values: tuple[T, T, T],
+) -> T:
     """
     Compute ghost cell value using quadratic extrapolation.
 

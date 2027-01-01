@@ -443,13 +443,10 @@ def test_fem_is_refused_where_the_first_negative_is_off_the_flux_face():
 
 def test_the_fdm_readers_that_cannot_impose_a_flux_refuse_it():
     """A ghost layer, a ghost calculator and a geometric fold read a condition on the field; FLUX is on the total flux.
-    On arrival the ghost layer wrote a reflection (mixed) or zeros (uniform), the calculator route a zero gradient, the
-    fold a clamp and the nD tensor diffusion a zero wall value (review 1 of #2840);
-    each now refuses by name (#2581), as the particle action does, saying what FLUX is."""
+    Each refuses it by name, as the particle action does, saying what FLUX is."""
     from mfgarchon.geometry.boundary.applicator_fdm import bc_to_topology_calculator
     from mfgarchon.geometry.boundary.applicator_particle import particle_action_for_bc_type
     from mfgarchon.geometry.boundary.bc_utils import bc_type_to_geometric_operation
-    from mfgarchon.operators.differential import DiffusionOperator
     from mfgarchon.operators.differential.laplacian import LaplacianOperator
 
     bc = flux_bc(0.3, dimension=1)
@@ -459,11 +456,6 @@ def test_the_fdm_readers_that_cannot_impose_a_flux_refuse_it():
         bc_to_topology_calculator(bc, (11,))
     with pytest.raises(NotImplementedError, match=r"FLUX boundary .* has no geometric operation"):
         bc_type_to_geometric_operation("flux")
-    tensor = DiffusionOperator(coefficient=0.1 * np.eye(3), spacings=[0.2] * 3, field_shape=(6, 6, 6), bc=flux_bc(0.3))
-    with pytest.raises(
-        NotImplementedError, match=r"nD tensor diffusion's ghost padding has no reading of BCType\.FLUX"
-    ):
-        tensor @ np.ones(216)
     with pytest.raises(
         ValueError, match=r"BCType\.FLUX \(a prescribed mass flux J\.n = q\) has no per-particle action"
     ):

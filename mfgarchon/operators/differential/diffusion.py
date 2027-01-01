@@ -1,26 +1,8 @@
 """
 Diffusion operator for tensor product grids.
 
-This module provides a unified diffusion operator ∇·(Σ∇u) that handles:
-- Scalar coefficients: σ → σ²Δu (isotropic diffusion)
-- Tensor coefficients: Σ → ∇·(Σ∇u) (anisotropic diffusion)
-- Spatially varying tensors: Σ(x) → ∇·(Σ(x)∇u)
-
-Mathematical Background:
-    Isotropic diffusion:
-        D = σ²,  ∇·(D∇u) = D·Δu = σ²(∂²u/∂x² + ∂²u/∂y² + ...)
-
-    Anisotropic diffusion with constant tensor Σ:
-        ∇·(Σ∇u) = Σᵢⱼ ∂²u/∂xᵢ∂xⱼ
-
-    Anisotropic diffusion with spatially varying tensor Σ(x):
-        ∇·(Σ(x)∇u) = Σᵢⱼ ∂²u/∂xᵢ∂xⱼ + (∂Σᵢⱼ/∂xᵢ)(∂u/∂xⱼ)
-
-    The flux-based discretization computes:
-        1. Gradients at cell faces
-        2. Face-averaged tensor components
-        3. Flux = Σ·∇u at faces
-        4. Divergence of fluxes
+`DiffusionOperator` is ∇·(D∇u), for a coefficient D that is a number, a tensor, or a tensor at each node. D is the
+diffusion coefficient and not the volatility: D = ΣΣᵀ/2 (docs/user/CONVENTIONS.md § Volatility and diffusion).
 
 References:
     - LeVeque (2007): Finite Difference Methods for ODEs and PDEs

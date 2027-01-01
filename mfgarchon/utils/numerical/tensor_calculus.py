@@ -12,7 +12,6 @@ References:
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -27,36 +26,6 @@ from mfgarchon.operators.stencils.finite_difference import (
 )
 
 # =============================================================================
-# Numba JIT Support
-# =============================================================================
-
-try:
-    from numba import njit
-
-    NUMBA_AVAILABLE = True
-except ImportError:
-    NUMBA_AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        """Dummy decorator when Numba not available."""
-
-        def decorator(func):
-            return func
-
-        if len(args) == 1 and callable(args[0]):
-            return args[0]
-        return decorator
-
-
-USE_NUMBA = os.environ.get("MFG_USE_NUMBA", "auto")
-if USE_NUMBA == "auto":
-    USE_NUMBA = NUMBA_AVAILABLE
-elif USE_NUMBA.lower() in ("true", "1", "yes"):
-    USE_NUMBA = True
-else:
-    USE_NUMBA = False
-
-# =============================================================================
 # Note: This module is internal infrastructure. Not re-exported from
 # utils.numerical.__init__. Public API: mfgarchon.operators.
 # =============================================================================
@@ -64,6 +33,7 @@ else:
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from mfgarchon.geometry.boundary import BoundaryFace
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
 
@@ -394,7 +364,6 @@ def diffusion(
     coeff: float | NDArray,
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None = None,
-    domain_bounds: NDArray | None = None,
     time: float | None = None,
     geometry: Any = None,
     periods: dict[int, float] | None = None,
@@ -422,8 +391,6 @@ def diffusion(
         Grid spacing per dimension [h0, h1, ..., hd-1].
     bc : BoundaryConditions, optional
         Boundary conditions.
-    domain_bounds : NDArray, optional
-        Domain bounds for mixed BCs.
     time : float
         Current time for time-dependent BCs.
     geometry : grid, optional
@@ -446,8 +413,6 @@ def diffusion(
 
     For anisotropic diffusion with tensor Σ, the full operator is computed:
         ∇·(Σ∇u) = Σᵢ ∂/∂xᵢ (Σⱼ Σᵢⱼ ∂u/∂xⱼ)
-
-    Uses Numba JIT for 2D anisotropic case when available.
 
     Examples
     --------
@@ -488,15 +453,15 @@ def diffusion(
         # Diagonal diffusion tensor: [D_0, D_1, ...] → diag(D) (values are D_i, used directly).
         # Convert to full tensor for uniform handling.
         Sigma = np.diag(coeff)
-        return _diffusion_tensor(u, Sigma, spacings, bc, domain_bounds, time, geometry, periods)
+        return _diffusion_tensor(u, Sigma, spacings, bc, time, geometry, periods)
 
     if coeff.ndim == 2 and coeff.shape == (d, d):
         # Constant tensor Σ
-        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry, periods)
+        return _diffusion_tensor(u, coeff, spacings, bc, time, geometry, periods)
 
     if coeff.shape == (*u.shape, d, d):
         # Spatially varying tensor Σ(x)
-        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry, periods)
+        return _diffusion_tensor(u, coeff, spacings, bc, time, geometry, periods)
 
     raise ValueError(
         f"Invalid coefficient shape {coeff.shape} for {d}D field. "
@@ -504,26 +469,103 @@ def diffusion(
     )
 
 
+def _at(part: int | slice, axis: int, dimension: int) -> tuple[int | slice, ...]:
+    """The index that takes ``part`` of one axis and the whole of the others."""
+    index: list[int | slice] = [slice(None)] * dimension
+    index[axis] = part
+    return tuple(index)
+
+
+def _no_flux_faces(
+    bc: BoundaryConditions | None, dimension: int, geometry: Any, periods: dict[int, float]
+) -> list[BoundaryFace]:
+    """The faces that are NO_FLUX, as the face owner says. NEUMANN(0) is not one: it states ``dm/dn = 0``, and no-flux
+    ``(D grad m).n = 0``. The two are one condition where the tensor is diagonal."""
+    from mfgarchon.geometry.boundary import BCType, BoundaryFace
+
+    if bc is None:
+        return []
+    uniform = bc.uniform_segment  # one condition on every face, read with no placement and so no geometry
+    walls = (BoundaryFace(axis, side) for axis in range(dimension) if axis not in periods for side in ("min", "max"))
+    return [face for face in walls if (uniform or bc.segment_for_face(face, geometry)).bc_type == BCType.NO_FLUX]
+
+
+def _flux_between(
+    left: slice, right: slice, u: NDArray, normal: NDArray, cross: NDArray, spacing: float, axis: int
+) -> NDArray:
+    """The flux through the faces between the nodes ``left`` and the nodes ``right`` of an axis: ``normal`` is ``D_ii``
+    and ``cross`` the sum of ``D_ij d_j u`` over the other axes, both at the nodes."""
+    a, b = _at(left, axis, u.ndim), _at(right, axis, u.ndim)
+    return 0.5 * ((normal[a] + normal[b]) * (u[b] - u[a]) / spacing + cross[a] + cross[b])
+
+
 def _diffusion_tensor(
     u: NDArray,
-    Sigma: NDArray,
+    tensor: NDArray,
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None,
-    domain_bounds: NDArray | None,
-    time: float,
-    geometry: Any = None,
-    periods: dict[int, float] | None = None,
+    time: float | None,
+    geometry: Any,
+    periods: dict[int, float],
 ) -> NDArray:
-    """Internal: dispatch tensor diffusion by dimension. ``periods`` are the resolved periodic axes."""
-    d = u.ndim
-    periods = periods or {}
+    """``div(D grad u)`` in any dimension, as the balance of the fluxes through the faces of each node's cell.
 
-    if d == 1:
-        return _tensor_diffusion_1d(u, Sigma, spacings[0], bc, periods)
-    elif d == 2:
-        return _tensor_diffusion_2d(u, Sigma, spacings[0], spacings[1], bc, domain_bounds, time, geometry, periods)
-    else:
-        return _tensor_diffusion_nd(u, Sigma, tuple(spacings), bc, geometry, periods)
+    Through the face between two nodes of axis i the flux is the mean of ``D_ii`` times the difference, and for the other
+    axes the mean over the two nodes of ``D_ij`` times the centred difference along j. A wall is a node, so its cell is
+    half a cell wide, and the flux through the wall is ``D grad u`` at the node with the ghost value beyond it: 0 through
+    a no-flux wall, along which the difference across it is the one-sided one.
+
+    The fluxes telescope, so under no-flux and on a periodic axis the operator conserves the trapezoid sum. For a
+    symmetric D it is then self-adjoint in that sum, and for a positive semidefinite one nowhere positive:
+    ``-<u, div(D grad u)>`` is the sum of the nodes' energies.
+    """
+    from mfgarchon.geometry.boundary.periodic import periodic_spans
+
+    d = u.ndim
+    no_flux = _no_flux_faces(bc, d, geometry, periods)
+    padded = _apply_ghost_cells_nd(u, bc, time, spacings, geometry=geometry, periods=periods)
+    for face in no_flux:
+        # with this ghost value the centred difference at the wall is the one-sided one
+        ghost, wall, inside = (0, 1, 2) if face.side == "min" else (-1, -2, -3)
+        padded[_at(ghost, face.axis, d)] = 2 * padded[_at(wall, face.axis, d)] - padded[_at(inside, face.axis, d)]
+
+    def shifted(axis: int, part: slice) -> NDArray:
+        index = [slice(1, -1)] * d
+        index[axis] = part
+        return padded[tuple(index)]
+
+    slopes = [(shifted(j, slice(2, None)) - shifted(j, slice(None, -2))) / (2 * spacings[j]) for j in range(d)]
+    tensor = np.broadcast_to(tensor, (*u.shape, d, d))
+    result = np.zeros(u.shape)
+    for i, (n, span) in enumerate(zip(u.shape, periodic_spans(periods, u.shape, spacings), strict=True)):
+        normal = tensor[..., i, i]
+        cross = np.zeros(u.shape)
+        for j in range(d):
+            if j != i and np.any(tensor[..., i, j]):
+                cross += tensor[..., i, j] * slopes[j]
+
+        inner = _flux_between(slice(None, -1), slice(1, None), u, normal, cross, spacings[i], i)
+        widths = np.full(n, spacings[i])
+        if span is not None:
+            seam = _flux_between(slice(span - 1, span), slice(0, 1), u, normal, cross, spacings[i], i)
+            # the last node of an axis that repeats its first is the first again, and its next face is the first's
+            last = seam if span == n else inner[_at(slice(0, 1), i, d)]
+            fluxes = np.concatenate([seam, inner, last], axis=i)
+        else:
+            through = normal * slopes[i] + cross
+            low, high = through[_at(slice(0, 1), i, d)], through[_at(slice(-1, None), i, d)]
+            closed = {face.side for face in no_flux if face.axis == i}
+            fluxes = np.concatenate(
+                [
+                    np.zeros_like(low) if "min" in closed else low,
+                    inner,
+                    np.zeros_like(high) if "max" in closed else high,
+                ],
+                axis=i,
+            )
+            widths[0] = widths[-1] = spacings[i] / 2
+        result += np.diff(fluxes, axis=i) / widths.reshape([n if axis == i else 1 for axis in range(d)])
+    return result
 
 
 # =============================================================================
@@ -665,447 +707,3 @@ def _divergence_upwind(
         div += _extract_interior(divergence_upwind_by_velocity(m_work, v_d_work, d, h), dimension)
 
     return div
-
-
-# =============================================================================
-# Tensor Diffusion: Numba JIT Kernels
-# =============================================================================
-
-
-@njit(cache=True)
-def _compute_full_tensor_kernel_2d(
-    m_padded: np.ndarray,
-    Sigma: np.ndarray,
-    dx: float,
-    dy: float,
-    zero_wall_flux: bool,
-) -> np.ndarray:
-    """JIT-compiled kernel for 2D full tensor diffusion.
-
-    Axis order is the library's: ``axis 0`` is x with spacing ``dx``, ``axis 1`` is y with ``dy``, matching
-    ``np.meshgrid(..., indexing="ij")`` and ``_tensor_diffusion_nd``, which is axis-generic.
-
-    A square grid with an isotropic tensor hides a kernel that pairs a row of the tensor, or a spacing, with the other
-    axis.
-    """
-    Nx, Ny = Sigma.shape[0], Sigma.shape[1]
-    result = np.zeros((Nx, Ny))
-
-    for i in range(Nx):
-        for j in range(Ny):
-            s_xx = Sigma[i, j, 0, 0]
-            s_xy = Sigma[i, j, 0, 1]
-            s_yx = Sigma[i, j, 1, 0]
-            s_yy = Sigma[i, j, 1, 1]
-
-            # Face-averaged tensor components. Row 0 lives on the x faces (axis 0, i +- 1),
-            # row 1 on the y faces (axis 1, j +- 1).
-            if i < Nx - 1:
-                s_xx_xp = 0.5 * (s_xx + Sigma[i + 1, j, 0, 0])
-                s_xy_xp = 0.5 * (s_xy + Sigma[i + 1, j, 0, 1])
-            else:
-                s_xx_xp, s_xy_xp = s_xx, s_xy
-
-            if i > 0:
-                s_xx_xm = 0.5 * (s_xx + Sigma[i - 1, j, 0, 0])
-                s_xy_xm = 0.5 * (s_xy + Sigma[i - 1, j, 0, 1])
-            else:
-                s_xx_xm, s_xy_xm = s_xx, s_xy
-
-            if j < Ny - 1:
-                s_yx_yp = 0.5 * (s_yx + Sigma[i, j + 1, 1, 0])
-                s_yy_yp = 0.5 * (s_yy + Sigma[i, j + 1, 1, 1])
-            else:
-                s_yx_yp, s_yy_yp = s_yx, s_yy
-
-            if j > 0:
-                s_yx_ym = 0.5 * (s_yx + Sigma[i, j - 1, 1, 0])
-                s_yy_ym = 0.5 * (s_yy + Sigma[i, j - 1, 1, 1])
-            else:
-                s_yx_ym, s_yy_ym = s_yx, s_yy
-
-            # Padded indices
-            ip, jp = i + 1, j + 1
-
-            # Gradients at the two x faces (axis 0)
-            dm_dx_xp = (m_padded[ip + 1, jp] - m_padded[ip, jp]) / dx
-            dm_dy_xp = (
-                0.25
-                * (
-                    (m_padded[ip + 1, jp + 1] - m_padded[ip + 1, jp - 1])
-                    + (m_padded[ip, jp + 1] - m_padded[ip, jp - 1])
-                )
-                / dy
-            )
-
-            dm_dx_xm = (m_padded[ip, jp] - m_padded[ip - 1, jp]) / dx
-            dm_dy_xm = (
-                0.25
-                * (
-                    (m_padded[ip, jp + 1] - m_padded[ip, jp - 1])
-                    + (m_padded[ip - 1, jp + 1] - m_padded[ip - 1, jp - 1])
-                )
-                / dy
-            )
-
-            # Gradients at the two y faces (axis 1)
-            dm_dy_yp = (m_padded[ip, jp + 1] - m_padded[ip, jp]) / dy
-            dm_dx_yp = (
-                0.25
-                * (
-                    (m_padded[ip + 1, jp + 1] - m_padded[ip - 1, jp + 1])
-                    + (m_padded[ip + 1, jp] - m_padded[ip - 1, jp])
-                )
-                / dx
-            )
-
-            dm_dy_ym = (m_padded[ip, jp] - m_padded[ip, jp - 1]) / dy
-            dm_dx_ym = (
-                0.25
-                * (
-                    (m_padded[ip + 1, jp] - m_padded[ip - 1, jp])
-                    + (m_padded[ip + 1, jp - 1] - m_padded[ip - 1, jp - 1])
-                )
-                / dx
-            )
-
-            # Fluxes
-            Fx_xp = s_xx_xp * dm_dx_xp + s_xy_xp * dm_dy_xp
-            Fx_xm = s_xx_xm * dm_dx_xm + s_xy_xm * dm_dy_xm
-            Fy_yp = s_yx_yp * dm_dx_yp + s_yy_yp * dm_dy_yp
-            Fy_ym = s_yx_ym * dm_dx_ym + s_yy_ym * dm_dy_ym
-
-            # No-flux means the whole normal flux vanishes at the wall, and not its normal-gradient part alone: with an
-            # off-diagonal tensor `s_xy * dm_dy` is a flux through an x wall whatever `dm_dx` is there. This divergence
-            # telescopes, so the domain sum of the operator is exactly the flux left at the walls.
-            #
-            # A diagonal tensor cannot show the difference, since `s_xy = s_yx = 0`.
-            if zero_wall_flux:
-                if i == 0:
-                    Fx_xm = 0.0
-                if i == Nx - 1:
-                    Fx_xp = 0.0
-                if j == 0:
-                    Fy_ym = 0.0
-                if j == Ny - 1:
-                    Fy_yp = 0.0
-
-            # Divergence. On a node-centred grid the wall lies ON the end node, so that node owns HALF a cell along the
-            # axis it is a wall of, and only along that axis: the face areas transverse to it are halved too, and the
-            # two halvings cancel there. Dividing by the full dx at the wall makes the wall row converge to half of
-            # div(D grad u). With the half cell it is first order there.
-            cx = 2.0 / dx if (zero_wall_flux and (i == 0 or i == Nx - 1)) else 1.0 / dx
-            cy = 2.0 / dy if (zero_wall_flux and (j == 0 or j == Ny - 1)) else 1.0 / dy
-            result[i, j] = (Fx_xp - Fx_xm) * cx + (Fy_yp - Fy_ym) * cy
-
-    return result
-
-
-# =============================================================================
-# Tensor Diffusion: Dimension-specific implementations
-# =============================================================================
-
-
-def _tensor_diffusion_1d(
-    u: NDArray,
-    Sigma: NDArray | float,
-    dx: float,
-    bc: BoundaryConditions | None,
-    periods: dict[int, float],
-) -> NDArray:
-    """1D tensor diffusion (reduces to scalar)."""
-    if isinstance(Sigma, np.ndarray):
-        if Sigma.ndim == 2:
-            sigma_sq = Sigma[0, 0]
-        elif Sigma.ndim == 1:
-            sigma_sq = Sigma
-        else:
-            sigma_sq = Sigma[:, 0, 0]
-    else:
-        sigma_sq = Sigma
-
-    # Under no-flux and Neumann the ghost is the wall node's own value (mode='edge'), so the wall face carries no flux.
-    # The wall node owns half a cell and is divided by a full one, so its row is half of the operator's, and a Neumann
-    # value is not read (#2801).
-    if periods or bc is None:
-        # The axis wraps, at the layout its period decides; with no period and no bc, the ghost layer refuses.
-        u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,), periods=periods)
-    # `.type` is a uniform BC's one segment, read through the owner (`BoundaryConditions.uniform_segment`), and raises
-    # for any other BC.
-    elif bc.type.lower() in ["no_flux", "neumann"]:
-        u_padded = np.pad(u, 1, mode="edge")
-    else:
-        u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,))
-
-    Nx = len(u)
-
-    if np.isscalar(sigma_sq) or (isinstance(sigma_sq, np.ndarray) and sigma_sq.ndim == 0):
-        lap = (u_padded[2:] - 2 * u_padded[1:-1] + u_padded[:-2]) / dx**2
-        return float(sigma_sq) * lap
-    else:
-        dm_dx = (u_padded[1:] - u_padded[:-1]) / dx
-        sigma_face = np.zeros(Nx + 1)
-        sigma_face[1:-1] = 0.5 * (sigma_sq[1:] + sigma_sq[:-1])
-        sigma_face[0] = sigma_sq[0]
-        sigma_face[-1] = sigma_sq[-1]
-        flux = sigma_face * dm_dx
-        return (flux[1:] - flux[:-1]) / dx
-
-
-def _is_no_flux(
-    bc: BoundaryConditions | None,
-    dimension: int,
-    tensor: NDArray,
-    geometry: Any = None,
-    periods: dict[int, float] | None = None,
-) -> bool:
-    """Does every boundary face resolve to a zero-flux wall, the case whose boundary face flux must vanish?
-
-    A periodic axis (``periods``) has no wall: its faces are not zero-flux, so a grid with one reads False here, or is
-    refused when ``tensor`` has an off-diagonal entry, as a BC zero-flux on some faces only is.
-
-    Read face by face from the face owner, so a uniform ``no_flux_bc`` and the same no-flux spelt one segment per face
-    give one answer. The kernels apply ``zero_wall_flux`` to every wall at once, so a BC that is zero-flux on some
-    faces only is refused when ``tensor`` has an off-diagonal entry; with a diagonal ``tensor`` there is no cross flux
-    to zero, and it reads False.
-
-    NEUMANN is not included. Homogeneous Neumann states ``dm/dn = 0``; no-flux states ``(D grad m).n = 0``. With a
-    diagonal tensor the two coincide. With an off-diagonal tensor they are different conditions and only the second is
-    a conservation law -- so a caller who asked for NEUMANN keeps the gradient condition it asked for, unchanged.
-    """
-    from mfgarchon.geometry.boundary import BCType, BoundaryConditions, BoundaryFace
-
-    if not isinstance(bc, BoundaryConditions):
-        return False
-
-    periods = periods or {}
-    uniform = bc.uniform_segment  # one condition on every face, read with no placement and so no geometry
-    if uniform is not None and not periods:
-        return uniform.bc_type == BCType.NO_FLUX
-    faces = [BoundaryFace(axis, side) for axis in range(dimension) for side in ("min", "max")]
-    no_flux = [
-        axis_side.axis not in periods
-        and (uniform or bc.segment_for_face(axis_side, geometry)).bc_type == BCType.NO_FLUX
-        for axis_side in faces
-    ]
-    if all(no_flux):
-        return True
-    if any(no_flux):
-        sig = np.asarray(tensor)
-        off_diagonal = sig[..., ~np.eye(dimension, dtype=bool)] if sig.ndim >= 2 else np.zeros(0)
-        if np.any(off_diagonal != 0.0):
-            walls = ", ".join(f.to_string() for f, nf in zip(faces, no_flux, strict=True) if nf)
-            raise NotImplementedError(
-                f"Tensor diffusion: the walls {walls} are no-flux and the other faces are not (or wrap), and the "
-                "diffusion tensor has off-diagonal entries. This kernel zeroes the cross flux on every wall or on none, so "
-                "it cannot honour no-flux on some walls only: either reading would leak mass or block a flux "
-                "the BC allows. Use a BC that is no-flux on every wall, or a diagonal tensor (#2632)."
-            )
-    return False
-
-
-def _tensor_diffusion_2d(
-    u: NDArray,
-    Sigma: NDArray,
-    dx: float,
-    dy: float,
-    bc: BoundaryConditions | None,
-    domain_bounds: NDArray | None,
-    time: float,
-    geometry: Any = None,
-    periods: dict[int, float] | None = None,
-) -> NDArray:
-    """2D tensor diffusion with optional Numba JIT."""
-    from mfgarchon.geometry.boundary import pad_array_with_ghosts
-
-    # axis 0 is x, axis 1 is y: the library's `indexing="ij"` order, and the order `_tensor_diffusion_nd` uses.
-    Nx, Ny = u.shape
-
-    # Expand constant tensor
-    if Sigma.ndim == 2:
-        Sigma_full = np.tile(Sigma, (Nx, Ny, 1, 1))
-    else:
-        Sigma_full = Sigma
-
-    # The BC's owner fills the ghosts. What conserves mass under no-flux is `zero_wall_flux` below, and not the ghosts.
-    from mfgarchon.geometry.boundary.conditions import BoundaryConditions
-
-    if bc is None or isinstance(bc, BoundaryConditions):
-        # The periodic axes wrap and the BC gives the walls; with no bc, every axis must wrap.
-        u_padded = pad_array_with_ghosts(
-            u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
-        )
-    # Not a BoundaryConditions: read by its .type
-    elif bc.type.lower() in ["no_flux", "neumann"]:
-        # The wall node's own value, so that the wall face carries no flux
-        u_padded = np.pad(u, 1, mode="edge")
-    else:
-        u_padded = pad_array_with_ghosts(
-            u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
-        )
-
-    zero_wall_flux = _is_no_flux(bc, 2, Sigma_full, geometry, periods)
-
-    # Use JIT kernel if available
-    if USE_NUMBA and NUMBA_AVAILABLE:
-        return _compute_full_tensor_kernel_2d(u_padded, Sigma_full, dx, dy, zero_wall_flux)
-
-    # Pure NumPy fallback (simplified). Same axis order as the JIT kernel above: the x faces are along axis 0 and carry
-    # dx, the y faces along axis 1 and carry dy.
-    dm_dx_x = (u_padded[1:, 1:-1] - u_padded[:-1, 1:-1]) / dx
-    dm_dy_y = (u_padded[1:-1, 1:] - u_padded[1:-1, :-1]) / dy
-    dm_dy_x = 0.5 * ((u_padded[1:, 2:] - u_padded[1:, :-2]) + (u_padded[:-1, 2:] - u_padded[:-1, :-2])) / (2 * dy)
-    dm_dx_y = 0.5 * ((u_padded[2:, 1:] - u_padded[:-2, 1:]) + (u_padded[2:, :-1] - u_padded[:-2, :-1])) / (2 * dx)
-
-    # Face-averaged tensors
-    Sigma_x_faces = np.zeros((Nx + 1, Ny, 2, 2))
-    Sigma_x_faces[1:-1, :, :, :] = 0.5 * (Sigma_full[1:, :, :, :] + Sigma_full[:-1, :, :, :])
-    Sigma_x_faces[0, :, :, :] = Sigma_full[0, :, :, :]
-    Sigma_x_faces[-1, :, :, :] = Sigma_full[-1, :, :, :]
-
-    Sigma_y_faces = np.zeros((Nx, Ny + 1, 2, 2))
-    Sigma_y_faces[:, 1:-1, :, :] = 0.5 * (Sigma_full[:, 1:, :, :] + Sigma_full[:, :-1, :, :])
-    Sigma_y_faces[:, 0, :, :] = Sigma_full[:, 0, :, :]
-    Sigma_y_faces[:, -1, :, :] = Sigma_full[:, -1, :, :]
-
-    Fx = Sigma_x_faces[:, :, 0, 0] * dm_dx_x + Sigma_x_faces[:, :, 0, 1] * dm_dy_x
-    Fy = Sigma_y_faces[:, :, 1, 0] * dm_dx_y + Sigma_y_faces[:, :, 1, 1] * dm_dy_y
-
-    # The same four faces the JIT kernel zeroes; see the comment there for why.
-    if zero_wall_flux:
-        Fx[0, :] = 0.0
-        Fx[-1, :] = 0.0
-        Fy[:, 0] = 0.0
-        Fy[:, -1] = 0.0
-
-    # The same half-cell volume as the JIT kernel; see the comment there.
-    cx = np.full((Nx, 1), 1.0 / dx)
-    cy = np.full((1, Ny), 1.0 / dy)
-    if zero_wall_flux:
-        cx[0, 0] = cx[-1, 0] = 2.0 / dx
-        cy[0, 0] = cy[0, -1] = 2.0 / dy
-
-    return (Fx[1:, :] - Fx[:-1, :]) * cx + (Fy[:, 1:] - Fy[:, :-1]) * cy
-
-
-def _tensor_diffusion_nd(
-    u: NDArray,
-    Sigma: NDArray,
-    spacings: tuple[float, ...],
-    bc: BoundaryConditions | None,
-    geometry: Any = None,
-    periods: dict[int, float] | None = None,
-) -> NDArray:
-    """General nD tensor diffusion."""
-    d = u.ndim
-    shape = u.shape
-
-    # Expand constant tensor
-    if Sigma.ndim == 2:
-        Sigma_full = np.broadcast_to(Sigma, (*shape, d, d)).copy()
-    else:
-        Sigma_full = Sigma
-
-    # Apply BC
-    periods = periods or {}
-    if periods and len(periods) < d:
-        raise NotImplementedError(
-            f"nD tensor diffusion pads every axis one way, so it cannot wrap the periodic axes {sorted(periods)} and "
-            f"give the other {d - len(periods)} axes a wall (#3125)."
-        )
-    if periods or bc is None:
-        # Every axis wraps, at the layout its period decides; with no period and no bc, the ghost layer refuses.
-        u_padded = _apply_ghost_cells_nd(u, bc, None, spacings, periods=periods)
-    else:
-        bc_type = bc.type.lower()
-        if bc_type in ["no_flux", "neumann"]:
-            u_padded = np.pad(u, 1, mode="edge")
-        elif bc_type == "flux":
-            from mfgarchon.geometry.boundary.applicator_fdm import _refuse_a_type_with_no_ghost
-            from mfgarchon.geometry.boundary.types import BCType
-
-            # the zero padding below would read a prescribed flux as a zero wall value
-            _refuse_a_type_with_no_ghost(BCType.FLUX, reader="The nD tensor diffusion's ghost padding")
-        else:
-            u_padded = np.pad(u, 1, mode="constant", constant_values=0.0)
-
-    zero_wall_flux = _is_no_flux(bc, d, Sigma_full, geometry, periods)
-    result = np.zeros(shape, dtype=u.dtype)
-
-    for i in range(d):
-        flux_shape = list(shape)
-        flux_shape[i] += 1
-        F_i = np.zeros(flux_shape, dtype=u.dtype)
-
-        for j in range(d):
-            if i == j:
-                slice_plus = [slice(1, -1)] * d
-                slice_minus = [slice(1, -1)] * d
-                slice_plus[i] = slice(1, None)
-                slice_minus[i] = slice(None, -1)
-                dm_dxj = (u_padded[tuple(slice_plus)] - u_padded[tuple(slice_minus)]) / spacings[j]
-            else:
-                slice_j_plus = [slice(1, -1)] * d
-                slice_j_minus = [slice(1, -1)] * d
-                slice_j_plus[j] = slice(2, None)
-                slice_j_minus[j] = slice(None, -2)
-                slice_j_plus[i] = slice(None)
-                slice_j_minus[i] = slice(None)
-
-                dm_dxj_ext = (u_padded[tuple(slice_j_plus)] - u_padded[tuple(slice_j_minus)]) / (2 * spacings[j])
-
-                slice_k = [slice(None)] * d
-                slice_k1 = [slice(None)] * d
-                slice_k[i] = slice(None, -1)
-                slice_k1[i] = slice(1, None)
-                dm_dxj = 0.5 * (dm_dxj_ext[tuple(slice_k)] + dm_dxj_ext[tuple(slice_k1)])
-
-            # Average Sigma_ij to faces
-            Sigma_ij = Sigma_full[..., i, j]
-            face_shape = list(shape)
-            face_shape[i] += 1
-            Sigma_ij_faces = np.zeros(face_shape, dtype=Sigma_full.dtype)
-
-            slice_interior = [slice(None)] * d
-            slice_interior[i] = slice(1, -1)
-            slice_left = [slice(None)] * d
-            slice_left[i] = slice(None, -1)
-            slice_right = [slice(None)] * d
-            slice_right[i] = slice(1, None)
-
-            Sigma_ij_faces[tuple(slice_interior)] = 0.5 * (Sigma_ij[tuple(slice_left)] + Sigma_ij[tuple(slice_right)])
-
-            slice_first = [slice(None)] * d
-            slice_first[i] = 0
-            slice_last = [slice(None)] * d
-            slice_last[i] = -1
-
-            Sigma_ij_faces[tuple(slice_first)] = Sigma_ij[tuple(slice_first)]
-            Sigma_ij_faces[tuple(slice_last)] = Sigma_ij[tuple(slice_last)]
-
-            F_i += Sigma_ij_faces * dm_dxj
-
-        # The two walls on this axis, zeroed for the same reason as in the 2-D kernel.
-        if zero_wall_flux:
-            wall_low = [slice(None)] * d
-            wall_low[i] = 0
-            wall_high = [slice(None)] * d
-            wall_high[i] = -1
-            F_i[tuple(wall_low)] = 0.0
-            F_i[tuple(wall_high)] = 0.0
-
-        slice_plus_i = [slice(None)] * d
-        slice_minus_i = [slice(None)] * d
-        slice_plus_i[i] = slice(1, None)
-        slice_minus_i[i] = slice(None, -1)
-
-        # Half-cell volume on this axis's two wall slabs; see the 2-D kernel.
-        coeff = np.full(shape[i], 1.0 / spacings[i])
-        if zero_wall_flux:
-            coeff[0] = coeff[-1] = 2.0 / spacings[i]
-        broadcast = [1] * d
-        broadcast[i] = shape[i]
-
-        result += (F_i[tuple(slice_plus_i)] - F_i[tuple(slice_minus_i)]) * coeff.reshape(broadcast)
-
-    return result

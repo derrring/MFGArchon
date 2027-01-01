@@ -1,0 +1,1 @@
+- `numba` leaves the `[all]` extra. Its one use was a copy of the 2-D tensor diffusion, which is gone.

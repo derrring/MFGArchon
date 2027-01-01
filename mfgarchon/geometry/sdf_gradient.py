@@ -59,7 +59,7 @@ def outward_normal_from_sdf(
         >>> normals = outward_normal_from_sdf(circle_sdf, boundary_points)
     """
     return _unit_normal(
-        function_gradient(_region_at_rows(sdf, points, "sdf"), points, eps=eps, adaptive_eps=adaptive_eps)
+        function_gradient(_region_at_rows(sdf, points, "sdf"), points, eps=eps, adaptive_eps=adaptive_eps), points
     )
 
 
@@ -74,14 +74,19 @@ def _region_at_rows(sdf: Callable[..., NDArray | float], points: NDArray, role: 
 def geometry_outward_normal(signed_distance: Callable[..., NDArray], points: NDArray, eps: float = 1e-6) -> NDArray:
     """The outward normal from a geometry's own ``signed_distance`` method, which takes points as an array by the
     ``ImplicitGeometry`` contract, on a subclass a user wrote as well as on the library's."""
-    return _unit_normal(function_gradient(signed_distance, points, eps=eps))
+    return _unit_normal(function_gradient(signed_distance, points, eps=eps), points)
 
 
-def _unit_normal(grad: NDArray) -> NDArray:
+def _unit_normal(grad: NDArray, points: NDArray) -> NDArray:
+    """``grad`` at unit length. Where it vanishes, one point is refused, and a row among others keeps the normal 0."""
     if grad.ndim == 1:
         norm = np.linalg.norm(grad)
         if norm < 1e-12:
-            raise ValueError("SDF gradient is zero (singular point)")
+            raise ValueError(
+                f"no outward normal at {np.asarray(points).tolist()}: the gradient of the signed distance is zero there, "
+                "as where several boundary points are equally near (the centre of a ball, the middle of a strip) or where "
+                "two bodies touch."
+            )
         return grad / norm
     else:
         norms = np.linalg.norm(grad, axis=1, keepdims=True)

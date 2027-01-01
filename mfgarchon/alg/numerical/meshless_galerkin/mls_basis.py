@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    import jax
     from numpy.typing import NDArray
 
 
@@ -146,10 +147,11 @@ def shape_functions_and_grads_numpy(
 
 def shape_functions_and_grads_jax(
     x_eval: NDArray, nodes: NDArray, rho: float, exponents: NDArray
-) -> tuple[NDArray, NDArray]:
+) -> tuple[jax.Array, jax.Array]:
     """MLS shape functions and full gradients via JAX autodiff (optional backend).
 
-    Same signature/result as the numpy backend. Raises ImportError if jax is unavailable -- no silent fallback.
+    The numpy backend's values, as JAX arrays, so that ``jax.grad``, ``jax.vmap`` and ``jax.jit`` go through a call;
+    `shape_functions_and_grads` converts them. Raises ImportError if jax is unavailable -- no silent fallback.
     """
     try:
         import jax
@@ -181,7 +183,7 @@ def shape_functions_and_grads_jax(
     x_eval_j = jnp.asarray(x_eval, dtype=jnp.float64)
     phi = jax.vmap(phi_at)(x_eval_j)
     grad = jax.vmap(jax.jacobian(phi_at))(x_eval_j)
-    return np.asarray(phi), np.asarray(grad)
+    return phi, grad
 
 
 def shape_functions_and_grads(
@@ -200,5 +202,6 @@ def shape_functions_and_grads(
     if backend == "numpy":
         return shape_functions_and_grads_numpy(x_eval, nodes, rho, exponents, check_conditioning=check_conditioning)
     if backend == "jax":
-        return shape_functions_and_grads_jax(x_eval, nodes, rho, exponents)
+        phi, grad = shape_functions_and_grads_jax(x_eval, nodes, rho, exponents)
+        return np.asarray(phi), np.asarray(grad)
     raise ValueError(f"Unknown backend {backend!r}; expected 'numpy' or 'jax'.")

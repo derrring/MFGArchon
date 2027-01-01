@@ -30,11 +30,13 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_whose_reads_disagree
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import ReadsDisagreeError, spread_samples
+from mfgarchon.utils.exceptions import ConvergenceError
 
 NX, NT = 41, 10
 X = np.linspace(0.0, 1.0, NX)
@@ -87,7 +89,7 @@ class _H(HamiltonianBase):
         return super().dp(t, x, p, m) if self._dp is None else self._dp(t, x, p, m)
 
 
-def _solve(hamiltonian):
+def _solve(hamiltonian, solver=HJBFDMSolver):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)
@@ -102,7 +104,7 @@ def _solve(hamiltonian):
             )
             u_terminal = np.cos(np.pi * X)
             m = np.tile(1.0 + 0.5 * np.sin(np.pi * X), (NT + 1, 1))
-            return HJBFDMSolver(problem).solve_hjb_system(m, u_terminal, np.tile(u_terminal, (NT + 1, 1)))
+            return solver(problem).solve_hjb_system(m, u_terminal, np.tile(u_terminal, (NT + 1, 1)))
         finally:
             logging.disable(logging.NOTSET)
 
@@ -116,6 +118,23 @@ def test_a_hamiltonian_written_for_one_point_is_refused_on_the_batch_path(case):
         ReadsDisagreeError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently evaluate_H on"
     ):
         _solve(_H(point_only))
+
+
+def test_one_number_for_a_whole_batch_is_refused_at_the_solvers_read():
+    """The construction compares small batches. A form that reduces a larger one to a number passes it, and the
+    step of HJB-GFDM would use the number at every node (#2481)."""
+
+    def reduces(t, x, p, m):
+        values = _row_wise(t, x, p, m)
+        return values.mean() if np.size(values) == NX else values
+
+    def on_points(problem):
+        return HJBGFDMSolver(
+            problem, X.reshape(-1, 1), stencil=TaylorLeastSquares(delta=0.1), on_inner_failure="record"
+        )
+
+    with pytest.raises(ConvergenceError, match=r"evaluate_H was handed p of shape \(41, 1\)"):
+        _solve(_H(reduces, dp=lambda t, x, p, m: np.asarray(p, dtype=float)), on_points)
 
 
 def test_nan_matches_nan_and_an_infinite_value_does_not_make_the_check_vacuous():
