@@ -17,6 +17,8 @@ Organization:
 - data/: Data handling and validation
 """
 
+from numpy import trapezoid
+
 # Core utility functions (non-plotting)
 from .aux_func import npart, ppart
 from .convergence import (
@@ -109,7 +111,6 @@ from .notebooks.reporting import (  # noqa: F401
     create_comparative_analysis,
     create_mfg_research_report,
 )
-from .numerical.integration import get_integration_info, trapezoid
 from .numerical.particle.interpolation import (
     estimate_kde_bandwidth,
     interpolate_grid_to_particles,
@@ -161,7 +162,6 @@ __all__ = [
     "configure_logging",
     "configure_research_logging",
     # Integration utilities
-    "get_integration_info",
     # Particle interpolation
     "interpolate_grid_to_particles",
     "interpolate_particles_to_grid",

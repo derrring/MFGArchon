@@ -47,7 +47,6 @@ LAYERS: dict[str, int] = {
     "utils.exceptions": 0,
     "utils.mfg_logging": 0,
     "utils.dependencies": 0,
-    "utils.numpy_compat": 0,
     "utils.progress": 0,
     "utils.memory_management": 0,
     "utils.solver_result": 0,

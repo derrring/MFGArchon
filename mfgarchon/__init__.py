@@ -2,18 +2,13 @@ from .utils.version import MFGARCHON_VERSION as _MFGARCHON_VERSION
 
 __version__ = _MFGARCHON_VERSION
 
-# Ensure NumPy 2.0+ compatibility on import
-from .utils.numpy_compat import ensure_numpy_compatibility
-
-_numpy_info = ensure_numpy_compatibility()
-
-from .alg.numerical.fp_solvers.fp_particle import KDENormalization  # noqa: E402
-from .alg.optimization.variational_problem import (  # noqa: E402
+from .alg.numerical.fp_solvers.fp_particle import KDENormalization
+from .alg.optimization.variational_problem import (
     VariationalMFGComponents,
     VariationalMFGProblem,
 )
-from .config import MFGSolverConfig  # noqa: E402
-from .core.hamiltonian import (  # noqa: E402
+from .config import MFGSolverConfig
+from .core.hamiltonian import (
     # Control cost classes (original)
     ControlCostBase,
     # Dual classes (Legendre transform)
@@ -28,12 +23,12 @@ from .core.hamiltonian import (  # noqa: E402
     SeparableHamiltonian,
     SeparableLagrangian,
 )
-from .core.mfg_problem import (  # noqa: E402
+from .core.mfg_problem import (
     MFGComponents,
     MFGProblem,
 )
-from .core.model import Conditions, Model  # noqa: E402
-from .geometry import (  # noqa: E402
+from .core.model import Conditions, Model
+from .geometry import (
     BoundaryConditions,
     GridNetwork,
     NetworkBackendType,
@@ -47,7 +42,7 @@ from .geometry import (  # noqa: E402
     get_backend_manager,
     set_preferred_backend,
 )
-from .types import NumericalScheme  # noqa: E402
+from .types import NumericalScheme
 
 # Always False, and not about what `MFGProblem` solves: it takes a domain of any dimension.
 HIGHDIM_MFG_AVAILABLE = False

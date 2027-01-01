@@ -17,7 +17,6 @@ import numpy as np
 from mfgarchon.alg.base_solver import BaseOptimizationSolver
 from mfgarchon.types.callable_protocols import CONDITION_SLOTS, _remembered, line_coordinates
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numerical.integration import trapezoid
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
@@ -272,7 +271,7 @@ class BaseVariationalSolver(BaseOptimizationSolver):
                 width = initial_width + self.volatility * np.sqrt(t)
 
                 gaussian = np.exp(-0.5 * ((self.x_grid - center) / width) ** 2)
-                gaussian = gaussian / trapezoid(gaussian, x=self.x_grid)  # Normalize
+                gaussian = gaussian / np.trapezoid(gaussian, x=self.x_grid)  # Normalize
                 density_guess[i, :] = gaussian
 
         elif strategy == "random":
@@ -285,7 +284,7 @@ class BaseVariationalSolver(BaseOptimizationSolver):
 
                 # Ensure positivity and normalization
                 density_guess[i, :] = np.maximum(density_guess[i, :], 1e-6)
-                density_guess[i, :] = density_guess[i, :] / trapezoid(density_guess[i, :], x=self.x_grid)
+                density_guess[i, :] = density_guess[i, :] / np.trapezoid(density_guess[i, :], x=self.x_grid)
 
         else:
             raise ValueError(f"Unknown initial guess strategy: {strategy}")

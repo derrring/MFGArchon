@@ -30,7 +30,6 @@ from mfgarchon.types.callable_protocols import (
     line_coordinates,
 )
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numerical.integration import trapezoid
 
 from .base_variational import BaseVariationalSolver, VariationalSolverResult
 
@@ -401,7 +400,7 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         # Mass conservation
         mass_errors = []
         for i in range(self.Nt):
-            total_mass = trapezoid(density[i, :], x=self.x_grid)
+            total_mass = np.trapezoid(density[i, :], x=self.x_grid)
             mass_errors.append(abs(total_mass - 1.0))
         constraints["mass_conservation"] = max(mass_errors)
 

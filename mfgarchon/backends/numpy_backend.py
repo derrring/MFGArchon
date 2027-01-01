@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from mfgarchon.utils.numpy_compat import trapezoid
-
 from .base_backend import BaseBackend
 
 
@@ -66,7 +64,7 @@ class NumPyBackend(BaseBackend):
 
     # Mathematical Operations
     def trapezoid(self, y, x=None, dx=1.0, axis=-1):
-        return trapezoid(y, x=x, dx=dx, axis=axis)
+        return np.trapezoid(y, x=x, dx=dx, axis=axis)
 
     def diff(self, a, n=1, axis=-1):
         return np.diff(a, n=n, axis=axis)

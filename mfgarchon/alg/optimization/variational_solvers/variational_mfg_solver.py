@@ -24,7 +24,6 @@ import numpy as np
 from scipy.optimize import minimize
 
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.numerical.integration import trapezoid
 
 from .base_variational import BaseVariationalSolver, VariationalSolverResult
 
@@ -325,7 +324,7 @@ class VariationalMFGSolver(BaseVariationalSolver):
 
         # Mass conservation penalty
         for i in range(n_time_points):
-            total_mass = trapezoid(density[i, :], x=self.x_grid)
+            total_mass = np.trapezoid(density[i, :], x=self.x_grid)
             mass_violation = abs(total_mass - 1.0)
             penalty += self.penalty_weight * mass_violation**2
 
@@ -356,7 +355,7 @@ class VariationalMFGSolver(BaseVariationalSolver):
         # Mass conservation
         mass_errors = []
         for i in range(n_time_points):
-            total_mass = trapezoid(density[i, :], x=self.x_grid)
+            total_mass = np.trapezoid(density[i, :], x=self.x_grid)
             mass_errors.append(abs(total_mass - 1.0))
         violations["mass_conservation"] = max(mass_errors)
 
@@ -390,9 +389,9 @@ class VariationalMFGSolver(BaseVariationalSolver):
 
         for i in range(n_time_points):
             # Compute center of mass
-            total_mass = trapezoid(density[i, :], x=self.x_grid)
+            total_mass = np.trapezoid(density[i, :], x=self.x_grid)
             if total_mass > 1e-12:
-                center_of_mass = trapezoid(self.x_grid * density[i, :], x=self.x_grid) / total_mass
+                center_of_mass = np.trapezoid(self.x_grid * density[i, :], x=self.x_grid) / total_mass
                 trajectory[i] = center_of_mass
             else:
                 trajectory[i] = 0.5 * (xmin + xmax)
