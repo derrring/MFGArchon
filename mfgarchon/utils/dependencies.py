@@ -10,7 +10,7 @@ OPTIONAL_PACKAGES = {
     "gmsh": ("the generation of meshes", "pip install gmsh"),
     "jax": ("the JAX backend", "pip install jax"),
     "torch": ("the PyTorch backend", "pip install torch"),
-    "cupy": ("SparseSolver(backend='cupy') on CUDA 13 (cupy-cuda12x for CUDA 12)", "pip install cupy-cuda13x"),
+    "cupy": ("SparseSolver(backend='cupy'); CUDA 12 takes cupy-cuda12x", "pip install cupy-cuda13x"),
     "networkit": ("a graph backend for large networks", "pip install networkit"),
     "networkx": ("a graph backend beside igraph", "pip install networkx"),
     "numba": ("compiled tensor operators", "pip install numba"),
@@ -184,8 +184,11 @@ def show_optional_features() -> None:
     """
     installed = importlib.metadata.packages_distributions()
     for package, (used_for, command) in OPTIONAL_PACKAGES.items():
-        names = installed.get(package)  # the distributions that hold it, each under its own name
-        print(f"{package:<9} {get_package_version(names[0]) if names else command:<24} {used_for}")
+        # The name that the command gives, and those of the distributions that hold the package. A distribution need not say
+        # what it holds, and one that is damaged has no name.
+        names = filter(None, (command.split()[-1], *installed.get(package, ())))
+        version = next(filter(None, map(get_package_version, names)), None)
+        print(f"{package:<9} {version or command:<24} {used_for}")
 
 
 # Pre-check common dependencies for module-level flags

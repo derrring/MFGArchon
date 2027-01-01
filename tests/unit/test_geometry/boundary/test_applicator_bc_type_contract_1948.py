@@ -422,7 +422,7 @@ def test_no_graph_cell_refuses_by_accident():
     Not hypothetical: `_graph_condition` records a two-argument callable raising `TypeError` from
     inside the CUSTOM arm, which read exactly like a branch that had been fixed to refuse.
 
-    This is a sweep and not a line inside the parametrised cell above: an `xfail(strict=True)` on a cell
+    This is a sweep and not a line inside the parametrised cell below: an `xfail(strict=True)` on a cell
     would absorb the failing assertion as an expected failure.
 
     `NotImplementedError` is the refusal the rest of this family raises and what #1948 asks for
