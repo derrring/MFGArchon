@@ -83,7 +83,9 @@ def test_the_exploitability_is_what_the_best_responses_cost_over_the_least_cost(
             dislike = sweep.M[1:] + (given["log"] * np.log(sweep.M[1:]) if given else 0)
             there = dislike + _rent(times, (nodes,), sweep.M[1:])
             in_this_game = [
-                control + dt * np.sum((weights * m[1:] * there)[m[1:] != 0]) + np.sum(weights * m[-1] * sweep.U_map[-1])
+                control
+                + dt * np.sum((weights * m[1:])[m[1:] != 0] * there[m[1:] != 0])
+                + np.sum(weights * m[-1] * sweep.U_map[-1])
                 for m, control in played
             ]
             gain = np.dot(shares, in_this_game) - np.sum(weights * problem.get_m_initial() * sweep.U_map[0])
