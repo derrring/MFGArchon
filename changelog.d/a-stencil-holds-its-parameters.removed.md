@@ -6,15 +6,15 @@
   | `delta=d, k_neighbors=k` | `stencil=TaylorLeastSquares(delta=d, k_neighbors=k)` |
   | `delta=d, neighborhood_mode="radius"` | `stencil=TaylorLeastSquares(delta=d)` |
   | `k_neighbors=k, neighborhood_mode="knn"` | `stencil=TaylorLeastSquares(k_neighbors=k)` |
-  | `taylor_order=`, `weight_function=`, `obstacle_sdf=`, `visibility_samples=`, `visibility_margin=` | the same names in `TaylorLeastSquares(...)`, and the last three in `PositiveQPFan(...)` too |
+  | `taylor_order=`, `weight_function=`, `obstacle_sdf=`, `visibility_samples=`, `visibility_margin=` | the same names in `TaylorLeastSquares(...)`, and the last three in `PositiveLaplacianWithAdvectionFans(...)` too |
   | `delta=d, stencil=JointSOCP(...)` | `stencil=JointSOCP(TaylorLeastSquares(delta=d, k_neighbors=k), ...)` |
-  | `delta=d, stencil=PositiveQPFan(...)` | `stencil=PositiveQPFan(...)`, which never read `delta` |
+  | `delta=d, stencil=PositiveQPFan(...)` | `stencil=PositiveLaplacianWithAdvectionFans(...)`, which never read `delta` |
   | `llf_augmentation=True, llf_l_H=l, llf_cone_constant=c` | `diffusion_min=c * l * d`, with the `d` of `delta`; `c` was 0.5 by default |
   | `solver.delta`, `solver.taylor_order` and the like | the same names on `solver.stencil`, and on `solver.stencil.fit` under `JointSOCP` |
   | `solver.neighborhoods`, `solver.taylor_matrices` | `TaylorLeastSquares(...).operator(points, geometry)` has both, each a list with one entry per point |
   | `solver.multi_indices`, `solver.n_derivatives` | the operator's `multi_indices`, and their number |
   | `solver.domain_bounds` | `list(zip(*geometry.get_bounds()))` |
-  | the obstacle's three parameters of `PositiveQPFanOperator` | the same in the `PositiveQPFan` it is given |
+  | the obstacle's three parameters of `PositiveQPFanOperator` | the same in the `PositiveLaplacianWithAdvectionFans` it is given |
 
 - **Seven parameters of `HJBGFDMSolver` are deleted with nothing in their place.**
   - `use_ghost_nodes`: a wall's value other than 0 was dropped without a word (#2516), the first ghost of point 0 was read as
@@ -25,3 +25,6 @@
     default among them, the neighbours that were added had no weight (#2286). `k_neighbors` beside `delta` gives more to a
     point with few.
   - `weight_scale`: the Gaussian kernel's width at the points whose stencil one of these had built again, and at no other.
+- `PositiveQPFan` is named `PositiveLaplacianWithAdvectionFans`, after the two parts that it builds, and its module
+  `gfdm_components.positive_qp_fan` is `gfdm_components.positive_laplacian_with_advection_fans`. Parameters and rows
+  are as they were.

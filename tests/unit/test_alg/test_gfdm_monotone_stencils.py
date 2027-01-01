@@ -1,9 +1,10 @@
-"""What the monotone stencils of `HJBGFDMSolver` promise: `JointSOCP`, `PositiveQPFan` and a caller's with fans.
+"""What the monotone stencils of `HJBGFDMSolver` promise: `JointSOCP`, `PositiveLaplacianWithAdvectionFans` and a
+caller's with fans.
 
 Each row of either is the minimiser of a program that its documentation states, solved here a second time from that
-statement. With `PositiveQPFan` the whole step is monotone, so ordered data give ordered solutions; what would break that
-is refused. With `JointSOCP` a step is monotone up to a drift, which `check_dmp=True` watches. That a solve is right is in
-`test_gfdm_exact_solutions.py`.
+statement. With `PositiveLaplacianWithAdvectionFans` the whole step is monotone, so ordered data give ordered solutions;
+what would break that is refused. With `JointSOCP` a step is monotone up to a drift, which `check_dmp=True` watches.
+That a solve is right is in `test_gfdm_exact_solutions.py`.
 """
 
 from __future__ import annotations
@@ -32,7 +33,12 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan, TaylorLeastSquares
+from mfgarchon.alg.numerical.gfdm_components import (
+    AdvectionFans,
+    JointSOCP,
+    PositiveLaplacianWithAdvectionFans,
+    TaylorLeastSquares,
+)
 from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
@@ -183,7 +189,7 @@ def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
     ]
     walls = BoundaryConditions(dimension=2, segments=segments)
     box = TensorProductGrid(bounds=[(1.0, 2.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls)
-    solver = _solver(PositiveQPFan(), cloud=(points + 1.0, boundary), problem=_problem(box))
+    solver = _solver(PositiveLaplacianWithAdvectionFans(), cloud=(points + 1.0, boundary), problem=_problem(box))
     rows, copies = solver.rows.laplacian, solver.rows.normal_derivative
     reflecting = np.flatnonzero(copies.diagonal())
     assert len(reflecting)
@@ -252,7 +258,7 @@ def test_a_row_with_neighbours_on_one_side_is_refused_or_relaxed_or_enlarged(opt
     [
         lambda **hidden: TaylorLeastSquares(delta=0.5, **hidden),
         lambda **hidden: JointSOCP(TaylorLeastSquares(delta=0.5, **hidden)),
-        PositiveQPFan,
+        PositiveLaplacianWithAdvectionFans,
     ],
     ids=["least_squares", "joint_socp", "positive_fans"],
 )
@@ -278,7 +284,7 @@ def test_a_node_behind_an_obstacle_is_in_no_row(stencil):
 def test_with_the_positive_fan_ordered_data_give_ordered_solutions(walls):
     """The comparison principle of a monotone scheme, on data that jump from point to point."""
     conditions = {"no flux": no_flux_bc(dimension=2), "an exit": AN_EXIT, "Dirichlet": dirichlet_bc(dimension=2)}
-    solver = _solver(PositiveQPFan(), conditions[walls])
+    solver = _solver(PositiveLaplacianWithAdvectionFans(), conditions[walls])
     count = solver.n_points
     density = np.ones((NT + 1, count))
     for seed in range(4):
@@ -355,33 +361,50 @@ def _crowded_wall():
 
 
 NOT_MONOTONE = {
-    "a slope": (lambda: _solver(PositiveQPFan(), neumann_bc(dimension=2, value=0.3)), "neumann datum"),
-    "a slope in time": (
-        lambda: _solver(PositiveQPFan(), neumann_bc(dimension=2, value=lambda t, x: t)),
+    "a slope": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), neumann_bc(dimension=2, value=0.3)),
         "neumann datum",
     ),
-    "a flux": (lambda: _solver(PositiveQPFan(), A_FLUX), "no_flux datum"),
-    "Robin": (lambda: _solver(PositiveQPFan(), robin_bc(0.0, alpha=1.0, beta=1.0, dimension=2)), "robin"),
-    "a door in a reflecting face": (lambda: _solver(PositiveQPFan(), DOOR), "door"),
-    "a periodic axis": (lambda: _solver(PositiveQPFan(), no_flux_bc(dimension=2), periodic=(0,)), "periodic"),
+    "a slope in time": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), neumann_bc(dimension=2, value=lambda t, x: t)),
+        "neumann datum",
+    ),
+    "a flux": (lambda: _solver(PositiveLaplacianWithAdvectionFans(), A_FLUX), "no_flux datum"),
+    "Robin": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), robin_bc(0.0, alpha=1.0, beta=1.0, dimension=2)),
+        "robin",
+    ),
+    "a door in a reflecting face": (lambda: _solver(PositiveLaplacianWithAdvectionFans(), DOOR), "door"),
+    "a periodic axis": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), no_flux_bc(dimension=2), periodic=(0,)),
+        "periodic",
+    ),
     "a reflecting curve": (
-        lambda: _solver(PositiveQPFan(), _boundary_conditions("a disc", 2), _disc_cloud(11)),
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), _boundary_conditions("a disc", 2), _disc_cloud(11)),
         "off the faces of an axis-aligned box",
     ),
     "an obstacle beside a reflecting face": (
-        lambda: _solver(PositiveQPFan(obstacle_sdf=lambda x: 1.0 + 0.0 * x[0])),
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(obstacle_sdf=lambda x: 1.0 + 0.0 * x[0])),
         "obstacle",
     ),
     "a node whose neighbours all lie on its wall": (
-        lambda: _solver(PositiveQPFan(), no_flux_bc(dimension=2), _crowded_wall()),
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), no_flux_bc(dimension=2), _crowded_wall()),
         "no mirror row",
     ),
-    "a node with no fan": (lambda: _solver(PositiveQPFan(theta0_deg=80, widened_caps_deg=())), "no fan"),
+    "a node with no fan": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(theta0_deg=80, widened_caps_deg=())),
+        "no fan",
+    ),
     "another cost": (
-        lambda: _solver(PositiveQPFan(), problem=_with_hamiltonian(SeparableHamiltonian(L1ControlCost()))),
+        lambda: _solver(
+            PositiveLaplacianWithAdvectionFans(), problem=_with_hamiltonian(SeparableHamiltonian(L1ControlCost()))
+        ),
         "L1ControlCost",
     ),
-    "another Hamiltonian": (lambda: _solver(PositiveQPFan(), problem=_with_hamiltonian(CONGESTION)), "Congestion"),
+    "another Hamiltonian": (
+        lambda: _solver(PositiveLaplacianWithAdvectionFans(), problem=_with_hamiltonian(CONGESTION)),
+        "Congestion",
+    ),
     "a caller's Laplacian with a negative weight": (lambda: _own_fans_but(_corners), "laplacian"),
     "a caller's fan that leaves a quadrant out": (lambda: _own_fans_but(_a_quadrant_less), "fans"),
     "a caller's ray to another place than its neighbour": (lambda: _own_fans_but(_another_place), "fans"),

@@ -10,11 +10,11 @@ from scipy.sparse import csr_matrix, diags, eye
 from mfgarchon.alg.numerical.gfdm_components import (
     GridCollocationMapper,
     JointSOCP,
-    PositiveQPFan,
+    PositiveLaplacianWithAdvectionFans,
     TaylorLeastSquares,
 )
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import points_with_images
-from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import ConePolicy, cone_policy
+from mfgarchon.alg.numerical.gfdm_components.positive_laplacian_with_advection_fans import ConePolicy, cone_policy
 from mfgarchon.alg.numerical.gfdm_components.stencil_rows import (
     BoundaryNode,
     Cloud,
@@ -229,8 +229,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                   $\\|D_{ij}\\|_2 \\leq (C / h_i) L_{ij}$ at each interior row, in 1-D and 2-D. The assembled matrix
                   $I/dt - D L + \\alpha D_{grad}$ is an M-matrix up to a drift, which its ``check_dmp=True`` watches, and
                   ``monotonicity_enforcer.verify_assembled_m_matrix`` checks one matrix.
-                - ``PositiveQPFan(...)``: a monotone scheme in two dimensions, whose control is the exact minimiser over the
-                  sectors of a fan.
+                - ``PositiveLaplacianWithAdvectionFans(...)``: a monotone scheme in two dimensions, whose control is the
+                  exact minimiser over the sectors of a fan.
                 It is called at construction, and again at a solve that finds other boundary conditions. Rows with ``fans``
                 need two dimensions and a ``SeparableHamiltonian`` with a ``QuadraticControlCost``.
                 Every stencil is checked, the library's too, and refused where a row that a step reads belongs to another
@@ -275,8 +275,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         if not callable(stencil) or isinstance(stencil, type):
             raise TypeError(
                 f"HJBGFDMSolver: stencil is {stencil!r}, and it takes a function stencil(cloud) -> StencilRows: your own, or "
-                "TaylorLeastSquares(delta=...), JointSOCP(TaylorLeastSquares(...)) or PositiveQPFan(...) from "
-                "mfgarchon.alg.numerical.gfdm_components."
+                "TaylorLeastSquares(delta=...), JointSOCP(TaylorLeastSquares(...)) or "
+                "PositiveLaplacianWithAdvectionFans(...) from mfgarchon.alg.numerical.gfdm_components."
             )
         self.stencil = stencil
         self.hjb_method_name = f"GFDM-{name_of(stencil)}"
@@ -350,7 +350,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, self._mapper.nodes)
         self._measure = self._collocation_measure()
 
-        if isinstance(stencil, PositiveQPFan):  # before its rows, which take long
+        if isinstance(stencil, PositiveLaplacianWithAdvectionFans):  # before its rows, which take long
             self._refuse_outside_the_scope_of_fans(self._said)
         self._install_rows()
         self._rows_are_for: BoundaryConditions | None = self.boundary_conditions
@@ -1112,8 +1112,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self.rows.fans is None:
             raise NotImplementedError(
                 f"{self._said}: this step has no controls to iterate on. They are a stencil's whose StencilRows has fans, as "
-                "PositiveQPFan()'s has, since the equation under a control is then monotone. inner_solver='newton' solves the "
-                "step, and so can an inner_solver(step) -> u of your own."
+                "PositiveLaplacianWithAdvectionFans()'s has, since the equation under a control is then monotone. "
+                "inner_solver='newton' solves the step, and so can an inner_solver(step) -> u of your own."
             )
 
     def _conditions_at(self, time: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

@@ -459,11 +459,11 @@ oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py:
 oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-least_squares]
 # The other stencils, in 2-D with a no-flux wall among the faces. Both need cvxpy.
 oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-joint_socp]
-# PositiveQPFan writes boundary rows of its own, so it has its own BC cells, for the faces it admits: Dirichlet, no flux and a
-# Neumann of slope 0. One target has faces of both of the last two types.
-oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-Dirichlet-newton-positive_fans]
-oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
+# PositiveLaplacianWithAdvectionFans writes boundary rows of its own, so it has its own BC cells, for the faces it admits:
+# Dirichlet, no flux and a Neumann of slope 0. One target has faces of both of the last two types.
+oracle hjb_gfdm_positive_laplacian_with_advection_fans/dirichlet_2d  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-Dirichlet-newton-positive_fans]
+oracle hjb_gfdm_positive_laplacian_with_advection_fans/no_flux_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
+oracle hjb_gfdm_positive_laplacian_with_advection_fans/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
 
 # FP-particle, on its default configuration: the order and the size of the density's L1 error, on exact densities without a
 # source, which this solver refuses. An exit that the FP is given as its own DIRICHLET(0) solves as the shared one, and a

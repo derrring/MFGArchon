@@ -147,8 +147,8 @@ class StencilRows:
         positive weight at its own node and none at another. None: no sign is refused, and the scheme need not be monotone.
     normal_derivative
         ``normal_derivative @ u`` is the outward normal derivative, which equals the condition's value. None is
-        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use, and `PositiveQPFan`'s are the difference
-        to a node inside, not divided by the distance.
+        ``normal . gradient``. In `HJBGFDMSolver.rows` it holds the rows in use, and
+        `PositiveLaplacianWithAdvectionFans`'s are the difference to a node inside, not divided by the distance.
     exact
         Whether the rows are exact on polynomials, the gradient's and the normal derivative's of degree 1 and the
         Laplacian's of degree 2, which is then checked, with the vector to a neighbour's nearest image. False is for rows
@@ -279,7 +279,8 @@ def nodes_with_a_gap(fans: AdvectionFans, nodes: NDArray, n: int) -> NDArray:
 
 
 def sectors_of(fans: AdvectionFans) -> dict[str, NDArray]:
-    """``fans`` as `positive_qp_fan.cone_policy` reads them: ``zinv`` is the inverse of the matrix with columns z0 and z1."""
+    """``fans`` as `positive_laplacian_with_advection_fans.cone_policy` reads them: ``zinv`` is the inverse of the
+    matrix with columns z0 and z1."""
     z0, z1 = fans.vector[:, 0], fans.vector[:, 1]
     zinv = np.linalg.inv(np.stack([z0, z1], axis=2))
     return {"node": fans.node, "j0": fans.neighbor[:, 0], "j1": fans.neighbor[:, 1], "z0": z0, "z1": z1, "zinv": zinv}

@@ -168,7 +168,7 @@ assert result.converged
   around it, the value function at the first points inside can be wrong while `result.converged` is true (#2610).
 - **`stencil=` says how the derivatives are built, and has no default.** `TaylorLeastSquares` fits a polynomial to the
   neighbours of each point. `JointSOCP(TaylorLeastSquares(...))` starts from that fit and makes the weights of the Laplacian
-  away from the point non-negative. `PositiveQPFan()` is a monotone scheme in two dimensions.
+  away from the point non-negative. `PositiveLaplacianWithAdvectionFans()` is a monotone scheme in two dimensions.
 - **Give a neighbourhood its size:** `delta`, a radius, in proportion to the spacing, or `k_neighbors`, a number of nearest
   points, or both, where the nearest points serve at a point that has fewer within `delta`. A point whose neighbours do not
   determine the derivatives that a step reads there is refused.
@@ -176,8 +176,8 @@ assert result.converged
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
 - **`inner_solver=`** takes what `HJBFDMSolver`'s does (§ *The nonlinear step of the default*). Policy iteration needs a
-  stencil with fans, such as `PositiveQPFan()` in two dimensions. The advection on fans is one-sided and of first order, so
-  the error is larger than the least-squares stencil's on the same points.
+  stencil with fans, such as `PositiveLaplacianWithAdvectionFans()` in two dimensions. The advection on fans is
+  one-sided and of first order, so the error is larger than the least-squares stencil's on the same points.
 
 **Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
 the parabola through the three nearest points:

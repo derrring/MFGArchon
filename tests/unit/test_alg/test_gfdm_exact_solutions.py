@@ -24,7 +24,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.gfdm_components import (
     AdvectionFans,
     JointSOCP,
-    PositiveQPFan,
+    PositiveLaplacianWithAdvectionFans,
     StencilRows,
     TaylorLeastSquares,
 )
@@ -310,7 +310,7 @@ def _joint_socp(delta, d, **options):
 
 def _positive_fans(delta, d):
     pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
-    return PositiveQPFan()
+    return PositiveLaplacianWithAdvectionFans()
 
 
 def _callers_fit(delta, d):
