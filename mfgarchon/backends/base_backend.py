@@ -6,7 +6,7 @@ that needs a boundary condition applied is one layer too low.
 
 **What a backend is not.** It has no step of an HJB or FP scheme, and takes no grid spacing: those are the solvers'.
 
-**Compiled kernels are a different axis.** Replacing a hot function with a compiled one -- numba today, Rust later --
+**Compiled kernels are a different axis.** Replacing a hot function with a compiled one, by numba or from Rust,
 does not change the array type and needs no dispatch layer or user choice: the function is simply faster. That belongs
 beside the function it replaces, not here.
 

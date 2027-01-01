@@ -148,7 +148,6 @@ def get_available_features() -> dict[str, bool]:
         "networkx": is_available("networkx"),
         "bokeh": is_available("bokeh"),
         "polars": is_available("polars"),
-        "numba": is_available("numba"),
         "cupy": is_available("cupy"),
     }
 
