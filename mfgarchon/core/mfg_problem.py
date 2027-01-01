@@ -2628,9 +2628,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         The pair of solvers is chosen in one of three ways, which do not mix:
 
-        - ``solve()``: Auto Mode, FEM_P1 on an unstructured mesh and FDM_UPWIND on any other geometry. FDM_UPWIND
-          refuses a geometry that is not a grid, so an implicit domain needs a pair of its own, and a network its
-          network solver.
+        - ``solve()``: Auto Mode, FEM_P1 on an unstructured mesh and FDM_UPWIND on a grid. Any other geometry is
+          refused.
         - ``solve(scheme=)``: Safe Mode, the pair of that scheme.
         - ``solve(hjb_solver=, fp_solver=)``: Expert Mode, your own pair, both required. A pair from two scheme
           families is used, with a warning. ``FPParticleSolver`` and a solver of your own that declares no family go

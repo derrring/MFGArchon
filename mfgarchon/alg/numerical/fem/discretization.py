@@ -60,6 +60,12 @@ class FEMDiscretization:
 
     def __init__(self, basis: skfem.Basis) -> None:
         self._basis = basis
+        # At order 1 DOF i is vertex i, and its point is that vertex, bit for bit: ``doflocs`` computes it through the
+        # element map, which can move it by a rounding error.
+        vertices = basis.mesh.p
+        points = vertices if basis.N == basis.nodal_dofs.size == vertices.shape[1] else basis.doflocs
+        self._points = np.array(points.T)
+        self._points.flags.writeable = False  # the operators are assembled on them, and dof_coordinates hands them out
 
     @property
     def n_dof(self) -> int:
@@ -71,12 +77,8 @@ class FEMDiscretization:
 
     @property
     def dof_coordinates(self) -> NDArray:
-        """Each DOF's point, ``(N, dim)``. At order 1 DOF i is vertex i, and its point is that vertex, bit for bit:
-        ``doflocs`` computes it through the element map, which can move it by a rounding error."""
-        points = self._basis.mesh.p
-        if self._basis.N == self._basis.nodal_dofs.size == points.shape[1]:
-            return points.T.copy()
-        return self._basis.doflocs.T
+        """Each DOF's point, ``(N, dim)``, read-only."""
+        return self._points
 
     def stiffness(self) -> sparse.csr_matrix:
         return assemble_stiffness(self._basis)

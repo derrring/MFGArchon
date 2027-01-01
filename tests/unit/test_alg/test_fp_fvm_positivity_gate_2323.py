@@ -149,14 +149,16 @@ TAKES_A_SINK = {
 
 
 def _solve_with_a_sink(solver: str, rate: float) -> np.ndarray:
-    """No advection, no diffusion: a sink of ``rate`` on x < 0.5, where the density starts at zero."""
+    """No advection, no diffusion: a sink of ``rate`` on x < 0.5 in the last step, where the density is zero."""
     problem = _problem(1, 21)
     x = problem.geometry.coordinates[0]
     m0 = np.where(x >= 0.5, 1.0, 0.0)
     m0 = m0 / float(problem.geometry.integrate(m0))
 
+    last = problem.T - (problem.dt if solver == "FVM" else 0.0)  # FVM reads a step's source at the step's start
+
     def sink(t, x):
-        return np.where(x[0] < 0.5, rate, 0.0)
+        return np.where((x[0] < 0.5) & (abs(t - last) < 0.1 * problem.dt), rate, 0.0)
 
     return TAKES_A_SINK[solver](problem, m0, sink)
 

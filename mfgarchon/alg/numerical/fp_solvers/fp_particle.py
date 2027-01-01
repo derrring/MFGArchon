@@ -163,7 +163,9 @@ class FPParticleSolver(BaseFPSolver):
     # GPU paths refuse it.
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
-    _with_data_of_its_own = "solve_fp_system(initial_particles=..., drift_field=...), the drift being a function"
+    _with_data_of_its_own = (
+        "solve_fp_system(initial_particles=..., drift_field=...), the drift being a function or none"
+    )
 
     # A particle wall reflects (no-flux, Neumann, reflecting: see reflective_types) or absorbs (Dirichlet: a particle
     # that crosses it is removed, or marked NaN under preserve_indices). Robin is refused. A periodic axis is the
@@ -1442,8 +1444,8 @@ class FPParticleSolver(BaseFPSolver):
         if handed:
             raise TypeError(
                 f"FPParticleSolver.solve_fp_system: {', '.join(handed)} given as an array on a grid's nodes, and a "
-                f"{type(geometry).__name__} has no such nodes. Pass initial_particles= with a callable drift_field and "
-                f"a scalar, constant (d, d) or callable volatility, or pose the problem on a TensorProductGrid."
+                f"{type(geometry).__name__} has no such nodes. Pass initial_particles= with a callable drift_field, or none, "
+                f"and a scalar, constant (d, d) or callable volatility, or pose the problem on a TensorProductGrid."
             )
 
     def solve_fp_system(
@@ -1473,7 +1475,7 @@ class FPParticleSolver(BaseFPSolver):
         `kde_method`.
 
         On a geometry with no grid of nodes, such as a `Hyperrectangle`, only ``initial_particles`` with a callable
-        drift is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`).
+        drift or none is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`).
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it.
@@ -1673,7 +1675,6 @@ class FPParticleSolver(BaseFPSolver):
                     volatility_kind=volatility_kind,
                     show_progress=show_progress,
                     initial_particles=initial_particles,
-                    drift_needs_density=False,
                 )
             else:
                 # The ndarray-drift CPU and GPU paths consume one scalar sigma, installed below, so a field or a tensor
@@ -2164,9 +2165,8 @@ class FPParticleSolver(BaseFPSolver):
         if self._implicit_domain is not None:
             raise NotImplementedError(
                 "FPParticleSolver: the GPU path does not place particles that end a step outside the particles' "
-                "domain (#2688). Its particles live on the device, and neither its initial sampling nor its step "
-                "consults the domain -- an ImplicitDomain geometry or implicit_domain= -- so it would record them "
-                "outside. Use backend='numpy' with such a domain."
+                "domain (#2688). Its particles live on the device, and its step does not consult the domain -- an "
+                "ImplicitDomain geometry or implicit_domain= -- so it would record them outside. Use backend='numpy' with such a domain."
             )
 
         from mfgarchon.utils.particle_utils import (

@@ -15,14 +15,14 @@ from mfgarchon.utils.non_finite_read import NonFiniteReadError
 from mfgarchon.utils.numerical.particle import sample_from_density
 
 
-def _solver(n):
+def _solver(n, **options):
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
         domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1)),
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
         Nt=5,
     )
-    return FPParticleSolver(problem, num_particles=200)
+    return FPParticleSolver(problem, num_particles=200, **options)
 
 
 def test_the_drift_at_a_wall_is_the_value_functions_own_slope():
@@ -142,21 +142,24 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
 
 
 @pytest.mark.parametrize(
-    ("drift", "speed", "volatility"),
+    ("drift", "speed", "volatility", "mode"),
     [
-        ({"drift_field": lambda t, x, m: np.ones_like(x[0])}, 1.0, {"volatility": 0.0}),
-        ({}, 0.0, {"volatility": 0.0}),
-        ({}, 0.0, {"volatility": np.zeros(21), "volatility_kind": "field"}),
+        ({"drift_field": lambda t, x, m: np.ones_like(x[0])}, 1.0, {"volatility": 0.0}, "grid_only"),
+        ({}, 0.0, {"volatility": 0.0}, "grid_only"),
+        ({}, 0.0, {"volatility": np.zeros(21), "volatility_kind": "field"}, "query_only"),
     ],
 )
-def test_the_particles_it_is_given_move_from_0_to_T(drift, speed, volatility):
+def test_the_particles_it_is_given_move_from_0_to_T(drift, speed, volatility, mode):
     """With no noise and speed 1 every particle moves by T = 0.2 in the problem's 5 steps, one more and it moves by 0.24
     (#2412), and the density given beside them is not sampled instead. Each level's density has the mean of its particles,
     the first level's included (#2821)."""
     start = np.linspace(0.2, 0.6, 200)[:, None]
-    solver = _solver(21)
+    solver = _solver(21, density_mode=mode)
     given = {} if drift else {"M_initial": np.exp(-50.0 * (np.linspace(0.0, 1.0, 21) - 0.4) ** 2)}
     solved = solver.solve_fp_system(initial_particles=start, **given, **drift, **volatility, show_progress=False)
     np.testing.assert_allclose(solver.M_particles_trajectory[-1], start + speed * 0.2, rtol=0, atol=1e-12)
+    solved = solved if mode == "grid_only" else solved.M_grid
     means = solved @ np.linspace(0.0, 1.0, 21) / solved.sum(axis=1)
     np.testing.assert_allclose(means, 0.4 + speed * np.linspace(0.0, 0.2, 6), rtol=0, atol=5e-3)
+    with pytest.raises(NotImplementedError, match="initial_particles"):  # this path would sample M_initial
+        solver.solve_fp_system(np.ones(21), np.zeros((6, 21)), initial_particles=start, show_progress=False)

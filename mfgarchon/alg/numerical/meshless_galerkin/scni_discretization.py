@@ -54,7 +54,8 @@ class MeshlessSCNIDiscretization:
         backend: str = "numpy",
         n_edge_gauss: int = 3,
     ) -> None:
-        self._nodes = np.asarray(nodes, dtype=np.float64)
+        self._nodes = np.array(nodes, dtype=np.float64)
+        self._nodes.flags.writeable = False  # the operators are assembled on them, and dof_coordinates hands them out
         self._n_dof = int(self._nodes.shape[0])
         self._dim = int(self._nodes.shape[1])
         if self._dim != 2:

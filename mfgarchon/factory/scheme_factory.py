@@ -366,6 +366,6 @@ def get_recommended_scheme(problem: MFGProblem) -> NumericalScheme:
         + (
             "On a network NetworkHJBSolver and FPNetworkSolver solve one equation each."
             if problem.is_network
-            else "Give a mesh of the domain, such as Mesh2D or Mesh3D makes, or a grid on its box."
+            else "Give a mesh of the domain, such as Mesh1D, Mesh2D or Mesh3D makes."
         )
     )

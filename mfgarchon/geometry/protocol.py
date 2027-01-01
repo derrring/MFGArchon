@@ -673,8 +673,7 @@ def is_geometry_compatible(geometry: object) -> bool:
 
 
 def how_points_differ(geometry: GeometryProtocol, other: GeometryProtocol) -> str | None:
-    """None where the two geometries are one for an array over their points, else how the points differ, in words. Read by
-    `assert_paired_solver_geometry` and by `MFGProblem.with_domain`.
+    """None where the two geometries are one for an array over their points, else how the points differ, in words.
 
     Two are one where ``get_spatial_grid()`` is bit-identical, so a grid built again with other boundary conditions is one
     with the first. An `ImplicitDomain`'s points are a fresh random sample on every read (#2778), so it is one only with
