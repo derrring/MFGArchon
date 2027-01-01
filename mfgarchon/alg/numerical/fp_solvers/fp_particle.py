@@ -853,43 +853,20 @@ class FPParticleSolver(BaseFPSolver):
     # nD Helper Methods
     # =========================================================================
 
-    def _sample_particles_from_density_nd(
-        self,
-        M_initial: np.ndarray,
-        coordinates: list[np.ndarray],
-        num_particles: int,
-    ) -> np.ndarray:
-        """
-        Sample particles from nD density distribution.
-
-        Delegates to utils.numerical.particle.sample_from_density() for the
-        actual sampling. This method provides a consistent interface within
-        the solver class.
-
-        Parameters
-        ----------
-        M_initial : np.ndarray
-            Initial density on grid, shape (N1, N2, ..., Nd)
-        coordinates : list[np.ndarray]
-            List of 1D coordinate arrays per dimension
-        num_particles : int
-            Number of particles to sample
-
-        Returns
-        -------
-        particles : np.ndarray
-            Particle positions, shape (num_particles, dimension)
-        """
+    def _sample_initial_particles(self, m_initial: np.ndarray) -> np.ndarray:
+        """The initial particles, shape (num_particles, d), drawn from the density on the grid's nodes by
+        `sample_from_density`, in the measure of the problem's grid and inside the particles' domain."""
+        params = self._get_grid_params()
         return sample_from_density(
-            density=M_initial,
-            coordinates=coordinates,
-            num_samples=num_particles,
-            jitter=True,
+            density=m_initial,
+            coordinates=params["coordinates"],
+            num_samples=self.num_particles,
             seed=self._seed_of_a_sample(),
-            # A jitter that lands outside the particles' domain, the box included, is redrawn within its cell: the
-            # contact loop starts every step inside it. The domain's own method, which takes points as an array by the
-            # geometry's contract, on a subclass the user wrote too.
+            # The domain's own method, which takes points as an array by the geometry's contract, on a subclass the
+            # user wrote too.
             navigable=lambda points, domain=self._particle_domain(): domain.contains(points),
+            bounds=params["bounds"],
+            periodic=tuple(periodic_axes(self.problem.geometry)),
         )
 
     def _seed_of_a_sample(self) -> int:
@@ -899,41 +876,10 @@ class FPParticleSolver(BaseFPSolver):
             return int(np.random.randint(0, 2**32 - 1, dtype=np.int64))
         return int(self._rng.integers(0, 2**32 - 1))
 
-    def _leave_out_nodes_inside_an_obstacle(self, x_grid: np.ndarray, probs: np.ndarray) -> np.ndarray:
-        """The 1-D grid path's node probabilities with the nodes outside the domain left out, or a refusal.
-
-        This path places particles on the nodes it samples, so a node outside the domain that carries mass is mass
-        outside it. Its share, over every node carrying any, goes to `mass_fabrication_gate.leave_out_or_raise`, as
-        `sample_from_density`'s blocked cells do: above the threshold the solve is refused, at or below it those
-        nodes are left out and the rest renormalised.
-        """
-        from mfgarchon.utils.numerical.mass_fabrication_gate import leave_out_or_raise
-
-        inside = ~np.atleast_1d(np.asarray(self._particle_domain().contains(x_grid.reshape(-1, 1)), dtype=bool))
-        blocked = (probs > 0) & inside
-        if not blocked.any():
-            return probs
-        return leave_out_or_raise(
-            probs,
-            blocked,
-            context="FPParticleSolver",
-            why=(
-                f"{int(blocked.sum())} grid node(s) carrying m_initial's mass are outside the particles' domain "
-                f"(inside an obstacle, or beyond the domain's outer boundary) -- the first at {x_grid[blocked][0]} -- "
-                "and this path places particles on the nodes it samples. That mass is not moved elsewhere, since that "
-                "would change the measure the caller gave (#2688)."
-            ),
-            remedy=(
-                "Set m_initial to zero at the nodes outside the domain, e.g. "
-                "m_initial * domain.contains(x_grid.reshape(-1, 1))."
-            ),
-        )
-
     def _refuse_initial_particles_inside_an_obstacle(self, particles: np.ndarray, origin: str, advice: str) -> None:
         """Refuse initial particles outside the domain. Each later step starts where the one before it placed its
-        particles, so every step starts inside the domain only if the first does. `sample_from_density(navigable=)`
-        redraws a jitter that lands in an obstacle. What reaches here has no jitter to redraw: a grid node, a uniform
-        fallback, or the caller's own particles."""
+        particles, so every step starts inside the domain only if the first does. These are the caller's own: the
+        ones that `_sample_initial_particles` draws are inside."""
         points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
         inside = ~np.atleast_1d(np.asarray(self._particle_domain().contains(points), dtype=bool))
         if np.any(inside):
@@ -1459,16 +1405,18 @@ class FPParticleSolver(BaseFPSolver):
 
     def _caller_mass(self, M_initial: np.ndarray | None) -> float | None:
         """The mass of ``M_initial`` on `MFGProblem.spatial_measure`, which every slice is put back on; None where
-        none was given, particles having been handed instead. A density whose mass is not one positive finite
-        number is refused."""
+        none was given, particles having been handed instead. A density with a negative value, or whose mass is not one
+        positive finite number, is refused."""
         if M_initial is None:
             return None
         weights = self.problem.spatial_measure().weights
         mass = np.asarray(integrate_on_weights(M_initial, weights, "the problem's measure"))
-        if mass.ndim != 0 or not (np.isfinite(mass) and mass > 0.0):
+        least = np.min(M_initial)
+        if mass.ndim != 0 or not (np.isfinite(mass) and mass > 0.0 and least >= 0.0):
             raise ValueError(
-                f"FPParticleSolver.solve_fp_system: M_initial, of shape {np.shape(M_initial)}, has mass {mass}. Pass "
-                f"one density on the grid's nodes, of shape {weights.shape}, with a positive mass."
+                f"FPParticleSolver.solve_fp_system: M_initial, of shape {np.shape(M_initial)}, has mass {mass} and the "
+                f"least value {least}. Pass one density on the grid's nodes, of shape {weights.shape}, with no "
+                "negative value and a positive mass."
             )
         return float(mass)
 
@@ -1844,7 +1792,6 @@ class FPParticleSolver(BaseFPSolver):
         params = self._get_grid_params()
         Nx = params["Nx"]
         Nt = params["Nt"]
-        Dx = params["Dx"]
         Dt = params["Dt"]
         sigma = params["volatility"]
 
@@ -1875,33 +1822,7 @@ class FPParticleSolver(BaseFPSolver):
             current_M_particles_t = np.zeros((Nt, self.num_particles))
             particles_list = None
 
-        # Sample initial particles. A density with negative entries is refused here, not replaced by a uniform sample.
-        # solve_fp_system refuses a non-finite one, and one with no positive mass, before this.
-        if Dx > 1e-14 and np.sum(m_initial_condition * Dx) > 1e-9:
-            m0_probs_unnormalized = m_initial_condition * Dx
-            m0_probs = m0_probs_unnormalized / np.sum(m0_probs_unnormalized)
-            if self._implicit_domain is not None:
-                m0_probs = self._leave_out_nodes_inside_an_obstacle(x_grid, m0_probs)
-            try:
-                initial_particle_positions = self._rng.choice(x_grid, size=self.num_particles, p=m0_probs, replace=True)
-            except ValueError as e:
-                # m0_probs is non-normalizable (e.g. negative entries) — the density is invalid.
-                raise ValueError(
-                    "FPParticleSolver: m_initial produced invalid sampling probabilities "
-                    f"(e.g. negative entries): {e}. Provide a non-negative initial density; it "
-                    "will not be silently replaced by a uniform sample (Issue #1071, fail-fast)."
-                ) from e
-        else:
-            initial_particle_positions = (
-                self._rng.uniform(xmin, xmin + Lx, self.num_particles)
-                if Lx > 1e-14
-                else np.full(self.num_particles, xmin)
-            )
-            self._refuse_initial_particles_inside_an_obstacle(
-                initial_particle_positions,
-                "the initial particles, drawn uniformly over the interval because m_initial carries no mass",
-                "Give an m_initial with its mass inside the domain.",
-            )
+        initial_particle_positions = self._sample_initial_particles(m_initial_condition)[:, 0]
 
         # Store initial particles
         if use_segment_aware_bc:
@@ -2007,7 +1928,7 @@ class FPParticleSolver(BaseFPSolver):
         nD CPU pipeline - particle evolution for dimension >= 2.
 
         Uses the nD helper methods:
-        - _sample_particles_from_density_nd() for initial sampling
+        - _sample_initial_particles() for initial sampling
         - _compute_gradient_nd() for gradient computation
         - _interpolate_grid_to_particles_nd() for drift interpolation
         - _generate_brownian_increment_nd() for vector Brownian motion
@@ -2052,9 +1973,7 @@ class FPParticleSolver(BaseFPSolver):
         if use_segment_aware_bc:
             # List storage: each timestep may have different particle count
             particles_list: list[np.ndarray] = [None] * Nt  # type: ignore
-            particles_list[0] = self._sample_particles_from_density_nd(
-                m_initial_condition, coordinates, self.num_particles
-            )
+            particles_list[0] = self._sample_initial_particles(m_initial_condition)
             current_particles = None  # Will be built at end
         else:
             # Particle positions: (Nt, num_particles, dimension)
@@ -2062,9 +1981,7 @@ class FPParticleSolver(BaseFPSolver):
             particles_list = None  # Not used
 
             # Sample initial particles from density
-            current_particles[0] = self._sample_particles_from_density_nd(
-                m_initial_condition, coordinates, self.num_particles
-            )
+            current_particles[0] = self._sample_initial_particles(m_initial_condition)
 
         # Get initial particles for density estimation
         init_particles = particles_list[0] if use_segment_aware_bc else current_particles[0]
@@ -2256,7 +2173,6 @@ class FPParticleSolver(BaseFPSolver):
         from mfgarchon.utils.particle_utils import (
             apply_boundary_conditions_gpu,
             interpolate_1d_gpu,
-            sample_from_density_gpu,
         )
 
         # Use geometry-aware parameter extraction
@@ -2279,15 +2195,7 @@ class FPParticleSolver(BaseFPSolver):
         X_particles_gpu = self.backend.zeros((Nt, self.num_particles))
         M_density_gpu = self.backend.zeros((Nt, Nx))
 
-        # Sample initial particles on GPU
-        m_initial_gpu = self.backend.from_numpy(m_initial_condition)
-        X_particles_gpu[0, :] = sample_from_density_gpu(
-            m_initial_gpu,
-            x_grid_gpu,
-            self.num_particles,
-            self.backend,
-            seed=self._seed_of_a_sample(),
-        )
+        X_particles_gpu[0, :] = self.backend.from_numpy(self._sample_initial_particles(m_initial_condition)[:, 0])
 
         # Initial density: the internal GPU KDE, or the deposit (`_gpu_density`)
         M_density_gpu[0, :] = self._gpu_density(X_particles_gpu[0, :], x_grid, x_grid_gpu, level=0)
@@ -2529,7 +2437,7 @@ class FPParticleSolver(BaseFPSolver):
             init_p = initial_particles
         else:
             # Standard: sample from grid density
-            init_p = self._sample_particles_from_density_nd(M_initial, coordinates, self.num_particles)
+            init_p = self._sample_initial_particles(M_initial)
 
         if use_segment_aware_bc:
             particles_list[0] = init_p

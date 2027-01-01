@@ -882,7 +882,7 @@ class HJBFDMSolver(BaseHJBSolver):
         self,
         U: NDArray,
         M: NDArray,
-        time: float = 0.0,
+        time: float,
     ) -> sparse.csr_matrix:
         """
         The advection part of the HJB step's Jacobian: ``sum_axes diag(dg/da) B + diag(dg/db) F``, for the solver's

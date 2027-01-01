@@ -20,7 +20,7 @@ Mathematical Foundation:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import KW_ONLY, dataclass
 from itertools import product
 
@@ -29,6 +29,7 @@ from numpy.typing import NDArray
 
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.numerical.quadrature import cell_edges_1d, quadrature_weights_nd
 
 logger = get_logger(__name__)
 # Type definitions for Monte Carlo integration
@@ -916,30 +917,29 @@ def sample_from_density(
     jitter: bool = True,
     seed: int | None = None,
     navigable: Callable[..., NDArray | bool] | None = None,
+    *,
+    bounds: Sequence[tuple[float, float]] | None = None,
+    periodic: Sequence[int] = (),
 ) -> NDArray:
     """
-    Sample particle positions from a density field on a regular grid.
+    Sample particle positions from a density given on the nodes of a tensor-product grid.
 
-    Uses inverse CDF sampling: treats the density as a probability distribution
-    over grid cells, samples cell indices, then optionally adds sub-grid jitter
-    for smoothness.
-
-    This is the complement of KDE: given particles, KDE estimates density on grid;
-    given density on grid, this function samples particles.
+    A node is drawn with the probability of its mass, which is the density there times the volume of the node's cell
+    (`quadrature_weights_nd`), and the particle is then drawn uniformly in that cell (`cell_edges_1d`). So the sample
+    follows the density that is constant on each cell, and no particle is outside the domain.
 
     Parameters
     ----------
     density : ndarray
-        Density values on regular grid, shape (N1, N2, ..., Nd).
-        Must be non-negative. Will be normalized internally.
+        The density at the nodes, shape (N1, N2, ..., Nd). Its mass need not be 1. One with a negative or a non-finite
+        value, or with no mass, is refused.
     coordinates : list of ndarray
         1D coordinate arrays for each dimension, e.g. [x_coords, y_coords].
         Each array has length matching the corresponding density dimension.
     num_samples : int
         Number of particle samples to generate.
     jitter : bool, default=True
-        If True, add uniform sub-grid jitter for smoothness.
-        If False, return exact grid cell centers.
+        If False, every particle is at the node that was drawn.
     seed : int or None, default=None
         Random seed for reproducibility.
     navigable : callable or None, default=None
@@ -947,16 +947,19 @@ def sample_from_density(
         be: ``lambda x: domain.contains(np.stack(x, axis=-1))`` for a domain with obstacles. When given, every
         returned particle is navigable:
 
-        - A jitter that lands where ``navigable`` is False is redrawn within the same cell, so the cell's mass
+        - A particle that lands where ``navigable`` is False is drawn again in the same cell, so the cell's mass
           goes to its navigable part. Nothing is clipped or dropped.
         - The cells carrying mass with no navigable point on a 5-per-axis probe lattice hold mass inside an obstacle,
           which moving would change the caller's measure. Their share of the mass, over every cell that carries any,
           goes to `mass_fabrication_gate.leave_out_or_raise`: above its threshold the sample is refused, naming the
           share; at or below it those cells are left out.
-        - The uniform fallbacks, for a zero density or degenerate probabilities, redraw the same way over the
-          bounding box.
 
         Requires ``jitter=True``.
+    bounds : sequence of (float, float) or None, default=None
+        The domain's (low, high) on each axis, where the end nodes are not on the walls. None is the box that the
+        nodes span.
+    periodic : sequence of int, default=()
+        The axes that wrap. It matters with ``bounds`` on an axis that leaves out its last node.
 
     Returns
     -------
@@ -965,98 +968,56 @@ def sample_from_density(
 
     Examples
     --------
-    1D sampling from Gaussian density:
-
-    >>> x = np.linspace(0, 1, 51)
-    >>> density = np.exp(-20 * (x - 0.5)**2)
-    >>> particles = sample_from_density(density, [x], num_samples=1000)
-    >>> # particles will cluster around x=0.5
-
-    2D sampling:
-
     >>> x = np.linspace(0, 1, 31)
     >>> y = np.linspace(0, 1, 31)
     >>> X, Y = np.meshgrid(x, y, indexing='ij')
     >>> density = np.exp(-10 * ((X - 0.5)**2 + (Y - 0.5)**2))
     >>> particles = sample_from_density(density, [x, y], num_samples=500)
     >>> # particles will cluster around (0.5, 0.5)
-
-    Notes
-    -----
-    - If density is all zeros, falls back to uniform sampling over the domain.
-    - Sub-grid jitter prevents aliasing artifacts in visualization and improves
-      the smoothness of subsequent KDE density estimation.
     """
     if navigable is not None and not jitter:
         raise ValueError(
-            "sample_from_density: navigable= needs jitter=True. A particle is moved off an obstacle by redrawing "
-            "its jitter within its cell, and with jitter=False every particle sits on its grid node."
+            "sample_from_density: navigable= needs jitter=True. A particle is moved off an obstacle by drawing it "
+            "again in its cell, and with jitter=False every particle sits on its grid node."
         )
     rng = np.random.RandomState(seed)
     dimension = len(coordinates)
     grid_shape = tuple(len(c) for c in coordinates)
 
-    # Validate density shape
     if density.shape != grid_shape:
         raise ValueError(f"Density shape {density.shape} does not match coordinates shape {grid_shape}")
 
-    # Flatten density and normalize to probability
-    density_flat = density.ravel()
-    total_mass = np.sum(density_flat)
-
-    if total_mass < 1e-14:
-        # Uniform fallback if density is zero
-        bounds = np.array([[c[0], c[-1]] for c in coordinates])  # shape: (d, 2)
-        particles = rng.uniform(bounds[:, 0], bounds[:, 1], size=(num_samples, dimension))
-        if navigable is not None:
-            _redraw_until_navigable(
-                particles,
-                lambda idx: rng.uniform(bounds[:, 0], bounds[:, 1], size=(len(idx), dimension)),
-                navigable,
-                "the bounding box (the density is zero, so the sample is uniform)",
-            )
-        return particles
-
-    probs = density_flat / total_mass
+    mass = (density * quadrature_weights_nd(coordinates, bounds, periodic)).ravel()
+    total_mass = np.sum(mass)
+    if not (np.all(mass >= 0) and np.isfinite(total_mass) and total_mass > 0):
+        raise ValueError(
+            f"sample_from_density: density has the mass {total_mass} and the least value {np.min(density)}. A sample "
+            "needs a finite density with no negative value and some mass."
+        )
+    edges = [
+        cell_edges_1d(axis, None if bounds is None else bounds[d], d in periodic) for d, axis in enumerate(coordinates)
+    ]
+    probs = mass / total_mass
     if navigable is not None:
-        probs = _leave_out_cells_with_no_navigable_point(probs, coordinates, navigable)
+        probs = _leave_out_cells_with_no_navigable_point(probs, coordinates, edges, navigable)
 
-    # Sample flat indices according to probability
-    try:
-        flat_indices = rng.choice(len(density_flat), size=num_samples, p=probs, replace=True)
-    except ValueError:
-        # Fallback to uniform if probability is degenerate
-        bounds = np.array([[c[0], c[-1]] for c in coordinates])
-        particles = rng.uniform(bounds[:, 0], bounds[:, 1], size=(num_samples, dimension))
-        if navigable is not None:
-            _redraw_until_navigable(
-                particles,
-                lambda idx: rng.uniform(bounds[:, 0], bounds[:, 1], size=(len(idx), dimension)),
-                navigable,
-                "the bounding box (the probabilities are degenerate, so the sample is uniform)",
-            )
+    drawn = np.unravel_index(rng.choice(mass.size, size=num_samples, p=probs, replace=True), grid_shape)
+    if not jitter:
+        return np.column_stack([coordinates[d][drawn[d]] for d in range(dimension)])
+
+    low = np.column_stack([edges[d][drawn[d]] for d in range(dimension)])
+    high = np.column_stack([edges[d][drawn[d] + 1] for d in range(dimension)])
+
+    def draw_in_the_cell(idx: NDArray) -> NDArray:
+        particles = rng.uniform(low[idx], high[idx])
+        for d in periodic if bounds is not None else ():
+            start, end = bounds[d]
+            particles[:, d] = start + np.mod(particles[:, d] - start, end - start)
         return particles
 
-    # Convert flat indices to multi-indices
-    multi_indices = np.unravel_index(flat_indices, grid_shape)
-
-    # Get coordinates at sampled grid points (vectorized)
-    particles = np.column_stack([coordinates[d][multi_indices[d]] for d in range(dimension)])
-
-    # Add sub-grid jitter for smoothness
-    if jitter:
-        spacings = np.array([c[1] - c[0] if len(c) > 1 else 0.0 for c in coordinates])
-        nodes = particles.copy()
-        jitter_offsets = rng.uniform(-0.5, 0.5, size=(num_samples, dimension)) * spacings
-        particles += jitter_offsets
-        if navigable is not None:
-            _redraw_until_navigable(
-                particles,
-                lambda idx: nodes[idx] + rng.uniform(-0.5, 0.5, size=(len(idx), dimension)) * spacings,
-                navigable,
-                "its cell",
-            )
-
+    particles = draw_in_the_cell(np.arange(num_samples))
+    if navigable is not None:
+        _redraw_until_navigable(particles, draw_in_the_cell, navigable)
     return particles
 
 
@@ -1065,11 +1026,11 @@ _MAX_REDRAW_ROUNDS = 1000
 
 
 def _leave_out_cells_with_no_navigable_point(
-    probs: NDArray, coordinates: list[NDArray], navigable: Callable[..., NDArray | bool]
+    probs: NDArray, coordinates: list[NDArray], edges: list[NDArray], navigable: Callable[..., NDArray | bool]
 ) -> NDArray:
     """The cell probabilities with the cells that hold no navigable point left out, or a refusal.
 
-    A cell carrying mass whose probe lattice -- 5 points per axis, the node among them -- has no navigable point holds
+    A cell carrying mass whose probe lattice, 5 points per axis, has no navigable point holds
     mass outside the navigable set, which no redraw within the cell can place. Its share of the mass, over every cell that
     carries any, goes to `mass_fabrication_gate.leave_out_or_raise`, the owner of how much a library may leave out:
     above its threshold the sample is refused, naming the share; at or below it those cells are left out and the
@@ -1085,13 +1046,14 @@ def _leave_out_cells_with_no_navigable_point(
     suspect = ~np.atleast_1d(np.asarray(read_region(navigable, nodes, role="navigable"), dtype=bool))
     if not suspect.any():
         return probs
-    spacings = np.array([c[1] - c[0] if len(c) > 1 else 0.0 for c in coordinates])
-    ticks = (np.arange(_PROBES_PER_AXIS) + 0.5) / _PROBES_PER_AXIS - 0.5
-    offsets = np.stack(np.meshgrid(*([ticks] * dimension), indexing="ij"), axis=-1).reshape(-1, dimension) * spacings
+    ticks = (np.arange(_PROBES_PER_AXIS) + 0.5) / _PROBES_PER_AXIS
+    lattice = np.stack(np.meshgrid(*([ticks] * dimension), indexing="ij"), axis=-1).reshape(-1, dimension)
     centres = nodes[suspect]
-    probes = (centres[:, None, :] + offsets[None, :, :]).reshape(-1, dimension)
+    low = np.column_stack([edges[d][multi[d][suspect]] for d in range(dimension)])
+    high = np.column_stack([edges[d][multi[d][suspect] + 1] for d in range(dimension)])
+    probes = (low[:, None, :] + lattice[None, :, :] * (high - low)[:, None, :]).reshape(-1, dimension)
     blocked_here = ~np.asarray(read_region(navigable, probes, role="navigable"), dtype=bool).reshape(
-        len(centres), len(offsets)
+        len(centres), len(lattice)
     ).any(axis=1)
     if not blocked_here.any():
         return probs
@@ -1103,7 +1065,7 @@ def _leave_out_cells_with_no_navigable_point(
         context="sample_from_density",
         why=(
             f"{int(blocked.sum())} cell(s) carrying mass have no navigable point on a {_PROBES_PER_AXIS}-per-axis "
-            f"lattice -- the first centred at {centres[blocked_here][0]}: that mass is outside the navigable set "
+            f"lattice -- the first is the cell of the node {centres[blocked_here][0]}: that mass is outside the navigable set "
             "(inside an obstacle, or beyond the domain's outer boundary), and no "
             "redraw within its cell can place it. It is not moved elsewhere, since that would change the measure the "
             "caller gave."
@@ -1116,7 +1078,6 @@ def _redraw_until_navigable(
     particles: NDArray,
     redraw: Callable[[NDArray], NDArray],
     navigable: Callable[..., NDArray | bool],
-    within: str,
 ) -> None:
     """Redraw, in place, the particles where ``navigable`` is False, until none is."""
     pending = np.flatnonzero(~np.asarray(read_region(navigable, particles, role="navigable", moving=True), dtype=bool))
@@ -1129,7 +1090,7 @@ def _redraw_until_navigable(
         ]
     if pending.size:
         raise ValueError(
-            f"sample_from_density: {pending.size} particle(s) found no navigable position within {within} in "
+            f"sample_from_density: {pending.size} particle(s) found no navigable position within its cell in "
             f"{_MAX_REDRAW_ROUNDS} redraws -- the first at {particles[pending[0]]}. The navigable part there is too "
             "small to sample by rejection (#2688)."
         )

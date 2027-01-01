@@ -20,3 +20,17 @@
   that nobody had chosen. `problem.solver_compatible` no longer lists two solvers that the library does not have.
 - A `NetworkHamiltonian` on a domain that is no network is refused by its name (#2972), and the refusal of a marked region on a
   geometry without faces says how to place the segment instead (#2933).
+- **`FPParticleSolver` draws its initial particles by the mass of each node**, its density times its cell (#2760). A node at a
+  wall, whose cell is half a cell, was drawn as often as an inner node, so a uniform density started up to twice as dense along
+  a wall, and up to four times at the corner of a square. In 1-D the particles start spread over the nodes' cells, as in n-D;
+  they started on the nodes. A seed gives other particles than before.
+- **An `M_initial` with a negative value is refused by `FPParticleSolver` in every dimension.** In two dimensions and more the
+  particles were drawn uniformly instead. So they were in 1-D for a density of mass below 1e-9, which is now sampled.
+- **`sample_from_density` places no particle outside the grid**, and spreads each node's particles over its own cell on a graded
+  axis. It takes `bounds=` and `periodic=` for a grid whose end nodes are not on the walls, and refuses a density with a
+  negative value or no mass, for which it drew uniformly.
+- **The Lagrangian that a Hamiltonian's `legendre_transform()` returns is refused where the momentum of its supremum lies outside
+  `p_bounds`** (#1644). It gave the value at the edge, which is too small. In 1-D it is no longer limited to the points of the
+  search grid: for a quadratic cost of weight 1 the value was short by up to 0.005.
+- **`HJBFDMSolver.build_linearized_operator(U, M, time)` needs its `time`** (#2612). Left out, a Hamiltonian or a wall that
+  depends on time was read at 0.
