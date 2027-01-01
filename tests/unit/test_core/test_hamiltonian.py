@@ -686,6 +686,7 @@ REFUSED = {
 }
 
 
+@pytest.mark.filterwarnings("ignore::numpy.exceptions.ComplexWarning")
 @pytest.mark.parametrize("name", list(REFUSED))
 def test_what_would_be_read_as_another_game_is_refused(name):
     build, error, named = REFUSED[name]
@@ -694,6 +695,7 @@ def test_what_would_be_read_as_another_game_is_refused(name):
     assert refusal.type is error
 
 
+@pytest.mark.filterwarnings("ignore::UserWarning")  # the checks at 0.5 and 1 that could not be made
 def test_a_congestion_factor_is_judged_at_the_densities_of_the_solve():
     """One that is negative at 0.5 and 1 is a problem where the crowd is at most 0.1, and c(0) = 0 is singular congestion."""
     capped = hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 0.4 - m)
