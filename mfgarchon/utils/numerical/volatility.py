@@ -48,8 +48,8 @@ def diffusion_from_volatility(
     """
     arr = np.asarray(volatility, dtype=float)
     if arr.ndim == 0:
-        sigma = float(arr)  # isotropic: unambiguous, kind not needed
-        return 0.5 * (sigma * sigma)  # as the field below: `**` of a float may round otherwise (#2428)
+        # isotropic: unambiguous, kind not needed. The square of a field, which the power of a float can differ from
+        return float(0.5 * np.square(arr))
     if kind is None:
         raise ValueError(
             "array volatility is ambiguous: pass kind='field' (isotropic per-point sigma, "
@@ -212,4 +212,4 @@ def diffusion_from_volatility_torch(volatility: Any) -> Any:
     Same type as input (float, numpy scalar, or torch.Tensor)
         Diffusion coefficient ``D = 0.5 * sigma**2``.
     """
-    return 0.5 * (volatility * volatility)
+    return 0.5 * volatility * volatility

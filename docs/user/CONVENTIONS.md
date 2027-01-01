@@ -702,7 +702,7 @@ Every operator derives $A$ through `diffusion_from_volatility`, or `diffusion_fr
 its own $\tfrac12\Sigma\Sigma^{\mathsf{T}}$ or $\sigma^2/2$: an HJB solver that drops a cross term its FP partner keeps
 solves another system.
 
-A scalar and a constant field with the same $\sigma$ can differ in the last bit (#2428).
+A scalar and a constant field with the same $\sigma$ have one $A$, to the last bit.
 
 ---
 
@@ -954,6 +954,8 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   `.get_spacing(axis)`. There is no `problem.Nx`, `problem.xSpace` or `problem.dx`.
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
   Solvers handed beside it are built for a problem with that `Nt`.
+- **An array over time that a solver is handed has `Nt + 1` levels**, $t = 0$ and the end of each step: a density, a value
+  function or a drift. Any other number is refused.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
