@@ -219,7 +219,7 @@ mypy mfgarchon/affected_module.py
 pays for it twice, and the second run is the one that decides. After every edit, `ruff check --fix … && ruff format …`
 or `./scripts/local_ci.sh --fast`, and the test files you touched, by path; when behaviour could have changed, the
 blast radius **by path**, not by `-k` name match; at the boundary, **`git push`**, and the hook runs the gate once. Run
-it by hand only to *read* its diagnostics (capability baseline, fail-fast counts), and then
+it by hand only to *read* its diagnostics (fail-fast counts), and then
 push with `--no-verify` only if the working tree has not moved since.
 
 **A push that changes only text runs no test suite.** The hook runs the format checks, the examples of the user pages and the
