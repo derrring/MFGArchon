@@ -19,6 +19,8 @@ from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 from mfgarchon.operators.interaction.kernels import GaussianKernel
 
+pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")  # It is 2, and meant.
+
 PRICE = 0.5  # of moving at unit speed for unit time; the optimal speed is 0 where |du/dx| is below it and 1 above
 
 
@@ -49,7 +51,6 @@ def _rent(t, x, m):
     return 10 * t * np.sin(3 * x[0]) * m
 
 
-@pytest.mark.filterwarnings("ignore:initial density mass")
 def test_the_exploitability_is_what_the_best_responses_cost_over_the_least_cost():
     """The cost of every earlier best response in the present game, from its control: PRICE times its speed, the coupling,
     the source and the terminal cost. Under the kink of this cost the change of a sweep does not fall, and the solve
