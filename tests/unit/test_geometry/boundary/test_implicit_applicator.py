@@ -461,14 +461,8 @@ class TestAgainstAPackageGeometry:
     def test_no_flux_never_carries_a_flux_whatever_value_it_is_given(self, package_applicator, stray_value, bc_type):
         """NO_FLUX means `du/dn = 0` by definition, so no value it carries can be a normal derivative.
 
-        Three other paths in this package already state that convention -- `applicator_fdm.py:1149`
-        ("NO_FLUX / REFLECTING, definitionally zero-flux"), the ghost path's
-        `apply_flux = bc_type == BCType.NEUMANN and v != 0.0`, and `applicator_meshfree.py`'s NO_FLUX
-        branch, which is `pass`. This applicator did not, and `apply()` routes NEUMANN and NO_FLUX
-        into one branch where a non-zero value becomes `interior + dx*g`.
-
-        REFLECTING is the same zero flux. Since the applicator reads the BC's one condition (#2717), a REFLECTING
-        segment beside a NO_FLUX default dispatches on REFLECTING, which fell to a fallback imposing u = 0 (review 2).
+        `apply()` routes NEUMANN and NO_FLUX into one branch, where a value other than 0 becomes `interior + dx*g`.
+        REFLECTING is the same zero flux (#2717).
         """
         applicator, geometry = package_applicator
         points = self._on_sphere(geometry, n=24)

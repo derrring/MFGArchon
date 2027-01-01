@@ -162,9 +162,8 @@ main() {
     echo ""
     echo "Next steps:"
     echo "  1. Activate environment: source .venv/bin/activate"
-    echo "  2. Run quick type check: python scripts/quick_type_check.py"
-    echo "  3. Run tests: python -m pytest"
-    echo "  4. Happy coding! 🚀"
+    echo "  2. Run tests: python -m pytest"
+    echo "  3. Happy coding! 🚀"
 }
 
 # Handle script arguments

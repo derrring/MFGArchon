@@ -293,7 +293,7 @@ class TestConvergenceRate:
     # quantity, and upwind's spatial order is verified properly elsewhere.
     #
     # It refined the grid and compared `result.max_error`, which is
-    # `max(final_error_U, final_error_M)` (solver_result.py:169-171) -- the final PICARD
+    # `max(final_error_U, final_error_M)` -- the final PICARD
     # RESIDUAL, i.e. how much the last iteration moved, not a discretization error against
     # a known solution. That quantity has no reason to scale like h. It scales with how hard
     # the coupled iteration is at that resolution, and refining raises the cell Peclet number,

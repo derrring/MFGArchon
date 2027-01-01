@@ -145,7 +145,7 @@ def _apply_mutation(M: np.ndarray) -> np.ndarray:
 _STATUSES = frozenset({"PASS", "FAIL", "UNSUPPORTED", "ERROR"})
 
 MASS_RTOL = 1e-9  # matches tests/integration/test_three_mode_api.py
-AGREEMENT_RTOL = 0.07  # matches tests/integration/test_fvm_hjb_coupling.py:175
+AGREEMENT_RTOL = 0.07
 
 
 # --------------------------------------------------------------------------------
