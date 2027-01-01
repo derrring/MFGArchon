@@ -169,7 +169,7 @@ class StencilRows:
     folded: NDArray | None = None
 
 
-def checked_rows(given: Any, cloud: Cloud, said: str, exact_slopes: bool = True) -> StencilRows:
+def checked_rows(given: Any, cloud: Cloud, said: str) -> StencilRows:
     """``given`` as a step reads it: its matrices in CSR, and ``normal_derivative`` with a row at each node whose condition
     gives a slope. Rows that a step would read as another equation are refused.
 
@@ -177,7 +177,6 @@ def checked_rows(given: Any, cloud: Cloud, said: str, exact_slopes: bool = True)
         given: What the stencil returned
         cloud: The cloud it was built on
         said: What a refusal calls the stencil
-        exact_slopes: Whether the slope at a wall is checked on linear functions, and not on a constant alone
     """
     if not isinstance(given, StencilRows):
         raise CallableRefusedError(f"{said} returned a {type(given).__name__}, and a StencilRows is read there.")
@@ -237,8 +236,7 @@ def checked_rows(given: Any, cloud: Cloud, said: str, exact_slopes: bool = True)
             (f"gradient[{k}]", G, {(j,): float(j == k) for j in axes}, inside) for k, G in enumerate(gradient or ())
         ]
         name = "normal . gradient" if given.normal_derivative is None else "normal_derivative"
-        if exact_slopes:
-            checks.append((name, normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded)))
+        checks.append((name, normal, {(j,): normals[:, j] for j in axes}, np.setdiff1d(walls, folded)))
         checks.append(("laplacian", laplacian, {(j,): 0.0 for j in axes}, inside))
         checks.append(("laplacian", laplacian, {(j, k): 2.0 * (j == k) for j in axes for k in range(j, d)}, inside))
         for name, A, wanted, nodes in checks:

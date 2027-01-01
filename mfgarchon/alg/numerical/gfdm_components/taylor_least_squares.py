@@ -23,11 +23,15 @@ class TaylorLeastSquares:
     **Its rows are not monotone.** A weight of the Laplacian off the diagonal can be negative, so the discrete problem has no
     comparison principle, and a row beside a boundary can give derivatives that oscillate.
 
-    **The slope at a wall can be wrong, and the solver does not check it** (#3352). Where the neighbours of a wall's node lie
-    on two lines along the wall, a distance h apart, as on a grid with one spacing twice the other, the fit gives the slope
-    times $1 / (1 + h^2 / 4)$ at second order, with h in the unit of length of the problem. So a condition whose value is not
-    0 is solved with another value: 1 % off at h = 0.2, and far off at h = 10. A neighbourhood that reaches a third line
-    gives the slope, and at third order one that reaches a fourth.
+    **The slope at a node is exact on linear functions, in any unit of length,** wherever its neighbours tell a linear
+    function. That is up to rounding, which grows with the reach of the neighbourhood in that unit, the faster the higher
+    the order. `HJBGFDMSolver` refuses a row that misses by more than a hundredth of what its weights add up to, as it
+    does for every stencil.
+
+    The neighbours may tell a linear function and still not every term of the polynomial: those of a wall's node may lie
+    on two lines along the wall, as on a grid with one spacing twice the other. The slope of a quadratic function across
+    the lines then has an error of first order in their distance. At second order a neighbourhood that reaches a third
+    line tells every term, and at third order one that reaches a fourth.
 
     The neighbours of a node are the points within ``delta``, or with ``k_neighbors`` the nearest ones. With both they are
     the points within ``delta``, and the nearest ones at a node that has fewer there. One of the two has to be given. What
