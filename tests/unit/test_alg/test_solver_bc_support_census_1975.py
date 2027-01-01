@@ -54,11 +54,11 @@ _GATED = {
     # tests/unit/test_alg/test_fp_flux_bc_2581.py, and test_flux_bc_class_check_2581.py for every other class.
     "FPFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN", "FLUX"},
     "HJBFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN"},
-    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "FLUX"},
+    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "FLUX", "ROBIN"},
     "FPFVMSolver": {"NEUMANN", "NO_FLUX"},
     "FPParticleSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING"},
     "FPSLSolver": {"NEUMANN", "NO_FLUX"},
-    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX"},
+    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
     "HJBGFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
     "HJBSemiLagrangianSolver": {"NEUMANN", "NO_FLUX"},
     # #2512 S4, 2026-10-07: the gate runs from WeakForm*Solver.__init__ -> get_boundary_conditions().

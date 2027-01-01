@@ -547,7 +547,7 @@ included. A `drift_field` that is a function returns node values, `(d, *grid_sha
 
 **A separable $H$ that is not as the library ships it** is never driven by $-c\,\nabla u$. A solver that evaluates
 `optimal_control` takes it. FP-FDM takes it as a velocity, on a tensor grid that is periodic on every axis or on none, with
-`NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET` or `FLUX` walls, one population above 1-D, with `divergence_upwind` and
+`NO_FLUX` (a shared `NEUMANN(0)` is one), `DIRICHLET`, `FLUX` or `ROBIN` walls, one population above 1-D, with `divergence_upwind` and
 a volatility that is not a full tensor. Every other route refuses it and says what was run.
 
 **The solvers that evaluate `optimal_control` themselves** hand it the time $t_n$ of the step's start, $u^n$ and the density
@@ -1294,8 +1294,18 @@ whatever its coefficients. The FP solver is given its own.
 
 **An FP Robin condition is one on the total flux** $J = \alpha^* m - D \nabla m$: `ROBIN(alpha, beta, g)` means
 $J \cdot n = (D / \beta)(\alpha m - g)$. With $g = 0$ it is an exit at a finite rate, $J \cdot n$ proportional to $m$. It is not
-$\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wall. `FPFEMSolver` alone takes it, for a constant
-$D$.
+$\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wall.
+
+- **In a coupled solve** an exit at a finite rate is the HJB's `ROBIN(alpha, beta, g)` on the shared condition, where
+  $g / \alpha$ is the cost of leaving, and `ROBIN(alpha, beta, 0)` with the same $\alpha$ and $\beta$ given to the FP solver. The
+  FP half is then the adjoint of the HJB half: agents leave at the rate $D \alpha / \beta$ per unit of $m$. As $\alpha / \beta$
+  grows it becomes the Dirichlet exit.
+- **FP-FDM and FP-FEM take it,** and every other FP solver refuses it. FP-FDM takes it on its implicit step, with $D$ at the
+  node and $g$ a number or a function of $t$ and $x$; a $g$ that is not 0 is refused beside a volatility that reads $m$.
+  With $\alpha / \beta < 0$ agents enter in proportion to $m$, and a step too long for that goes negative and is refused.
+  FP-FEM takes it for a constant $D$ and a constant $g$.
+- **HJB-FDM and HJB-FEM take the HJB's.** HJB-GFDM takes $\alpha = 0$, $\beta = 1$ alone.
+- **$\beta = 0$ is a Dirichlet condition,** and is refused under this name.
 
 ### A prescribed flux at the FP
 

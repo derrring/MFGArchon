@@ -401,7 +401,9 @@ def _refuse_a_shared_robin(boundary_conditions: Any, consumer: str) -> NoReturn:
         "On the shared BC it is the HJB's, alpha*u + beta*du/dn = g. An FP Robin condition is on the total "
         "flux, J.n = (D/beta)(alpha*m - g), which is not alpha*m + beta*dm/dn = g where the drift crosses the "
         "wall, so the HJB's coefficients do not say what the FP's are (#2512, user ruling 2026-10-10). "
-        f"Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'ROBIN')}."
+        f"Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'ROBIN')}. For agents who leave at "
+        "the rate D*alpha/beta give the FP solver robin_bc(0.0, alpha=..., beta=...) with the HJB's alpha and beta: "
+        "FPFDMSolver and FPFEMSolver take one."
     )
 
 

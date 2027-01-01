@@ -43,7 +43,8 @@ result = problem.solve(verbose=False)
 ```
 
 On a grid the default takes no-flux and zero-Neumann walls, Dirichlet exits, and a box periodic on every axis. It
-refuses a box periodic on some axes only, and a Robin condition. A mesh has its own page,
+refuses a box periodic on some axes only, and a Robin condition, for which each half is given its own
+([An exit at a finite rate](guides/boundary_conditions.md#an-exit-at-a-finite-rate)). A mesh has its own page,
 [Solving on a Mesh](mesh_domains.md), with what its default does at a small volatility.
 
 ## Read the verdict before the result
@@ -77,7 +78,8 @@ A scheme picks both halves, the value function's and the density's, so that they
 | `SL_LINEAR`, `SL_CUBIC` | yes | refused | any | scalar |
 | `FEM_P1`, the default on a mesh | yes | yes | none | scalar |
 
-- "Walls" are no-flux and zero-Neumann conditions. No scheme takes a Robin condition.
+- "Walls" are no-flux and zero-Neumann conditions. No scheme takes a Robin condition on the domain, since the two equations
+  read it differently; `HJBFDMSolver` and `FPFDMSolver`, built by hand, each take one.
 - What a scheme does not take is refused with an error, not approximated.
 - "Diagonal tensor" is a constant one, one volatility per axis. Each member steps it as it steps a scalar.
 - Three members have no working route here: `GFDM` and `MESHLESS_GALERKIN` are refused, and are built by hand

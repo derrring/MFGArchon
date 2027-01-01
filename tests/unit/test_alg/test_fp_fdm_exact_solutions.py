@@ -51,6 +51,7 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 
 LAM = 2.0
 VALUE, FLUX, FLAT, PERIODIC, CAPPED = BCType.DIRICHLET, BCType.FLUX, BCType.NO_FLUX, "periodic", "capped"
+ROBIN = BCType.ROBIN
 #: The faces of each axis. A shared Dirichlet wall is an exit, where m = 0; the FP's own holds the density it gives.
 WALLS = {
     "no flux": ((FLAT, FLAT),) * 3,
@@ -62,6 +63,8 @@ WALLS = {
     "periodic": ((PERIODIC, PERIODIC),) * 3,
     "a capped exit": ((FLAT, FLAT), (FLAT, CAPPED), (FLAT, FLAT)),
     "a capped exit, a flux": ((FLUX, CAPPED),),
+    "an exit at a rate": ((ROBIN, ROBIN),) * 3,
+    "Robin": ((ROBIN, FLUX), (VALUE, ROBIN), (FLAT, ROBIN)),
 }
 CAP = 0.15
 
@@ -97,6 +100,13 @@ def _through(t, x):
 def _through_a_face(i, k):
     """One that differs from face to face."""
     return lambda t, x: (1 + i + k / 2) * _through(t, x)
+
+
+def _robin(walls, k):
+    """``alpha`` and ``beta`` of ``J.n = (D / beta) (alpha m - g)``, and ``g``, which is 0 on an exit at a rate."""
+    if walls == "Robin":
+        return (0.7, 1.6) if k else (2.0, 0.5), lambda t, x: 0.3 + _wave(t, x, 1.1, 0.2)
+    return (2.0, 0.5), lambda t, x: 0.0
 
 
 def _sigma(t, x, m):
@@ -136,7 +146,7 @@ class _Scheme:
         total = 0.0
         for i, h in enumerate(self.widths):
             low, high = self.ends(i, x)
-            given = [q(i, k, x) if self.kinds[i][k] in (FLUX, CAPPED) else 0.0 for k in (0, 1)]
+            given = [q(i, k, x) if self.kinds[i][k] in (FLUX, CAPPED, ROBIN) else 0.0 for k in (0, 1)]
             out, into = np.where(high, given[1], flux(i, x)), np.where(low, -given[0], flux(i, _moved(x, i, -h)))
             total = total + (out - into) / (h * np.where(low | high, 0.5, 1.0))
         return total
@@ -222,6 +232,8 @@ def _conditions(walls, d, unit=1.0, density=_density, through=_through_a_face):
         own = dirichlet_bc(dimension=d, value=a_density)
     elif walls == "flux":
         own = flux_bc(dimension=d, value=lambda t, x: unit * _through(t, x))
+    elif walls == "an exit at a rate":
+        own = robin_bc(0.0, *_robin(walls, 0)[0], dimension=d)
     else:
         # In 1-D no segment names the wall that holds a density. At a corner, a segment would go before it.
         segments, rest = [], {"default_bc": VALUE, "default_value": a_density} if d == 1 else {}
@@ -235,6 +247,8 @@ def _conditions(walls, d, unit=1.0, density=_density, through=_through_a_face):
                     FLUX: {"bc_type": FLUX, "value": a_flux(i, k)},
                     FLAT: {"bc_type": FLAT},
                     CAPPED: {"bc_type": VALUE, "value": 0.0, "flux_capacity": unit * CAP},
+                    ROBIN: {"bc_type": ROBIN, "value": lambda t, x, g=_robin(walls, k)[1]: unit * g(t, x)}
+                    | dict(zip(("alpha", "beta"), _robin(walls, k)[0], strict=True)),
                 }[kind]
                 segments.append(BCSegment(name="exit" if kind == CAPPED else face, boundary=face, **given))
         own = BoundaryConditions(dimension=d, segments=segments, **rest)
@@ -350,10 +364,14 @@ def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", un
 
         return m(x) + dt * scheme.outflow(diffusion(t, m, m), x)
 
-    def leaves(t):
+    def leaves(t, m):
         def q(i, k, x):
             if WALLS[walls][i][k] == CAPPED:
                 return unit * CAP * np.where(leaves_freely(t, x), 0.5, 1.0)
+            if WALLS[walls][i][k] == ROBIN:
+                (alpha, beta), g = _robin(walls, k)
+                spread = sum(s**2 for s in _reads(sigma, t - dt, x, m(x) / unit)[i]) / 2
+                return spread / beta * (alpha * m(x) - unit * g(t, x))
             return unit * (_through if walls == "flux" else _through_a_face(i, k))(t, x)
 
         return q
@@ -375,7 +393,7 @@ def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", un
             return (exact(t, x) - between(x)) / dt + scheme.outflow(moved, x)
         m = before if explicit else after
         spread, moved = diffusion(s, m, m), scheme.advection(advection, s, m, lambda y: before(y) / unit)
-        balance = scheme.outflow(lambda i, y: spread(i, y) + moved(i, y), x, leaves(t))
+        balance = scheme.outflow(lambda i, y: spread(i, y) + moved(i, y), x, leaves(t, m))
         # A node that holds a density does not read the source.
         return (after(x) - before(x)) / dt + balance + unit * scheme.on([VALUE], x)
 
@@ -396,6 +414,7 @@ def _solve(walls, d, how="upwind", *, sigma="a function of m", whose="solve", un
 
 #: On a wall that is capped in 1-D the cap is reached in every other step, and in 2-D on a part of the wall that moves.
 CASES = [(walls, d) for walls in WALLS for d in (1, 2, 3) if ("capped" not in walls) or (d == 1) == ("flux" in walls)]
+CASES = [case for case in CASES if case[0] != "Robin"]  # Its g is not 0, which a sigma that reads m does not go with.
 
 
 def _sweeps(A, b, x0):
@@ -428,6 +447,7 @@ def test_the_density_is_reproduced(walls, d, how):
 SCALARS = ["a number", "a function", "a function of t", "a field", "a field for each level"]
 
 
+@pytest.mark.parametrize("walls", ["a density, a flux", "Robin"])
 @pytest.mark.parametrize("whose", ["problem", "solve"])
 @pytest.mark.parametrize(
     ("d", "sigma", "how"),
@@ -435,8 +455,8 @@ SCALARS = ["a number", "a function", "a function of t", "a field", "a field for 
     + [(2, "a diagonal", how) for how in ("upwind", "centered", "velocity")]
     + [(3, "a diagonal", "upwind")],
 )
-def test_sigma_is_read_as_it_is_declared(d, sigma, how, whose):
-    _, solved, exact = _solve("a density, a flux", d, how, sigma=sigma, whose=whose)
+def test_sigma_is_read_as_it_is_declared(d, sigma, how, whose, walls):
+    _, solved, exact = _solve(walls, d, how, sigma=sigma, whose=whose)
     np.testing.assert_allclose(solved, exact, rtol=0, atol=1e-9)
 
 
@@ -738,7 +758,7 @@ REFUSED_AT_CONSTRUCTION = {
     "a flux that is shared": (lambda: _shared(flux_bc(dimension=1, value=0.1)), ValueError, "FLUX|flux_bc"),
     "a slope that is shared": (lambda: _shared(neumann_bc(dimension=1, value=0.5)), NotImplementedError, "NEUMANN"),
     "a slope": (lambda: _own(neumann_bc(dimension=1)), NotImplementedError, "NEUMANN"),
-    "Robin": (lambda: _own(robin_bc(0.0, alpha=1.0, beta=1.0, dimension=1)), NotImplementedError, "ROBIN|robin"),
+    "Robin with no flux in it": (lambda: _own(robin_bc(0.0, 1.0, 0.0, dimension=1)), NotImplementedError, "beta"),
     "a cap that is shared": (
         lambda: _shared(_segments(1, x_max=_capped())),
         NotImplementedError,
@@ -932,6 +952,16 @@ REFUSED_BY_THE_SOLVE = {
         lambda: _run(_own(flux_bc(dimension=2, value=0.1), 2), d=2, **COUPLED),
         NotImplementedError,
         "FLUX",
+    ),
+    "an exit at a rate beside a drift that is a function": (
+        lambda: _run(_own(robin_bc(0.0, dimension=1)), drift_field=_wind),
+        NotImplementedError,
+        "ROBIN",
+    ),
+    "the datum of a Robin wall beside a volatility that reads m": (
+        lambda: _run(_own(robin_bc(0.1, dimension=1)), volatility=lambda m: 0.3 + 0.1 * m),
+        NotImplementedError,
+        "ROBIN",
     ),
     "a cap beside a drift that is a function": (
         lambda: _run(_own(_segments(1, x_max=_capped())), drift_field=_wind),

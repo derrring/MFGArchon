@@ -176,7 +176,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
     # The wall conditions this solver assembles; any other type is refused. A periodic axis is the geometry's
     # declaration, not a condition type.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.ROBIN})
 
     def __init__(
         self,

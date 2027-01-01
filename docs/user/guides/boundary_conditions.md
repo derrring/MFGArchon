@@ -41,7 +41,7 @@ is a Neumann condition for the value function.
 | `DIRICHLET` | `u = g` | shared BC: **`m = 0`** (absorbing); a BC passed to the FP solver itself: `m = g` | Exit with exit cost `g`; fixed value |
 | `NEUMANN` | `du/dn = g` | see note below | Prescribed boundary data |
 | `NO_FLUX` | `du/dn = 0` | **`J.n = 0`**, where `J = v*m - grad(D*m)` (`v*m - D*grad(m)` for a constant D) | Reflecting / insulating wall; the mass-conserving choice |
-| `ROBIN` | `alpha*u + beta*du/dn = g` | shared BC: refused; a BC passed to the FP solver itself: **`J.n = (D/beta)(alpha*m - g)`** (FP-FEM only) | Mixed condition; a finite-rate exit |
+| `ROBIN` | `alpha*u + beta*du/dn = g` | shared BC: refused; a BC passed to the FP solver itself: **`J.n = (D/beta)(alpha*m - g)`** (FP-FDM's implicit step, FP-FEM) | Mixed condition; a finite-rate exit |
 | `FLUX` | none: refused on a shared BC | a BC passed to the FP solver itself: **`J.n = q`**, outward positive (FP-FDM's implicit step, FP-FEM) | A prescribed inflow or outflow |
 
 **A periodic axis is not a BC type.** The domain declares it when it is built (`periodic_dims=` on a
@@ -92,6 +92,44 @@ The calculator classes name this distinction explicitly:
 > which no FP solver implements, so it is refused: use `no_flux_bc()` for a reflecting FP wall. The
 > semi-Lagrangian and meshless Galerkin HJB solvers refuse a non-zero `g`
 > ([Issue #1686](https://github.com/derrring/MFGArchon/issues/1686)).
+
+### An exit at a finite rate
+
+Agents at a Dirichlet exit leave at once. At a door that lets them through at a rate, they leave in proportion to how many
+stand there: `J.n = kappa*m`, with `kappa = D*alpha/beta`. The value function then has `alpha*u + beta*du/dn = g`, where
+`g/alpha` is the cost of leaving. Each equation is given its own condition:
+
+```python
+import numpy as np
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import BCSegment, BCType, mixed_bc
+
+
+def door(exit_cost):
+    at_the_door = BCSegment(name="door", bc_type=BCType.ROBIN, alpha=2.0, beta=0.5, value=2.0 * exit_cost, boundary="x_max")
+    return mixed_bc([at_the_door], dimension=1, default_bc=BCType.NO_FLUX)
+
+
+problem = MFGProblem(
+    model=Model(
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
+        volatility=0.5,
+    ),
+    domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=door(exit_cost=0.1)),
+    conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.5, T=1.0),
+    Nt=40,
+)
+leaves = FPFDMSolver(problem, boundary_conditions=door(exit_cost=0.0))
+result = problem.solve(hjb_solver=HJBFDMSolver(problem), fp_solver=leaves, verbose=False)
+```
+
+Where two faces of different conditions meet, a node that a Dirichlet face takes holds its value, and any other takes each
+face's flux over that face's piece.
 
 ## Mixed Boundary Conditions
 

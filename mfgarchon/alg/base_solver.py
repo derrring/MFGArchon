@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from enum import Enum
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
@@ -232,12 +233,13 @@ class BaseMFGSolver(ABC):
         segments = getattr(bc, "segments", None)
         if segments is None:
             return  # not a BoundaryConditions object (a graph geometry's node-BC config)
+        from mfgarchon.geometry.boundary import BCType
+
         requested = {seg.bc_type for seg in segments}
         default = getattr(bc, "default_bc", None)
         if default is not None:
             requested.add(default)
         if not self.honors_inhomogeneous_neumann:
-            from mfgarchon.geometry.boundary import BCType
             from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
             # Declaring BCType.NEUMANN is not the same as honouring the value attached to it. A value that one half of
@@ -267,6 +269,12 @@ class BaseMFGSolver(ABC):
                 f"default boundary condition and solve the wrong problem (Issue #1456). Use a solver "
                 f"that supports it, or change the problem's boundary conditions."
             )
+        for seg in segments:
+            if seg.bc_type == BCType.ROBIN and isinstance(seg.beta, Real) and seg.beta == 0:
+                raise NotImplementedError(
+                    f"{type(self).__name__}: the ROBIN condition {seg.name!r} has beta=0, which leaves alpha u = g, a "
+                    "Dirichlet condition. Give it as BCType.DIRICHLET, whose row holds the value."
+                )
 
 
 class InnerSolveRecord:
