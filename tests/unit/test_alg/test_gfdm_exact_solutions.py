@@ -6,8 +6,9 @@ that is affine in time, so the error is the spatial one. All the terms are there
 an ``m`` that move in time, a ``sigma`` that varies in space, and walls whose data move too: a term that is dropped, has
 the wrong sign or is read at another point or time gives another solution.
 
-A least-squares stencil of second order reproduces a quadratic ``v``, and a one-sided one a linear ``v``: there the
-error is round-off, on one coarse cloud. Where a wall admits neither, the error falls at the stencil's order.
+A least-squares stencil of second order reproduces a quadratic ``v``, and a one-sided one a linear ``v``, as does a fit
+whose neighbours do not tell its terms of a higher degree: there the error is round-off, on one coarse cloud. Where a wall admits
+neither, the error falls at the stencil's order.
 """
 
 from __future__ import annotations
@@ -51,6 +52,8 @@ FACES = {"x_min": (0, -1), "x_max": (0, 1), "y_min": (1, -1), "y_max": (1, 1)}
 SLOPE = 0.4
 #: Of the disc about (1/2, 1/2).
 RADIUS = 0.45
+#: Of a square with no node at 1, for what depends on the unit of length. The others have the side 1.
+SIDE = 10.0
 
 
 def _sigma(x):
@@ -187,9 +190,9 @@ def _boundary_conditions(walls, d):
     return BoundaryConditions(dimension=d, segments=segments)
 
 
-def _grid_nodes(d, n):
-    axis = np.linspace(0.0, 1.0, n)
-    return np.stack([c.ravel() for c in np.meshgrid(*[axis] * d, indexing="ij")], axis=-1)
+def _grid_nodes(d, n, side=1.0):
+    axes = [np.linspace(0.0, side, k) for k in np.broadcast_to(n, d)]
+    return np.stack([c.ravel() for c in np.meshgrid(*axes, indexing="ij")], axis=-1)
 
 
 def _cloud(n):
@@ -232,7 +235,7 @@ def _on_a_wall(walls, x):
     if walls.startswith("a disc"):
         return np.abs(_disc_sdf(x)) < 1e-9
     axes = {"periodic": (), "periodic in x": x[1:]}.get(walls, x)
-    return np.any([(y == 0.0) | (y == 1.0) for y in axes] or [0.0 * x[0]], axis=0)
+    return np.any([np.isin(y, (0.0, 1.0, SIDE)) for y in axes] or [0.0 * x[0]], axis=0)
 
 
 def _solve(solver, walls, points, **volatility):
@@ -303,6 +306,16 @@ def _least_squares(delta, d):
     return TaylorLeastSquares(delta=delta, k_neighbors={1: 6, 2: 15}[d])
 
 
+def _two_lines(delta, d, order=2):
+    """On nodes twice as far apart along y. The neighbours of a wall's node are on two lines, where y and y^2 look alike."""
+    return TaylorLeastSquares(delta=0.48 * delta, k_neighbors=6, taylor_order=order)
+
+
+def _three_lines(delta, d):
+    """The same for y and y^3 and a node inside."""
+    return _two_lines(delta, d, order=3)
+
+
 def _joint_socp(delta, d, **options):
     pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
     return JointSOCP(_least_squares(delta, d), **options)
@@ -322,19 +335,21 @@ def _callers_fans(delta, d):
 
 
 def _solved(d, walls, n, inner="newton", stencil=_least_squares):
-    on_grid = d == 1 or walls.startswith("periodic") or stencil is _callers_fans
+    on_few_lines = stencil in (_two_lines, _three_lines)
+    on_grid = d == 1 or walls.startswith("periodic") or stencil is _callers_fans or on_few_lines
+    side, nodes = (SIDE, [2 * n - 1, n]) if on_few_lines else (1.0, [n] * d)
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
         conditions["boundary_conditions"] = no_flux_bc(dimension=d)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, **conditions)
+    grid = TensorProductGrid(bounds=[(0.0, side)] * d, Nx_points=nodes, **conditions)
     scattered = _disc_cloud if walls.startswith("a disc") else _cloud
-    points, boundary = (_grid_nodes(d, n), None) if on_grid else scattered(n)
+    points, boundary = (_grid_nodes(d, nodes, side), None) if on_grid else scattered(n)
     solver = HJBGFDMSolver(
         _problem(grid),
         collocation_points=points,
         boundary_indices=boundary,
-        stencil=stencil((3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1), d),
+        stencil=stencil((3.0 if d == 1 else 2.5 if on_grid else 4.5) * side / (n - 1), d),
         inner_solver=inner,
         newton_tolerance=1e-10,
     )
@@ -352,6 +367,7 @@ QUADRATIC += [(d, walls, "newton", _callers_fit) for d in (1, 2) for walls in ("
 #: The advection along the rays of a fan is one-sided.
 LINEAR = [(2, "Dirichlet, linear", "policy_iteration", _positive_fans)]
 LINEAR += [(2, "Neumann, linear", "policy_iteration", _callers_fans)]
+LINEAR += [(2, "Neumann, linear", "newton", _two_lines), (2, "Neumann, linear", "newton", _three_lines)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)

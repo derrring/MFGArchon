@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.linalg import pinv
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
@@ -100,6 +101,21 @@ def points_with_images(points: np.ndarray, geometry: Any) -> tuple[np.ndarray, n
 
     # create_periodic_ghost_points takes the (d, 2) form of the bounds
     return create_periodic_ghost_points(points, np.column_stack(geometry.get_bounds()), geometry.periodic_dimensions)
+
+
+def _exact_slopes(WA: np.ndarray, U: np.ndarray, S: np.ndarray, Vt: np.ndarray, slopes: list[bool]) -> np.ndarray:
+    """``Vt`` of the fit ``Vt.T @ diag(1 / S) @ U.T``, changed in the columns ``slopes`` so that the fit gives the slopes of
+    a linear function exactly. ``WA`` is the weighted matrix that it fits, with a column for each derivative.
+
+    Where the neighbours do not tell every derivative apart, the fit of least norm shares a slope among those that look like
+    it there, such as y and y^2 on the lines y = 0 and y = h, in a proportion that depends on the unit of length. What
+    the slopes then miss on a linear function is added from the fit of a linear function to the same values.
+    """
+    linear = WA[:, slopes]
+    missed = np.eye(linear.shape[1]) - (Vt[:, slopes].T / S) @ U.T @ linear
+    changed = Vt.copy()
+    changed[:, slopes] += (missed @ pinv(linear, atol=SVD_TOL, rtol=0.0) @ U * S).T
+    return changed
 
 
 class DifferentialOperator(ABC):
@@ -296,7 +312,8 @@ class TaylorOperator(DifferentialOperator):
 
     A point with fewer neighbors than derivatives has no stencil: the constructor warns, its rows of `gradient` and
     `laplacian` are zero, and `get_derivative_weights` returns None there. A point whose neighbors do not determine
-    every derivative is warned of too, and takes the least-squares solution of least norm.
+    every derivative is warned of too. It takes the least-squares solution of least norm, and its first derivatives are
+    then made exact on linear functions, as far as the neighbors determine these.
 
     Near a domain boundary the neighbors lie on one side and are fewer, so stencils are worse conditioned there;
     `get_boundary_conditioning_analysis` compares the two groups. A larger delta, or `adaptive_params`, gives such a
@@ -606,6 +623,7 @@ class TaylorOperator(DifferentialOperator):
     def _build_taylor_matrices(self):
         """Precompute Taylor expansion matrices for all points."""
         self.taylor_matrices: list[dict | None] = []
+        slopes = [sum(beta) == 1 for beta in self.multi_indices]
 
         for i in range(self._n_points):
             neighborhood = self.neighborhoods[i]
@@ -647,9 +665,13 @@ class TaylorOperator(DifferentialOperator):
                     self.taylor_matrices.append(None)
                     continue
 
+                U, S, Vt = U[:, :rank], S[:rank], Vt[:rank]
+                if rank < self.n_derivatives:
+                    Vt = _exact_slopes(WA, U, S, Vt, slopes)
+
                 # Over the singular values kept
-                if S[rank - 1] > ZERO_TOL:
-                    cond = S[0] / S[rank - 1]
+                if S[-1] > ZERO_TOL:
+                    cond = S[0] / S[-1]
                 else:
                     cond = np.inf
 
@@ -658,9 +680,9 @@ class TaylorOperator(DifferentialOperator):
                         "A": A,
                         "W": W,
                         "sqrt_W": sqrt_W,
-                        "U": U[:, :rank],
-                        "S": S[:rank],
-                        "Vt": Vt[:rank, :],
+                        "U": U,
+                        "S": S,
+                        "Vt": Vt,
                         "rank": rank,
                         "condition_number": cond,
                     }

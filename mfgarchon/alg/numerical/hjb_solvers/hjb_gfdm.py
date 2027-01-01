@@ -11,7 +11,6 @@ from mfgarchon.alg.numerical.gfdm_components import (
     GridCollocationMapper,
     JointSOCP,
     PositiveLaplacianWithAdvectionFans,
-    TaylorLeastSquares,
 )
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import points_with_images
 from mfgarchon.alg.numerical.gfdm_components.positive_laplacian_with_advection_fans import ConePolicy, cone_policy
@@ -236,8 +235,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 Every stencil is checked, the library's too, and refused where a row that a step reads belongs to another
                 equation: it must be 0 on a constant, and exact on linear functions in the gradient and in a wall's slope
                 and on quadratic ones in the Laplacian, but for the rows that ``StencilRows.folded`` names. So a point
-                without enough neighbours for its fit is refused. A wall's slope is not checked under the first two, and can
-                be wrong there: see `gfdm_components.TaylorLeastSquares`.
+                without enough neighbours for its fit is refused.
                 A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row, except
                 with fans.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step is solved
@@ -381,9 +379,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         given = self.stencil(cloud)
         if getattr(given, "fans", None) is not None:
             self._refuse_outside_the_scope_of_fans(head)
-        # The fit's slope at a wall whose neighbours lie on two lines is not exact (see `TaylorLeastSquares`)
-        fitted = isinstance(self.stencil, (TaylorLeastSquares, JointSOCP))
-        self._rows, self._walls = checked_rows(given, cloud, head, exact_slopes=not fitted), walls
+        self._rows, self._walls = checked_rows(given, cloud, head), walls
 
     def _refuse_outside_the_scope_of_fans(self, head: str) -> None:
         from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
