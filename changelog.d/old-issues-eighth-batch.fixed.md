@@ -12,3 +12,5 @@
   PyTorch could change the JAX array.
 - The refusal of an input that is non-finite where the solvers read it names the first such value, and the node, the density and the
   value function of that read (#2982).
+- **A line of sight past an obstacle is read more finely wherever it may cross one** (#2884). It was read at ten points, so a GFDM
+  stencil could reach through a corner or a wall thinner than their gap.

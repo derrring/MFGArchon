@@ -5,8 +5,9 @@ Provides line-of-sight checking between points using signed distance functions (
 Primary use case: filtering GFDM stencil neighbors to prevent "cross-wall" stencils
 in narrow channels between obstacles.
 
-The core idea is simple: sample the SDF along the line segment between two points.
-If any sample falls inside an obstacle (SDF < 0), the line of sight is blocked.
+The SDF is read along the line segment between two points. If it falls inside an obstacle (SDF < 0), the line of sight is
+blocked. Between two samples a distance is at least half their sum less half the gap, so where that bound leaves room for an
+obstacle the gap is halved and read again.
 
 SDF Convention (consistent with mfgarchon.geometry.implicit):
     phi(x) < 0  =>  x inside obstacle (blocked)
@@ -46,6 +47,10 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+#: How often the gap between two of the first samples is halved where an obstacle may lie in it. With the default ten
+#: samples the last gap is 1/1408 of the segment.
+_HALVINGS = 7
+
 
 def segments_clear(
     p1: NDArray[np.float64],
@@ -56,22 +61,23 @@ def segments_clear(
 ) -> NDArray[np.bool_]:
     """Check whether line segments between point pairs avoid obstacles.
 
-    For each pair (p1[i], p2[i]), samples n_samples points along the segment
-    and checks that the obstacle SDF is > margin at all samples.
+    For each pair (p1[i], p2[i]), reads the obstacle SDF at n_samples points along the segment, and then between two of them
+    wherever a distance with their values can reach the obstacle there. A crossing that is not seen is shorter than
+    1/2^7 of the gap between the first samples.
 
     Args:
         p1: Start points, shape (N, d) or (d,) for a single point.
         p2: End points, shape (N, d) or (M, d). If p1 is (d,) and p2 is (M, d),
             broadcasts p1 to all segments (1-to-many check).
         obstacle_sdf: Callable reading ``x``, a coordinate tuple, to SDF values.
-            Negative values = inside obstacle.
-        n_samples: Number of interior samples along each segment (excluding
-            endpoints, which are assumed to be valid collocation points).
-            More samples = fewer false positives but slower. Default 10 is
-            sufficient for convex obstacles (spheres, rectangles).
-        margin: Safety margin. A segment is blocked if any sample has
-            SDF < margin. Use margin > 0 for conservative filtering
-            (keep stencils away from obstacle surfaces).
+            Negative values = inside obstacle. Outside it is the distance to the obstacle, or less: a function that
+            grows faster, as |x|^2 - r^2 does, can hide an obstacle thinner than the gap between the first samples.
+        n_samples: Number of interior samples that every segment is read at, excluding its endpoints, which are
+            assumed to be valid collocation points.
+        margin: Safety margin. A segment is blocked if any of these samples has
+            SDF <= margin. Use margin > 0 for conservative filtering
+            (keep stencils away from obstacle surfaces). Between them, an end that is closer than the margin lowers it
+            to its own distance.
 
     Returns:
         Boolean array of shape (N,) or (M,). True = segment is clear (no
@@ -81,7 +87,7 @@ def segments_clear(
         ValueError: ``n_samples`` is no integer, or less than 1, which samples nothing and finds every segment clear.
 
     Complexity:
-        O(N * n_samples * d) for SDF evaluation. Fully vectorized.
+        O(N * n_samples * d) for the first samples, and for a segment close to an obstacle up to 2^7 times that.
     """
     if not (isinstance(n_samples, Integral) and n_samples >= 1):
         raise ValueError(
@@ -97,27 +103,36 @@ def segments_clear(
     if p2.ndim == 1:
         p2 = p2[np.newaxis, :]
 
-    n_segments = max(p1.shape[0], p2.shape[0])
+    p1, p2 = np.broadcast_arrays(p1, p2)
 
-    # Sample interior points along each segment: t in (0, 1) exclusive
-    # Excluding endpoints avoids false positives from points ON obstacle boundary
-    t = np.linspace(0.0, 1.0, n_samples + 2)[1:-1]  # (n_samples,)
+    def distance(segment: NDArray[np.int_], t: NDArray[np.float64]) -> NDArray[np.float64]:
+        points = p1[segment] * (1.0 - t)[:, np.newaxis] + p2[segment] * t[:, np.newaxis]
+        return np.asarray(read_region(obstacle_sdf, points, role="obstacle_sdf", moving=True), dtype=float).reshape(-1)
 
-    # Build sample points: shape (n_segments, n_samples, d)
-    # p1: (N, 1, d), p2: (M, 1, d), t: (1, n_samples, 1)
-    t_col = t[np.newaxis, :, np.newaxis]  # (1, n_samples, 1)
-    samples = p1[:, np.newaxis, :] * (1.0 - t_col) + p2[:, np.newaxis, :] * t_col
+    t = np.linspace(0.0, 1.0, n_samples + 2)
+    everyone = np.arange(len(p1))
+    phi = distance(np.repeat(everyone, len(t)), np.tile(t, len(p1))).reshape(len(p1), len(t))
+    # The ends are judged by no sample of their own: a node may lie on the obstacle's surface
+    clear = np.all(phi[:, 1:-1] > margin, axis=1)
+    level = np.minimum(margin, np.minimum(phi[:, 0], phi[:, -1]))
 
-    # Flatten for batch SDF evaluation: (n_segments * n_samples, d)
-    d = samples.shape[-1]
-    flat_samples = samples.reshape(-1, d)
-
-    # Evaluate SDF at all sample points
-    sdf_values = read_region(obstacle_sdf, flat_samples, role="obstacle_sdf", moving=True)  # (n_segments * n_samples,)
-    sdf_values = np.asarray(sdf_values).reshape(n_segments, n_samples)
-
-    # Segment is clear if ALL samples are outside obstacle (SDF > margin)
-    return np.all(sdf_values > margin, axis=1)
+    # The gaps, one per row: whose they are, where they begin, and the distance at their two ends
+    segment, start = np.repeat(everyone, len(t) - 1), np.tile(t[:-1], len(p1))
+    left, right = phi[:, :-1].ravel(), phi[:, 1:].ravel()
+    length, gap = np.linalg.norm(p2 - p1, axis=1), 1.0 / (n_samples + 1)
+    for _ in range(_HALVINGS):
+        # A distance changes by at most the way gone, so between the ends it is at least (left + right - way) / 2
+        open_ = clear[segment] & ~(left + right - gap * length[segment] > 2.0 * level[segment])
+        segment, start, left, right = segment[open_], start[open_], left[open_], right[open_]
+        if not len(segment):
+            break
+        gap /= 2.0
+        middle = distance(segment, start + gap)
+        clear[segment[~(middle > level[segment])]] = False
+        segment = np.concatenate([segment, segment])
+        start = np.concatenate([start, start + gap])
+        left, right = np.concatenate([left, middle]), np.concatenate([middle, right])
+    return clear
 
 
 def filter_visible_neighbors(
@@ -142,8 +157,7 @@ def filter_visible_neighbors(
         center: Reference point, shape (d,).
         candidates: Candidate neighbor points, shape (M, d).
         obstacle_sdf: SDF of the obstacle region. See module docstring for convention.
-        n_samples: Interior samples per segment. Default 10.
-        margin: Safety margin for obstacle proximity. Default 0.0.
+        n_samples, margin: As `segments_clear` reads them.
 
     Returns:
         Boolean mask of shape (M,). True = visible (line of sight clear).

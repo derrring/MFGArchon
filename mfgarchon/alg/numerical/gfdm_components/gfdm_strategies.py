@@ -372,8 +372,7 @@ class TaylorOperator(DifferentialOperator):
                 sight to the center crosses an obstacle are excluded from the stencil, so that no derivative couples
                 two sides of a wall thinner than ``delta``. Pass the SDF of the obstacle region (e.g.,
                 ``UnionDomain(...).signed_distance``), not the navigable domain.
-            visibility_samples: Number of interior samples per stencil edge for visibility check. Default 10. An
-                obstacle thinner than the sample spacing can be missed.
+            visibility_samples: Number of points each line of sight is read at first (`segments_clear`). Default 10.
             visibility_margin: Safety margin for visibility filter; edges with
                 any sample at ``obstacle_sdf <= margin`` are blocked. Default 0.0.
         """
