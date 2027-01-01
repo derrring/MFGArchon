@@ -182,7 +182,8 @@ class ImplicitDomain(
     @property
     def num_spatial_points(self) -> int:
         """
-        The number of points `get_spatial_grid` gives, at which a problem on this domain holds its data.
+        The number of points `get_spatial_grid` gives, at which a problem on this domain reads the functions it is given.
+        An array given as ``m_initial`` or ``u_terminal`` has this length.
 
         By default 1,000 in one dimension and 10,000 above, whatever the size of the domain and its unit of length
         (#3347). A density that lies on a small part of the domain needs more: a part of share s is missed by all N points
