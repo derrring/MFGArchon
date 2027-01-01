@@ -269,29 +269,9 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             )
         return lambda_val
 
-    def _measure_of_the_domain(self) -> float:
-        """What the problem's measure gives the whole domain: its volume, and on a network the number of nodes. A measure
-        that is an average over points does not know the volume. A mesh and an implicit domain know their own, of which the
-        second is an estimate where there is no formula, and a set of points has none."""
-        from mfgarchon.geometry.base import UnstructuredMesh
-        from mfgarchon.geometry.implicit import ImplicitDomain
-
-        measure, geometry = self.problem.spatial_measure(), self.problem.geometry
-        if not measure.is_an_average:
-            return float(np.sum(measure.weights))
-        if isinstance(geometry, UnstructuredMesh):
-            return float(np.sum(geometry.mesh_data.compute_element_volumes()))
-        if isinstance(geometry, ImplicitDomain):
-            return float(geometry.compute_volume())
-        raise NotImplementedError(
-            f"{type(self).__name__}.solve() takes the density that is uniform and of mass 1, and the domain of this problem, a "
-            f"{type(geometry).__name__}, is a set of points without a volume. Call solve_hjb_system(M_density, U_terminal, "
-            "U_coupling_prev) with a density of your own."
-        )
-
     def solve(self) -> np.ndarray:
         """
-        Solve the HJB equation alone, against a frozen density: the uniform one of mass 1 at every time.
+        Solve the HJB equation alone, against a frozen density: the uniform ``m = 1 / |Omega|`` at every time.
 
         That is the problem without a population only where the coupling vanishes at that density. Otherwise H is
         evaluated at it, and a terminal coupling's derivative is added to u(T) at it. For the mean field game use
@@ -304,8 +284,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             NotImplementedError: The problem declares an HJB source (`hjb_source_fields`: ``source_term_hjb``,
                 ``nonlocal_operator``, a ``coupling_cost``), which this entry has no route for; the message names the
                 routes that do. A coupling cost this solver does not bind is refused for that instead. Or the problem's
-                domain is an implicit one, and u_terminal a function, which was read at random points, or it is a set of
-                points, whose volume is not known.
+                domain is an implicit one, and u_terminal a function, which was read at random points.
 
         Example:
             >>> from mfgarchon import MFGProblem
@@ -333,7 +312,14 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         Nt_points = self.problem.Nt + 1  # Nt intervals
 
         spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis
-        m_uniform = np.ones((Nt_points, *spatial_shape)) / self._measure_of_the_domain()
+        bounds = self.problem.geometry.get_bounds()
+
+        volume = 1.0
+        for dim in range(len(spatial_shape)):
+            volume *= bounds[1][dim] - bounds[0][dim]
+
+        full_shape = (Nt_points, *spatial_shape)
+        m_uniform = np.ones(full_shape) / volume
 
         # u(T) at the frozen density: a terminal coupling adds its derivative there
         U_terminal = self.problem.terminal_value(

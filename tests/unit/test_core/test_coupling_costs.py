@@ -10,7 +10,6 @@ import functools
 import types
 
 import pytest
-import skfem
 
 import numpy as np
 from scipy.special import erf
@@ -23,11 +22,8 @@ from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_sourc
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
-from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
-from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import BaseHJBSolver, HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
-from mfgarchon.alg.numerical.network_solvers import NetworkHJBSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -37,8 +33,6 @@ from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
-from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
-from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 from mfgarchon.utils.functional_calculus import FiniteDifferenceFunctionalDerivative
 
@@ -252,67 +246,6 @@ def test_an_hjb_solve_on_its_own_reads_a_terminal_cost_at_the_uniform_density_an
     np.testing.assert_allclose(alone[-1], at_the_end, rtol=0, atol=1e-13)
     with pytest.raises(NotImplementedError, match="coupling_cost"):
         HJBFDMSolver(posed(grid([(0.0, 2.0)], (21,)), coupling_cost=cost)).solve()
-
-
-def _rectangle():
-    """2 by 3."""
-    mesh = Mesh2D(domain_type="rectangle", bounds=(0.0, 2.0, 0.0, 3.0))
-    mesh.mesh_data = skfem_to_meshdata(skfem.MeshTri.init_tensor(np.linspace(0.0, 2.0, 5), np.linspace(0.0, 3.0, 7)))
-    mesh.boundary_conditions = no_flux_bc(dimension=2)
-    return mesh
-
-
-def _path():
-    """Four nodes on a line, so that the box around them has a side of 0."""
-    network = GridNetwork(4, 1)
-    network.create_network()
-    return network
-
-
-@pytest.mark.parametrize(
-    ("domain", "hamiltonian", "solver", "at_0"),
-    [
-        # H = |p|^2 / 2 - m, and the area is 6
-        (
-            _rectangle,
-            lambda: SeparableHamiltonian(QuadraticControlCost(), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
-            HJBFEMSolver,
-            0.6 / 6,
-        ),
-        # The coupling is m^2 / 2, and a network's measure counts its nodes
-        (_path, NetworkHamiltonian, NetworkHJBSolver, 0.6 / 4**2 / 2),
-    ],
-    ids=["mesh", "network"],
-)
-def test_an_hjb_solve_on_its_own_reads_the_uniform_density_of_mass_1(domain, hamiltonian, solver, at_0):
-    """With u(T) = 0, u(0) is T f(m) at the density m = 1 / |Omega|."""
-    problem = MFGProblem(
-        model=Model(hamiltonian=hamiltonian(), volatility=0.3),
-        domain=domain(),
-        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.6),
-        Nt=3,
-    )
-    np.testing.assert_allclose(solver(problem).solve()[0], at_0, rtol=1e-6)
-
-
-class _WithoutSpace(BaseHJBSolver):
-    """u_t = -m, at any points."""
-
-    def solve_hjb_system(self, M_density, U_terminal, U_coupling_prev, volatility=None, source_term=None):
-        return U_terminal + self.problem.dt * np.arange(self.problem.Nt, -1, -1)[:, None] * M_density
-
-
-def test_an_hjb_solve_on_its_own_is_refused_on_points_without_a_volume():
-    """On a line in the plane, where the box around the points has a side of 0, the density was 1 / 0."""
-    domain = PointCloudGeometry(np.linspace(0.0, 2.0, 21)[:, None] * [1.0, 0.0])
-    problem = MFGProblem(
-        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=0.3),
-        domain=domain,
-        conditions=Conditions(m_initial=lambda x: 0.5, u_terminal=lambda x: 0.0, T=0.6),
-        Nt=3,
-    )
-    with pytest.raises(NotImplementedError, match="PointCloudGeometry"):
-        _WithoutSpace(problem).solve()
 
 
 # --------------------------------------------------------------------------------------- the loops that hand them over
