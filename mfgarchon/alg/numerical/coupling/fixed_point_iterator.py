@@ -168,7 +168,7 @@ class FixedPointIterator(BaseCouplingIterator):
             track_rate_history: True keeps each update's damping factor of M in ``metadata["learning_rate_history"]``
             absolute_tolerance: If given, the absolute L2 change must also fall below it
             stop: A function that says at each sweep whether to stop, in place of the tolerances: it is handed a
-                `CoupledSweep` and returns True or False. ``Exploitability(1e-3)`` is one
+                `CoupledSweep` and returns True or False
             verbose: Show progress; unstated, the terminal decides (``should_show_progress``). A config's
                 ``picard.verbose``, set, states it instead
 

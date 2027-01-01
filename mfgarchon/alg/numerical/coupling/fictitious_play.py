@@ -185,7 +185,7 @@ class FictitiousPlayIterator(BaseCouplingIterator):
                 the result
             absolute_tolerance: If given, the absolute L2 change must also fall below it
             stop: A function that says at each sweep whether to stop, in place of the tolerances: it is handed a
-                `CoupledSweep` and returns True or False. ``Exploitability(1e-3)`` is one
+                `CoupledSweep` and returns True or False
             verbose: Show progress; unstated, True. A config's ``picard.verbose``, set, states it instead
 
         Returns:

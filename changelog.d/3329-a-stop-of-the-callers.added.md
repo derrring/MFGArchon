@@ -1,2 +1,1 @@
 - **`stop=` on `problem.solve()`, `FixedPointIterator.solve()` and `FictitiousPlayIterator.solve()`** takes a function that says at each sweep whether to stop, in place of the tolerances. It is handed a `CoupledSweep`: the pair the sweep started from, what the sweep made of it, and the change.
-- **`Exploitability(tolerance)`** is such a stop: it bounds what an agent gains by leaving the density's control for its best response. Where the Hamiltonian has a kink, as with `L1ControlCost`, it can fall under fictitious play while the change of a sweep does not (#3329).

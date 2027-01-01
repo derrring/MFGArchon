@@ -422,28 +422,21 @@ They are experimental too:
 
 ### When the coupling stops
 
-A solve stops when a sweep changes $u$ and $m$ by less than `tolerance` (CONVENTIONS § *What a tolerance bounds*). Where the
-Hamiltonian has a kink, as with `L1ControlCost`, that change need not fall: the best response jumps between controls that
-cost the same. `stop=` takes another rule, in `problem.solve()`, `FixedPointIterator.solve()` and
-`FictitiousPlayIterator.solve()`.
-
-`Exploitability(tolerance)` stops when an agent gains at most `tolerance` by leaving the crowd for its best response. That
-gain is 0 at an equilibrium, and in this game fictitious play brings it down, while the change of a sweep stays large:
+A solve stops when a sweep changes $u$ and $m$ by less than `tolerance` (CONVENTIONS § *What a tolerance bounds*). `stop=`
+takes another rule, in `problem.solve()`, `FixedPointIterator.solve()` and `FictitiousPlayIterator.solve()`: a function that is
+handed each sweep as a `CoupledSweep` and returns True to stop. One that asks for the crowd at the end alone:
 
 ```python
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling import Exploitability, FictitiousPlayIterator
-from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-from mfgarchon.core.hamiltonian import L1ControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
-kinked = MFGProblem(
+game = MFGProblem(
     model=Model(
-        hamiltonian=SeparableHamiltonian(L1ControlCost(0.5), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
         volatility=0.3,
     ),
     domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=no_flux_bc(dimension=1)),
@@ -452,33 +445,18 @@ kinked = MFGProblem(
     ),
     Nt=20,
 )
-play = FictitiousPlayIterator(kinked, HJBFDMSolver(kinked), FPFDMSolver(kinked))
-gain = Exploitability(1e-3)
-result = play.solve(stop=gain)
-print(result.converged, gain.values[-1])
-```
 
-- The tolerance is in the units of the value function, per unit of mass, and is not relative. Under fictitious play the gain
-  falls about as $1/k$ here, so a small tolerance needs a larger `max_iterations`.
-- It is an upper bound, since it averages the cost of the controls played so far. For a small tolerance a damping that
-  forgets the first ones sooner, such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, needs fewer sweeps.
-- It judges the density. The $u$ of the result is the damping's average of the earlier value functions;
-  `sweep.change["l2distu_rel"]` is its distance from the value function at that density, and a stop can bound both.
-- It needs the first sweep taken whole, as `FictitiousPlayIterator` does, a separable Hamiltonian, and the two solvers of the
-  default pair on a grid, `HJBFDMSolver` and `FPFDMSolver`, with their default schemes and the problem's own walls. Anything
-  else is refused. With a kink in the Hamiltonian the gain is exact up to the error of discretization, so refine the grid
-  before you ask for a smaller tolerance.
 
-A function of your own is handed each sweep as a `CoupledSweep` and returns True to stop:
-
-```python
 def the_crowd_at_the_end_has_settled(sweep):
     change = np.abs(sweep.M_map[-1] - sweep.M[-1])
-    return sweep.index > 0 and sweep.solver.problem.spatial_measure().integrate(change) < 0.05
+    return sweep.solver.problem.spatial_measure().integrate(change) < 1e-3
 
 
-result = play.solve(stop=the_crowd_at_the_end_has_settled)
+result = game.solve(stop=the_crowd_at_the_end_has_settled)
 ```
 
-The result is the pair that the sweep started from, and `converged` is False where a step of that sweep's HJB or
-Fokker-Planck solve failed, whatever the function says.
+- `sweep.change` holds the changes that the tolerances bound, so a stop can add a rule to them:
+  `lambda sweep: sweep.change["l2distm_rel"] < 1e-3 and mine(sweep)`.
+- The result is the pair that the sweep started from. `converged` is False where a step of that sweep's HJB or Fokker-Planck
+  solve failed, whatever the function says.
+- A stop that keeps a record of the sweeps has to be asked at each of them: write it first in an `and`.

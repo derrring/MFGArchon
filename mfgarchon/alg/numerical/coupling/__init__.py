@@ -5,7 +5,7 @@ Solvers of the coupled HJB-FP system, each built from an HJB and an FP solver.
 - FictitiousPlayIterator: Picard sweeps whose density is averaged at a decaying rate
 - NewtonMFGSolver: Newton's method on the coupled residual
 
-`Exploitability` and `CoupledSweep` are for the ``stop=`` of the first two (`stops`).
+`CoupledSweep` is what the ``stop=`` of the first two is handed.
 """
 
 from .base_mfg import BaseCouplingIterator
@@ -18,7 +18,7 @@ from .fixed_point_utils import (
 )
 from .mfg_residual import MFGResidual
 from .newton_mfg_solver import NewtonMFGSolver
-from .stops import CoupledSweep, Exploitability
+from .stops import CoupledSweep
 
 # The base class under another name
 BaseMFGSolver = BaseCouplingIterator
@@ -27,7 +27,6 @@ __all__ = [
     "BaseCouplingIterator",
     "BaseMFGSolver",
     "CoupledSweep",
-    "Exploitability",
     "FixedPointIterator",
     "FictitiousPlayIterator",
     "MFGResidual",
