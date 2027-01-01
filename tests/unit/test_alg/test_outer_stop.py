@@ -49,6 +49,7 @@ def _rent(t, x, m):
     return 10 * t * np.sin(3 * x[0]) * m
 
 
+@pytest.mark.filterwarnings("ignore:initial density mass")
 def test_the_exploitability_is_what_the_best_responses_cost_over_the_least_cost():
     """The cost of every earlier best response in the present game, from its control: PRICE times its speed, the coupling,
     the source and the terminal cost. Under the kink of this cost the change of a sweep does not fall, and the solve
