@@ -37,7 +37,7 @@ def diffusion_from_volatility(
     converter refuses to guess:
 
     - ``kind="field"``  -> isotropic per-point volatility; ``D = sigma**2 / 2`` elementwise
-      (any spatial shape). Byte-identical to the literal ``0.5 * sigma**2`` (IEEE: ``0.5*x == x/2``).
+      (any spatial shape)
     - ``kind="tensor"`` -> the trailing two axes are the noise matrix :math:`\Sigma` ``(d, k)``;
       ``D = 0.5 * Sigma @ Sigma.T`` over the last two axes (any leading axes are spatial).
       Requires ``ndim >= 2``. A diagonal-anisotropic volatility is passed as a ``(d, d)``
@@ -48,7 +48,8 @@ def diffusion_from_volatility(
     """
     arr = np.asarray(volatility, dtype=float)
     if arr.ndim == 0:
-        return 0.5 * float(arr) ** 2  # scalar isotropic: unambiguous, kind not needed
+        sigma = float(arr)  # isotropic: unambiguous, kind not needed
+        return 0.5 * (sigma * sigma)  # as the field below: `**` of a float may round otherwise (#2428)
     if kind is None:
         raise ValueError(
             "array volatility is ambiguous: pass kind='field' (isotropic per-point sigma, "
@@ -201,10 +202,6 @@ def diffusion_from_volatility_torch(volatility: Any) -> Any:
     module stays importable when PyTorch is absent; torch tensors are handled transparently because ``*`` and ``**``
     dispatch to tensor ops automatically.
 
-    :math:`D = \frac{1}{2}\sigma^2` — byte-identical to ``0.5 * sigma**2`` for all
-    IEEE-754 double-precision normal floats; the constant 0.5 is exactly representable,
-    so ``0.5 * x`` and ``x / 2`` coincide at the bit level.
-
     Parameters
     ----------
     volatility : float, numpy scalar, or torch.Tensor
@@ -215,4 +212,4 @@ def diffusion_from_volatility_torch(volatility: Any) -> Any:
     Same type as input (float, numpy scalar, or torch.Tensor)
         Diffusion coefficient ``D = 0.5 * sigma**2``.
     """
-    return 0.5 * volatility**2
+    return 0.5 * (volatility * volatility)

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_H_batch
 from mfgarchon.core.hamiltonian import (
     QuadraticMFGHamiltonian,
@@ -412,6 +413,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 f"HJBFDMSolver reads cross_density in 1-D only, and this grid has dimension {self.dimension}: above 1-D "
                 "no FP solver reads the other populations' densities (#2335)."
             )
+        if cross_density is not None:
+            refuse_another_number_of_levels(self, "cross_density", cross_density, self.problem.Nt)
         self._log_cfl_diagnostic(volatility)
 
         return self._solve_hjb_nd(

@@ -60,7 +60,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import splu
 
-from mfgarchon.alg.base_solver import SchemeFamily
+from mfgarchon.alg.base_solver import SchemeFamily, refuse_another_number_of_levels
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm_flux import advective_divergence, advective_outflow_rate
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
@@ -530,22 +530,20 @@ class FPFVMSolver(BaseFPSolver):
         spacing = list(self.problem.geometry.get_grid_spacing())
         diffusion = self._scalar_diffusion(volatility, volatility_kind)
 
-        # Number of time points: from the provided field, else from the problem.
         if potential_field is not None:
             field = np.asarray(potential_field, dtype=float)
-            n_time = field.shape[0]
+            refuse_another_number_of_levels(self, "potential_field", field, self.problem.Nt)
             velocity_mode = "potential"
         elif drift_field is not None:
             field = np.asarray(drift_field, dtype=float)
-            n_time = field.shape[0]
+            refuse_another_number_of_levels(self, "drift_field", field, self.problem.Nt)
             velocity_mode = "drift"
         else:
             field = None
-            n_time = self.problem.Nt + 1
             velocity_mode = "zero"
 
         dt = self.problem.dt
-        n_steps = max(0, n_time - 1)
+        n_steps = self.problem.Nt
 
         # CFL diagnostic for the implicit-diffusion accuracy (stability is unconditional).
         if diffusion > 0.0:
@@ -558,7 +556,7 @@ class FPFVMSolver(BaseFPSolver):
 
         lu = self._build_diffusion_lu(shape, dt, diffusion)
 
-        m_solution = np.empty((n_time, *shape), dtype=float)
+        m_solution = np.empty((n_steps + 1, *shape), dtype=float)
         m_solution[0] = m0
         m = m0.copy()
 
@@ -572,12 +570,11 @@ class FPFVMSolver(BaseFPSolver):
         # What a step's face velocities are named by.
         origin = {"potential": "the optimal control", "drift": "drift_field", "zero": "the zero drift"}[velocity_mode]
         for k in range(n_steps):
-            idx = min(k, field.shape[0] - 1) if field is not None else 0
             if velocity_mode == "potential":
                 # t = k*dt, the level the step starts from, and m that level's density.
-                alpha_faces, alpha_wrap = self._face_velocity_from_potential(field[idx], m, k * dt)
+                alpha_faces, alpha_wrap = self._face_velocity_from_potential(field[k], m, k * dt)
             elif velocity_mode == "drift":
-                alpha_faces, alpha_wrap = self._face_velocity_from_drift(field[idx], shape)
+                alpha_faces, alpha_wrap = self._face_velocity_from_drift(field[k], shape)
             else:
                 alpha_faces = [np.zeros(_face_shape(shape, d), dtype=float) for d in range(len(shape))]
                 alpha_wrap = [None] * len(shape)
@@ -612,7 +609,7 @@ class FPFVMSolver(BaseFPSolver):
                     m_next = m_next + dt * read["source_term"].reshape(shape)
                 return m_next
 
-            handed = field[idx] if velocity_mode == "potential" else None
+            handed = field[k] if velocity_mode == "potential" else None
             self._name_a_non_finite_outflow_rate(reads, origin, m.shape, spacing, k, n_steps, dt, handed)
             m_before = m
             m = step(reads)

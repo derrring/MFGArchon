@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import (
     DEFAULT_DIFFUSION_THETA,
     adi_diffusion_step,
@@ -350,8 +351,8 @@ class FPSLSolver(BaseFPSolver):
                 f"{type(self).__name__} takes one number as the volatility, not an array or a function. FPFDMSolver takes both."
             )
 
-        # Determine number of time steps from potential_field
-        Nt_points = potential_field.shape[0]
+        refuse_another_number_of_levels(self, "potential_field", potential_field, self.problem.Nt)
+        Nt_points = self.problem.Nt + 1
 
         # Allocate solution array (dimension-agnostic)
         if self.dimension == 1:

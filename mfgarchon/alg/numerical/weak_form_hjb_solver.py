@@ -23,6 +23,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     BaseHJBSolver,
     InnerSolveFailure,
@@ -541,6 +542,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
             )
         if M_density.ndim == 1:
             M_density = np.tile(M_density, (Nt + 1, 1))
+        refuse_another_number_of_levels(self, "M_density", M_density, Nt)
+        if not use_newton:
+            refuse_another_number_of_levels(self, "U_coupling_prev", U_coupling_prev, Nt)
 
         # One scalar D = sigma^2 / 2, as the FP solver's: an array or callable volatility is refused.
         volatility, _ = resolve_volatility_override(

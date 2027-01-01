@@ -73,15 +73,12 @@ def zero_drift() -> Callable:
         """Zero drift field α = 0."""
         import numpy as np
 
-        if m.ndim == 1:
-            # 1D case
-            return np.zeros_like(m)
-        elif m.ndim == 2:
-            # 2D case: return (Nx, Ny, 2) for vector field
-            return np.zeros((*m.shape, 2))
-        else:
-            # 3D case: return (Nx, Ny, Nz, 3) for vector field
-            return np.zeros((*m.shape, 3))
+        d, shape = len(x), np.shape(m)
+        if d == 1:
+            return np.zeros(shape)
+        # A drift function returns its components first on a grid, where m has one axis per dimension, and last at a
+        # list of points or at one point.
+        return np.zeros((d, *shape) if len(shape) == d else (*shape, d))
 
     return _zero_drift
 

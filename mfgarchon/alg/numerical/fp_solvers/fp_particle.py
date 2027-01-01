@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.implicit import ImplicitDomain
     from mfgarchon.utils.numerical.particle.kde_boundary import KernelSum
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary.applicator_particle import (
     CONTACT_EPS,
@@ -1516,7 +1517,10 @@ class FPParticleSolver(BaseFPSolver):
             grid_shape = params["grid_shape"]
             effective_U = np.zeros((Nt, *grid_shape))
         elif isinstance(drift_field, np.ndarray):
-            # Precomputed drift field (including MFG drift = -∇U/λ)
+            # The value function, or with drift_is_precomputed the drift
+            refuse_another_number_of_levels(
+                self, "drift_field" if potential_field is None else "potential_field", drift_field, self.problem.Nt
+            )
             effective_U = drift_field
         elif callable(drift_field):
             # Custom drift function
