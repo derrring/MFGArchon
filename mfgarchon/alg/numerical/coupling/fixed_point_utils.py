@@ -327,7 +327,7 @@ def refuse_convergence_over_failed_inner_solves(
         converged, reason = (
             False,
             (
-                f"inner_{name}_not_converged: the Picard criteria were met ({reason}), but {len(failed)} "
+                f"inner_{name}_not_converged: the sweep met its criterion ({reason}), but {len(failed)} "
                 f"{name.upper()} time step(s) of that sweep did not converge (t_idx {steps}; worst residual "
                 f"{worst.residual:.3e} against {worst.tolerance:.3e}, {worst.measure}: {worst.reason}). The fixed point is "
                 "not a solution of the discrete MFG system (#1878)."

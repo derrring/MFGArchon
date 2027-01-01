@@ -419,3 +419,44 @@ They are experimental too:
 - **`NewtonMFGSolver`** differentiates the whole coupled solve by finite differences: each step costs a number of
   solves proportional to the number of unknowns (#2996).
 - **`RegimeSwitchingIterator`** creates mass when the switching rate times the time step is not small (#3110).
+
+### When the coupling stops
+
+A solve stops when a sweep changes $u$ and $m$ by less than `tolerance` (CONVENTIONS § *What a tolerance bounds*). `stop=`
+takes another rule, in `problem.solve()`, `FixedPointIterator.solve()` and `FictitiousPlayIterator.solve()`: a function that is
+handed each sweep as a `CoupledSweep` and returns True to stop. One that asks for the crowd at the end alone:
+
+```python
+import numpy as np
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
+
+game = MFGProblem(
+    model=Model(
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0),
+        volatility=0.3,
+    ),
+    domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=no_flux_bc(dimension=1)),
+    conditions=Conditions(
+        m_initial=lambda x: 1 + 0.8 * np.cos(np.pi * x[0]), u_terminal=lambda x: 0.5 * np.cos(2 * np.pi * x[0]), T=0.3
+    ),
+    Nt=20,
+)
+
+
+def the_crowd_at_the_end_has_settled(sweep):
+    change = np.abs(sweep.M_map[-1] - sweep.M[-1])
+    return sweep.solver.problem.spatial_measure().integrate(change) < 1e-3
+
+
+result = game.solve(stop=the_crowd_at_the_end_has_settled)
+```
+
+- `sweep.change` holds the changes that the tolerances bound, so a stop can add a rule to them:
+  `lambda sweep: sweep.change["l2distm_rel"] < 1e-3 and mine(sweep)`.
+- The result is the pair that the sweep started from. `converged` is False where a step of that sweep's HJB or Fokker-Planck
+  solve failed, whatever the function says.
+- A stop that keeps a record of the sweeps has to be asked at each of them: write it first in an `and`.

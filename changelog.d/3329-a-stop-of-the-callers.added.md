@@ -1,0 +1,1 @@
+- **`stop=` on `problem.solve()`, `FixedPointIterator.solve()` and `FictitiousPlayIterator.solve()`** takes a function that says at each sweep whether to stop, in place of the tolerances. It is handed a `CoupledSweep`: the pair the sweep started from, what the sweep made of it, and the change.
