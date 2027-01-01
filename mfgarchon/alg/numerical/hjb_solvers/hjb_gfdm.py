@@ -16,8 +16,9 @@ from mfgarchon.alg.numerical.gfdm_components import (
     NeighborhoodBuilder,
     PositiveQPFan,
 )
-from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator, closed_rows
+from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator, closed_rows, points_with_images
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import BoundaryNode, Cloud, StencilRows, checked_rows
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
     assemble_hjb_jacobian_diag,
     assemble_hjb_residual,
@@ -34,6 +35,7 @@ from mfgarchon.geometry.protocols.topology import SupportsPeriodic, periodic_axe
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.numerical.linear_solve import name_of
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import resolve_diffusion_source, resolve_volatility_override
 
@@ -139,9 +141,9 @@ class HJBGFDMSolver(BaseHJBSolver):
     Experimental: docs/user/numerical_methods.md has its known limits.
 
     The derivatives at a point are those of a Taylor polynomial fitted to its neighbours by weighted least squares,
-    or, with ``stencil``, of a monotone construction. Each backward time step is a nonlinear system, solved by
-    Newton's method or by policy iteration (``inner_solver``). Do not move the points between the iterations of a
-    coupled solve: the stencils are built once, at construction.
+    or, with ``stencil``, of a monotone construction or of the caller's own. Each backward time step is a nonlinear system,
+    solved by Newton's method or by policy iteration (``inner_solver``). Do not move the points between the iterations of a
+    coupled solve: the stencil is built at construction, and again only where a solve finds other boundary conditions.
     """
 
     from mfgarchon.alg.base_solver import SchemeFamily
@@ -167,32 +169,32 @@ class HJBGFDMSolver(BaseHJBSolver):
     @property
     def neighborhoods(self) -> dict:
         """Each point's neighbours, by point index (`NeighborhoodBuilder`)."""
-        return self._neighborhood_builder.neighborhoods
-
-    @neighborhoods.setter
-    def neighborhoods(self, value: dict) -> None:
-        """Replace the neighbourhoods."""
-        self._neighborhood_builder.neighborhoods = value
+        return self._the_fit().neighborhoods
 
     @property
     def taylor_matrices(self) -> dict:
         """Each point's Taylor matrices, by point index; None where it has fewer neighbours than derivatives."""
-        return self._neighborhood_builder.taylor_matrices
-
-    @taylor_matrices.setter
-    def taylor_matrices(self, value: dict) -> None:
-        """Replace the Taylor matrices."""
-        self._neighborhood_builder.taylor_matrices = value
+        return self._the_fit().taylor_matrices
 
     @property
     def adaptive_stats(self) -> dict:
         """What ``adaptive_neighborhoods`` enlarged."""
-        return self._neighborhood_builder.adaptive_stats
+        return self._the_fit().adaptive_stats
 
-    @adaptive_stats.setter
-    def adaptive_stats(self, value: dict) -> None:
-        """Replace the statistics."""
-        self._neighborhood_builder.adaptive_stats = value
+    def _the_fit(self) -> NeighborhoodBuilder:
+        if self._neighborhood_builder is None:
+            raise AttributeError(
+                f"{self.hjb_method_name} fits no polynomial, so it has no neighborhoods and no Taylor matrices, and "
+                "approximate_derivatives has none to read. solver.rows holds the stencil."
+            )
+        return self._neighborhood_builder
+
+    @property
+    def rows(self) -> StencilRows:
+        """The stencil in use. ``rows.gradient[k] @ u`` is du/dx_k and ``rows.laplacian @ u`` is Delta u, at the nodes
+        whose rows `StencilRows` says are read. Newton's step reads them, and Howard's with fans; without fans Howard's
+        takes one-sided differences from the same weights in d >= 2."""
+        return self._rows
 
     def __init__(
         self,
@@ -209,7 +211,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         boundary_indices: np.ndarray | None = None,
         boundary_conditions: BoundaryConditions | None = None,
         *,
-        stencil: JointSOCP | PositiveQPFan | None = None,
+        stencil: JointSOCP | PositiveQPFan | Callable[[Cloud], StencilRows] | None = None,
         adaptive_neighborhoods: bool = False,
         k_min: int | None = None,
         max_delta_multiplier: float = 5.0,
@@ -234,7 +236,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 kernels, and half that of "cubic_spline". Where "hybrid" takes the k nearest points, the length is
                 1.01 times the farthest one's distance.
             taylor_order: The order of the polynomial fitted at each point, 2 or more: a first-order fit has no second
-                derivative, which the diffusion term reads unless a ``stencil`` gives it.
+                derivative, which the diffusion term reads.
             weight_function: The kernel of the least-squares fit: "wendland" (default, C4), "wendland_c2",
                 "wendland_c6", "cubic_spline", "gaussian", "uniform", or "phs3" and the like. Where this solver
                 rebuilds a stencil (an enlarged or rotated one, or one with ghosts), the support of "wendland" and of
@@ -255,12 +257,12 @@ class HJBGFDMSolver(BaseHJBSolver):
                 monotone.
                 **In d >= 2 the choice also changes the advection's discretisation.** Howard is handed
                 ``discretisation="upwind_projection"``, a one-sided stencil along the policy direction, which is first
-                order in space; in 1-D it is handed ``"central"``. Under ``stencil=PositiveQPFan()``, which is 2-D
-                only, it is handed ``"guarded_fan"`` instead of either.
+                order in space; in 1-D it is handed ``"central"``. Where the stencil has fans, as ``PositiveQPFan()`` has,
+                which are 2-D only, it is handed ``"guarded_fan"`` instead of either.
             boundary_indices: The indices of the boundary points. None finds the points on the faces of the
                 collocation domain's box.
             boundary_conditions: A BoundaryConditions, or None to use the problem's, read again at each solve
-            stencil: How the interior rows' weights are built.
+            stencil: How the weights are built. They are in ``rows``, whatever builds them.
                 - None, the default: weighted least squares on a Taylor expansion. **These stencils are not
                   monotone.** Off-centre Laplacian weights can be negative, so the discrete problem has no comparison
                   principle, and a row beside a boundary can give derivatives that oscillate.
@@ -277,10 +279,26 @@ class HJBGFDMSolver(BaseHJBSolver):
                   Neumann with g = 0) of an axis-aligned box, whole faces in any combination. An obstacle in a domain
                   with a reflecting face, a door, a curved reflecting boundary, a no-flux or Neumann datum not
                   verifiably 0, a Robin face and a periodic face are refused by name; so is a row it cannot build.
-                A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row,
-                except under ``PositiveQPFan``, which writes a value-copy row there. The parameters of the last two
-                are documented on `gfdm_components.JointSOCP` and `gfdm_components.PositiveQPFan`, and both need
-                cvxpy.
+                - a function ``stencil(cloud)`` of yours that returns the rows, a `gfdm_components.StencilRows`, for a
+                  `gfdm_components.Cloud`, the points with their walls. It is called at construction, and again at a solve
+                  that finds other boundary conditions. Rows with ``fans`` need what ``PositiveQPFan`` needs, two
+                  dimensions, ``inner_solver="howard"`` and the quadratic cost, and rows without them
+                  ``inner_solver="newton"``. The parameters of the library's own fit, ``delta`` among them unless
+                  ``llf_augmentation`` reads it, are refused beside it, and `neighborhoods`, `taylor_matrices` and
+                  `approximate_derivatives` have nothing to read.
+                Every stencil is checked, the library's too, and refused where a row that a step reads belongs to another
+                equation: it must be 0 on a constant, and exact on linear functions in the gradient and in a wall's slope
+                and on quadratic ones in the Laplacian, but for the rows that ``StencilRows.folded`` names. So a point
+                without enough neighbours for its fit is refused.
+                The library's fit is not checked for its slopes at walls, and one of them can be wrong (#3352). Where the
+                neighbours of a wall's node lie on two lines along the wall, a distance h apart, as on a grid with one
+                spacing twice the other, the fit gives the slope times $1 / (1 + h^2 / 4)$ at second order, with h in the
+                unit of length of the problem. So a condition whose value is not 0 is solved with another value: 1 % off
+                at h = 0.2, and far off at h = 10. A ``delta`` that reaches a third line gives the slope, and at third
+                order one that reaches a fourth.
+                A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row, except
+                with fans: ``PositiveQPFan`` writes a value-copy row there. Its parameters and ``JointSOCP``'s are
+                documented on `gfdm_components.PositiveQPFan` and `gfdm_components.JointSOCP`, and both need cvxpy.
             adaptive_neighborhoods: Enlarge delta at a point with fewer than k_min neighbours, or at a boundary point
                 with too few inward ones. The kernel keeps its support, so under a compact kernel the added neighbours
                 have weight 0 (#2286).
@@ -336,13 +354,38 @@ class HJBGFDMSolver(BaseHJBSolver):
         if getattr(self.problem, "volatility_kind", None) == "tensor":
             raise NotImplementedError(_TENSOR_VOLATILITY_REFUSAL)
 
-        if stencil is not None and not isinstance(stencil, (JointSOCP, PositiveQPFan)):
+        by_a_function = callable(stencil) and not isinstance(stencil, type)
+        if not (stencil is None or by_a_function or isinstance(stencil, (JointSOCP, PositiveQPFan))):
             raise TypeError(
-                "HJBGFDMSolver: stencil must be None, JointSOCP(...) or PositiveQPFan(...), both from "
-                f"mfgarchon.alg.numerical.gfdm_components; got {stencil!r}."
+                f"HJBGFDMSolver: stencil is {stencil!r}; it takes None, JointSOCP(...), PositiveQPFan(...) or a function "
+                "stencil(cloud) -> StencilRows, all from mfgarchon.alg.numerical.gfdm_components."
             )
         self.stencil = stencil
-        self.hjb_method_name = "GFDM" if stencil is None else f"GFDM-{type(stencil).__name__}"
+        self.hjb_method_name = "GFDM" if stencil is None else f"GFDM-{name_of(stencil)}"
+        if by_a_function:
+            given = {
+                "taylor_order": taylor_order,
+                "weight_function": weight_function,
+                "weight_scale": weight_scale,
+                "adaptive_neighborhoods": adaptive_neighborhoods,
+                "k_min": k_min,
+                "max_delta_multiplier": max_delta_multiplier,
+                "k_neighbors": k_neighbors,
+                "neighborhood_mode": neighborhood_mode,
+                "use_local_coordinate_rotation": use_local_coordinate_rotation,
+                "use_ghost_nodes": use_ghost_nodes,
+                "use_wind_dependent_bc": use_wind_dependent_bc,
+                "obstacle_sdf": obstacle_sdf,
+                "visibility_samples": visibility_samples,
+                "visibility_margin": visibility_margin,
+            } | ({} if llf_augmentation else {"delta": delta})
+            defaults = inspect.signature(HJBGFDMSolver.__init__).parameters
+            unread = [name for name, value in given.items() if value != defaults[name].default]
+            if unread:
+                raise ValueError(
+                    f"HJBGFDMSolver(stencil={name_of(stencil)}): the library's own constructions alone read "
+                    f"{', '.join(unread)}. A function builds its rows itself, so leave them out."
+                )
 
         if max_newton_iterations is None:
             max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
@@ -366,6 +409,11 @@ class HJBGFDMSolver(BaseHJBSolver):
         self.inner_solver = inner_solver
         if isinstance(stencil, PositiveQPFan):
             self._refuse_outside_positive_qp_fan_scope()
+        self._visibility: dict[str, Any] = {
+            "obstacle_sdf": obstacle_sdf,
+            "visibility_samples": visibility_samples,
+            "visibility_margin": visibility_margin,
+        }
 
         # Boundary detection and the operator's periodic wrap read the periodic axes of this one object. Read from two,
         # a periodic problem with a non-periodic collocation domain has neither a boundary row nor a wrap on that axis.
@@ -491,19 +539,23 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self._use_wind_dependent_bc:
             logger.info(f"Wind-dependent BC enabled with {len(self.boundary_indices)} boundary points")
 
-        self._gfdm_operator = TaylorOperator(
-            points=collocation_points,
-            delta=delta,
-            taylor_order=taylor_order,
-            weight_function=weight_function,
-            k_neighbors=k_neighbors,
-            neighborhood_mode=neighborhood_mode,
-            # The resolved geometry, so this and boundary detection agree about which axes are periodic.
-            geometry=self._collocation_geometry,
-            # The visibility filter acts in the operator, so D_lap and D_grad respect obstacles too.
-            obstacle_sdf=obstacle_sdf,
-            visibility_samples=visibility_samples,
-            visibility_margin=visibility_margin,
+        self._gfdm_operator = (
+            None
+            if by_a_function
+            else TaylorOperator(
+                points=collocation_points,
+                delta=delta,
+                taylor_order=taylor_order,
+                weight_function=weight_function,
+                k_neighbors=k_neighbors,
+                neighborhood_mode=neighborhood_mode,
+                # The resolved geometry, so this and boundary detection agree about which axes are periodic.
+                geometry=self._collocation_geometry,
+                # The visibility filter acts in the operator, so D_lap and D_grad respect obstacles too.
+                obstacle_sdf=obstacle_sdf,
+                visibility_samples=visibility_samples,
+                visibility_margin=visibility_margin,
+            )
         )
 
         self._boundary_handler = BoundaryHandler(
@@ -530,32 +582,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         # Jacobian row in a solve.
         self._preclassify_boundary_points()
 
-        self._neighborhood_builder = NeighborhoodBuilder(
-            collocation_points=collocation_points,
-            dimension=self.dimension,
-            delta=delta,
-            taylor_order=taylor_order,
-            weight_function=weight_function,
-            weight_scale=weight_scale,
-            k_min=self.k_min,
-            adaptive_neighborhoods=adaptive_neighborhoods,
-            max_delta_multiplier=max_delta_multiplier,
-            boundary_indices=self.boundary_indices,
-            n_derivatives=0,  # set below, from the operator
-            multi_indices=[],  # set below, from the operator
-            gfdm_operator=self._gfdm_operator,
-            use_local_coordinate_rotation=self._use_local_coordinate_rotation,
-            boundary_handler=self._boundary_handler,
-            obstacle_sdf=obstacle_sdf,
-            visibility_samples=visibility_samples,
-            visibility_margin=visibility_margin,
-        )
-
-        self.multi_indices = self._gfdm_operator.multi_indices
-        self.n_derivatives = len(self.multi_indices)
-
-        self._neighborhood_builder.multi_indices = self.multi_indices
-        self._neighborhood_builder.n_derivatives = self.n_derivatives
+        self._images = points_with_images(collocation_points, self._collocation_geometry)
 
         # The grid's node counts per axis
         self._output_spatial_shape = tuple(self.problem.geometry.get_grid_shape())
@@ -571,30 +598,52 @@ class HJBGFDMSolver(BaseHJBSolver):
                 collocation_points=collocation_points,
                 grid_shape=self._output_spatial_shape,
                 grid_axes=grid_axes,
-                cloud=self._gfdm_operator.points_with_images(),
+                cloud=self._images,
             )
             self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, self._mapper.nodes)
         self._measure = self._collocation_measure()
         if self.llf_augmentation:
             self._llf_sigma_eff = self._compute_llf_sigma_eff()
 
-        self._neighborhood_builder.build_neighborhood_structure()
-
-        self._boundary_handler.neighborhoods = self.neighborhoods
-
-        # Before the Taylor matrices are built, since this adds points to the neighbourhoods
-        if self._use_ghost_nodes:
-            # By each point's own type, so with mixed conditions a wall is mirrored and a Dirichlet exit is not.
-            self._boundary_handler.apply_ghost_nodes_to_neighborhoods(
-                bc_type_for_point=self._get_bc_type_for_point,
+        # With a function for a stencil nothing is fitted
+        self._neighborhood_builder: NeighborhoodBuilder | None = None
+        if not by_a_function:
+            self.multi_indices = self._gfdm_operator.multi_indices
+            self.n_derivatives = len(self.multi_indices)
+            self._neighborhood_builder = NeighborhoodBuilder(
+                collocation_points=collocation_points,
+                dimension=self.dimension,
+                delta=delta,
+                taylor_order=taylor_order,
+                weight_function=weight_function,
+                weight_scale=weight_scale,
+                k_min=self.k_min,
+                adaptive_neighborhoods=adaptive_neighborhoods,
+                max_delta_multiplier=max_delta_multiplier,
+                boundary_indices=self.boundary_indices,
+                n_derivatives=self.n_derivatives,
+                multi_indices=self.multi_indices,
+                gfdm_operator=self._gfdm_operator,
+                use_local_coordinate_rotation=self._use_local_coordinate_rotation,
+                boundary_handler=self._boundary_handler,
+                **self._visibility,
             )
-        elif self._use_local_coordinate_rotation:
-            self._boundary_handler.apply_local_coordinate_rotation()
+            self._neighborhood_builder.build_neighborhood_structure()
+            self._boundary_handler.neighborhoods = self.neighborhoods
 
-        # Which rows a point enters, for the sparse Jacobian
-        self._neighborhood_builder.build_reverse_neighborhoods()
+            # Before the Taylor matrices are built, since this adds points to the neighbourhoods
+            if self._use_ghost_nodes:
+                # By each point's own type, so with mixed conditions a wall is mirrored and a Dirichlet exit is not.
+                self._boundary_handler.apply_ghost_nodes_to_neighborhoods(
+                    bc_type_for_point=self._get_bc_type_for_point,
+                )
+            elif self._use_local_coordinate_rotation:
+                self._boundary_handler.apply_local_coordinate_rotation()
 
-        self._neighborhood_builder.build_taylor_matrices()
+            # Which rows a point enters
+            self._neighborhood_builder.build_reverse_neighborhoods()
+
+            self._neighborhood_builder.build_taylor_matrices()
 
         self._joint_socp_stencils = None
         if isinstance(stencil, JointSOCP):
@@ -624,7 +673,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 obstacle_sdf=obstacle_sdf,
                 visibility_samples=visibility_samples,
                 visibility_margin=visibility_margin,
-                cloud=self._gfdm_operator.points_with_images(),
+                cloud=self._images,
             )
             stencils = self._joint_socp_stencils
             stats = stencils.stats
@@ -657,47 +706,125 @@ class HJBGFDMSolver(BaseHJBSolver):
                     f"first 10: {rows[:10]}."
                 )
 
-        # The positive Laplacian rows and the guarded fans of the interior nodes, each admitted by its certificate, read
-        # by HJBHowardSolver(discretisation="guarded_fan").
         self._positive_qp_fan: PositiveQPFanOperator | None = None
-        if isinstance(stencil, PositiveQPFan):
-            faces, reflecting = self._positive_qp_fan_closure()
-            interior_indices = np.setdiff1d(np.arange(self.n_points), self.boundary_indices)
-            self._positive_qp_fan = PositiveQPFanOperator(
-                self.collocation_points,
-                interior_indices,
-                stencil,
-                obstacle_sdf=obstacle_sdf,
-                visibility_samples=visibility_samples,
-                visibility_margin=visibility_margin,
-                reflecting_faces=faces,
-                reflecting_nodes=reflecting,
-            )
-            self._positive_qp_fan_faces = faces
-            logger.info(f"PositiveQPFan: {len(interior_indices)} interior rows, {self._positive_qp_fan.report}")
+        self._cached_derivative_weights: list | None = None
+        self._install_rows()
+        self._rows_are_for: BoundaryConditions | None = self.boundary_conditions
 
-        # Built at the first use
-        self._D_grad: list | None = None
-        self._D_lap: Any | None = None
-        self._cached_derivative_weights: dict | None = None
+    def _install_rows(self) -> None:
+        """Build the stencil's rows for the walls as they are now, check them, and give them to the steps."""
+        head = "HJBGFDMSolver" if self.stencil is None else f"HJBGFDMSolver(stencil={name_of(self.stencil)})"
+        points, periods = np.array(self.collocation_points, dtype=float), np.zeros(self.dimension)
+        for axis, period in periodic_axes(self._collocation_geometry).items():
+            periods[axis] = period
+        places, node = (a.copy() for a in self._images)
+        walls = [
+            BoundaryNode(i, segment, np.array(normal, dtype=float))
+            for i, _, segment, normal in self._classified_boundary_points()
+        ]
+        # The check reads them after a caller's function has
+        for handed in (points, periods, places, node, *(wall.normal for wall in walls)):
+            handed.flags.writeable = False
+        cloud = Cloud(
+            points=points,
+            boundary=tuple(walls),
+            periods=periods,
+            points_with_images=(places, node),
+        )
+        advice, fitted = None, self.stencil is None or isinstance(self.stencil, JointSOCP)
+        if isinstance(self.stencil, PositiveQPFan):
+            given = self._positive_qp_fan_rows(self.stencil)
+        elif fitted:
+            given, advice = self._fitted_rows(cloud), self._what_the_fit_lacks
+        else:
+            given = self.stencil(cloud)
+        if getattr(given, "fans", None) is not None:
+            self._refuse_outside_the_scope_of_fans(head)
+        # The fit's slope at a wall whose neighbours lie on two lines is not exact (see ``stencil``)
+        rows = checked_rows(given, cloud, np.flatnonzero(self._pde_rows()), head, advice, exact_slopes=not fitted)
+        if self.inner_solver == "howard" and self._gfdm_operator is None and rows.fans is None:
+            raise ValueError(
+                f"{head}: inner_solver='howard' reads the fans of a caller's stencil, and its StencilRows has none. Give it "
+                "fans, or use inner_solver='newton'."
+            )
+        self._rows = rows
+
+    def _fitted_rows(self, cloud: Cloud) -> StencilRows:
+        """The rows of the least-squares fit, and `JointSOCP`'s at the interior nodes where that is the stencil."""
+        builder, placed = self._neighborhood_builder, self._joint_socp_stencils
+        rotations = self._boundary_handler.boundary_rotations
+        of_the_equation = self._pde_rows()
+        stencils: dict[int, dict] = {}
+        for i in range(self.n_points):
+            weights = None
+            if placed is not None and placed.has_stencil(i):
+                weights = placed.get_weights_dict(i)
+            elif i in rotations or (of_the_equation[i] and self.inner_solver != "howard"):
+                # The solver's own neighbourhoods, which may be enlarged or turned or hold ghosts. None where they are the
+                # operator's, which are those that Howard's method reads
+                weights = builder.compute_derivative_weights_from_taylor(i, rotations)
+            if weights is None:
+                weights = self._gfdm_operator.get_derivative_weights(i)
+            if weights is not None:
+                stencils[i] = weights
+        n = self.n_points
+        half_a_turn = np.where(cloud.periods > 0, cloud.periods / 2 * (1 - 1e-9), np.inf)
+        past_it = [i for i, w in stencils.items() if np.any(np.abs(w["displacements"]) >= half_a_turn)]
+        return StencilRows(
+            laplacian=closed_rows(stencils, n),
+            gradient=[closed_rows(stencils, n, axis) for axis in range(self.dimension)],
+            folded=np.array(sorted({*past_it, *self._boundary_handler.ghost_node_map}), dtype=int),
+        )
+
+    def _what_the_fit_lacks(self, nodes: np.ndarray) -> str:
+        """What a refusal says of nodes where the rows are not exact."""
+        if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(nodes[0]):
+            return "CLARABEL solved their programs no more closely. Another delta or k_neighbors gives them others."
+        found = []
+        for i in nodes[:10]:
+            fit = self.taylor_matrices.get(i) or self._gfdm_operator.get_taylor_data(i)
+            kernel = np.ones(self.neighborhoods[i]["size"]) if fit is None else np.diag(fit["sqrt_W"])
+            count = int(np.count_nonzero(kernel)) - 1
+            found.append((count, count if fit is None else int(fit["rank"])))
+        return (
+            f"In that order, they have {[n for n, _ in found]} neighbours with a weight, which determine at most "
+            f"{[rank for _, rank in found]} of the {self.n_derivatives} derivatives that the fit of order "
+            f"{self.taylor_order} needs. Use a larger delta or k_neighbors."
+        )
+
+    def _positive_qp_fan_rows(self, parameters: PositiveQPFan) -> StencilRows:
+        faces, reflecting = self._positive_qp_fan_closure()
+        self._positive_qp_fan = PositiveQPFanOperator(
+            self.collocation_points,
+            self.interior_indices,
+            parameters,
+            reflecting_faces=faces,
+            reflecting_nodes=reflecting,
+            **self._visibility,
+        )
+        logger.info(f"PositiveQPFan: {len(self.interior_indices)} interior rows, {self._positive_qp_fan.report}")
+        return self._positive_qp_fan.rows()
 
     def _refuse_outside_positive_qp_fan_scope(self) -> None:
         """Refuse what ``PositiveQPFan`` cannot make monotone. A geometry with a periodic axis is refused here: its
         closure is built for the faces of a box, and a periodic axis has none, so the boundary loop of
         `_positive_qp_fan_closure` would find nothing to refuse."""
-        from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
-
         head = "HJBGFDMSolver(stencil=PositiveQPFan(...))"
-        if self.dimension != 2:
-            raise ValueError(
-                f"{head} is two-dimensional: its fan is angular, and this cloud has dimension {self.dimension} (#1689). "
-                "Use stencil=JointSOCP()."
-            )
+        self._refuse_outside_the_scope_of_fans(head)
         periodic = sorted(periodic_axes(self.problem.geometry))
         if periodic:
             raise ValueError(
                 f"{head}: {type(self.problem.geometry).__name__} declares axes {periodic} periodic, and the scheme closes "
                 "the faces of a box, not a periodic face (#2713)."
+            )
+
+    def _refuse_outside_the_scope_of_fans(self, head: str) -> None:
+        from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
+
+        if self.dimension != 2:
+            raise ValueError(
+                f"{head} is two-dimensional: a fan is angular, and this cloud has dimension {self.dimension} (#1689). "
+                "Use stencil=JointSOCP()."
             )
         if self.inner_solver != "howard":
             raise ValueError(
@@ -733,10 +860,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         value); a Robin face; a reflecting point on a boundary read from ``domain_sdf`` or off the axis-aligned
         faces of the box; and a face whose points off its corners carry both a Dirichlet and a reflecting condition
         (a door).
-
-        Run at construction, before the operator is built, and by HJBHowardSolver(discretisation="guarded_fan") at
-        each step, before it reads the BC rows it installs: a BC adopted after construction whose reflecting faces,
-        or whose value-copy points, are not the ones the operator was built with is refused."""
+        """
         head = "HJBGFDMSolver(stencil=PositiveQPFan(...))"
         reflecting_types = (BCType.NO_FLUX, BCType.NEUMANN)
         refused: list[tuple[int, str]] = []
@@ -818,48 +942,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             for (axis, side), kinds in sorted(conditions.items())
             if kinds == {"reflecting"}
         }
-        built = getattr(self, "_positive_qp_fan_faces", None)
-        if built is not None and faces_reflecting != built:
-            raise ValueError(
-                f"{head}: the boundary conditions now reflect on the faces {sorted(faces_reflecting)} (outward normals), "
-                f"and the operator's mirror rows were built for {sorted(built)} at construction (#1689). Build the "
-                "solver on the boundary conditions it solves with."
-            )
-        fan = getattr(self, "_positive_qp_fan", None)
-        if fan is not None and set(reflecting) != set(fan.copy_rows):
-            moved = sorted(set(reflecting) ^ set(fan.copy_rows))
-            raise ValueError(
-                f"{head}: the boundary conditions now give {len(moved)} boundary point(s) another row than the operator "
-                f"was built with -- a value-copy row where it had a Dirichlet row, or the reverse -- first 10 {moved[:10]} "
-                "(#1689). Build the solver on the boundary conditions it solves with."
-            )
         return faces_reflecting, np.asarray(reflecting, dtype=int)
-
-    def _positive_qp_fan_bc_rows(self, time_idx: int) -> dict[int, tuple[np.ndarray, float]]:
-        """``PositiveQPFan``'s boundary rows ``{i: (row_coeffs, bc_target)}`` for HJBHowardSolver: a Dirichlet point's
-        value-form row (`_bc_row_for_point`, as `_value_form_bc_rows` builds it), and a reflecting point's
-        value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFanOperator.copy_rows`). A point
-        whose PDE row `_keeps_pde_row` keeps gets none, as in `_value_form_bc_rows`."""
-        n = self.n_points
-        current_time = time_idx * (self.problem.T / self.problem.Nt)
-        copy_rows = self._positive_qp_fan.copy_rows
-        rows: dict[int, tuple[np.ndarray, float]] = {}
-        for i, bc_enum, segment, normal in self._classified_boundary_points():
-            if self._keeps_pde_row(i, bc_enum):
-                continue
-            if i in copy_rows:
-                row = np.zeros(n)
-                row[i], row[copy_rows[i]] = 1.0, -1.0
-                rows[i] = (row, 0.0)
-            elif bc_enum == BCType.DIRICHLET:
-                rows[i] = self._bc_row_for_point(i, bc_enum, segment, normal, self.dimension, n, current_time)
-            else:
-                raise ValueError(
-                    f"HJBGFDMSolver(stencil=PositiveQPFan(...)): boundary point {i} has a {bc_enum} condition "
-                    "and no value-copy row; the scheme writes no other row for it (#1689). `_positive_qp_fan_closure` "
-                    "refuses such a BC first."
-                )
-        return rows
 
     def _get_boundary_condition_property(self, property_name: str) -> Any:
         """A property of the boundary conditions, or None where there is no condition, no such property, or mixed
@@ -931,13 +1014,17 @@ class HJBGFDMSolver(BaseHJBSolver):
         if not self._bc_from_geometry:
             return
         live_bc = self.get_boundary_conditions()
-        if live_bc is None or live_bc is self.boundary_conditions:
+        if live_bc is None or live_bc is self._rows_are_for:
             return
+        self._rows_are_for = None  # until the new walls have their rows: a solve after a refusal starts here again
         self.boundary_conditions = live_bc
         # create_bc_config reads the handler's own reference. The normals are the geometry's, and stay.
         self._boundary_handler.boundary_conditions = live_bc
         self._bc_config = self._boundary_handler.create_bc_config()
         self._preclassify_boundary_points()
+        if len(self.boundary_indices):  # the walls' rows are the stencil's too
+            self._install_rows()
+        self._rows_are_for = live_bc
 
     def _preclassify_boundary_points(self) -> None:
         """Match every boundary point to its segment and its normal, under mixed conditions.
@@ -1191,49 +1278,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         return grad_u
 
-    def _build_differentiation_matrices(self) -> None:
-        """
-        Build the sparse matrices of the gradient and the Laplacian over the cloud: ``D_grad[d] @ u`` and
-        ``D_lap @ u``.
-
-        A row is 0 on a constant (`closed_rows`). A ghost counts there as the point itself and not as its mirror
-        (#3085).
-        """
-        n = self.n_points
-        stencils: dict[int, dict] = {}
-
-        lcr_boundary_set = set()
-        if self._use_local_coordinate_rotation:
-            lcr_boundary_set = set(self._boundary_handler.boundary_rotations.keys())
-
-        for i in range(n):
-            if i in lcr_boundary_set:
-                weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(
-                    i, self._boundary_handler.boundary_rotations
-                )
-            else:
-                # The builder's weights, since its neighbourhoods are the ones the solver reads and may be enlarged;
-                # where the stencil is the operator's own, they are the operator's.
-                weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(i)
-                if weights is None:
-                    weights = self._gfdm_operator.get_derivative_weights(i)
-
-            if weights is None:
-                continue
-
-            # The joint SOCP's weights at the interior nodes, with their own neighbours, which enlargement may have added
-            # to. A boundary node keeps the least-squares weights, and its row is replaced by its BC row before any
-            # solve reads it.
-            if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(i):
-                weights = self._joint_socp_stencils.get_weights_dict(i)
-            stencils[i] = weights
-
-        self._D_grad = [closed_rows(stencils, n, axis) for axis in range(self.dimension)]
-        self._D_lap = closed_rows(stencils, n)
-
     def _compute_derivatives_vectorized(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
-        The gradient and the Laplacian at every point, by the differentiation matrices.
+        The gradient and the Laplacian at every point, by the stencil's rows.
 
         Args:
             u: The values at the points, shape (N,)
@@ -1241,13 +1288,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         Returns:
             The gradient, shape (N, d), and the Laplacian, shape (N,)
         """
-        if self._D_grad is None:
-            self._build_differentiation_matrices()
-
-        grad_u = np.column_stack([D @ u for D in self._D_grad])
-        lap_u = self._D_lap @ u
-
-        return grad_u, lap_u
+        return np.column_stack([D @ u for D in self.rows.gradient]), self.rows.laplacian @ u
 
     def approximate_derivatives(self, u_values: np.ndarray, point_idx: int) -> dict[tuple[int, ...], float]:
         """
@@ -1345,8 +1386,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 derivatives, self._boundary_handler.boundary_rotations[point_idx]
             )
 
-        # The residual of a step under JointSOCP reads these derivatives, so the joint SOCP's weights replace the fit's
-        # here. With the fit's, Newton would converge, if at all, to the root of the fit's discretization.
+        # A step under JointSOCP reads the joint SOCP's weights, so they replace the fit's here
         if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(point_idx):
             socp = self._joint_socp_stencils.get_weights_dict(point_idx)
             if socp is not None:
@@ -1390,7 +1430,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         return {i: self.approximate_derivatives(u, i) for i in range(self.n_points)}
 
     def _approximate_all_derivatives_cached(self, u: np.ndarray) -> dict[int, dict[tuple[int, ...], float]]:
-        """`approximate_derivatives` at every point, which one step's residual and Jacobian share."""
+        """`approximate_derivatives` at every point. No solve calls it."""
         all_derivs: dict[int, dict[tuple[int, ...], float]] = {}
         for i in range(self.n_points):
             all_derivs[i] = self.approximate_derivatives(u, i)
@@ -1448,7 +1488,8 @@ class HJBGFDMSolver(BaseHJBSolver):
     ):
         """
         The Jacobian of `_compute_hjb_residual_hamiltonian`,
-        ``I/dt + sum_d diag(dH/dp_d) D_grad[d] - diag(sigma^2/2) D_lap``, in CSR.
+        ``I/dt + sum_d diag(dH/dp_d) D_grad[d] - diag(sigma^2/2) D_lap``, in CSR, with D_grad and D_lap the gradient and
+        the Laplacian of `rows`.
 
         Args:
             grad_u: The iterate's gradient, shape (N, d)
@@ -1456,9 +1497,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             H_class: The Hamiltonian
             current_time: The step's time
         """
-        if self._D_grad is None:
-            self._build_differentiation_matrices()
-
         dt = self.problem.T / self.problem.Nt
         # sigma and not D: a number, or one value per point
         sigma = self._sigma_for_assembly()
@@ -1470,8 +1508,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             volatility=sigma,
             t=current_time,
             dt=dt,
-            D_grad=self._D_grad,
-            D_lap=self._D_lap,
+            D_grad=self.rows.gradient,
+            D_lap=self.rows.laplacian,
         )
 
     def _compute_hjb_residual_with_cache(
@@ -1484,8 +1522,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         additive_source: np.ndarray | None = None,
     ) -> np.ndarray:
         """
-        The step's PDE residual point by point, through ``problem.H``: the path of JointSOCP's weights, and of a
-        problem with no hamiltonian_class.
+        The step's PDE residual point by point, through ``problem.H``. No solve calls it.
         """
         from mfgarchon.core.derivatives import from_multi_index_dict
 
@@ -1527,6 +1564,10 @@ class HJBGFDMSolver(BaseHJBSolver):
                 "assemble_hjb_iteration_matrix requires problem.hamiltonian_class to derive "
                 "∂H/∂p via the single-source assembler (Issue #1071)."
             )
+        if self.rows.gradient is None:
+            raise ValueError(
+                "assemble_hjb_iteration_matrix: this stencil has fans and no gradient, which Newton's matrix reads."
+            )
         return self._compute_hjb_jacobian_hamiltonian(grad_u, np.zeros(self.n_points), H_class, 0.0)
 
     def _maybe_warn_dmp(self, u_current: np.ndarray) -> None:
@@ -1557,9 +1598,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
             self._dmp_warned = True
             return
-        # JointSOCP's per-point path does not build them.
-        if self._D_grad is None or self._D_lap is None:
-            self._build_differentiation_matrices()
         if self._dmp_alpha_crit is None:
             from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import critical_drift_for_dmp
 
@@ -1570,10 +1608,10 @@ class HJBGFDMSolver(BaseHJBSolver):
                 else diffusion_from_volatility(sigma)
             )
             self._dmp_alpha_crit = critical_drift_for_dmp(
-                self._D_lap, self._D_grad, diffusion_coeff, interior_indices=self.interior_indices
+                self.rows.laplacian, self.rows.gradient, diffusion_coeff, interior_indices=self.interior_indices
             )
         lambda_val = self._control_cost_lambda()
-        grad = np.stack([self._D_grad[d] @ u_current for d in range(self.dimension)], axis=1)
+        grad = self._compute_derivatives_vectorized(u_current)[0]
         max_alpha = float(np.max(np.linalg.norm(grad, axis=1)) / lambda_val)
         if max_alpha > self._dmp_alpha_crit:
             logger.warning(
@@ -1593,7 +1631,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         time_idx: int,
         cached_derivs: dict[int, dict[tuple[int, ...], float]],
     ):
-        """The Jacobian of `_compute_hjb_residual_with_cache`, point by point, in CSR."""
+        """The Jacobian of `_compute_hjb_residual_with_cache`, point by point, in CSR. No solve calls it."""
         from scipy.sparse import lil_matrix
 
         from mfgarchon.core.derivatives import from_multi_index_dict, to_multi_index_dict
@@ -1697,7 +1735,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             yield (i, *self._classify_boundary_point(i, local_idx, use_per_point_bc, global_bc_type, legacy_normals))
 
     def _classify_boundary_point(self, i: int, local_idx: int, use_per_point_bc: bool, global_bc_type, legacy_normals):
-        """``(bc_enum, segment, normal)`` of boundary point ``i``, for Newton's rows and Howard's alike.
+        """``(bc_enum, segment, normal)`` of boundary point ``i``.
 
         Mixed conditions are read from the maps `_preclassify_boundary_points` fills. A uniform condition gives its
         one segment, so that its value is read through ``segment.get_value`` as on the mixed path, and the outward
@@ -1724,16 +1762,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         )
         return bc_enum, segment, normal
 
-    def _bc_row_for_point(
-        self,
-        i: int,
-        bc_enum,
-        segment,
-        normal,
-        dimension: int,
-        n: int,
-        current_time: float,
-    ) -> tuple[np.ndarray, float]:
+    def _bc_row_for_point(self, i: int, bc_enum, segment, current_time: float) -> tuple[np.ndarray, float]:
         """The boundary row of point ``i``, ``(row_coeffs, bc_target)``, for ``row_coeffs @ u = bc_target``.
 
         Howard writes it as it is, and Newton as the residual ``row_coeffs @ u_current - bc_target``. A ROBIN
@@ -1741,11 +1770,11 @@ class HJBGFDMSolver(BaseHJBSolver):
         """
         match bc_enum:
             case BCType.DIRICHLET:
-                new_row = np.zeros(n)
+                new_row = np.zeros(self.n_points)
                 new_row[i] = 1.0
                 bc_target = self._eval_bc_dirichlet_value(i, segment, current_time)
             case BCType.NEUMANN | BCType.NO_FLUX:
-                new_row, bc_target = self._build_neumann_bc_row(i, normal, dimension, segment, current_time)
+                new_row, bc_target = self._build_neumann_bc_row(i, segment, current_time)
             case BCType.ROBIN:
                 # alpha = 0, beta = 1 is n.grad u = g, the Neumann row. That row has no alpha*u term and no 1/beta
                 # scaling, so any other Robin condition is refused.
@@ -1770,7 +1799,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                         f"not apply a 1/beta scaling. Only beta=1 (the condition n.grad u = g) "
                         f"is supported (Issue #1118 PR2b)."
                     )
-                new_row, bc_target = self._build_neumann_bc_row(i, normal, dimension, segment, current_time)
+                new_row, bc_target = self._build_neumann_bc_row(i, segment, current_time)
             case _:
                 raise ValueError(
                     f"Unhandled BCType {bc_enum!r} at boundary point {i}. "
@@ -1781,8 +1810,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _keeps_pde_row(self, i: int, bc_enum: BCType) -> bool:
         """Whether boundary point ``i``, classified ``bc_enum``, keeps its PDE row rather than taking the BC's: a
-        NEUMANN or NO_FLUX point under ghost nodes. The Newton writer, `_value_form_bc_rows` and the stop's PDE
-        rows (`_pde_rows`) all read it here."""
+        NEUMANN or NO_FLUX point under ghost nodes. `_value_form_bc_rows` and `_pde_rows` read it here."""
         return (
             bc_enum in (BCType.NEUMANN, BCType.NO_FLUX)
             and self._use_ghost_nodes
@@ -1810,20 +1838,14 @@ class HJBGFDMSolver(BaseHJBSolver):
         return SpatialMeasure.point_average(self.n_points)
 
     def _value_form_bc_rows(self, time_idx: int) -> dict[int, tuple[np.ndarray, float]]:
-        """The boundary rows ``{i: (row_coeffs, bc_target)}`` for Howard, by the classifier and the row builder that
-        Newton's rows use. A point that keeps its PDE row is left out.
-        """
-        dimension = self.dimension
-        n = self.n_points
+        """The boundary rows ``{i: (row_coeffs, bc_target)}`` of a step, for Newton and for Howard. A point that keeps its
+        PDE row is left out."""
         current_time = time_idx * (self.problem.T / self.problem.Nt)
-
-        rows: dict[int, tuple[np.ndarray, float]] = {}
-        for i, bc_enum, segment, normal in self._classified_boundary_points():
-            if self._keeps_pde_row(i, bc_enum):
-                continue
-            row, target = self._bc_row_for_point(i, bc_enum, segment, normal, dimension, n, current_time)
-            rows[i] = (row, target)
-        return rows
+        return {
+            i: self._bc_row_for_point(i, bc_enum, segment, current_time)
+            for i, bc_enum, segment, _ in self._classified_boundary_points()
+            if not self._keeps_pde_row(i, bc_enum)
+        }
 
     def _apply_boundary_conditions_to_sparse_system(
         self,
@@ -1846,34 +1868,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         jac_lil = jacobian_sparse.tolil() if jacobian_sparse is not None else None
         residual_bc = residual.copy()
 
-        try:
-            use_per_point_bc = self.boundary_conditions.is_mixed
-        except AttributeError:
-            use_per_point_bc = False
-
-        global_bc_type = self._get_boundary_condition_property("type") if not use_per_point_bc else None
-        legacy_normals = self._bc_config.get("normals", None) if not use_per_point_bc and self._bc_config else None
-
-        dimension = self.dimension
-        n = self.n_points
-        current_time = time_idx * (self.problem.T / self.problem.Nt)
-
-        for local_idx, i in enumerate(self.boundary_indices):
-            i = int(i)
-
-            bc_enum, segment, normal = self._classify_boundary_point(
-                i, local_idx, use_per_point_bc, global_bc_type, legacy_normals
-            )
-
-            if self._keeps_pde_row(i, bc_enum):
-                continue
-
-            new_row, bc_target = self._bc_row_for_point(i, bc_enum, segment, normal, dimension, n, current_time)
-            new_rhs = float(new_row @ u_current) - bc_target
-
+        for i, (row, target) in self._value_form_bc_rows(time_idx).items():
             if jac_lil is not None:
-                jac_lil[i, :] = new_row
-            residual_bc[i] = new_rhs
+                jac_lil[i, :] = row
+            residual_bc[i] = float(row @ u_current) - target
 
         return (jac_lil.tocsr() if jac_lil is not None else None), residual_bc
 
@@ -1891,49 +1889,15 @@ class HJBGFDMSolver(BaseHJBSolver):
         return 0.0
 
     def _build_neumann_bc_row(
-        self,
-        point_idx: int,
-        normal: np.ndarray,
-        dimension: int,
-        segment: BCSegment | None,
-        current_time: float,
+        self, point_idx: int, segment: BCSegment | None, current_time: float
     ) -> tuple[np.ndarray, float]:
-        """The row and the value of a Neumann or no-flux condition at a boundary point.
-
-        The row is ``Σ_j (normal · grad_weights_j) (u_j - u_i)``, from the point's gradient stencil, rotated where
-        use_local_coordinate_rotation rotated it. The value is the segment's, or 0 with no segment.
-        """
-        if self._use_local_coordinate_rotation and point_idx in self._boundary_handler.boundary_rotations:
-            weights = self._neighborhood_builder.compute_derivative_weights_from_taylor(
-                point_idx, self._boundary_handler.boundary_rotations
-            )
-        else:
-            weights = self._gfdm_operator.get_derivative_weights(point_idx)
-
-        n = self.n_points
-        new_row = np.zeros(n)
-
-        if weights is None:
-            # No stencil: an identity row with value 0, which sets u = 0 here whatever the condition (#2752).
-            new_row[point_idx] = 1.0
-            return new_row, 0.0
-
-        neighbor_indices = weights["neighbor_indices"]
-        grad_weights = weights["grad_weights"]
-
-        center_weight = 0.0
-        for k, j in enumerate(neighbor_indices):
-            if j >= 0 and j != point_idx:
-                w = sum(normal[d] * grad_weights[d, k] for d in range(dimension))
-                new_row[j] += w  # an index can come twice, once by each image across a periodic axis
-                center_weight -= w
-        new_row[point_idx] = center_weight
-
-        rhs = (
+        """The row and the value of a Neumann or no-flux condition at a boundary point: `rows`' normal derivative there, and
+        the segment's value, or 0 with no segment."""
+        row = self.rows.normal_derivative[[point_idx]].toarray()[0]
+        value = (
             float(segment.get_value(self.collocation_points[point_idx], t=current_time)) if segment is not None else 0.0
         )
-
-        return new_row, rhs
+        return row, value
 
     def _compute_llf_sigma_eff(self) -> np.ndarray:
         """The volatility with the Lax-Friedrichs viscosity in it, at each point.
@@ -2312,12 +2276,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         """
         from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 
-        # What the refusals below advise. PositiveQPFan is a Howard discretisation and refuses Newton.
-        newton = (
-            "stencil=JointSOCP() with inner_solver='newton'"
-            if isinstance(self.stencil, PositiveQPFan)
-            else "inner_solver='newton'"
-        )
+        # The policy over the stencil's fans, and its Lagrangian, are both the control cost's.
+        guarded = self.rows.fans is not None
+        # What the refusals below advise: Newton does not read fans.
+        newton = "stencil=JointSOCP() with inner_solver='newton'" if guarded else "inner_solver='newton'"
 
         H_class = getattr(self.problem, "hamiltonian_class", None)
         if H_class is None:
@@ -2540,8 +2502,6 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         control_lagrangian = (lambda alpha: control_cost.lagrangian(alpha)) if control_cost is not None else None
         assembly_sigma = self._sigma_for_assembly()
-        # PositiveQPFan's policy and its Lagrangian are both the control cost's.
-        guarded = isinstance(self.stencil, PositiveQPFan)
         howard = HJBHowardSolver(
             self.problem,
             stencil_provider=self,
@@ -2585,55 +2545,37 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         u_current = u_n_plus_1.copy()
 
-        # In one call of the Hamiltonian over the points; point by point under JointSOCP, and without a
-        # hamiltonian_class.
-        H_class = getattr(self.problem, "hamiltonian_class", None)
-        use_hamiltonian_batch = H_class is not None and not isinstance(self.stencil, JointSOCP)
-
+        H_class = self.problem.hamiltonian_class
         current_time = time_idx * (self.problem.T / self.problem.Nt)
+
+        def _pde_residual(u_trial: np.ndarray, grad_u: np.ndarray, lap_u: np.ndarray) -> np.ndarray:
+            return self._compute_hjb_residual_hamiltonian(
+                u_trial, u_n_plus_1, m_n_plus_1, grad_u, lap_u, H_class, current_time, additive_source=additive_source
+            )
 
         # The residual that Newton solves: the PDE's, with its boundary rows replaced by the conditions'. The stop and the
         # line search read this one, since the PDE's rows alone hold no boundary value and the Newton direction need not
-        # reduce them. Returns the derivatives, the PDE residual, the residual with its boundary rows, and its norm.
-        def _residual(u_trial: np.ndarray) -> tuple[Any, np.ndarray, np.ndarray, float]:
-            derivs: Any
-            if use_hamiltonian_batch:
-                grad_u, lap_u = self._compute_derivatives_vectorized(u_trial)
-                derivs = (grad_u, lap_u)
-                pde = self._compute_hjb_residual_hamiltonian(
-                    u_trial,
-                    u_n_plus_1,
-                    m_n_plus_1,
-                    grad_u,
-                    lap_u,
-                    H_class,
-                    current_time,
-                    additive_source=additive_source,
-                )
-            else:
-                cached = self._approximate_all_derivatives_cached(u_trial)
-                derivs = cached
-                pde = self._compute_hjb_residual_with_cache(
-                    u_trial,
-                    u_n_plus_1,
-                    m_n_plus_1,
-                    time_idx,
-                    cached,
-                    additive_source=additive_source,
-                )
+        # reduce them. Returns the gradient, the PDE residual, the residual with its boundary rows, and its norm.
+        def _residual(u_trial: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+            grad_u, lap_u = self._compute_derivatives_vectorized(u_trial)
+            pde = _pde_residual(u_trial, grad_u, lap_u)
             _, residual_with_bc = self._apply_boundary_conditions_to_sparse_system(None, pde, time_idx, u_trial)
-            return derivs, pde, residual_with_bc, hjb_residual_norm(residual_with_bc, self._measure)
+            return grad_u, pde, residual_with_bc, hjb_residual_norm(residual_with_bc, self._measure)
 
         ARMIJO_C1 = 1e-4  # the sufficient decrease
         MIN_ALPHA = 1e-6  # no step below this
 
         residual_at_start = _residual(u_current)[2]
-        # A wall's row that reads u itself is one entry: a Dirichlet point's, or that of a point with no weights. A
-        # Robin row would read it with more, and `_bc_row_for_point` refuses one unless its coefficient of u is 0
+        # A wall's row that reads u itself is one entry, a Dirichlet point's: a slope's row is 0 on a constant, and so is a
+        # Robin row, which `_bc_row_for_point` refuses unless its coefficient of u is 0
         conditions = self._value_form_bc_rows(time_idx)
         reads_u = [np.count_nonzero(row) == 1 for row, _ in conditions.values()]
-        # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
-        level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
+        # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it. It is read
+        # at a constant, whose derivatives are 0
+        no_slope, no_curvature = np.zeros((self.n_points, self.dimension)), np.zeros(self.n_points)
+        level = level_of_a_step(
+            lambda u: _pde_residual(u, no_slope, no_curvature), u_n_plus_1, reads_u, float(self.problem.dt)
+        )
         u_n_plus_1 = u_n_plus_1 - level
         u_current = u_n_plus_1.copy()
         # The stop's bound, from the residual at U^{n+1}, which is the start, and the rows the BC writer does not
@@ -2659,7 +2601,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
 
         for steps in range(self.max_newton_iterations + 1):
-            derivs, residual, _, r0_norm = _residual(u_current)
+            grad_u, residual, _, r0_norm = _residual(u_current)
             held, off_the_walls = walls_hold(
                 self.newton_tolerance, threshold, self._measure, u_current, exits, g, self.problem
             )
@@ -2668,10 +2610,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             if steps == self.max_newton_iterations:
                 fails(r0_norm, steps, "HJB-GFDM Newton iteration budget exhausted" + off_the_walls)
                 break
-            if use_hamiltonian_batch:
-                jacobian_sparse = self._compute_hjb_jacobian_hamiltonian(derivs[0], m_n_plus_1, H_class, current_time)
-            else:
-                jacobian_sparse = self._compute_hjb_jacobian_sparse(u_current, m_n_plus_1, time_idx, derivs)
+            jacobian_sparse = self._compute_hjb_jacobian_hamiltonian(grad_u, m_n_plus_1, H_class, current_time)
 
             self._maybe_warn_dmp(u_current)
 

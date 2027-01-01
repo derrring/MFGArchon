@@ -26,6 +26,8 @@ def _diffusion_coeff(volatility: float | NDArray) -> float | NDArray:
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from numpy.typing import NDArray
     from scipy.sparse import spmatrix
 
@@ -99,7 +101,7 @@ def assemble_hjb_jacobian_diag(
     volatility: float | NDArray,
     t: float,
     dt: float,
-    D_grad: list,
+    D_grad: Sequence[Any],
     D_lap: spmatrix,
 ) -> spmatrix:
     r"""The Newton matrix of `assemble_hjb_residual`: ``I/dt + Σ_d diag(∂H/∂p_d) D_grad[d] - D D_lap``, with
