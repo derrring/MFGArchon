@@ -694,7 +694,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             source_term_hjb, source_term_fp: Source terms ``S(t, x, v, m)`` on the right-hand sides of the HJB and FP
                 equations. A positive source_term_hjb is a cost: it raises u, and repels
             nonlocal_operator: An integro-differential term J[v]: a matrix or a LinearOperator, which ``@`` applies to u
-                at the grid's nodes, one entry per node in C order
+                at the points where the HJB solver holds it, one entry per point; on a grid these are its nodes, in C
+                order
             state_penalty, state_penalty_scale: A soft wall ``state_penalty(x)``, a cost, positive where the region is
                 expensive, and the factor that multiplies it. It is composed into H's potential when the problem is
                 built
@@ -727,7 +728,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # === The model/domain/conditions form ===
         from mfgarchon.core.model import Conditions as _Conditions
         from mfgarchon.core.model import Model as _Model
-        from mfgarchon.geometry.base import UnstructuredMesh
 
         _new_api = model is not None or domain is not None or conditions is not None
         if _new_api:
@@ -1033,18 +1033,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if self.hjb_geometry is None:
             self._hold("hjb_geometry", getattr(self, "geometry", None))
             self._hold("fp_geometry", getattr(self, "geometry", None))
-
-        # A finite-element solver of order 2 holds u at more points than the mesh's nodes, so a mesh does not say the size
-        operator_shape, n_nodes = getattr(self.nonlocal_operator, "shape", None), int(np.prod(self.spatial_shape))
-        if (
-            operator_shape is not None
-            and tuple(operator_shape) != (n_nodes, n_nodes)
-            and not isinstance(self.geometry, UnstructuredMesh)
-        ):
-            raise ValueError(
-                f"MFGProblem(nonlocal_operator=...) has shape {tuple(operator_shape)}, and the geometry has {n_nodes} "
-                f"points. It is applied to u at them, so its shape is ({n_nodes}, {n_nodes})."
-            )
 
         # The problem's own copy, made above in the components= form, and built by the model/domain/conditions form
         self._hold("components", components)
@@ -2644,8 +2632,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         Args:
             Nt: Number of time steps, an integer of at least 1, in place of the one given at construction. Another Nt
                 builds the problem again, which only the model/domain/conditions form admits; the components= form
-                refuses it. Not with ``hjb_solver`` and ``fp_solver``, which hold the time grid of the problem they
-                were built for.
+                refuses it. ``hjb_solver`` and ``fp_solver`` given beside it are built for a problem with this Nt
             max_iterations: Maximum fixed-point iterations (unstated: 100)
             tolerance: Bound on the relative L2 change of one fixed-point sweep (unstated: 1e-6;
                 docs/user/CONVENTIONS.md § 9)
@@ -2660,8 +2647,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 settings: build the pair with ``create_paired_solvers(problem, scheme, hjb_config={...})`` and pass it
                 as ``hjb_solver`` and ``fp_solver``.
             scheme: A NumericalScheme, or its value as a string
-            hjb_solver: An HJB solver built for this problem
-            fp_solver: An FP solver built for this problem
+            hjb_solver: An HJB solver built for this problem, or with Nt=, for this problem with that Nt
+            fp_solver: An FP solver built for the same
 
         Returns:
             SolverResult with U (value function), M (density), convergence info

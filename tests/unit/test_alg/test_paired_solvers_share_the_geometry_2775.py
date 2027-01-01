@@ -3,6 +3,7 @@ solves, through one owner, `assert_paired_solver_geometry`."""
 
 from __future__ import annotations
 
+import types
 import warnings
 from functools import partial
 
@@ -268,6 +269,10 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
     for side, hjb, fp in (("HJB", NoProblem(), FPFDMSolver(grid)), ("FP", HJBFDMSolver(grid), NoProblem())):
         with pytest.raises(TypeError, match=rf"^FixedPointIterator: the {side} solver, NoProblem, has no `problem`"):
             FixedPointIterator(grid, hjb, fp)
+    untimed = NoProblem()
+    untimed.problem = types.SimpleNamespace(geometry=grid.geometry, T=grid.T)
+    with pytest.raises(TypeError, match="has no `problem` with a geometry, T and Nt"):
+        FixedPointIterator(grid, untimed, FPFDMSolver(grid))
     for counts in ((21, 25), (25, 21), (21.0, 25.0)):
         with pytest.raises(
             ValueError, match=r"^FixedPointIterator: paired HJB and FP solvers report different DOF counts"
@@ -285,7 +290,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
 
 @pytest.mark.parametrize(
     ("other", "named"),
-    [({"T": 0.6}, "T=0.6"), ({"Nt": 8}, "Nt=8"), ({"volatility": 0.6}, "volatility|σ")],
+    [({"T": 0.300001}, "T=0.300001"), ({"Nt": 8}, "Nt=8"), ({"volatility": 0.6}, "volatility|σ")],
     ids=["T", "Nt", "volatility"],
 )
 def test_a_pair_built_for_another_time_grid_or_volatility_is_refused(other, named):

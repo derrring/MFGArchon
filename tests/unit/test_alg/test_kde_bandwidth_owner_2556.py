@@ -97,10 +97,11 @@ def test_a_bandwidth_that_is_not_a_factor_is_refused(bandwidth):
 
 @pytest.mark.parametrize("d", [1, 2, 4])
 def test_a_grid_is_read_exactly_where_the_field_is_linear_and_by_no_unknown_method(d):
-    at = np.random.default_rng(0).uniform(size=(6, d))
-    field = np.sum(np.meshgrid(*[np.linspace(0.0, 1.0, 5)] * d, indexing="ij"), axis=0)
-    read = functools.partial(interpolate_grid_to_particles, field, ((0.0, 1.0),) * d, at)
-    np.testing.assert_allclose(read(), at.sum(axis=1), rtol=1e-13)
+    slope, bounds = np.arange(1.0, d + 1), [(float(-k), 1.0) for k in range(d)]  # no two axes alike
+    at = np.random.default_rng(0).uniform(*np.transpose(bounds), size=(6, d))
+    axes = np.meshgrid(*[np.linspace(*box, 4 + k) for k, box in enumerate(bounds)], indexing="ij")
+    read = functools.partial(interpolate_grid_to_particles, np.tensordot(slope, axes, 1), tuple(bounds), at)
+    np.testing.assert_allclose(read(), at @ slope, rtol=1e-12)
     with pytest.raises(ValueError, match="lienar"):
         read(method="lienar")
 

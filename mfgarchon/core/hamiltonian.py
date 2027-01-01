@@ -2674,8 +2674,9 @@ class CongestionHamiltonian(HamiltonianBase):
     control_cost : ControlCostBase
         The control cost, which gives H_control
     congestion_factor : callable
-        c(m) -> float or ndarray, positive at every density of the solve. H is concave in p where c(m) < 0, and is
-        refused there. Example: ``lambda m: 1 + gamma * domain_volume * m``
+        c(m) -> float or ndarray. It must be positive at every density of the solve: H is concave in p where
+        c(m) < 0. A problem does not check it; HJB-FDM's upwind scheme does, at the densities 0.5 and 1. Example:
+        ``lambda m: 1 + gamma * domain_volume * m``
     congestion_factor_dm : callable or None
         c'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
     potential : callable or None
@@ -2725,19 +2726,6 @@ class CongestionHamiltonian(HamiltonianBase):
             _bound_potential(self)
         _bind_density_terms(self, "_coupling", "_coupling_dm")
 
-    def _congestion(self, m: float | NDArray, rows: NDArray, p: NDArray) -> Any:
-        """c(m) at the points of ``p``, refused where it is negative: no control cost has the concave H that it gives."""
-        c_m = _read_of_the_density(self, "_congestion_factor", m, rows, *p.shape[:-1])
-        below = np.flatnonzero(np.less(c_m, 0.0))
-        if below.size:
-            densities, at = np.ravel(m), below[0]
-            raise ValueError(
-                f"CongestionHamiltonian's congestion_factor is {np.ravel(c_m)[at]:.3g} at the density "
-                f"{densities[at if densities.size > 1 else 0]:.3g}. H is concave in p where it is negative, and is then no "
-                "control problem's."
-            )
-        return c_m
-
     def __call__(
         self,
         t: float,
@@ -2762,7 +2750,11 @@ class CongestionHamiltonian(HamiltonianBase):
         # Kinetic term: H_control(p) / c(m)
         H_kinetic = self.control_cost.evaluate(p_arr)
 
-        c_m = self._congestion(m, rows, p_arr)
+        # Congestion factor c(m)
+        if is_batch:
+            c_m = _read_of_the_density(self, "_congestion_factor", m, rows, p_arr.shape[0])
+        else:
+            c_m = _read_of_the_density(self, "_congestion_factor", m, rows)
 
         H_kinetic = H_kinetic / c_m
 
@@ -2801,7 +2793,11 @@ class CongestionHamiltonian(HamiltonianBase):
         p_arr = np.atleast_1d(p)
         is_batch = p_arr.ndim == 2
 
-        c_m = self._congestion(m, rows, p_arr)
+        # Congestion factor c(m)
+        if is_batch:
+            c_m = _read_of_the_density(self, "_congestion_factor", m, rows, p_arr.shape[0])
+        else:
+            c_m = _read_of_the_density(self, "_congestion_factor", m, rows)
 
         # Its return is checked before the division broadcasts it
         base_dp = checked_control(
@@ -2856,12 +2852,12 @@ class CongestionHamiltonian(HamiltonianBase):
             H_kin = self.control_cost.evaluate(p_arr)
 
             if is_batch:
-                c_m = self._congestion(m, _own_rows(m), p_arr)
+                c_m = _read_of_the_density(self, "_congestion_factor", m, _own_rows(m), p_arr.shape[0])
                 c_dm = _read_of_the_density(self, "_congestion_factor_dm", m, _own_rows(m), p_arr.shape[0])
 
                 kinetic_dm = -c_dm * H_kin / c_m**2
             else:
-                c_m = self._congestion(m, _own_rows(m), p_arr)
+                c_m = _read_of_the_density(self, "_congestion_factor", m, _own_rows(m))
                 c_dm = _read_of_the_density(self, "_congestion_factor_dm", m, _own_rows(m))
                 kinetic_dm = -c_dm * H_kin / c_m**2
 

@@ -94,10 +94,10 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
 
     for side, solver in (("HJB", hjb_solver), ("FP", fp_solver)):
         solver_problem = getattr(solver, "problem", None)
-        if solver_problem is None:
+        if any(getattr(solver_problem, name, None) is None for name in ("geometry", "T", "Nt")):
             raise TypeError(
-                f"{context}: the {side} solver, {type(solver).__name__}, has no `problem`, so the geometry it "
-                "discretizes cannot be compared with the problem being solved (#2775). Every built-in HJB and FP "
+                f"{context}: the {side} solver, {type(solver).__name__}, has no `problem` with a geometry, T and Nt, so "
+                "what it discretizes cannot be compared with the problem being solved (#2775). Every built-in HJB and FP "
                 "solver sets it; a solver written to the protocol sets `self.problem` to the problem it was built for."
             )
         theirs, own = (solver_problem.T, solver_problem.Nt), (problem.T, problem.Nt)

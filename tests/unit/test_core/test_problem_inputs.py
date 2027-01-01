@@ -328,14 +328,19 @@ def test_a_problem_with_one_input_changed_is_the_fresh_build_of_all_of_them(name
     ("named", "call"),
     [
         ("Nt=", lambda: by_model().solve(Nt=8, hjb_solver=HJBFDMSolver(by_model()), fp_solver=FPFDMSolver(by_model()))),
-        ("nonlocal_operator=", lambda: by_model(nonlocal_operator=np.eye(21))),
+        (
+            "nonlocal_operator",
+            lambda: by_model(nonlocal_operator=np.ones((1, by_model().geometry.num_spatial_points))).solve(
+                max_iterations=1, verbose=False
+            ),
+        ),
         ("state_penalty", lambda: by_model(state_penalty=lambda x: np.maximum(0.0, x - 0.5))),
         ("state_penalty", lambda: by_model(state_penalty=lambda x: x[2])),
         ("state_penalty", lambda: by_model(state_penalty=lambda x: np.emath.sqrt(x[0] - 0.5))),
     ],
     ids=[
         "solvers of the problem's own number of steps",
-        "an operator for 21 nodes",
+        "an operator that returns one number",
         "a wall of a number x",
         "a wall of a third coordinate",
         "a wall of complex values",

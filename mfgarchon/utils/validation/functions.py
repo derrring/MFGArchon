@@ -372,8 +372,7 @@ def validate_custom_functions(
         optimal_control: The optimal control, the same kinds as dH_dp. Optional; checked to be -dH/dp (#2901).
         times: The consistency probes' times. A problem hands 0, T/2 and T (#2901).
         m_initial: The problem's initial density, one value per node, which `validate_hamiltonian` reads at its sample
-            node, and the consistency check's ``density`` is its largest value. A problem hands it; without it the
-            sample's m is 1.
+            node. A problem hands it; without it the sample's m is 1.
 
     Returns:
         ValidationResult with any issues found
@@ -395,13 +394,7 @@ def validate_custom_functions(
     if check_consistency and hamiltonian is not None and dH_dm is not None:
         results.append(
             validate_hamiltonian_consistency(
-                hamiltonian,
-                dH_dm,
-                geometry,
-                dH_dp=dH_dp,
-                optimal_control=optimal_control,
-                times=times,
-                density=None if m_initial is None else float(np.max(m_initial)),
+                hamiltonian, dH_dm, geometry, dH_dp=dH_dp, optimal_control=optimal_control, times=times
             )
         )
 
@@ -1388,17 +1381,6 @@ def _report_control(
         )
 
 
-def _evaluates(hamiltonian: Any, density: float | None, **where: Any) -> bool:
-    """Whether H can be evaluated at ``density``; False without one."""
-    if density is None:
-        return False
-    try:
-        _read_source(hamiltonian, m=density, method="__call__", **where)
-    except (SourceShapeError, SourceEvaluationError):
-        return False
-    return True
-
-
 def validate_hamiltonian_consistency(
     hamiltonian: Any,
     dH_dm: Callable,
@@ -1407,7 +1389,6 @@ def validate_hamiltonian_consistency(
     dH_dp: Callable | None = None,
     optimal_control: Callable | None = None,
     times: Sequence[float] = (0.0,),
-    density: float | None = None,
 ) -> ValidationResult:
     """
     Check that dH_dm and dH_dp are the derivatives of H, and that the optimal control is -dH/dp, by finite differences.
@@ -1427,7 +1408,7 @@ def validate_hamiltonian_consistency(
     ``dH_dm``, one value at a point, and ``checked_control`` for ``dH_dp`` and the control, p's shape (#2875). A probe at
     which H cannot be evaluated is skipped, and one at which a method or H beside the probe cannot is skipped for that
     comparison alone, each warned about once, naming the first such probe. H that cannot be evaluated at any probe is an
-    error, unless it can at ``density``, and so is ``dH_dp`` or the control raising at every probe at which H could be evaluated, since whatever reads
+    error, and so is ``dH_dp`` or the control raising at every probe at which H could be evaluated, since whatever reads
     it would fail or read another source; ``dH_dm``, which no grid solver reads, is warned about there. A return the owner refuses is an error at the first probe it comes back, naming that
     probe: it breaks the source's contract there. Any other error, the reader's own included, propagates.
 
@@ -1454,8 +1435,6 @@ def validate_hamiltonian_consistency(
         optimal_control: Claimed optimal control, the same kinds. Optional. Checked to be -dH/dp at the same probes,
             with the same witness rule, so a non-smooth cost is compared only where H is smooth at the probe (#2901).
         times: The probes' times. A problem hands 0, T/2 and T (#2901).
-        density: A density that the solve has, which the probes' two need not be: one capacity below 0.5, and an H that
-            stops there, are a problem.
 
     On a network geometry nothing is probed here, and a network Hamiltonian's sources are compared nowhere
     (`_has_a_grid_probe` says why).
@@ -1580,8 +1559,7 @@ def validate_hamiltonian_consistency(
     for name, where in shapes.items():
         result.add_error(where, location=name)
     if "hamiltonian" in failures:
-        at_rest = {"t": float(times[0]), "x": points[0], "p": np.zeros(dimension)}
-        if failed["hamiltonian"] == len(probes) and not _evaluates(hamiltonian, density, **at_rest):
+        if failed["hamiltonian"] == len(probes):
             # An H that cannot be evaluated at any probe is compared nowhere: whatever reads it fails (#2901).
             result.add_error(
                 f"The Hamiltonian could not be evaluated at any of the {len(probes)} probes, first "

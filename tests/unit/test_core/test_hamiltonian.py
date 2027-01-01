@@ -17,10 +17,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core import hamiltonian as hm
-from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.exceptions import ConvergenceError
 
@@ -663,13 +660,6 @@ REFUSED = {
         "volatility",
     ),
     "no Lagrangian": (lambda: hm.DualHamiltonian(L1), TypeError, "L1ControlCost"),
-    "a congestion factor below 0": (
-        lambda: hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 1.2 - m)(
-            0.0, (np.zeros(2),), np.ones((2, 1)), np.array([1.0, 3.0])
-        ),
-        ValueError,
-        "congestion_factor",
-    ),
     **{
         f"a complex {name}": (
             lambda name=name, f=f: hm.SeparableHamiltonian(L1, **{name: f})(
@@ -695,22 +685,10 @@ def test_what_would_be_read_as_another_game_is_refused(name):
     assert refusal.type is error
 
 
-@pytest.mark.filterwarnings("ignore::UserWarning")  # the checks at 0.5 and 1 that could not be made
-def test_a_congestion_factor_is_judged_at_the_densities_of_the_solve():
-    """One that is negative at 0.5 and 1 is a problem where the crowd is at most 0.1, and c(0) = 0 is singular congestion."""
-    capped = hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 0.4 - m)
-    grid = TensorProductGrid(bounds=[(0.0, 10.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
-    conditions = Conditions(m_initial=lambda x: 0.1, u_terminal=lambda x: 0.0, T=0.3)
-    MFGProblem(model=Model(hamiltonian=capped, volatility=0.3), domain=grid, conditions=conditions, Nt=4)
-    with np.errstate(divide="ignore"):
-        assert np.isinf(
-            hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: m)(0.0, (0.0,), np.ones(1), 0.0)
-        )
-
-
 def test_numpys_numbers_are_numbers():
     assert hm.QuadraticControlCost(np.float32(0.5)).lambda_ == 0.5
     assert hm.SeparableHamiltonian(L1, population_index=np.int64(2)).population_index == 2
+    assert hm.SeparableHamiltonian(L1, potential=lambda x: 2.0 * x[0] + 0j)(0.0, (1.0,), np.zeros(1), 0.5) == -2.0
 
 
 def frozen(base, **values):
