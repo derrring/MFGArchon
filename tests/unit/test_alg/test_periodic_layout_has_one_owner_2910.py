@@ -7,8 +7,6 @@ The oracles of the approved plan (#2910, issuecomment-6724735013), stage 1:
   (endpoint-inclusive), and n where it is distinct (endpoint-exclusive);
 - twin nodes equal: on an endpoint-inclusive grid every FP solver returns node 0 and its repeat equal, from a value
   field whose repeat differs from node 0 (#2909 review 3, SF5).
-FP-Particle's row is ``xfail(strict=True)``: its density does not close at the seam, which is #2804 and not a matter of
-who decides the layout. When it turns green its strict XPASS fails the run and prints the reason, which says what to do.
 """
 
 import warnings
@@ -126,22 +124,7 @@ class _Problem:
         return self._bc
 
 
-@pytest.mark.parametrize(
-    "solver",
-    [
-        "FP-FDM",
-        "FP-FVM",
-        "FP-SL",
-        pytest.param(
-            "FP-Particle",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="remove this xfail: #2804 is fixed, and the particle density now closes at the seam",
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("solver", ["FP-FDM", "FP-FVM", "FP-SL", "FP-Particle"])
 def test_every_fp_solver_returns_twin_nodes_equal(solver):
     problem, n = _problem_1d(), 21
     x = np.linspace(0.0, 1.0, n)

@@ -133,6 +133,17 @@ def test_reflection_has_no_slope_across_a_wall(centre, along):
         assert abs(-3 * f0 + 4 * f1 - f2) / (2 * eps) < 1e-3 * f0 / width
 
 
+@pytest.mark.parametrize("estimate", [reflection_kde, renormalization_kde])
+def test_a_periodic_density_does_not_depend_on_where_the_axis_is_cut(estimate):
+    """A bump on the cut is the bump in the middle, moved. Its width is that of one bump, and not that of two halves a
+    period apart."""
+    x = np.linspace(0.0, 1.0, 41)
+    middle, cut = (
+        estimate(sample, x, "scott", [(0.0, 1.0)], periodic_axes=(0,)) for sample in (_ONE_D, (_ONE_D + 0.5) % 1.0)
+    )
+    np.testing.assert_allclose(cut[:-1], np.roll(middle[:-1], 20), rtol=1e-9, atol=1e-12)
+
+
 def test_renormalization_reads_each_axis_width_near_a_wall():
     """The sample is uniform on [0, 1] x [0, 4], so the density is 1/4 up to both walls, and its kernel is four times as
     wide along y. The mean of the two widths misses by 10% at one wall and 31% at the other. One point per call: over

@@ -1047,15 +1047,16 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
 
   - `point-average` is not an integral, so the mass is then not known: the user is warned, and `mass_conservation_error` is
     `None`.
-  - *Not yet met (#2429, #3067):* some particle and KDE diagnostics still use `np.sum(m) * dx`.
+  - *Not yet met (#2429, #3067):* some diagnostics still use `np.sum(m) * dx`.
 - **Mass conservation needs the boundary condition and a conservative discretisation.** Between no-flux walls and on a
   periodic domain the divergence-form schemes, FVM and the semi-Lagrangian solver conserve mass to rounding, that clip aside.
   With a caller's `linear_solve=`, FP-FDM conserves it to 1e-10 of the mass over the solve, beside an allowance for rounding
   that grows as $1/\Delta x^2$.
   With an exit, the mass lost equals the accumulated flux through it. Discrete adjointness is another property.
-- **`FPParticleSolver` rescales its density estimate.** Under `kde_normalization="all"` every level holds the initial mass times
-  the share of the particles still inside. By default a level is multiplied by that share and by one factor, fixed at the first
-  level. `FPSLSolver` rescales nothing. So comparing $\int m$ between solvers also measures the solver.
+- **`FPParticleSolver` rescales its density estimate.** Every level holds the initial mass times the share of the particles
+  still inside. With `kde_method="standard"` or `"beta"`, whose estimates do not integrate to 1, it does so under
+  `kde_normalization="all"`; by default a level is then multiplied by that share and by one factor, fixed at the first level.
+  `FPSLSolver` rescales nothing. So comparing $\int m$ between solvers also measures the solver.
 - **A density converges in a named norm.** For the semi-Lagrangian `FPSLSolver`:
   - at $\sigma = 0$, for a given Lipschitz drift, in $W_1$ (Carlini and Silva, *On the discretization of some nonlinear
     Fokker-Planck-Kolmogorov equations and applications*, arXiv:1708.02042, Theorem 4.1, on $\mathbb{R}^d$ with
@@ -1176,8 +1177,11 @@ $n^{-1/(d+4)}$ and $\left(n(d+2)/4\right)^{-1/(d+4)}$. The kernel is a Gaussian 
 covariance, full in every dimension. The owners are `estimate_kde_bandwidth`, `kde_factor`, `kde_kernel_covariance`,
 `kde_kernel_widths` and `kde_sample_has_spread` in `utils/numerical/particle/interpolation.py`.
 
-At a wall the reflection estimator adds the kernel at the point's image across it, one image per wall, so the density's
-normal derivative vanishes there for a kernel narrower than the domain.
+At a wall that reflects the particles the reflection estimator adds the kernel at the point's image across it, one image per
+wall, so the density's normal derivative vanishes there for a kernel narrower than the domain. At a wall where they leave it
+adds none: the density falls towards an exit, and the estimate at the exit itself is of the order of the kernel's width
+times that slope, not 0. On a periodic axis the kernel wraps, and its standard deviation is the one about the sample's
+circular mean, so that the density does not depend on where the axis is cut (`centred_on_periodic_axes`).
 
 *Not yet met (#2556):* these take a number as an absolute width: `ParticleMeasure.to_density`, `torch_utils.GaussianKDE`,
 `ParticleDensityQuery(bandwidth=)`, `beta_kde`, `create_ghost_particles` and the Wendland kernel of `gaussian_kde_gpu`.

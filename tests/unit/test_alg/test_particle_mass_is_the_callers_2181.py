@@ -1,8 +1,9 @@
 """The particle solver returns the mass the caller handed in (#2181).
 
-A set of particles has a shape and no mass, and a kernel estimate integrates to about 1 whatever was sampled. So the
-solve carries the caller's mass: one factor, calibrated on its first estimate, on every level, or the exact mass on each
-level under ``KDENormalization.ALL``. The masses are read on the grid's measure.
+A set of particles has a shape and no mass, and an estimate integrates to about 1 whatever was sampled. So the solve
+carries the caller's mass: one factor, calibrated on its first estimate, on every level, or the exact mass on each level
+under ``KDENormalization.ALL``, which differ where the estimate does not integrate to 1. The masses are read on the grid's
+measure.
 """
 
 from __future__ import annotations
@@ -41,18 +42,18 @@ def _masses(**given) -> np.ndarray:
 
 @pytest.mark.parametrize("path", ["grid drift", "callable drift"])
 def test_every_level_carries_the_callers_mass(path):
-    """The first level exactly, the later ones to the estimate's own drift. On the callable path level 0 is the caller's
-    array, so the factor comes from level 1."""
+    """On the callable path level 0 is the caller's array, so the factor comes from level 1."""
     callable_drift = {"drift": lambda t, x, m: np.zeros_like(np.atleast_1d(x[0]))}
     masses = _masses(**(callable_drift if path == "callable drift" else {}))
-    assert masses[0] == pytest.approx(0.3, rel=1e-12)
-    np.testing.assert_allclose(masses[1:], 0.3, rtol=0.05)
+    np.testing.assert_allclose(masses, 0.3, rtol=1e-12)
 
 
 def test_all_pins_every_level_and_none_leaves_the_estimates_drift():
-    """Recalibrating ``NONE`` at each level would hide the drift it exists to show."""
-    np.testing.assert_allclose(_masses(kde_normalization=KDENormalization.ALL), 0.3, rtol=1e-9)
-    assert np.max(np.abs(_masses(kde_normalization=KDENormalization.NONE) / 0.3 - 1.0)) > 1e-4
+    """Recalibrating ``NONE`` at each level would hide the drift it exists to show, of an estimate that loses the kernel's
+    part beyond the walls."""
+    masses = {how: _masses(kde_method="standard", kde_normalization=how) for how in KDENormalization}
+    np.testing.assert_allclose(masses[KDENormalization.ALL], 0.3, rtol=1e-9)
+    assert np.max(np.abs(masses[KDENormalization.NONE] / 0.3 - 1.0)) > 1e-4
 
 
 def _users_grid(inner: TensorProductGrid) -> CartesianGrid:

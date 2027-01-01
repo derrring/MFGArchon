@@ -194,8 +194,7 @@ def gaussian_kde_gpu_internal(
     """
     Internal GPU KDE that accepts GPU tensors directly.
 
-    It keeps the KDE on the device inside the particle evolution loop; the loop takes one step's positions to the host
-    for the kernel's width (`FPParticleSolver._gpu_density`). Used by _solve_fp_system_gpu().
+    It sums the kernels on the device for `FPParticleSolver`'s GPU path (`_density_on_the_device`).
 
     Key difference from gaussian_kde_gpu():
     - Accepts backend tensors (not numpy arrays)
