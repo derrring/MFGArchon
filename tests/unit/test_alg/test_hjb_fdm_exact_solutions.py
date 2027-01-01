@@ -169,7 +169,7 @@ def _shape(walls, d):
         ``-RATE`` across from a value: an upwind momentum reads the wall's own datum only where v falls outward."""
         y, (lower, upper) = x[i] - START[i], kinds[i]
         if lower == upper == ROBIN:
-            return LEVEL + (walls != "Robin") * RATE * (y - y**2 / LENGTH[i])
+            return LEVEL + (walls != "Robin" or d == 1) * RATE * (y - y**2 / LENGTH[i])
         if VALUE in (lower, upper):
             rise = 0.0 if walls == "Dirichlet" else -RATE if lower == VALUE else RATE
             return LEVEL + rise * y
@@ -177,7 +177,7 @@ def _shape(walls, d):
         return -s * y + (r + s) * y**2 / (2 * LENGTH[i])
 
     held = [i for i in range(d) if VALUE in kinds[i] or ROBIN in kinds[i]]
-    if walls in ("Dirichlet", "Robin"):
+    if walls == "Dirichlet" or (walls == "Robin" and d > 1):  # One slope on every wall, so 0 where v varies along them
         return lambda x: LEVEL + 0.5 * np.prod([wave(i, x) for i in range(d)], axis=0)
     if held:  # v is one number on a face that holds a value, and so is its slope on a Robin face
         (c,) = held
@@ -203,8 +203,8 @@ def _conditions(walls, d, u, final, unit):
         return neumann_bc(dimension=d, value=lambda t: unit * RATE * (1 + final - t))
     if walls == "Robin":
         alpha, beta = OF_ROBIN[1]
-        level = of([np.array(low) for low in START[:d]])
-        return robin_bc(lambda t: alpha * level(t), alpha, beta, dimension=d)
+        level, slope = of([np.array(low) for low in START[:d]]), -unit * RATE * (d == 1)
+        return robin_bc(lambda t: alpha * level(t) + beta * slope * (1 + final - t), alpha, beta, dimension=d)
     segments = []
     for i, name in enumerate("xyz"[:d]):
         for side, kind in zip(("min", "max"), kinds[i], strict=True):

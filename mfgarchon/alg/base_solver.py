@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from enum import Enum
-from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
@@ -234,6 +233,7 @@ class BaseMFGSolver(ABC):
         if segments is None:
             return  # not a BoundaryConditions object (a graph geometry's node-BC config)
         from mfgarchon.geometry.boundary import BCType
+        from mfgarchon.geometry.boundary.types import segment_robin_coefficients
 
         requested = {seg.bc_type for seg in segments}
         default = getattr(bc, "default_bc", None)
@@ -270,10 +270,10 @@ class BaseMFGSolver(ABC):
                 f"that supports it, or change the problem's boundary conditions."
             )
         for seg in segments:
-            if seg.bc_type == BCType.ROBIN and isinstance(seg.beta, Real) and seg.beta == 0:
+            if seg.bc_type == BCType.ROBIN and segment_robin_coefficients(seg, where=type(self).__name__)[1] == 0:
                 raise NotImplementedError(
-                    f"{type(self).__name__}: the ROBIN condition {seg.name!r} has beta=0, which leaves alpha u = g, a "
-                    "Dirichlet condition. Give it as BCType.DIRICHLET, whose row holds the value."
+                    f"{type(self).__name__}: the ROBIN condition {seg.name!r} has beta=0, so it says nothing of a slope or "
+                    "a flux. A wall that holds a value is BCType.DIRICHLET."
                 )
 
 

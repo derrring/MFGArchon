@@ -384,8 +384,8 @@ def _refuse_a_shared_neumann_value(boundary_conditions: Any, values: list[object
         f"{consumer}: the problem's shared boundary condition has a NEUMANN value that is not zero "
         f"({', '.join(map(str, values))}, at {'; '.join(where)}). On the shared BC that value is the HJB's "
         "boundary cost, du/dn = g. It says nothing about the agents' mass at the wall, and a mass flux "
-        "through the wall is not a Neumann condition, so the FP cannot read one from it (#2512, user ruling "
-        f"2026-10-09). Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'NEUMANN(g)')}."
+        "through the wall is not a Neumann condition, so the FP cannot read one from it (#2512). Specify the two "
+        f"equations' BCs separately: {_separate_bc_advice(consumer, 'NEUMANN(g)')}."
     )
 
 
@@ -400,10 +400,10 @@ def _refuse_a_shared_robin(boundary_conditions: Any, consumer: str) -> NoReturn:
         f"{consumer}: the problem's shared boundary condition has a ROBIN condition (at {'; '.join(where)}). "
         "On the shared BC it is the HJB's, alpha*u + beta*du/dn = g. An FP Robin condition is on the total "
         "flux, J.n = (D/beta)(alpha*m - g), which is not alpha*m + beta*dm/dn = g where the drift crosses the "
-        "wall, so the HJB's coefficients do not say what the FP's are (#2512, user ruling 2026-10-10). "
-        f"Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'ROBIN')}. For agents who leave at "
-        "the rate D*alpha/beta give the FP solver robin_bc(0.0, alpha=..., beta=...) with the HJB's alpha and beta: "
-        "FPFDMSolver and FPFEMSolver take one."
+        "wall, so the HJB's coefficients do not say what the FP's are (#2512). "
+        f"Specify the two equations' BCs separately: {_separate_bc_advice(consumer, 'ROBIN')}. For agents who "
+        "leave there at the rate D*alpha/beta, give the FP solver a ROBIN segment at the same place, with the same alpha "
+        "and beta and with value 0, beside what its other walls are. FPFDMSolver and FPFEMSolver take one."
     )
 
 

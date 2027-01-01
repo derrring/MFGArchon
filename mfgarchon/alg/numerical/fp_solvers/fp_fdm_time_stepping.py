@@ -197,7 +197,8 @@ def _robin_exits(
     such a wall.
 
     A ROBIN face imposes J.n = (D/beta)(alpha m - g). The part in m is an exit at a finite rate, which leaves the cell of
-    a wall node, half a cell wide along the face's axis (the no-flux handler's volume), at (D alpha/beta)/(dx/2).
+    a wall node, half a cell wide along the face's axis (the no-flux handler's volume), at (D alpha/beta)/(dx/2). A node
+    that a Dirichlet face takes is that face's.
     """
     faces = _faces_of(BCType.ROBIN, boundary_conditions, grid, shape)
     if not faces:
@@ -206,7 +207,8 @@ def _robin_exits(
     for face, segment in faces:
         alpha, beta = segment_robin_coefficients(segment, where=f"FP-FDM's ROBIN face {face.to_string()}")
         for multi_idx in _wall_nodes(face, shape):
-            exits[(*multi_idx, face.axis)] = alpha / beta / (spacing[face.axis] / 2.0)
+            if not _is_dirichlet_at_point(boundary_conditions, multi_idx, shape, grid):
+                exits[(*multi_idx, face.axis)] = alpha / beta / (spacing[face.axis] / 2.0)
     return exits
 
 
@@ -2158,8 +2160,9 @@ def solve_timestep_full_nd(
     # matrix, none when every q is zero, so q = 0 is the no-flux step bit for bit. The flux's own gate refuses the step
     # where the clip would fabricate mass the flux decides, with the post-step guard's weights; otherwise a step whose
     # own clip is past the guard's threshold is the guard's, which decides the step with the flux as it decides any.
-    # Upwind's matrix is an M-matrix (w^T A = w^T/dt), so an inflow's part is non-negative in exact arithmetic;
-    # the linear solve's own negatives are measured on the step that holds them.
+    # Upwind's matrix is an M-matrix, so an inflow's part is non-negative in exact arithmetic; the linear solve's own
+    # negatives are measured on the step that holds them. The exception is a step too long for a Robin wall with
+    # alpha/beta < 0, whose matrix is no M-matrix.
     flux_sources = _flux_sources(boundary_conditions, grid, shape, spacing, time, diffusion_at)
     has_flux = flux_sources is not None and bool(np.any(flux_sources))
 

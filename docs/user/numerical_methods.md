@@ -79,7 +79,8 @@ A scheme picks both halves, the value function's and the density's, so that they
 | `FEM_P1`, the default on a mesh | yes | yes | none | scalar |
 
 - "Walls" are no-flux and zero-Neumann conditions. No scheme takes a Robin condition on the domain, since the two equations
-  read it differently; `HJBFDMSolver` and `FPFDMSolver`, built by hand, each take one.
+  read it differently. `HJBFDMSolver` and `FPFDMSolver`, and `HJBFEMSolver` and `FPFEMSolver` on a mesh, built by hand,
+  each take one.
 - What a scheme does not take is refused with an error, not approximated.
 - "Diagonal tensor" is a constant one, one volatility per axis. Each member steps it as it steps a scalar.
 - Three members have no working route here: `GFDM` and `MESHLESS_GALERKIN` are refused, and are built by hand

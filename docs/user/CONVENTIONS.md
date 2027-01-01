@@ -1292,7 +1292,7 @@ The owner is `bc_utils.fp_view_of_shared_bc`.
 On a shared condition a ROBIN face is the HJB's, $\alpha u + \beta\, \partial u / \partial n = g$, and is refused at the FP
 whatever its coefficients. The FP solver is given its own.
 
-**An FP Robin condition is one on the total flux** $J = \alpha^* m - D \nabla m$: `ROBIN(alpha, beta, g)` means
+**An FP Robin condition is one on the total flux** $J = \alpha^* m - \nabla (D m)$: `ROBIN(alpha, beta, g)` means
 $J \cdot n = (D / \beta)(\alpha m - g)$. With $g = 0$ it is an exit at a finite rate, $J \cdot n$ proportional to $m$. It is not
 $\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wall.
 
@@ -1302,9 +1302,11 @@ $\alpha m + \beta\, \partial m / \partial n = g$ where the drift crosses the wal
   grows it becomes the Dirichlet exit.
 - **FP-FDM and FP-FEM take it,** and every other FP solver refuses it. FP-FDM takes it on its implicit step, with $D$ at the
   node and $g$ a number or a function of $t$ and $x$; a $g$ that is not 0 is refused beside a volatility that reads $m$.
-  With $\alpha / \beta < 0$ agents enter in proportion to $m$, and a step too long for that goes negative and is refused.
   FP-FEM takes it for a constant $D$ and a constant $g$.
 - **HJB-FDM and HJB-FEM take the HJB's.** HJB-GFDM takes $\alpha = 0$, $\beta = 1$ alone.
+- **With $\alpha / \beta < 0$ the step has to be short.** Agents then enter in proportion to $m$, and both $m$ and $u$ grow
+  from the wall, on a half-line without drift at the rate $D (\alpha / \beta)^2$. An implicit step is right only where
+  $\Delta t$ times the rate is well below 1, and a longer one can give a wrong result without an error.
 - **$\beta = 0$ is a Dirichlet condition,** and is refused under this name.
 
 ### A prescribed flux at the FP
