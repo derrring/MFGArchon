@@ -4,8 +4,9 @@
   point, and the slope of the density at an exit was forced to 0. The kernel now wraps a periodic axis, and nothing is put back
   at a wall where particles leave. Its width on a periodic axis no longer depends on where the axis is cut. Densities change
   next to walls, and everywhere on a periodic axis.
+- `kde_boundary_smoothing` is read by a 1-D solve with a drift function too, where it had no effect.
 - The GPU path reconstructs the density as the others do. It read neither `kde_method` nor the walls.
 - `kde_method="cic"` gives the two ends of a periodic axis one value. `kde_method="beta"`, whose kernel does not wrap, is refused
   on a periodic axis.
-- `reflection_kde` and `renormalization_kde` scale on the weights of a grid, half a cell at a wall, and take `periodic_axes=`
-  and `reflects=`.
+- `reflection_kde` and `renormalization_kde` scale on the part of the box that each point owns, half a cell for a point on a
+  wall, and take `periodic_axes=` and `reflects=`.

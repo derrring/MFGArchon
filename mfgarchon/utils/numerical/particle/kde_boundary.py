@@ -183,9 +183,21 @@ def _kde_in_a_box(
     from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
 
     ndim = len(bounds)
-    # Float, so that an integer evaluation point's image across a wall is not truncated
-    sample = np.atleast_1d(np.asarray(particles, dtype=float)).reshape(-1, ndim)
-    points = np.array(np.atleast_1d(eval_points), dtype=float).reshape(-1, ndim)
+
+    def rows(name: str, given: NDArray[np.floating]) -> np.ndarray:
+        # Float, so that an integer evaluation point's image across a wall is not truncated
+        read = np.array(np.atleast_1d(given), dtype=float)
+        if ndim == 1 and read.ndim == 1:
+            read = read[:, None]
+        if read.ndim != 2 or read.shape[1] != ndim:
+            raise ValueError(
+                f"{name} holds one row of {ndim} coordinate(s) per point, as bounds; got {np.shape(given)}."
+            )
+        return read
+
+    sample, points = rows("particles", particles), rows("eval_points", eval_points)
+    if any(axis not in range(ndim) for axis in periodic_axes):
+        raise ValueError(f"periodic_axes names axes from 0 to {ndim - 1}; got {tuple(periodic_axes)}.")
     lattice = points.copy()
     if reflects is None:
         reflects = np.ones((ndim, 2, len(points)), dtype=bool)
@@ -244,22 +256,31 @@ def _kde_in_a_box(
             density /= np.maximum(above - below, 1e-10)
         density[(x < low) | (x > high)] = 0.0
 
-    return _scaled_to_one(density, lattice) if normalize else density
+    return _scaled_to_one(density, lattice, bounds, periodic_axes) if normalize else density
 
 
-def _scaled_to_one(density: NDArray[np.floating], points: NDArray[np.floating]) -> NDArray[np.floating]:
-    """``density`` at the points of a lattice, scaled to integrate to 1 over the box they span, on the quadrature that
-    a `TensorProductGrid` measures with (`quadrature_weights_1d`): a point on a wall owns half a cell. An axis with one
-    coordinate is left out; one point, and a density with no mass, are left as they are."""
+def _scaled_to_one(
+    density: NDArray[np.floating],
+    points: NDArray[np.floating],
+    bounds: Sequence[tuple[float, float]],
+    periodic_axes: Sequence[int],
+) -> NDArray[np.floating]:
+    """``density`` at the points of a lattice, scaled to integrate to 1 over the box, on the quadrature that a
+    `TensorProductGrid` measures with (`quadrature_weights_1d`): a point on a wall owns half a cell, and one half a cell
+    from it a whole one. An axis with one coordinate in the box is left out; one point, and a density with no mass, are
+    left as they are."""
     from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
     if len(points) < 2:
         return density
     weights = np.ones(len(points))
-    for x in points.T:
-        nodes, which = np.unique(x, return_inverse=True)
-        if len(nodes) > 1:
-            weights = weights * quadrature_weights_1d(nodes)[which]
+    for axis, (low, high) in enumerate(bounds):
+        nodes, which = np.unique(points[:, axis], return_inverse=True)
+        inside = (nodes >= low) & (nodes <= high)
+        if np.count_nonzero(inside) > 1:
+            owned = np.zeros(len(nodes))
+            owned[inside] = quadrature_weights_1d(nodes[inside], (low, high), axis in periodic_axes)
+            weights = weights * owned[which]
     mass = float(np.sum(density * weights))
     return density / mass if mass > 1e-10 else density
 
@@ -302,8 +323,8 @@ def reflection_kde(
             (`centred_on_periodic_axes`)
         bounds: Domain bounds [(xmin, xmax), ...] - length determines dimension
         n_bandwidths: Kernel widths from a wall within which a point's image across it is added (default: 3.0)
-        normalize: If True (default), scale the density to integrate to 1 over the box that eval_points span, with the
-            weights of a grid on them: half a cell at a wall (assumes eval_points form a tensor grid).
+        normalize: If True (default), scale the density to integrate to 1 over the box, with the weights of a grid on
+            eval_points: half a cell at a wall (assumes eval_points form a tensor grid over the box).
             Set to False for scattered/meshfree points and normalize externally
             using appropriate integration weights (e.g., Voronoi volumes).
         periodic_axes: The axes that wrap
@@ -315,8 +336,8 @@ def reflection_kde(
         Density estimates at eval_points, shape (M,)
 
     Raises:
-        ValueError: for a bandwidth that is not a positive factor or a rule, and for a sample with no spread
-            (`kde_kernel_covariance`).
+        ValueError: for a bandwidth that is not a positive factor or a rule, for a sample with no spread
+            (`kde_kernel_covariance`), and for points without one coordinate per axis of ``bounds``.
 
     Example (1D):
         >>> particles = np.random.uniform(-0.5, 0.5, 5000)
