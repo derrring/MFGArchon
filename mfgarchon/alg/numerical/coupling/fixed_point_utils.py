@@ -824,7 +824,8 @@ def refuse_a_drift_the_solver_does_not_take(
     if "drift_field" not in fp_sig_params:
         raise ValueError(
             f"drift_field= was given, and {name}.solve_fp_system takes none: it forms its drift from the value function. "
-            "On a grid, FPFDMSolver, FPFVMSolver and FPParticleSolver take one."
+            "On a grid, FPFDMSolver takes its values or a function of (t, x, m), FPFVMSolver its values, and "
+            "FPParticleSolver a function."
         )
     if drift_convention == DriftConvention.VALUE_FUNCTION and isinstance(drift_field, np.ndarray):
         raise ValueError(

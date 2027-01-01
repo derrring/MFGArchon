@@ -106,24 +106,6 @@ def report_inner_solve_failure(
     )
 
 
-def _volume(problem: Any) -> float:
-    """What the problem's measure gives the whole domain: |Omega|, and on a network the number of nodes. A measure that is
-    an average over points does not know it. Then it is the sum of a mesh's elements, the volume of an implicit domain
-    (an estimate where that has no formula), and of any other geometry the volume of its box."""
-    from mfgarchon.geometry.base import UnstructuredMesh
-    from mfgarchon.geometry.implicit import ImplicitDomain
-
-    measure, geometry = problem.spatial_measure(), problem.geometry
-    if not measure.is_an_average:
-        return float(np.sum(measure.weights))
-    if isinstance(geometry, UnstructuredMesh):
-        return float(np.sum(geometry.mesh_data.compute_element_volumes()))
-    if isinstance(geometry, ImplicitDomain):
-        return float(geometry.compute_volume())
-    low, high = geometry.get_bounds()
-    return float(np.prod(np.asarray(high) - np.asarray(low)))
-
-
 class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
     """Base class for Hamilton-Jacobi-Bellman equation solvers."""
 
@@ -287,6 +269,26 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             )
         return lambda_val
 
+    def _measure_of_the_domain(self) -> float:
+        """What the problem's measure gives the whole domain: its volume, and on a network the number of nodes. A measure
+        that is an average over points does not know the volume. A mesh and an implicit domain know their own, of which the
+        second is an estimate where there is no formula, and a set of points has none."""
+        from mfgarchon.geometry.base import UnstructuredMesh
+        from mfgarchon.geometry.implicit import ImplicitDomain
+
+        measure, geometry = self.problem.spatial_measure(), self.problem.geometry
+        if not measure.is_an_average:
+            return float(np.sum(measure.weights))
+        if isinstance(geometry, UnstructuredMesh):
+            return float(np.sum(geometry.mesh_data.compute_element_volumes()))
+        if isinstance(geometry, ImplicitDomain):
+            return float(geometry.compute_volume())
+        raise NotImplementedError(
+            f"{type(self).__name__}.solve() takes the density that is uniform and of mass 1, and the domain of this problem, a "
+            f"{type(geometry).__name__}, is a set of points without a volume. Call solve_hjb_system(M_density, U_terminal, "
+            "U_coupling_prev) with a density of your own."
+        )
+
     def solve(self) -> np.ndarray:
         """
         Solve the HJB equation alone, against a frozen density: the uniform one of mass 1 at every time.
@@ -302,7 +304,8 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             NotImplementedError: The problem declares an HJB source (`hjb_source_fields`: ``source_term_hjb``,
                 ``nonlocal_operator``, a ``coupling_cost``), which this entry has no route for; the message names the
                 routes that do. A coupling cost this solver does not bind is refused for that instead. Or the problem's
-                domain is an implicit one, and u_terminal a function, which was read at random points.
+                domain is an implicit one, and u_terminal a function, which was read at random points, or it is a set of
+                points, whose volume is not known.
 
         Example:
             >>> from mfgarchon import MFGProblem
@@ -330,7 +333,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         Nt_points = self.problem.Nt + 1  # Nt intervals
 
         spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis
-        m_uniform = np.ones((Nt_points, *spatial_shape)) / _volume(self.problem)
+        m_uniform = np.ones((Nt_points, *spatial_shape)) / self._measure_of_the_domain()
 
         # u(T) at the frozen density: a terminal coupling adds its derivative there
         U_terminal = self.problem.terminal_value(

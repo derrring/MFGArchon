@@ -26,7 +26,7 @@ from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_sour
 from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
+from mfgarchon.alg.numerical.hjb_solvers import BaseHJBSolver, HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.alg.numerical.network_solvers import NetworkHJBSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
@@ -37,6 +37,7 @@ from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
 from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 from mfgarchon.utils.functional_calculus import FiniteDifferenceFunctionalDerivative
@@ -292,6 +293,26 @@ def test_an_hjb_solve_on_its_own_reads_the_uniform_density_of_mass_1(domain, ham
         Nt=3,
     )
     np.testing.assert_allclose(solver(problem).solve()[0], at_0, rtol=1e-6)
+
+
+class _WithoutSpace(BaseHJBSolver):
+    """u_t = -m, at any points."""
+
+    def solve_hjb_system(self, M_density, U_terminal, U_coupling_prev, volatility=None, source_term=None):
+        return U_terminal + self.problem.dt * np.arange(self.problem.Nt, -1, -1)[:, None] * M_density
+
+
+def test_an_hjb_solve_on_its_own_is_refused_on_points_without_a_volume():
+    """On a line in the plane, where the box around the points has a side of 0, the density was 1 / 0."""
+    domain = PointCloudGeometry(np.linspace(0.0, 2.0, 21)[:, None] * [1.0, 0.0])
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=0.3),
+        domain=domain,
+        conditions=Conditions(m_initial=lambda x: 0.5, u_terminal=lambda x: 0.0, T=0.6),
+        Nt=3,
+    )
+    with pytest.raises(NotImplementedError, match="PointCloudGeometry"):
+        _WithoutSpace(problem).solve()
 
 
 # --------------------------------------------------------------------------------------- the loops that hand them over
