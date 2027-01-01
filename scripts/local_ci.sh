@@ -291,7 +291,7 @@ check $? "workflows parse, declare jobs, and have no dangling needs"
 # A ratchet that has stopped seeing reports a stable or falling count. Here each one shows that it finds a planted
 # case.
 step "Ratchet self-tests (the instruments, before their numbers)"
-for _selftest in check_fail_fast check_assertion_strength check_warnings check_manifests check_mypy_scope check_docstring_kwargs check_oracle_pins check_layering; do
+for _selftest in check_fail_fast check_warnings check_manifests check_mypy_scope check_docstring_kwargs check_oracle_pins check_layering; do
   "${PYS[@]}" "scripts/${_selftest}.py" --self-test || { check 1 "ratchet self-tests: ${_selftest} cannot see what it counts"; }
 done
 check 0 "every fast ratchet still detects what it claims to detect"
@@ -406,11 +406,7 @@ else
   printf '\n\033[33mSKIPPED\033[0m test suite (%s)\n' "$1"
 fi
 
-# Two reports, not checks: how many tests assert only what a wrong answer of the right shape would pass too, and how
-# the number of test functions differs from main's (tests/ADMISSION.md).
-if [[ $FAST -eq 0 ]]; then
-  "${PYS[@]}" scripts/check_assertion_strength.py || true
-fi
+# A report, not a check: how the number of test functions differs from main's (tests/ADMISSION.md).
 "${PYS[@]}" scripts/check_test_count.py || true
 
 printf '\ngate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"

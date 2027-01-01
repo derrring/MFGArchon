@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
-"""Every unguarded third-party import must be declared in `pyproject.toml`.
+"""Every unguarded third-party import is declared in `pyproject.toml`.
 
-A package imported at module level and declared nowhere arrives transitively, with some other
-dependency, until that dependency is dropped: then `import mfgarchon` raises ImportError on a fresh
-install.
-
-**Unguarded only, and that is the whole check.** A module-level
-`try: import cvxpy / except ImportError: HAVE_CVXPY = False` cannot break an install: the module
-sets a flag and carries on. Gating those is how a check acquires false findings that teach people to
-ignore it. Guarded-and-undeclared is reported, never gated.
-
-The second direction this once had -- `pyproject.toml` against `environment.yml` -- went with that
-file in #2167. `pyproject.toml` + `uv.lock` are the one dependency owner now, so there is no second
-manifest to disagree with.
+A package that is imported at module level and declared nowhere comes with some other dependency, until that one is
+dropped. Then `import mfgarchon` raises ImportError on a fresh install. An import inside `try: ... except ImportError`
+cannot do that: it is reported and fails nothing. An import inside a function is not looked at.
 """
 
 from __future__ import annotations
@@ -29,10 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "mfgarchon"
 
-#: Import names whose distribution is spelled differently. Only needed when the distribution is not
-#: installed, because `packages_distributions()` answers for the ones that are. Each entry is
-#: asserted still necessary by `--self-test`: the fallback uses the import name, so an entry whose
-#: import name already resolves is dead weight that will outlive its reason.
+#: Import names whose distribution has another name, for a machine on which it is not installed: an installed one says it
+#: itself. `--self-test` reports an entry that is not needed.
 IMPORT_TO_DISTRIBUTION = {
     "skfem": "scikit-fem",
     "ot": "POT",
@@ -57,23 +46,7 @@ def _catches_import_error(handler: ast.ExceptHandler) -> bool:
 
 
 def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
-    """Top-level import names in `tree`, split into UNGUARDED and GUARDED.
-
-    Only the unguarded ones are gated, and the distinction is the whole check.
-
-    An undeclared package that arrives transitively raises ImportError at import on a fresh install
-    once the dependency that carried it is dropped. **That is what an undeclared dependency costs,
-    and it costs it only when the import is unguarded.** A module-level
-    `try: import cvxpy / except ImportError: HAVE_CVXPY = False` cannot break an install: the module
-    sets a flag and carries on. Gating those is how a check acquires false findings that teach
-    people to ignore it.
-
-    `numpy` and `rich` have unguarded module-level imports and must be declared. An import guarded at
-    every module-level site, as `torch`'s and `networkx`'s are, is reported, never gated.
-
-    Imports inside a function body are excluded from both: those are deliberate lazy loads (#1930)
-    and there are hundreds of them.
-    """
+    """The top-level names that `tree` imports when it is imported: the unguarded ones, and those that are always guarded."""
     unguarded: set[str] = set()
     guarded: set[str] = set()
 
@@ -86,11 +59,7 @@ def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
     def walk(body: list[ast.stmt], *, shielded: bool) -> None:
         for node in body:
             record(node, guarded if shielded else unguarded)
-            # Every compound statement whose body runs at import time. `ast.TryStar` is NOT an
-            # `ast.Try`, so `except*` needs its own arm or both halves are lost; a class body
-            # executes at class-creation time, which is import time; module-level `for`/`while` and
-            # `match` are rare and do execute. Function bodies are deliberately absent -- those are
-            # lazy loads (#1930) and there are hundreds of them.
+            # Every compound statement whose body runs at import time. `ast.TryStar` is not an `ast.Try`.
             if isinstance(node, ast.Try | ast.TryStar):
                 covered = shielded or any(_catches_import_error(h) for h in node.handlers)
                 walk(node.body, shielded=covered)
@@ -107,9 +76,7 @@ def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
                 for case in node.cases:
                     walk(case.body, shielded=shielded)
             elif isinstance(node, ast.With | ast.AsyncWith):
-                # `contextlib.suppress(ImportError)` is a guard by another spelling. Only the
-                # context expressions are inspected: dumping the whole node would let an unrelated
-                # `ImportError` anywhere in the body read as a guard.
+                # `contextlib.suppress(ImportError)` is a guard too. The body is not searched for the name.
                 heads = ast.Module(body=[ast.Expr(value=i.context_expr) for i in node.items], type_ignores=[])
                 text = ast.dump(heads)
                 walk(node.body, shielded=shielded or ("suppress" in text and "ImportError" in text))
@@ -133,19 +100,10 @@ def _declared(pyproject: dict) -> set[str]:
 
 
 def _undeclared(package: Path, declared: set[str]) -> tuple[list[str], list[str]]:
-    """(gated, advisory): unguarded third-party imports no manifest declares, and guarded ones.
+    """The undeclared third-party imports: the unguarded ones, which fail the check, and the guarded ones, which do not.
 
-    **The verdict must not depend on what happens to be installed here.**
-    `packages_distributions()` only knows the current environment, so an earlier version routed any
-    module it could not map into a list that never set the exit code -- and the modules it cannot
-    map are exactly the undeclared, uninstalled ones the check exists to catch. Under CI's own
-    install six more lost their mapping, so 9 of 23 third-party module-level imports were
-    structurally invisible while the check printed green.
-
-    The fallback closes it: an import name that maps to no installed distribution is checked under
-    its own name, which is right whenever import and distribution names agree -- true for every
-    dependency here except the `IMPORT_TO_DISTRIBUTION` entries, each asserted still needed by
-    `--self-test`.
+    The answer does not depend on what is installed here: a name that no installed distribution provides is looked up under
+    its own name, or under the one that `IMPORT_TO_DISTRIBUTION` gives.
     """
     mapping = importlib.metadata.packages_distributions()
     unguarded, guarded = _imports_of(package)
@@ -171,9 +129,7 @@ def _self_test() -> int:
     if _normalise("scikit-fem>=8.0") != "scikit-fem" or _normalise("PyYAML") != "pyyaml":
         failures.append("_normalise does not fold case or extras")
 
-    # An IMPORT_TO_DISTRIBUTION entry is needed only when the import name would NOT resolve on its
-    # own. The fallback in `_undeclared` uses the import name, so an entry whose import name is
-    # already a declared distribution does nothing and will outlive its reason silently.
+    # An entry whose import name is itself declared does nothing.
     full = _declared(tomllib.loads((ROOT / "pyproject.toml").read_text()))
     for import_name, dist in IMPORT_TO_DISTRIBUTION.items():
         if import_name == dist:
@@ -190,10 +146,7 @@ def _self_test() -> int:
     if _undeclared(PACKAGE, full)[0]:
         failures.append("the real pyproject must declare every third-party import, and does not")
 
-    # The verdict must not move with the environment. Re-run the real comparison with the installed
-    # mapping emptied -- that is CI, where the backends are absent -- and it must give the same
-    # answer. Before the fallback existed, nine of twenty-three imports vanished into an advisory
-    # list here and the check printed green.
+    # The same answer where nothing is installed.
     real_mapping = importlib.metadata.packages_distributions
     try:
         importlib.metadata.packages_distributions = dict
