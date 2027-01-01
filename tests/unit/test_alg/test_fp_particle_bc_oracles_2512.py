@@ -23,7 +23,7 @@ solver refuses:
 
 **Exact at every level:** the mass where no particle leaves, and, on a periodic axis, one value at its two ends. At an
 exit the slope of the density along the normal does not vanish, as an estimate that mirrors its kernel there would have it
-(#1557); it is read over two cells in 1-D and averaged over the face in 2-D.
+(#1557); it is read over the cell at the wall, averaged over the face in 2-D.
 """
 
 from __future__ import annotations
@@ -203,9 +203,8 @@ def test_the_density_converges_to_the_exact_one_at_its_order(name: str):
     n = levels[-1]
     at_n = [solve(name, n, seed)[0] for seed in SEEDS]
     if kind == "exit":
-        cells = 3 - d
         slopes = [
-            float(np.mean((m[-1] - m[-1 - cells])[1:-1] if d == 2 else m[-1] - m[-1 - cells]))
+            float(np.mean((m[-1] - m[-2])[1:-1] if d == 2 else m[-1] - m[-2]))
             for m in (np.mean([M[-1] for M in at_n], axis=0), exact(name, T, _axes(d, n)))
         ]
         assert slopes[0] / slopes[1] == pytest.approx(1.0, abs=0.3), f"{name}: the slopes at the exit are {slopes}"
