@@ -1017,8 +1017,7 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   that do not meet this yet.
   - **FP-FDM, FP-FVM, the semi-Lagrangian FP and the network FP set a step's negative values to 0** where that adds at most
     `MAX_CLIP_MASS_FABRICATION` = $10^{-8}$ of the mass ($10^{-4}$ on a network), and stop the solve with a `ValueError` where it
-    would add more. *Not yet met (#3275):* the semi-Lagrangian FP adds a source after that check, so with a sink it can return
-    negative values.
+    would add more.
   - **FP-FEM of order 1 on triangles, tetrahedra or a line replaces a step with a wrong sign** by a flux-corrected one, which
     keeps the mass balance. A step has a wrong sign where it goes negative, or lets mass in through an exit, a Dirichlet wall of
     value 0. What the data take stays, below 0 or in at an exit: a sink, a prescribed outflow, a negative load or boundary

@@ -1799,8 +1799,7 @@ class FPParticleSolver(BaseFPSolver):
         # Convention: params["volatility"] is the SDE volatility, used directly
         sigma_sde = sigma
         x_grid = params["xSpace"]
-        xmin = params["xmin"]
-        Lx = params["Lx"]
+        bounds = params["bounds"]
 
         # Check if segment-aware BC is needed
         use_segment_aware_bc = self._needs_segment_aware_bc()
@@ -1874,7 +1873,7 @@ class FPParticleSolver(BaseFPSolver):
                 particles_1d = particles_t.reshape(-1, 1)
                 dUdx_at_particles = interpolate_grid_to_particles(
                     grid_values=dUdx_grid,
-                    grid_bounds=(xmin, xmin + Lx),
+                    grid_bounds=bounds[0],
                     particle_positions=particles_1d,
                     method="linear",
                     grid_axes=[x_grid],
@@ -1885,7 +1884,7 @@ class FPParticleSolver(BaseFPSolver):
             # FP advective drift (see _advective_drift), at the step's time and the density this step holds, read at the
             # particles.
             m_at_particles = self._estimate_density_at_particles(
-                particles_t.reshape(-1, 1), M_density_on_grid[n_time_idx], [x_grid], [(xmin, xmin + Lx)]
+                particles_t.reshape(-1, 1), M_density_on_grid[n_time_idx], [x_grid], bounds
             )
             alpha_optimal_at_particles = self._advective_drift(
                 particles_t, dUdx_at_particles, n_time_idx * Dt, m_at_particles
@@ -1899,7 +1898,7 @@ class FPParticleSolver(BaseFPSolver):
 
             # Each step ends at its first contacts with the particles' boundary: see `_finish_step`.
             recorded_2d, _absorbed_mask, _n_absorbed = self._finish_step(
-                new_particles.reshape(-1, 1), particles_t.reshape(-1, 1), [(xmin, xmin + Lx)], use_segment_aware_bc
+                new_particles.reshape(-1, 1), particles_t.reshape(-1, 1), bounds, use_segment_aware_bc
             )
             new_particles = recorded_2d[:, 0]
             if use_segment_aware_bc:
@@ -2227,7 +2226,7 @@ class FPParticleSolver(BaseFPSolver):
             x_host = self.backend.to_numpy(X_particles_gpu[t, :])
             # The step's density, on the host as the positions are, read at the particles.
             m_host = self._estimate_density_at_particles(
-                x_host.reshape(-1, 1), self.backend.to_numpy(M_density_gpu[t, :]), [x_grid], [(xmin, xmin + Lx)]
+                x_host.reshape(-1, 1), self.backend.to_numpy(M_density_gpu[t, :]), [x_grid], [(xmin, xmax)]
             )
             drift_host = self._advective_drift(x_host, dUdx_host, t * Dt, m_host)
             drift_gpu = self.backend.from_numpy(np.asarray(drift_host, dtype=dUdx_host.dtype))

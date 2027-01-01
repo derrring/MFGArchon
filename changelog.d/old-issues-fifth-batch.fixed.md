@@ -29,6 +29,10 @@
 - **`sample_from_density` places no particle outside the grid**, and spreads each node's particles over its own cell on a graded
   axis. It takes `bounds=` and `periodic=` for a grid whose end nodes are not on the walls, and refuses a density with a
   negative value or no mass, for which it drew uniformly.
+- **The semi-Lagrangian Fokker-Planck solver checks its density after a source is added** (#3275). A sink that takes more than a
+  node holds left a negative density, and the coupled solve said that it had converged. It stops with an error, as the
+  finite-difference and finite-volume solvers do.
+- `FPParticleSolver` starts a crowd at the upper wall of a box such as [-5, 0.1], for which it raised an internal error (#2831).
 - **The Lagrangian that a Hamiltonian's `legendre_transform()` returns is refused where the momentum of its supremum lies outside
   `p_bounds`** (#1644). It gave the value at the edge, which is too small. In 1-D it is no longer limited to the points of the
   search grid: for a quadratic cost of weight 1 the value was short by up to 0.005.
