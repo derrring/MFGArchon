@@ -24,11 +24,14 @@ class TaylorLeastSquares:
     comparison principle, and a row beside a boundary can give derivatives that oscillate.
 
     **The slope at a node is exact on linear functions, in any unit of length,** wherever its neighbours tell a linear
-    function. Where they do not, `HJBGFDMSolver` refuses the rows, as it does for every stencil. The neighbours may tell
-    that and still not every term of the polynomial: those of a wall's node may lie on two lines along the wall, as on a
-    grid with one spacing twice the other. The slope of a quadratic function at the wall is then of first order in the
-    distance of the lines. At second order a neighbourhood that reaches a third line tells every term, and at third
-    order one that reaches a fourth.
+    function. Where they do not, `HJBGFDMSolver` refuses the rows, as it does for every stencil. In a very wide unit
+    of length, such as one with a spacing of hundreds at third order, the fit can keep a term that is rounding alone, and
+    the slope is then wrong (#3349).
+
+    The neighbours may tell a linear function and still not every term of the polynomial: those of a wall's node may lie
+    on two lines along the wall, as on a grid with one spacing twice the other. The slope of a quadratic function at the
+    wall then has an error of first order in the distance of the lines, which a no-flux wall has too. At second order a
+    neighbourhood that reaches a third line tells every term, and at third order one that reaches a fourth.
 
     The neighbours of a node are the points within ``delta``, or with ``k_neighbors`` the nearest ones. With both they are
     the points within ``delta``, and the nearest ones at a node that has fewer there. One of the two has to be given. What

@@ -312,7 +312,7 @@ def _two_lines(delta, d, order=2):
 
 
 def _three_lines(delta, d):
-    """The same for y and y^3 and a node inside."""
+    """The same along x, for x and x^3 and a node inside."""
     return _two_lines(delta, d, order=3)
 
 
@@ -337,7 +337,9 @@ def _callers_fans(delta, d):
 def _solved(d, walls, n, inner="newton", stencil=_least_squares):
     on_few_lines = stencil in (_two_lines, _three_lines)
     on_grid = d == 1 or walls.startswith("periodic") or stencil is _callers_fans or on_few_lines
-    side, nodes = (SIDE, [2 * n - 1, n]) if on_few_lines else (1.0, [n] * d)
+    side, nodes = (SIDE, [n, 2 * n - 1]) if on_few_lines else (1.0, [n] * d)
+    if stencil is _two_lines:
+        nodes = nodes[::-1]
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
