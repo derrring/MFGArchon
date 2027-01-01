@@ -27,7 +27,7 @@ import itertools
 import math
 import numbers
 import warnings
-from functools import partial
+from functools import partial, reduce
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -1394,7 +1394,7 @@ def solve_fp_nd_full_system(
         # U and the velocity are named by the argument FPFDMSolver.solve_fp_system took them under, potential_field and
         # drift_field. With a velocity handed, U is the zero-U dispatcher's, which is not a read.
         reads: dict[str, Any] = {}
-        U_current = own_density = limited = None
+        U_current = own_density = flux_slope = None
         if drift.is_callable():
             velocity = drift.evaluate_velocity_at(k, _grid_axes(grid), M_current, dt)
             shapes = {"(d, *grid)": (ndim, *shape)} | ({"(nodes,)": shape} if ndim == 1 else {})
@@ -1415,9 +1415,8 @@ def solve_fp_nd_full_system(
                 tensor_at = partial(_tensor_at_step, tensor_base, k, dt, grid=grid, shape=shape, ndim=ndim)
                 diffusion_at = _DiffusionOfTheDensity(tensor_at, grid, "tensor")
                 d = diffusion_at.of(reads["the volatility tensor"])
-                slope = diffusion_at.slope_of_the_flux(M_current, d)
-                _warn_where_the_flux_falls(slope, d, M_current, k * dt, grid, warned)
-                limited = np.maximum(d, slope)
+                flux_slope = diffusion_at.slope_of_the_flux(M_current, d)
+                _warn_where_the_flux_falls(flux_slope, d, M_current, k * dt, grid, warned)
         elif is_per_axis:
             reads["volatility"] = sigma_base
         else:
@@ -1450,7 +1449,7 @@ def solve_fp_nd_full_system(
             judge: bool = True,
             missed: list[InnerSolveFailure] | None = None,
             own_density: Callable[..., np.ndarray] | None = own_density,
-            limited: np.ndarray | None = limited,
+            flux_slope: np.ndarray | None = flux_slope,
         ) -> np.ndarray:
             """Step k on ``read``: the tensor's explicit step, the explicit step of a callable drift with scalar
             diffusion, or the implicit step of the MFG-coupled mode (a velocity or U; any other volatility). ``judge``
@@ -1480,7 +1479,7 @@ def solve_fp_nd_full_system(
                     drift=read.get("the drift callable"),
                     source_term=read.get("source_term"),
                     judge=judge,
-                    limited=limited,
+                    flux_slope=flux_slope,
                 )
             if own_density is not None:
                 own_density = partial(own_density, volatility=read["volatility"], missed=missed)
@@ -1590,7 +1589,8 @@ def solve_fp_nd_full_system(
                 if advection_scheme == "divergence_centered"
                 else "'divergence_upwind' preserves positivity only under a CFL-type "
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
-                "diffusion (sigma > 0)."
+                "diffusion (sigma > 0). Beside the cross terms of a tensor it does not preserve it at any dt, and a "
+                "finer grid is what helps."
             )
             # The gate and its threshold are the shared owner's. The clip stays inline because this loop needs `min_val`
             # for its own sub-threshold warning.
@@ -1657,27 +1657,28 @@ def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
 
 
 def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
-    """Half the largest eigenvalue that ``-div(A grad)`` can have on a grid of spacings ``h``, for a positive semidefinite
-    ``A`` that is the same at every node: ``2 tr(a)`` with ``a_ij = A_ij / (h_i h_j)`` for a diagonal one and in 2-D.
+    """Half the largest eigenvalue that ``-div(A grad)`` can have on a grid of spacings ``h``, for a symmetric ``A`` that is
+    the same at every node: ``2 tr(a)`` with ``a_ij = A_ij / (h_i h_j)`` for a positive semidefinite one that is diagonal
+    or in 2-D.
 
     The kernel's energy, with no flux through the walls, is the sum over the grid's cells of the energies at each cell's
     ``2^d`` corners. So no eigenvalue is larger than the largest on one cell, and a grid of two nodes an axis has that one.
     On a cell the products of the axes' alternating modes, one product for each set ``S`` of axes, are a basis, in which
     half the operator has ``2 sum_(i in S) a_ii`` on its diagonal and ``2 a_ij`` between ``S`` and the set that has ``j`` in
-    place of ``i``. Sets of one axis give the matrix ``2 a``, whose eigenvalues are at most ``2 tr(a)``, and the set of all
-    axes ``2 tr(a)``.
+    place of ``i``: one matrix for each size of ``S``.
 
-    Without ``walls`` the modes are Fourier's, and one at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2``
-    per axis, at most ``d^2 / (d - 1)``.
+    Without ``walls`` the modes are Fourier's. One at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis,
+    at most ``d^2 / (d - 1)``, which is the bound for a positive semidefinite ``A``.
     """
     d, a = A.shape[-1], A / np.multiply.outer(h, h)
-    trace = np.trace(a, axis1=-2, axis2=-1)
-    if d == 2 or is_diagonal_tensor(A):
-        return 2 * trace
+    # all axes at once: 2 tr(a), and more where a diagonal entry is negative, as one of A + m dA/dm can be
+    largest = np.sum(np.maximum(np.diagonal(a, axis1=-2, axis2=-1), 0.0), axis=-1)
+    if is_diagonal_tensor(A):
+        return 2 * largest
     if not walls:
-        return d**2 / (2 * (d - 1)) * trace
-    largest, a = trace, np.where(np.isfinite(a), a, 0.0)  # eigvalsh gives numbers for a NaN
-    for size in range(2, d):
+        return d**2 / (2 * (d - 1)) * largest
+    a = np.where(np.isfinite(a), a, 0.0)  # eigvalsh can raise on a NaN, which `largest` carries
+    for size in range(1, d):
         sets = [set(axes) for axes in itertools.combinations(range(d), size)]
         block = np.zeros((*a.shape[:-2], len(sets), len(sets)))
         for p, q in np.ndindex(block.shape[-2:]):
@@ -1691,16 +1692,16 @@ def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
 
 
 def _refuse_a_step_past_the_explicit_limit(
-    A: np.ndarray, drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
+    tensors: list[np.ndarray], drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
 ) -> None:
     """Refuse a forward Euler step longer than ``1 / max(spread + outflow)``: each node's upwind outflow over its own
     control volume (`advective_outflow_rate`), and what bounds half the largest eigenvalue of the diffusion with the
-    node's ``A`` everywhere (`_spreading_rate`).
+    node's tensor everywhere (`_spreading_rate`). Of two ``tensors``, as ``A`` and the ``A + m dA/dm`` of one that reads
+    the density, the one that spreads faster at the node counts.
 
     For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
     operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
-    non-negative and its mass-weighted L1 norm does not grow. For an ``A`` that reads the density, the caller hands the
-    larger of ``A`` and ``A + m dA/dm``, the rate at which a perturbation of the density spreads.
+    non-negative and its mass-weighted L1 norm does not grow. A perturbation of the density spreads by ``A + m dA/dm``.
 
     Where ``A`` has off-diagonal entries it is proved for constant coefficients. Where such a tensor, or the drift beside
     it, changes from node to node, a step inside the limit can still grow, and the limit does not make the density
@@ -1715,7 +1716,7 @@ def _refuse_a_step_past_the_explicit_limit(
         faces.append(np.moveaxis(0.5 * (v[:-1] + v[1:]), 0, axis))
         seams.append(0.5 * (v[-1] + v[0]) if spans[axis] == shape[axis] else None)
     kinds = ["no_flux" if span is None else "periodic" for span in spans]
-    spread = _spreading_rate(A, h, walls="no_flux" in kinds)
+    spread = reduce(np.maximum, [_spreading_rate(A, h, walls="no_flux" in kinds) for A in tensors])
     rate = spread + advective_outflow_rate(faces, seams, list(h), kinds, shape, list(spans))
     worst = float(np.max(rate))
     if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
@@ -1724,8 +1725,8 @@ def _refuse_a_step_past_the_explicit_limit(
     raise ValueError(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
         f"{1.0 / worst:.15g} at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
-        f"diagonal, + the drift's upwind outflow over the node's control volume, half a spacing wide at a wall), with "
-        f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that is larger and Sigma reads the density m. Past it the "
+        f"diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half a spacing wide at a wall), with "
+        f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that spreads faster and Sigma reads the density m. Past it the "
         f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
         f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
         f"implicitly and has no such limit."
@@ -1748,7 +1749,7 @@ def solve_timestep_tensor_explicit(
     drift: np.ndarray | None = None,
     source_term: np.ndarray | None = None,
     judge: bool = True,
-    limited: np.ndarray | None = None,
+    flux_slope: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep with tensor diffusion using explicit Forward Euler.
@@ -1789,9 +1790,9 @@ def solve_timestep_tensor_explicit(
         False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
         checks of whether its solution is admissible do not run.
 
-    limited : np.ndarray, optional
-        The diffusion whose step limit is asked, for a tensor that reads the density: the larger of A = 1/2 Sigma Sigma^T
-        and A + m dA/dm, by which a perturbation of m spreads. None asks for A's.
+    flux_slope : np.ndarray, optional
+        A + m dA/dm, by which a perturbation of m spreads, for a tensor A = 1/2 Sigma Sigma^T that reads the density. The
+        step is held to its limit too.
 
     Returns
     -------
@@ -1832,9 +1833,8 @@ def solve_timestep_tensor_explicit(
     if drift is None:
         drift = drift_from_value_function(U_current, coupling_coefficient, grid)
     if judge:
-        _refuse_a_step_past_the_explicit_limit(
-            D_tensor if limited is None else limited, drift, dt, grid, shape, problem.Nt
-        )
+        tensors = [D_tensor] if flux_slope is None else [D_tensor, flux_slope]
+        _refuse_a_step_past_the_explicit_limit(tensors, drift, dt, grid, shape, problem.Nt)
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)

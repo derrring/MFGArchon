@@ -129,7 +129,9 @@ def test_one_number_for_a_whole_batch_is_refused_at_the_solvers_read():
         return values.mean() if np.size(values) == NX else values
 
     def on_points(problem):
-        return HJBGFDMSolver(problem, X.reshape(-1, 1), stencil=TaylorLeastSquares(delta=0.1))
+        return HJBGFDMSolver(
+            problem, X.reshape(-1, 1), stencil=TaylorLeastSquares(delta=0.1), on_inner_failure="record"
+        )
 
     with pytest.raises(ConvergenceError, match=r"evaluate_H was handed p of shape \(41, 1\)"):
         _solve(_H(reduces, dp=lambda t, x, p, m: np.asarray(p, dtype=float)), on_points)

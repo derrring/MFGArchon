@@ -1260,7 +1260,8 @@ functions of `particle_utils` refuse "dirichlet", since a function that returns 
 A normal, a weight or a stencil that can be computed at one point or in bulk has one implementation, and a neighbour set that
 changes size invalidates a matrix built from the old one.
 
-*Not yet met (#2429):* three finite-difference gradients of a signed distance coexist.
+*Not yet met (#2429):* the pointwise and the bulk normals of a signed distance differ at a singular point, and three
+finite-difference gradients of one coexist.
 
 ### A stencil on points
 

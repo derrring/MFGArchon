@@ -803,8 +803,16 @@ def _steep(slope, shape=(9,)):
 
 
 def _growing_tensor(t, x, m):
-    """It is COUPLED's at the density 1 of `_run`, and ``m dA/dm = 6 A``."""
-    return COUPLED["volatility"] * np.asarray(m, dtype=float)[..., None, None] ** 3
+    """It is COUPLED's at the density 1 of `_run`, where ``A + m dA/dm`` has a negative eigenvalue."""
+    beside = 0.1 * np.asarray(m, dtype=float)[..., None] ** 3
+    return np.stack(
+        [np.concatenate([0 * beside + 0.3, beside], -1), np.concatenate([beside, 0 * beside + 0.3], -1)], -2
+    )
+
+
+def _growing_tensor_in_3d(t, x, m):
+    at_1 = np.array([[0.22, 0.2, -0.2], [0.2, 0.22, -0.2], [-0.2, -0.2, 0.22]])
+    return at_1 * np.asarray(m, dtype=float)[..., None, None] ** 3
 
 
 COUPLED = {"volatility": np.array([[0.3, 0.1], [0.1, 0.3]]), "volatility_kind": "tensor"}
@@ -912,6 +920,26 @@ REFUSED_BY_THE_SOLVE = {
         ValueError,
         "past the step's limit",
     ),
+    "a step past the limit of a weakly correlated tensor in 3-D": (
+        lambda: _run(
+            _shared(no_flux_bc(dimension=3), 3, final=0.151),
+            d=3,
+            volatility=0.2 * np.eye(3) + 0.1,
+            volatility_kind="tensor",
+        ),
+        ValueError,
+        "past the step's limit",
+    ),
+    "a step past the limit of a 3-D tensor with negative entries that grow with m": (
+        lambda: _run(
+            _shared(no_flux_bc(dimension=3), 3, final=0.0156),
+            d=3,
+            volatility=_growing_tensor_in_3d,
+            volatility_kind="tensor",
+        ),
+        ValueError,
+        "past the step's limit",
+    ),
     "a step past the limit of the drift beside a tensor": (
         lambda: _run(
             _shared(no_flux_bc(dimension=2), 2, final=0.01), d=2, potential_field=_steep(13.4, (9, 7)), **COUPLED
@@ -921,7 +949,7 @@ REFUSED_BY_THE_SOLVE = {
     ),
     "a step past the limit of a tensor that grows with m": (
         lambda: _run(
-            _shared(no_flux_bc(dimension=2), 2, final=0.03), d=2, volatility=_growing_tensor, volatility_kind="tensor"
+            _shared(no_flux_bc(dimension=2), 2, final=0.106), d=2, volatility=_growing_tensor, volatility_kind="tensor"
         ),
         ValueError,
         "past the step's limit",
