@@ -1270,12 +1270,12 @@ class ImplicitGeometry(Geometry):
         bounds = self.get_bounding_box()
         dim = self.dimension
 
-        particles = []
-        attempts = 0
+        particles = [np.empty((0, dim))]
+        found = attempts = 0
         max_total_attempts = n_samples * max_attempts
 
-        while len(particles) < n_samples and attempts < max_total_attempts:
-            batch_size = min(n_samples - len(particles), 1000)
+        while found < n_samples and attempts < max_total_attempts:
+            batch_size = min(n_samples, 1000)
             candidates = np.random.uniform(low=bounds[:, 0], high=bounds[:, 1], size=(batch_size, dim))
 
             inside = self.contains(candidates)
@@ -1284,16 +1284,15 @@ class ImplicitGeometry(Geometry):
 
             valid = candidates[inside]
             particles.append(valid)
+            found += len(valid)
             attempts += batch_size
 
-        if len(particles) == 0 or sum(len(p) for p in particles) < n_samples:
+        if found < n_samples:
             raise RuntimeError(
-                f"Rejection sampling failed: only found {sum(len(p) for p in particles)}/{n_samples} "
-                f"valid particles after {attempts} attempts"
+                f"Rejection sampling failed: only found {found}/{n_samples} valid particles after {attempts} attempts"
             )
 
-        all_particles = np.vstack(particles)
-        return all_particles[:n_samples]
+        return np.vstack(particles)[:n_samples]
 
     # ============================================================================
     # Geometry ABC implementation

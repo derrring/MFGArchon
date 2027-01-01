@@ -179,47 +179,28 @@ class ImplicitDomain(
         """Implicit: boundary defined by SDF phi(x) = 0."""
         return BoundaryDef.IMPLICIT
 
+    # What was assigned to num_spatial_points; None for the default
+    _num_spatial_points: int | None = None
+
     @property
     def num_spatial_points(self) -> int:
         """
-        Number of discrete spatial points.
+        The number of points `get_spatial_grid` gives, at which a problem on this domain holds its data.
 
-        For implicit domains, this is not well-defined as they are continuous
-        representations. This method estimates the number of points by computing
-        the volume and assuming a typical mesh spacing of 0.1.
-
-        The result is **cached on first call**: ``compute_volume`` uses Monte-Carlo sampling without a fixed seed, so
-        later calls would return other values. A caller sizes an array by it and then fills the array from the spatial grid.
-
-        Note: For actual discretization, use sample_uniform() or meshfree methods.
+        By default 100 in one and two dimensions, 1,000 in three and 10,000 above: it depends on the dimension alone, so
+        the same domain in another unit of length has as many (#3347). Assign another number before a problem is built:
+        ``domain.num_spatial_points = 2500``. `FPParticleSolver` reads and returns densities on a grid of N^(1/d) nodes
+        per axis, N being this number.
         """
-        # Cached: a Monte-Carlo volume differs from one call to the next
-        if self._num_spatial_points_cached is not None:
-            return self._num_spatial_points_cached
+        if self._num_spatial_points is not None:
+            return self._num_spatial_points
+        return 10 ** min(max(self.dimension, 2), 4)
 
-        # Estimate number of points based on volume
-        # Assume typical mesh spacing h = 0.1
-        try:
-            volume = self.compute_volume(n_monte_carlo=10000)
-            h = 0.1  # Typical mesh spacing
-            n_points = int(volume / (h**self.dimension))
-            result = max(n_points, 100)  # Minimum of 100 points
-        except (ValueError, RuntimeError) as e:
-            # Volume computation can fail for complex implicit domains
-            logger.warning(
-                "Volume computation failed for %dD implicit domain: %s. "
-                "Using bounding box approximation (may overestimate point count).",
-                self.dimension,
-                e,
-            )
-            # Fallback: use bounding box
-            bounds = self.get_bounding_box()
-            bbox_volume = np.prod(bounds[:, 1] - bounds[:, 0])
-            h = 0.1
-            result = max(int(bbox_volume / (h**self.dimension)), 100)
-
-        self._num_spatial_points_cached = result
-        return result
+    @num_spatial_points.setter
+    def num_spatial_points(self, n: int) -> None:
+        if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 1:
+            raise ValueError(f"num_spatial_points must be a positive integer, got {n!r}")
+        self._num_spatial_points = int(n)
 
     def get_spatial_grid(self) -> NDArray[np.float64]:
         """
@@ -229,14 +210,12 @@ class ImplicitDomain(
         a uniform sample of interior points as the "grid".
 
         Returns:
-            Array of shape (N, dimension) with N sampled interior points
-            where N is determined by num_spatial_points.
+            Array of shape (N, dimension), N being ``num_spatial_points``.
 
         Note: This is a sampling-based approximation. For more control over
         point distribution, use sample_uniform() directly.
         """
-        n_points = self.num_spatial_points
-        return self.sample_uniform(n_points)
+        return self.sample_uniform(self.num_spatial_points)
 
     @property
     @abstractmethod
@@ -1037,14 +1016,8 @@ class ImplicitDomain(
         Get discretization shape for implicit domain.
 
         Returns:
-            (N,) where N is an estimated number of points based on volume.
-
-        Notes:
-            Implicit domains are continuous - they don't have inherent grid structure.
-            This method provides an estimate for compatibility with structured solvers.
-            For actual discretization, use sample_uniform() or meshfree methods.
+            (N,), N being ``num_spatial_points``: an implicit domain is continuous and has no grid of its own.
         """
-        # Return estimated point count as (N,) tuple
         return (self.num_spatial_points,)
 
     def get_boundary_conditions(self):
@@ -1077,7 +1050,7 @@ class ImplicitDomain(
         Example:
             >>> rect = Hyperrectangle([[0, 1], [0, 1]])
             >>> points = rect.get_collocation_points()
-            >>> points.shape  # (N, 2) where N ≈ volume / 0.1^2
+            >>> points.shape  # (100, 2)
         """
         return self.sample_uniform(self.num_spatial_points)
 
@@ -1087,9 +1060,6 @@ class ImplicitDomain(
 
     # The named regions: none until `mark_region` writes a new table, so a read writes nothing (#3092)
     _regions_dict: Mapping[str, Callable[[NDArray], NDArray[np.bool_]]] = MappingProxyType({})
-
-    # The num_spatial_points cache. None until the first computation.
-    _num_spatial_points_cached: int | None = None
 
     @property
     def _regions(self) -> Mapping[str, Callable[[NDArray], NDArray[np.bool_]]]:
