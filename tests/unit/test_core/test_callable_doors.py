@@ -14,7 +14,6 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
-from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
 from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
@@ -743,16 +742,6 @@ def test_a_refusal_in_a_solve_is_not_a_failed_step(how, error, failure):
     assert refusal.type is error
 
 
-def test_a_refusal_in_howards_first_look_is_not_a_missing_feature():
-    turning = Turning("reversed")
-    built = problem((11,), SeparableHamiltonian(QuadraticControlCost(1.0), potential=lambda x: turning(plane(x))))
-    points = np.linspace(0.0, 1.0, 13)[:, None]
-    turning.on = True
-    solver = HJBGFDMSolver(built, collocation_points=points, delta=0.3, inner_solver="howard")
-    with pytest.raises(ReadsDisagreeError, match="potential"):
-        solver.solve_hjb_system(np.ones((NT + 1, 13)), points[:, 0], np.zeros((NT + 1, 13)))
-
-
 class Holding(HamiltonianBase):
     """A user's Hamiltonian that holds one of the library's."""
 
@@ -794,17 +783,6 @@ def hjb(solver, f, **settings):
     return solver(built, **settings).solve_hjb_system(1.0 + level, level[0], level, source_term=f)
 
 
-def howard(f):
-    built = problem((11,))
-    solver = HJBHowardSolver(
-        built,
-        HJBGFDMSolver(built, **NODE_CLOUD),
-        alpha_star=lambda t_idx, x, p, m: f(x)[:, None] if np.ndim(x[0]) else np.array([f(x)]),
-        control_lagrangian=lambda alpha: 0.5 * np.sum(alpha**2, axis=-1),
-    )
-    return solver.solve_hjb_system(None, np.ones(11))
-
-
 def fp(solver, f=None, **settings):
     call = {name: settings.pop(name) for name in ("drift_field", "volatility", "potential_field") if name in settings}
     built = problem((11,), m_initial=lambda x: 1.0)
@@ -818,7 +796,6 @@ IN_A_SOLVER = {
     "the semi-Lagrangian HJB source": lambda f: hjb(HJBSemiLagrangianSolver, lambda t, x: f(x)),
     "the GFDM's source": lambda f: hjb(HJBGFDMSolver, lambda t, x: f(x), **NODE_CLOUD),
     "the weak form's HJB source": lambda f: hjb(MeshlessGalerkinHJBSolver, lambda t, x: f(x), **NODE_CLOUD),
-    "Howard's policy": howard,
     "the FDM's FP source": lambda f: fp(FPFDMSolver, lambda t, x: f(x)),
     "the finite volumes' source": lambda f: fp(FPFVMSolver, lambda t, x: f(x)),
     "the semi-Lagrangian FP source": lambda f: fp(

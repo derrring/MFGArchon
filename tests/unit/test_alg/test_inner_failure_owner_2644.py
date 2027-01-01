@@ -17,7 +17,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBGFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBGFDMSolver, InnerNewton
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -68,9 +68,8 @@ def test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_as
 
 
 def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
-    """The recorded residual is the returned step's, with its boundary rows, recomputed here outside the step: at the
-    recorded level, from the returned values (#2599's fixture, the constant terminal, one Newton iteration a step), as
-    the problem's measure's L2 norm (#1885)."""
+    """The recorded residual is the L2 norm, in the problem's measure, of the returned step's residual: at the level that
+    the record names, (u - u_next) / dt + |u_x|^2 / 2 - sigma^2 / 2 u_xx, and u - g at the walls."""
     L, T, NX, NT = 2.0, 1.0, 21, 10
     x = np.linspace(0.0, L, NX)
     bc = BoundaryConditions(
@@ -95,7 +94,7 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
         problem,
         collocation_points=x.reshape(-1, 1),
         delta=3.0 * L / (NX - 1),
-        max_newton_iterations=1,
+        inner_solver=InnerNewton(max_iterations=1),
         on_inner_failure="record",
     )
     U_T, M = np.full(NX, 0.1), np.ones((NT + 1, NX)) / L
@@ -104,11 +103,9 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
         U = np.asarray(solver.solve_hjb_system(M_density=M, U_terminal=U_T, U_coupling_prev=np.tile(U_T, (NT + 1, 1))))
     failures = solver.inner_solve_failures()
     assert len(failures) == NT, len(failures)
-    H = solver.problem.hamiltonian_class
     for failure in failures:
-        n = failure.t_idx
-        grad, lap = solver._compute_derivatives_vectorized(U[n])
-        pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n + 1], grad, lap, H, n * T / NT)
-        _, residual = solver._apply_boundary_conditions_to_sparse_system(None, pde, n, U[n])
-        # The collocation points are the grid's nodes, so the norm is the problem's measure's L2 (#1885)
+        u, after = U[failure.t_idx], U[failure.t_idx + 1]
+        slope, curvature = solver.rows.gradient[0] @ u, solver.rows.laplacian @ u
+        residual = (u - after) / (T / NT) + slope**2 / 2 - 0.5**2 / 2 * curvature
+        residual[[0, -1]] = u[[0, -1]] - [0.7, 0.4]
         np.testing.assert_allclose(failure.residual, problem.spatial_measure().l2_norm(residual), rtol=1e-12)
