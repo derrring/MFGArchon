@@ -47,7 +47,7 @@ def _by_face(bc_type: BCType) -> BoundaryConditions:
 
 
 def _uniform(bc_type: BCType) -> BoundaryConditions:
-    bc = uniform_bc(bc_type=bc_type.value, dimension=1)
+    bc = uniform_bc(bc_type=bc_type.value, dimension=1, beta=0.0)
     bc.domain_bounds = np.array([[0.0, 1.0]])
     return bc
 
