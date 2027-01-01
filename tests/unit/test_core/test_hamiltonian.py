@@ -455,8 +455,8 @@ def test_a_separable_lagrangian_is_its_cost_and_v_and_f(name):
 
 @pytest.mark.parametrize("d", [1, 2])
 def test_a_hamiltonians_lagrangian_is_the_one_it_came_from(d):
-    """And the Hamiltonian of that Lagrangian is the first one, though the search over alpha passes controls whose
-    momentum is outside ``p_bounds``."""
+    """And the Hamiltonian and the proximal step of that Lagrangian are right, though the searches over alpha pass controls
+    whose momentum is outside ``p_bounds``."""
     hamiltonian = DriftingHamiltonian()
     lagrangian = hamiltonian.legendre_transform(p_bounds=(-3.0, 3.0))
     for best in (np.array([0.3, -1.1]), np.array([-2.5, 0.0])):
@@ -466,6 +466,7 @@ def test_a_hamiltonians_lagrangian_is_the_one_it_came_from(d):
         np.testing.assert_allclose(lagrangian.d_alpha(alpha=a, **AT), LAM * (a - b), rtol=0, atol=2e-5)
         assert lagrangian.dm(alpha=a, **AT) == pytest.approx(coupling_dm(AT["m"]), abs=1e-6)
         assert lagrangian.legendre_transform()(p=p, **AT) == pytest.approx(hamiltonian(p=p, **AT), abs=1e-8)
+        np.testing.assert_allclose(lagrangian.proximal(3.0, a + 3.0 * LAM * (a - b), **AT), a, rtol=0, atol=1e-4)
 
 
 # --- What is refused ------------------------------------------------------------------------------------------------

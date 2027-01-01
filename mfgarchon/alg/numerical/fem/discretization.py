@@ -65,7 +65,7 @@ class FEMDiscretization:
         vertices = basis.mesh.p
         points = vertices if basis.N == basis.nodal_dofs.size == vertices.shape[1] else basis.doflocs
         self._points = np.array(points.T)
-        self._points.flags.writeable = False  # the operators are assembled on them, and dof_coordinates hands them out
+        self._points.flags.writeable = False  # dof_coordinates hands them out
 
     @property
     def n_dof(self) -> int:

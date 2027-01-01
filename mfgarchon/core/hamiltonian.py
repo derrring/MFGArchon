@@ -1935,9 +1935,9 @@ class LagrangianBase(MFGOperatorBase):
                 "override conjugate_argmax()/proximal() with the closed form."
             )
 
-    def _value_in_a_search(self, t: float, x: tuple[Any, ...], alpha: NDArray, m: float | NDArray) -> float:
-        """L at one alpha, as the numerical searches over alpha read it."""
-        return float(call_handed(self, x=x, alpha=alpha, m=m, t=t))
+    def _as_a_search_reads_it(self) -> LagrangianBase:
+        """The Lagrangian whose values the searches over alpha compare."""
+        return self
 
     # === Conjugate maximizer: the single owner of the numerical Legendre step ===
 
@@ -1969,13 +1969,14 @@ class LagrangianBase(MFGOperatorBase):
         d = len(p_arr)
 
         bounds, used_fallback = self._resolve_search_bounds()
+        searched = self._as_a_search_reads_it()
 
         if d == 1:
             p_val = float(p_arr.flat[0])
 
             def neg_objective(a):
                 alpha = np.array([a])
-                return -(-p_val * a - self._value_in_a_search(t, x, alpha, m))
+                return -(-p_val * a - float(call_handed(searched, x=x, alpha=alpha, m=m, t=t)))
 
             res = minimize_scalar(neg_objective, bounds=bounds, method="bounded")
             _check_minimiser(
@@ -1989,7 +1990,7 @@ class LagrangianBase(MFGOperatorBase):
         from scipy.optimize import minimize as scipy_minimize
 
         def neg_objective_nd(alpha):
-            return -(-np.dot(p_arr.ravel(), alpha) - self._value_in_a_search(t, x, alpha, m))
+            return -(-np.dot(p_arr.ravel(), alpha) - float(call_handed(searched, x=x, alpha=alpha, m=m, t=t)))
 
         x0 = np.clip(-p_arr.ravel(), bounds[0], bounds[1])
         res = scipy_minimize(neg_objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
@@ -2037,7 +2038,7 @@ class LagrangianBase(MFGOperatorBase):
         # wrong sign.
         alpha_star = -dH_dp
         p_dot_alpha = float(np.sum(np.atleast_1d(p) * dH_dp))
-        return p_dot_alpha - self._value_in_a_search(t, x, alpha_star, m)
+        return p_dot_alpha - float(call_handed(self._as_a_search_reads_it(), x=x, alpha=alpha_star, m=m, t=t))
 
     # === ADMM / variational interface ===
 
@@ -2070,6 +2071,7 @@ class LagrangianBase(MFGOperatorBase):
         _refuse_a_batch(self, "proximal", "z", z_arr)
         d = len(z_arr)
         bounds, used_fallback = self._resolve_search_bounds()
+        searched = self._as_a_search_reads_it()
 
         if x is None:
             x = point_tuple(np.zeros(max(d, 1)))
@@ -2081,7 +2083,7 @@ class LagrangianBase(MFGOperatorBase):
 
             def objective(a):
                 alpha = np.array([a])
-                return float(call_handed(self, x=x, alpha=alpha, m=m, t=t)) + (a - z_val) ** 2 / (2 * tau)
+                return float(call_handed(searched, x=x, alpha=alpha, m=m, t=t)) + (a - z_val) ** 2 / (2 * tau)
 
             res = minimize_scalar(objective, bounds=bounds, method="bounded")
             _check_minimiser(
@@ -2094,7 +2096,7 @@ class LagrangianBase(MFGOperatorBase):
         from scipy.optimize import minimize as scipy_minimize
 
         def objective_nd(alpha):
-            return float(call_handed(self, x=x, alpha=alpha, m=m, t=t)) + np.sum((alpha - z_arr) ** 2) / (2 * tau)
+            return float(call_handed(searched, x=x, alpha=alpha, m=m, t=t)) + np.sum((alpha - z_arr) ** 2) / (2 * tau)
 
         x0 = np.clip(z_arr, bounds[0], bounds[1])
         res = scipy_minimize(objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
@@ -2329,6 +2331,7 @@ class DualLagrangian(LagrangianBase):
     # A supremum over p of functions affine in alpha, so convex in alpha: its numerical Legendre step is admitted. Its
     # n-D search over p is the true supremum only where H is convex in p (#1644).
     convex_in_alpha = True
+    _over_the_box_alone = False
 
     def __init__(
         self,
@@ -2387,16 +2390,14 @@ class DualLagrangian(LagrangianBase):
 
         return float(_central_difference(L_plus, L_minus, eps))
 
-    def _value_in_a_search(self, t: float, x: tuple[Any, ...], alpha: NDArray, m: float | NDArray) -> float:
-        if type(self).__call__ is not DualLagrangian.__call__:
-            return super()._value_in_a_search(t, x, alpha, m)
-        return self._supremum(t, x, alpha, m, over_the_box=True)[0]
+    def _as_a_search_reads_it(self) -> DualLagrangian:
+        searched = copy.copy(self)
+        object.__setattr__(searched, "_over_the_box_alone", True)
+        return searched
 
-    def _supremum(
-        self, t: float, x: tuple[Any, ...], alpha: NDArray, m: float | NDArray, *, over_the_box: bool = False
-    ) -> tuple[float, NDArray]:
-        """The supremum of -p·α - H over p, and the p where it is reached, refused where that p is past ``p_bounds``, or
-        taken ``over_the_box`` alone. In 1-D a NaN that the grid meets is both."""
+    def _supremum(self, t: float, x: tuple[Any, ...], alpha: NDArray, m: float | NDArray) -> tuple[float, NDArray]:
+        """The supremum of -p·α - H over p, and the p where it is reached, refused where that p is past ``p_bounds``,
+        but for a search over alpha. In 1-D a NaN that the grid meets is both."""
         from scipy.optimize import minimize as scipy_minimize
         from scipy.optimize import minimize_scalar
 
@@ -2425,7 +2426,7 @@ class DualLagrangian(LagrangianBase):
         at = f"alpha={alpha_flat.tolist()}"
         _check_minimiser(result, type(self).__name__, routine, at)
         p = np.atleast_1d(where)
-        if not over_the_box:
+        if not self._over_the_box_alone:
             self._refuse_a_supremum_past_the_box(negated, p, float(least), at)
         return -float(least), p
 

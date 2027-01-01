@@ -291,8 +291,8 @@ def test_the_sampler_measures_distance_round_a_periodic_axis(wraps):
     ],
 )
 def test_a_box_places_the_boundary_points_asked_for_on_its_walls(dimension, wraps, count, low):
-    """Spread over each face: none of its points is 0.5 from every one of them, as a corner off the diagonal is from the
-    points on it (#3167). Far from the origin each corner has its own normal (#3168)."""
+    """Spread over each face and not on its diagonal (#3167): no point of the face is far from every one of them. Far from
+    the origin each corner has its own normal (#3168)."""
     box = Hyperrectangle(np.array([[low, low + 1.0]] * dimension), periodic_dims=wraps)
     points, normals = CollocationSampler(box).sample_boundary(count)
     points = points - low
@@ -300,7 +300,7 @@ def test_a_box_places_the_boundary_points_asked_for_on_its_walls(dimension, wrap
         face = points[points[:, 0] == 0.0]
         axes = [[0.0], *[np.linspace(0.0, 1.0, 11)] * (dimension - 1)]
         anywhere = np.stack(np.meshgrid(*axes), axis=-1).reshape(-1, dimension)
-        assert np.linalg.norm(anywhere[:, None] - face, axis=-1).min(axis=1).max() < 0.5
+        assert np.linalg.norm(anywhere[:, None] - face, axis=-1).min(axis=1).max() < 0.35
     assert len(points) == count
     assert len(np.unique(np.where(np.isin(np.arange(dimension), wraps), points % 1.0, points), axis=0)) == count
     on_a_wall = np.where(np.isin(points, [0.0, 1.0]), 2 * points - 1, 0.0)

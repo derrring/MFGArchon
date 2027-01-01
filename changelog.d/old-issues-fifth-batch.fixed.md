@@ -22,7 +22,7 @@
 - **`FPParticleSolver` draws its initial particles by the mass of each node**, its density times its cell (#2760). A node at a
   wall, whose cell is half a cell, was drawn as often as an inner node, so a uniform density started up to twice as dense along
   a wall, and up to four times at the corner of a square. In 1-D the particles start spread over the nodes' cells, as in n-D;
-  they started on the nodes. That adds h^2 / 12 to the variance of the start, and a seed gives other particles than before.
+  they started on the nodes. A seed gives other particles than before.
 - **An `M_initial` with a negative value is refused by `FPParticleSolver` in every dimension.** In two dimensions and more the
   particles were drawn uniformly instead. So they were in 1-D for a density of mass below 1e-9, which is now sampled.
 - **`sample_from_density` places no particle outside the grid**, and spreads each node's particles over its own cell on a graded

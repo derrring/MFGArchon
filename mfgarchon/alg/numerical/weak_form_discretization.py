@@ -50,7 +50,8 @@ class WeakFormDiscretization(Protocol):
         The point at which nodal fields (value function, density, drift) live;
         a basis-agnostic solver evaluates the Hamiltonian here. For finite
         elements these are the Lagrange dof locations; for meshless Galerkin,
-        the collocation cloud.
+        the collocation cloud. The solvers read it at every step and keep no
+        copy, so a caller must not be able to move it: return a read-only array.
         """
         ...
 
