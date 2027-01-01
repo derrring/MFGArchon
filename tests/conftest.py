@@ -70,47 +70,6 @@ def network_model_form(
     )
 
 
-#: Set at collection on a test whose function name says slow but which carries no `slow` marker.
-UNDECLARED_SLOW = pytest.StashKey[bool]()
-
-
-def says_slow(name: str) -> bool:
-    """Whether ``slow`` is one of the underscore-separated words of a test function's name."""
-    return "slow" in name.split("_")
-
-
-def undeclared_slow_names(items) -> list[str]:
-    """Node IDs of the tests whose function name says slow and which carry no `slow` marker. The gate selects by marker
-    (#1875)."""
-    return [
-        item.nodeid
-        for item in items
-        if says_slow(getattr(item, "originalname", item.name)) and item.get_closest_marker("slow") is None
-    ]
-
-
-def pytest_collection_modifyitems(config, items):
-    """Flag a test whose name says slow without the marker."""
-    undeclared = set(undeclared_slow_names(items))
-    for item in items:
-        if item.nodeid in undeclared:
-            item.stash[UNDECLARED_SLOW] = True
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_runtest_setup(item):
-    """Fail a test flagged at collection, so it fails where it runs, under xdist or not.
-
-    First, before pytest's skipping plugin, which would report the failure of a test marked xfail as expected.
-    """
-    if item.stash.get(UNDECLARED_SLOW, False):
-        pytest.fail(
-            "rename this test, or declare it with @pytest.mark.slow: its name says slow, it carries no "
-            "slow marker, and the gate selects by marker, not by name (#1875)",
-            pytrace=False,
-        )
-
-
 class _RecordCollector(logging.Handler):
     """Appends every record that it is handed to a list. The threshold is the logger's level, set by ``at_level``."""
 

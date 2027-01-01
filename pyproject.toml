@@ -288,9 +288,6 @@ ignore = [
     "T20",                   # Allow print statements in examples
     "B007",                  # Allow unused loop variables in examples
 ]
-"scripts/experimental/**/*.py" = [
-    "F821",                  # Experimental scripts with placeholder/planned API
-]
 "benchmarks/**/*.py" = [
     "N803", "N806", "N816",  # Allow mathematical notation in benchmarks
     "T20",                   # Allow print statements in benchmarks

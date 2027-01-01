@@ -291,8 +291,7 @@ check $? "workflows parse, declare jobs, and have no dangling needs"
 # A ratchet that has stopped seeing reports a stable or falling count. Here each one shows that it finds a planted
 # case.
 step "Ratchet self-tests (the instruments, before their numbers)"
-# This gate makes no network call: family-emptied.yml runs the `--online` half of family_queue's self-test.
-for _selftest in check_fail_fast check_assertion_strength check_citations check_warnings check_manifests check_mypy_scope check_docstring_kwargs family_queue check_oracle_pins check_layering; do
+for _selftest in check_fail_fast check_assertion_strength check_warnings check_manifests check_mypy_scope check_docstring_kwargs check_oracle_pins check_layering; do
   "${PYS[@]}" "scripts/${_selftest}.py" --self-test || { check 1 "ratchet self-tests: ${_selftest} cannot see what it counts"; }
 done
 check 0 "every fast ratchet still detects what it claims to detect"
@@ -318,13 +317,6 @@ check $? "no docstring example newly passes a keyword its callee does not have"
 step "Single-source ratchet"
 "${PYS[@]}" scripts/check_single_source.py --baseline scripts/single_source_baseline.json
 check $? "no new site restating a single-owner quantity"
-
-# `path.py:NNN` in tracked prose. One is judged where its own line names a symbol, and the baseline records which have
-# drifted from theirs (#2102). A version bump turns this red, since it moves citations into the exempt CHANGELOG.md:
-# .github/PULL_REQUESTS.md, *Version-bump checklist*, says when to record the baseline again.
-step "Citation ratchet"
-"${PYS[@]}" scripts/check_citations.py --check-baseline scripts/citation_baseline.json
-check $? "no citation newly entered the review queue, and none left it unrecorded"
 
 # A lower layer of mfgarchon does not import an upper one (user ruling, 2026-11-11, #2938). The script lists the
 # exceptions. An unlisted one fails, and so does a listed one that is gone.

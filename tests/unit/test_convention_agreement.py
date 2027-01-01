@@ -63,7 +63,7 @@ class TestSigmaToDiffusionAgreement:
     @pytest.mark.parametrize("sigma", SIGMAS)
     def test_gfdm_sigma_resolution_agrees(self, sigma):
         """The 2D scattered-cloud GFDM HJB path resolves sigma via _get_volatility_value, then applies
-        the canonical converter (hjb_gfdm.py:2053-2054 etc.). It must agree with the converter."""
+        the canonical converter. It must agree with the converter."""
         from types import SimpleNamespace
 
         from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver

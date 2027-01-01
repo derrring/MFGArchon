@@ -12,15 +12,14 @@ set -uo pipefail
 LOG="${MFGARCHON_GATE_LOG:-${TMPDIR:-/tmp}/mfgarchon-gate.$$.log}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# A push that changes only text runs no test suite (user ruling, 2026-12-29): each path is a `.md` file or the
-# citation baseline, which a text change re-records. pre-commit names the two ends of the push. A name that is unset,
-# a git that fails, an empty list or one other path leaves the full gate.
+# A push that changes only `.md` files runs no test suite (user ruling, 2026-12-29). pre-commit names the two ends of
+# the push. A name that is unset, a git that fails, an empty list or one other path leaves the full gate.
 # Limit: the commit pushed before this one is taken to have passed a gate, which a push with --no-verify did not run.
 # Limit: of a push of several branches, pre-commit names the first only.
 if [[ $# -eq 0 && -n "${PRE_COMMIT_FROM_REF:-}" && -n "${PRE_COMMIT_TO_REF:-}" ]] &&
   CHANGED=$(git -C "$HERE/.." diff --no-renames --name-only "$PRE_COMMIT_FROM_REF" "$PRE_COMMIT_TO_REF" --) &&
   [[ -n "$CHANGED" ]]; then
-  grep -qvE '\.md$|^scripts/citation_baseline\.json$' <<<"$CHANGED"
+  grep -qvE '\.md$' <<<"$CHANGED"
   [[ $? -eq 1 ]] && set -- --text  # 1: no line is anything else. 2 is an error, and leaves the full gate.
 fi
 

@@ -342,9 +342,6 @@ def test_one_newton_step_reduces_the_mfg_residual():
     mass = np.asarray(problem.geometry.integrate(M), dtype=float)
     relative_mass = mass / mass[0]
 
-    # Not asserted: info["picard_iterations"] -- newton_mfg_solver.py:341 sets it to the
-    # constructor argument, never to a count of executed iterations, so asserting 0 after
-    # passing picard_warmup=0 pins nothing.
     assert info["newton_iterations"] == 1
     assert info["jacobian_evaluations"] == 1
     assert final_residual < 0.25 * initial_residual

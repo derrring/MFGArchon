@@ -316,7 +316,7 @@ _CASES = [
     # away from zero an additive S is exactly the reaction term c = S/m, carried by Feynman-Kac
     # weights w_i *= exp(dt * c(t, X_i)). `_estimate_density_at_particles` already gives m at the
     # particles, `gaussian_kde` takes `weights=`, and this package already calls it that way in
-    # `operators/interpolation/projection.py:669`. So it is a hole with a named cost, not an
+    # `operators/interpolation/projection.py`. So it is a hole with a named cost, not an
     # impossibility, and it belongs in the denominator where the cost stays visible.
     ("FPParticleSolver", _fp_particle, "refuses"),
     # FPSLJacobianSolver's row went with the class in #1756; the measurements above are its record.

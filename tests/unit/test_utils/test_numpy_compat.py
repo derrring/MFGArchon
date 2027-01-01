@@ -272,7 +272,7 @@ def test_ensure_numpy_compatibility_returns_dict():
 
     An empty dict satisfied the isinstance form. Anchored to ``np`` itself rather than only to
     ``get_numpy_info()``: today ``ensure_numpy_compatibility`` returns that call's result
-    verbatim (numpy_compat.py:105, 123), so an ``ensure == get_numpy_info`` pin alone would be
+    verbatim, so an ``ensure == get_numpy_info`` pin alone would be
     tautological and would pass over a record that is wrong on both paths. The equality is kept
     as the weaker second claim -- it is what fires if ensure_ ever grows its own record.
     """

@@ -52,8 +52,7 @@ def tree(tmp_path: Path) -> Path:
     usable sentinel file. Three further occurrences are decoys the matcher must not see: a
     docstring, a comment, and an f-string body. The f-string is not decoration -- on Python
     3.12+ it tokenizes as FSTRING_MIDDLE rather than STRING, so blanking only
-    `tokenize.STRING` leaves its text visible, which is how a log message in
-    `pde_coefficients.py:330` was counted as a site.
+    `tokenize.STRING` leaves its text visible, and a log message would count as a site.
     """
     pkg = tmp_path / "pkg"
     pkg.mkdir()

@@ -2,7 +2,7 @@
 checks as the gate (#2117).
 
 pre-commit writes a hook's captured stdout in one `output_stream.write(s)`, guarded by
-`verbose or hook.verbose or retcode or files_modified` (`run.py:217`). For this hook the first two
+`verbose or hook.verbose or retcode or files_modified`. For this hook the first two
 are False, so the write happens on a RED gate or on a run during which tracked files changed --
 and either way the payload is ~805 KB against a 64 KB non-blocking pipe. Reproduced directly: an
 `io.BufferedWriter` over such a pipe completes at 1 KB and raises `[Errno 35]` at 805 KB, the error
@@ -100,7 +100,7 @@ def test_the_gates_exit_code_survives_the_adapter(tmp_path, rc):
 @pytest.mark.parametrize(
     ("pushed_from", "diff", "mode"),
     [
-        ("a", "printf 'README.md\\nscripts/citation_baseline.json\\n'", "--text"),
+        ("a", "printf 'README.md\\ndocs/a.md\\n'", "--text"),
         ("a", "printf 'README.md\\nmfgarchon/__init__.py\\n'", ""),
         ("a", "printf 'docs/a.md.py\\n'", ""),
         ("a", "true", ""),

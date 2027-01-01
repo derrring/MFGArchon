@@ -92,7 +92,6 @@ def _self_test() -> int:
 
     So: `contextlib.redirect_stdout` over the real comparison, assert the code AND the direction,
     and drive one case through `main()` so nothing between census-load and comparison is uncovered.
-    This is the shape `check_citations.py` already uses in this directory.
     """
     # Rebound below so the attribution cases can drive `main()` against a baseline carrying a
     # known `toolchain_when_written`; restored in a `finally`.
