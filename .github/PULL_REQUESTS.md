@@ -5,19 +5,13 @@ These sections bind as `AGENTS.md` does. A section named here that is not in thi
 
 ### Local patches are the anti-pattern (user ruling, 2026-10-12)
 
-A **local patch** corrects a defect where it was found and leaves other places that decide the same fact on their own.
+A fix names the fact that was wrong, leaves it one owner, and deletes the other places that decide it in the same PR. When a
+correction needs a correction, go back to the plan and rewrite.
 
-- **Before planning a fix, name the fact** (a quantity, a meaning, a layout, a decision) and search the tracked tree for
-  every place that decides it. Choose one owner and delete the others in the same PR, or make them read the owner.
-- **The best fix leaves no second place that can decide.** Where the parts are built apart, the owner refuses a mismatch
-  where they meet. A committed test is the last choice.
 - **A partial fix needs the user's word** and an open issue that lists the places left.
 - **What comes first:** a wrong answer without an error from `problem.solve()`'s default. Any other defect is an issue
   with its own plan.
-- **Rewrite rather than patch.** When a correction needs a correction, go back to the plan.
-
-**Removing a duplicate** (user ruling, 2026-12-18). The user rules which of the places stays. One PR deletes the others and
-moves their callers, and compares the two once on the callers' own inputs.
+- **The user rules which copy of a duplicate stays** (user ruling, 2026-12-18).
 
 ### A PR stays at its plan (user ruling, 2026-10-25)
 

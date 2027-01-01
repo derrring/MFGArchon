@@ -87,7 +87,7 @@ and points at the tracking issue; #2429 collects them.
 
 ### The library does not repair data
 
-A value the computation produced, or the caller supplied, is not moved to where the code would like it to be, whatever the quantity: no clip, floor, renormalization, filled NaN or fallback of the library's own, warned or not (maintainer ruling, #1884; user ruling, 2026-11-04). A step is the method's only if its equations or a cited source define it; describing it does not qualify. Refuse it, report it with its size, or expose the bound as a parameter the caller sets. Any other change is the caller's, because it changes the equation solved. `docs/user/CONVENTIONS.md` § *The measure* states the input-side rule for rescaling a caller's density. Not repairs in this sense include:
+The library puts no clip, floor, renormalization, filled NaN or fallback of its own on a value, warned or not (maintainer ruling, #1884; user ruling, 2026-11-04): it refuses the value or reports it with its size, and a change of it is a parameter the caller sets. `docs/user/CONVENTIONS.md` § *The measure* states the input-side rule for rescaling a caller's density. Not repairs in this sense include:
 
 - **The operator itself**: a projection onto an admissible set (a bounded cost's proximal map or
   optimal control, an obstacle projection, a closest-point query the caller asked for), a blend
@@ -97,7 +97,6 @@ A value the computation produced, or the caller supplied, is not moved to where 
   that adds at most its `threshold` of the mass, and raises beyond it. The default threshold,
   `MAX_CLIP_MASS_FABRICATION`, is admitted (ruled 2026-10-04). A threshold set to a scheme's own tolerance is
   not admitted until ruled, and the open case is on #2485.
-- **What is not data**: an array index, an optimiser's start, library-generated points, a diagnostic's denominator.
 
 #2485 classifies the `np.clip` calls against this and lists the other shapes it keeps.
 
@@ -134,30 +133,13 @@ for i in progress:
 
 ### Admission — a test earns its place before it is written (#2227)
 
-**Checking a change and committing a test are two acts.** Every change to code is checked by a run that would fail if the
-change were wrong, and the PR names it. Committing a test is the exception.
-
 **The text of this section is `tests/ADMISSION.md`. Read it before you add, change or delete a test, or review a pull request
 that does.** "§ *Admission*" means that text.
 
 ### The dimension must be able to express the property under test
 
-A test in a dimension that cannot express the property is not a weak test — **it cannot fail at all**, and it reads
-exactly like a passing one.
-
-- **Needs $d \geq 2$**: a normal/tangential decomposition, an axis pairing, a corner, a transpose, anisotropy. A 1-D
-  wall's normal is always the coordinate axis and there is no tangential component, so a scheme that mishandles the
-  tangential part passes 1-D by construction.
-- **Fully expressed in $d = 1$**: sign conventions, time-stepping order, convergence criteria, scalar contracts,
-  source-term plumbing. Here 2-D buys runtime and nothing else.
-
-**The discriminator is measurable, so do not argue it.** Write a mutation that breaks the property, run it in 1-D, and
-read the difference. `max|diff| = 0` in 1-D means a test § *Admission* admits must go up a dimension. It does not mean
-going up is sufficient: a 2-D fixture that is symmetric in the relevant variable cannot express a defect in that
-variable either. A half-period wavenumber, so that the mirror ghost and the periodic ghost stop coinciding, and an
-asymmetry between the axes, so that a transposed field shows, are what let a fixture separate a defect from its
-absence. A 2-D test whose 1-D reduction separates the same mutants owes its runtime an explanation, and a test of a
-directional property, in any dimension, owes a mutant showing it can fail.
+A wall's tangential part, a corner, a pairing of axes, a transpose and anisotropy need $d \geq 2$, and a fixture that is symmetric
+in a variable shows no defect in it. Break the property and see the test fail before you commit it.
 
 ### Capturing a log record in a test
 
@@ -185,7 +167,7 @@ show that a fix is right.
 
 ## Development workflow
 
-A rule here or in `.github/PULL_REQUESTS.md` states what to do and why. An incident, a measurement or a figure that supports it stays in the issue or pull request that holds it; a passage that holds one is rewritten to its rule. A rule in this file, `tests/ADMISSION.md` or `.github/PULL_REQUESTS.md` that proves wrong, or that costs more than it catches, is revised or deleted as soon as that is seen, not worked around (user ruling, 2026-12-18).
+A rule in this file, `tests/ADMISSION.md` or `.github/PULL_REQUESTS.md` holds no incident and no figure; those stay in their issue or pull request. One that proves wrong, or that costs more than it catches, is revised or deleted as soon as that is seen (user ruling, 2026-12-18).
 
 ### Removal before 1.0 (user rulings, 2026-11-09)
 Before 1.0 nothing is deprecated. A name, parameter, keyword or value the library no longer wants is deleted in the PR that replaces it, with a `removed` changelog fragment naming it and what replaces it. It is not kept behind a warning, an alias, a redirect, or a stub that raises.

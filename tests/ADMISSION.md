@@ -25,12 +25,8 @@ seed without effect, a change to the caller's own data, or a budget that is not 
 
 ## What is not committed
 
-- A test that passes when the library is wrong: both sides come from the same code, the bound is wider than the defect, or the
-  input cannot show the property.
-- An expected value copied from the library's own output.
-- A check that code runs, returns finite numbers or has a shape.
-- An assertion on a message's wording, on which internal function was called, or on the text of the source.
-- A second test of a fact that a kept test already guards.
+Anything else. Above all, not a test that passes when the library is wrong, and not a second test of a fact that a kept test
+already guards.
 
 ## Adding, changing and deleting
 
