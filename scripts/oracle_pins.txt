@@ -440,30 +440,30 @@ pin    meshless/negative_3060 slow:tests/unit/test_alg/test_meshless_galerkin_bc
 pin    meshless/coverage tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
 pin    meshless/whole_file slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py
 
-# HJB-GFDM, one oracle for each discrete equation (user ruling, 2026-10-22). First the BC cells, on the default configuration:
-# stencil=None with Newton.
-oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Dirichlet-newton-NoneType]
+# HJB-GFDM, one oracle for each discrete equation (user ruling, 2026-10-22). First the BC cells, on the
+# least-squares stencil with Newton.
+oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Dirichlet-newton-least_squares]
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[1]
-oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Dirichlet-newton-NoneType]
+oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Dirichlet-newton-least_squares]
 oracle hjb_gfdm/dirichlet_2d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[2]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Neumann-newton-NoneType]
-oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-one slope-newton-NoneType]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Neumann-newton-NoneType]
-oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-one slope-newton-NoneType]
-oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-no flux-newton-NoneType]
-oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-newton-NoneType]
-oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-periodic-newton-NoneType]
-oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-periodic-newton-NoneType]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-Neumann-newton-least_squares]
+oracle hjb_gfdm/neumann_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-one slope-newton-least_squares]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-Neumann-newton-least_squares]
+oracle hjb_gfdm/neumann_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-one slope-newton-least_squares]
+oracle hjb_gfdm/no_flux_1d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-no flux-newton-least_squares]
+oracle hjb_gfdm/no_flux_2d     tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux-newton-least_squares]
+oracle hjb_gfdm/periodic_1d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[1-periodic-newton-least_squares]
+oracle hjb_gfdm/periodic_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-periodic-newton-least_squares]
 # ROBIN(alpha=0, beta=1), the one Robin that HJB-GFDM writes a row for: the x_max wall of these cases.
-oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-each face its own-newton-NoneType]
-oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-NoneType]
+oracle hjb_gfdm/robin_1d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[1-each face its own-newton-least_squares]
+oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-least_squares]
 # The other stencils, in 2-D with a no-flux wall among the faces. Both need cvxpy.
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-JointSOCP]
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_a_polynomial_solution_is_reproduced[2-each face its own-newton-joint_socp]
 # PositiveQPFan writes boundary rows of its own, so it has its own BC cells, for the faces it admits: Dirichlet, no flux and a
 # Neumann of slope 0. One target has faces of both of the last two types.
-oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-Dirichlet-newton-PositiveQPFan]
-oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-PositiveQPFan]
-oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-PositiveQPFan]
+oracle hjb_gfdm_positive_qp_fan/dirichlet_2d  tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-Dirichlet-newton-positive_fans]
+oracle hjb_gfdm_positive_qp_fan/no_flux_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
+oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_gfdm_exact_solutions.py::test_the_solution_converges_at_its_stencils_order[2-no flux or zero slope-policy_iteration-positive_fans]
 
 # FP-particle, on its default configuration: the order and the size of the density's L1 error, on exact densities without a
 # source, which this solver refuses. An exit that the FP is given as its own DIRICHLET(0) solves as the shared one, and a

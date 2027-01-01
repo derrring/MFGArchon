@@ -185,7 +185,7 @@ class NeighborhoodBuilder:
 
                     obstacle = Hypersphere(center=..., radius=...)
                     domain = DifferenceDomain(box, obstacle)
-                    HJBGFDMSolver(...,
+                    NeighborhoodBuilder(...,
                         obstacle_sdf=obstacle.signed_distance,  # ✓ correct
                         # NOT domain.signed_distance — that has inverted convention
                     )

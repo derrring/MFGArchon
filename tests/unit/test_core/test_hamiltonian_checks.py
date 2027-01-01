@@ -576,7 +576,6 @@ READERS = {
     "a fan": lambda: HJBGFDMSolver(
         _build(_Plain(hm.QuadraticControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
         stencil=PositiveQPFan(),
     ),
     "a solver that reads the weight": lambda: HJBFDMSolver(
@@ -585,7 +584,6 @@ READERS = {
     "a fan, given an l1 cost": lambda: HJBGFDMSolver(
         _build(hm.SeparableHamiltonian(hm.L1ControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
         stencil=PositiveQPFan(),
     ),
 }

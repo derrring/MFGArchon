@@ -21,6 +21,7 @@ from mfgarchon.alg.numerical.fem import HJBFEMSolver
 from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
 from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin import MeshlessGalerkinFPSolver, MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -159,7 +160,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
 
     grid, box = _problem(_grid()), _box()
     points = np.linspace(0.0, 1.0, 101)[:, None]
-    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3)
+    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6))
     for side, hjb, fp in (
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), MeshlessGalerkinFPSolver(box, points, delta=0.05)),
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), FPParticleSolver(box, seed=7)),
@@ -223,7 +224,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         ValueError, match=r"^FixedPointIterator: the HJB solver .* whose points are not .*other coordinates"
     ):
         FixedPointIterator(grid, HJBFDMSolver(_problem(_grid(upper=np.nextafter(1.0, 2.0)))), FPFDMSolver(grid))
-    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, delta=0.3)
+    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6))
     for at, hjb, fp in (
         (box, gfdm, FPParticleSolver(box, seed=7)),
         (grid, gfdm, FPFDMSolver(grid)),
@@ -336,7 +337,7 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     for built in (box, rebuild):
         FixedPointIterator(
             box,
-            HJBGFDMSolver(built, collocation_points=points, delta=0.3),
+            HJBGFDMSolver(built, collocation_points=points, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6)),
             FPParticleSolver(box, seed=7),
         )
     cloud = _problem(PointCloudGeometry(points.copy()))

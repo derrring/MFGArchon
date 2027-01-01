@@ -23,6 +23,7 @@ from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopu
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
@@ -207,7 +208,7 @@ HJB = {
     "semi-Lagrangian": (HJBSemiLagrangianSolver, [(0.0, 1.0)], (21,), 0),
     "semi-Lagrangian, 2-D": (HJBSemiLagrangianSolver, PLANE, (7, 5), 0),
     "GFDM at points in another order": (
-        functools.partial(HJBGFDMSolver, collocation_points=SHUFFLED, delta=0.2),
+        functools.partial(HJBGFDMSolver, collocation_points=SHUFFLED, stencil=TaylorLeastSquares(delta=0.2)),
         [(0.0, 1.0)],
         (21,),
         1,

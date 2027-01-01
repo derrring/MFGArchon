@@ -14,6 +14,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -68,12 +69,12 @@ def _gfdm(segments, points=None, delta=0.25) -> HJBGFDMSolver:
         return HJBGFDMSolver(
             _problem(grid, nt=4),
             collocation_points=grid.get_spatial_grid() if points is None else points,
-            delta=delta,
+            stencil=TaylorLeastSquares(delta=delta),
         )
 
 
 def _reading(solver: HJBGFDMSolver, name: str) -> int:
-    return sum(segment.name == name for segment in solver._bc_segment_per_point.values())
+    return sum(wall.condition.name == name for wall in solver._walls)
 
 
 _SHADOWED = r"these segments govern none of {}.*'exit' \(priority 0\) -- outranked at \[1\.0, [0-9.]+\]{}[^:]*: 'wall' \(priority 1\)"
@@ -177,10 +178,7 @@ def test_hjb_gfdms_admission_no_longer_depends_on_whether_its_cloud_samples_a_co
     for points in (cloud, cloud[~corner]):
         solver = _gfdm(exit_strip, points)
         readings.append(
-            {
-                tuple(np.round(solver.collocation_points[i], 6)): seg.name
-                for i, seg in solver._bc_segment_per_point.items()
-            }
+            {tuple(np.round(solver.collocation_points[wall.index], 6)): wall.condition.name for wall in solver._walls}
         )
     with_corners, without = readings
     assert with_corners[(1.0, 0.45)] == without[(1.0, 0.45)] == "exit"

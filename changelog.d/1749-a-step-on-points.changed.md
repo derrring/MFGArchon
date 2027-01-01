@@ -1,2 +1,1 @@
 - **`PositiveQPFan()` and a caller's stencil with `fans` are solved by Newton's method in full steps by default** (#1749). They required `inner_solver="howard"`. Both methods end at the one solution that a step of a monotone scheme has. A step that is solved as closely as rounding allows is no longer reported as failed.
-- What follows `weight_scale` in `HJBGFDMSolver(...)` is keyword-only, so that an old positional call is refused rather than read one place off.

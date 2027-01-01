@@ -19,6 +19,7 @@ from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPSLSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
@@ -293,7 +294,7 @@ def test_an_hjb_solver_that_is_not_handed_the_rows_is_refused():
     """HJB-GFDM would solve each population with the own density alone (#1071)."""
 
     def gfdm(problem):
-        return HJBGFDMSolver(problem, collocation_points=NODES[:, None])
+        return HJBGFDMSolver(problem, collocation_points=NODES[:, None], stencil=TaylorLeastSquares(k_neighbors=6))
 
     with pytest.raises(NotImplementedError, match="1071"):
         _solve([_separable(_crowd)] * 2, hjb=gfdm)

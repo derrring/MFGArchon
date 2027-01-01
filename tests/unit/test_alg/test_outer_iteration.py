@@ -27,6 +27,7 @@ from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, InnerNewton
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.config.damping import DampingPolicy
@@ -333,7 +334,8 @@ def test_the_order_of_the_collocation_points_changes_no_exchange(route):
     def solve(order):
         problems = _problems(route)
         points = np.linspace(0.0, 1.0, 11)[order, None]
-        hjbs = [HJBGFDMSolver(p, collocation_points=points, delta=0.32, newton_tolerance=1e-12) for p in problems]
+        stencil = TaylorLeastSquares(delta=0.32, k_neighbors=6)
+        hjbs = [HJBGFDMSolver(p, collocation_points=points, stencil=stencil, newton_tolerance=1e-12) for p in problems]
         return _fields(_solve(route, problems, hjbs, sweeps=3, exchange=EXCHANGE))
 
     in_order, mixed = solve(np.arange(11)), solve(np.random.default_rng(3).permutation(11))
@@ -399,9 +401,8 @@ def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, 
             )
             for _ in range(2 if route == "Graph" else 1)
         ]
-        hjbs = [
-            HJBGFDMSolver(p, collocation_points=points, delta=3.2 / (n - 1), newton_tolerance=1e-12) for p in problems
-        ]
+        stencil = TaylorLeastSquares(delta=3.2 / (n - 1), k_neighbors=6)
+        hjbs = [HJBGFDMSolver(p, collocation_points=points, stencil=stencil, newton_tolerance=1e-12) for p in problems]
         return _fields(_solve(route, problems, hjbs, sweeps=3, damping=DampingPolicy.constant(1.0)))[0]
 
     one, other = (solve(given) for given in TERMS[term][:2])
@@ -742,7 +743,8 @@ def test_a_boundary_condition_changed_during_a_solve_is_refused(route):
     hjbs = []
     for p in problems:
         points = np.asarray(p.geometry.get_spatial_grid()).reshape(-1, 1)
-        hjbs.append(HJBGFDMSolver(p, collocation_points=points, boundary_conditions=own))
+        stencil = TaylorLeastSquares(k_neighbors=6)
+        hjbs.append(HJBGFDMSolver(p, collocation_points=points, stencil=stencil, boundary_conditions=own))
 
     def change(U, call):
         for p in problems:

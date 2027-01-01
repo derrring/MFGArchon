@@ -199,12 +199,15 @@ def _fp_fem():
 
 
 def _hjb_gfdm():
+    from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
     from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 
     p = _grid_problem()
     m = np.tile(np.ones(_N) / _N, (p.Nt + 1, 1))
     u = np.zeros((p.Nt + 1, _N))
-    s = HJBGFDMSolver(p, collocation_points=np.linspace(0.0, 1.0, _N).reshape(-1, 1))
+    s = HJBGFDMSolver(
+        p, collocation_points=np.linspace(0.0, 1.0, _N).reshape(-1, 1), stencil=TaylorLeastSquares(k_neighbors=6)
+    )
     return lambda f: s.solve_hjb_system(m, np.zeros(_N), u, **({"source_term": f} if f else {}))
 
 

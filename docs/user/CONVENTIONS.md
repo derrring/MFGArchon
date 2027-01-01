@@ -1262,14 +1262,15 @@ finite-difference gradients of one coexist.
 
 ### A stencil on points
 
-`HJBGFDMSolver(stencil=)` takes `None`, `JointSOCP(...)`, `PositiveQPFan(...)` or a function `stencil(cloud)` that returns a
-`StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
-x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
+`HJBGFDMSolver(stencil=)` takes `TaylorLeastSquares(...)`, `JointSOCP(...)`, `PositiveQPFan(...)` or any function
+`stencil(cloud)` that returns a `StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud:
+`gradient[k] @ u` is $\partial u/\partial x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is
+$\partial u/\partial n$ along the outward normal.
 
 **A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
 on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is refused,
 whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant alone, and the
-docstring of `stencil` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
+docstring of `TaylorLeastSquares` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
 exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at a wall, which are a
 difference not divided by the distance. Both are checked on a constant alone.
 
@@ -1478,5 +1479,5 @@ Open, or not stated anywhere. This page makes no claim about them.
 - Boundary data when $\Sigma = 0$, where the equation degenerates and fewer conditions are admissible.
 - The sign and the normalisation of the reported Nash gap.
 - Ghost cells on vertex- and cell-centred grids (§ *Geometry*).
-- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `HJBGFDMSolver(delta=)` do, or a word, as
+- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `TaylorLeastSquares(delta=)` do, or a word, as
   `discount_rate` and `coupling_coefficient` do.

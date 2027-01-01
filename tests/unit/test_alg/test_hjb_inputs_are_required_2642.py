@@ -27,6 +27,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -106,7 +107,9 @@ def _meshless(use_newton: bool, order: int = 1) -> MeshlessGalerkinHJBSolver:
 def _gfdm() -> HJBGFDMSolver:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return HJBGFDMSolver(_grid_problem(), np.linspace(0.0, 1.0, 15)[:, None])
+        return HJBGFDMSolver(
+            _grid_problem(), np.linspace(0.0, 1.0, 15)[:, None], stencil=TaylorLeastSquares(k_neighbors=6)
+        )
 
 
 M_15, U_15, ITERATE_15 = np.ones((11, 15)) / 15, np.zeros(15), np.zeros((11, 15))

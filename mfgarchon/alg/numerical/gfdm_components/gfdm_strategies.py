@@ -9,7 +9,7 @@ Derivative operators on a point cloud, and boundary handlers for a caller's own 
     ├── DirectCollocationHandler  - replaces a boundary node's row by its condition
     └── GhostNodeHandler          - does nothing: the condition is to be in the function values
 
-HJBGFDMSolver uses TaylorOperator, and assembles its boundary rows itself.
+TaylorLeastSquares is TaylorOperator as a stencil of HJBGFDMSolver, which assembles its boundary rows itself.
 
 Usage:
 
@@ -74,14 +74,13 @@ def closed_rows(stencils: dict[int, dict], n_points: int, axis: int | None = Non
     zero row.
 
     The weight of the point itself multiplies 0 and is not read: the entry there is minus the sum of the others. Entries
-    add up, since a periodic axis can bring an index in twice, once by each image. A ghost has a negative index and no
-    column, so it counts as the point itself.
+    add up, since a periodic axis can bring an index in twice, once by each image.
     """
     rows, columns, values = ([np.empty(0, dtype=kind)] for kind in (int, int, float))
     for i, stencil in stencils.items():
         indices = np.asarray(stencil["neighbor_indices"], dtype=int)
         w = stencil["lap_weights"] if axis is None else stencil["grad_weights"][axis]
-        others = (indices >= 0) & (indices != i)
+        others = indices != i
         w = np.asarray(w, dtype=float)[others]
         rows.append(np.full(len(w) + 1, i))
         columns.append(np.append(indices[others], i))
@@ -312,7 +311,7 @@ class TaylorOperator(DifferentialOperator):
     def __init__(
         self,
         points: np.ndarray,
-        delta: float = 0.1,
+        delta: float | None = 0.1,
         taylor_order: int = 2,
         weight_function: str = "wendland",
         *,
@@ -330,11 +329,12 @@ class TaylorOperator(DifferentialOperator):
         Args:
             points: Collocation points, shape (n_points, dimension)
             delta: Neighborhood radius for finding neighbors (scalar, or ignored
-                if adaptive_params provided)
+                if adaptive_params provided). "knn" alone takes None.
             taylor_order: Order of Taylor expansion (1 or 2)
             weight_function: Weight function type ("wendland", "gaussian", "uniform"). The kernel's length is delta, or
                 1.01 times the farthest neighbor's distance where "hybrid" or adaptive_params takes the k nearest
-                points.
+                points, and in "knn" mode without a delta. The farthest neighbor then has almost no weight under a
+                compact kernel.
             k_neighbors: Number of neighbors in "knn" mode and the least number in "hybrid". None: 3 times the number
                 of derivatives. Raised to the number of derivatives plus one. Ignored if adaptive_params provided.
             neighborhood_mode: Neighborhood selection strategy:
@@ -350,9 +350,8 @@ class TaylorOperator(DifferentialOperator):
             obstacle_sdf: Optional callable ``f(x) -> NDArray`` giving the signed distance to the obstacle region.
                 Convention: ``obstacle_sdf(x) < 0`` means x is INSIDE obstacle. When provided, neighbors whose line of
                 sight to the center crosses an obstacle are excluded from the stencil, so that no derivative couples
-                two sides of a wall thinner than ``delta``. Same convention as ``NeighborhoodBuilder.obstacle_sdf`` —
-                pass the SDF of the obstacle region (e.g., ``UnionDomain(...).signed_distance``), not the navigable
-                domain.
+                two sides of a wall thinner than ``delta``. Pass the SDF of the obstacle region (e.g.,
+                ``UnionDomain(...).signed_distance``), not the navigable domain.
             visibility_samples: Number of interior samples per stencil edge for visibility check. Default 10. An
                 obstacle thinner than the sample spacing can be missed.
             visibility_margin: Safety margin for visibility filter; edges with
@@ -364,8 +363,8 @@ class TaylorOperator(DifferentialOperator):
         self.weight_function = weight_function
         self._geometry = geometry
         self._obstacle_sdf = obstacle_sdf
-        self._visibility_samples = int(visibility_samples)
-        self._visibility_margin = float(visibility_margin)
+        self._visibility_samples = visibility_samples
+        self._visibility_margin = visibility_margin
 
         if adaptive_params is not None:
             k_arr, delta_arr = adaptive_params
@@ -383,6 +382,10 @@ class TaylorOperator(DifferentialOperator):
         else:
             self._k_arr = None
             self._delta_arr = None
+            if delta is None and neighborhood_mode != "knn":
+                raise ValueError(
+                    f"TaylorOperator: neighborhood_mode={neighborhood_mode!r} reads delta, and delta is None."
+                )
             self.neighborhood_mode = neighborhood_mode
             self.delta = delta
             # k = 3 x the number of derivatives, C(d+p, p) - 1
@@ -469,6 +472,15 @@ class TaylorOperator(DifferentialOperator):
         augmented_points, original_indices = self.points_with_images()
         tree = cKDTree(augmented_points)
 
+        def nearest(i: int, k: int) -> tuple[np.ndarray, np.ndarray]:
+            if k > len(augmented_points):
+                raise ValueError(
+                    f"TaylorOperator: point {i} at {np.round(self._points[i], 6).tolist()} asks for its {k} nearest points, "
+                    f"and there are {len(augmented_points)}. Give more points, or a smaller k_neighbors or taylor_order."
+                )
+            distances, indices = tree.query(self._points[i], k=k)
+            return np.array(distances), np.array(indices)
+
         self.neighborhoods: list[dict] = []
         self._hybrid_expanded_count = 0
         self._visibility_filtered_count = 0
@@ -483,9 +495,9 @@ class TaylorOperator(DifferentialOperator):
                 delta_i = self.delta
 
             if self.neighborhood_mode == "knn":
-                distances, aug_neighbor_indices = tree.query(self._points[i], k=k_i)
-                aug_neighbor_indices = np.array(aug_neighbor_indices)
-                distances = np.array(distances)
+                distances, aug_neighbor_indices = nearest(i, k_i)
+                if delta_i is None:
+                    delta_i = distances.max() * 1.01
             elif self.neighborhood_mode == "radius":
                 aug_neighbor_indices = tree.query_ball_point(self._points[i], delta_i)
                 aug_neighbor_indices = np.array(aug_neighbor_indices)
@@ -497,9 +509,7 @@ class TaylorOperator(DifferentialOperator):
 
                 if len(aug_neighbor_indices) < k_i:
                     # Too few neighbors within delta: the k nearest
-                    distances, aug_neighbor_indices = tree.query(self._points[i], k=k_i)
-                    aug_neighbor_indices = np.array(aug_neighbor_indices)
-                    distances = np.array(distances)
+                    distances, aug_neighbor_indices = nearest(i, k_i)
                     # The kernel's support reaches past the k-th neighbor
                     delta_i = distances.max() * 1.01
                     self._hybrid_expanded_count += 1
@@ -513,9 +523,7 @@ class TaylorOperator(DifferentialOperator):
 
                 if len(aug_neighbor_indices) < k_i:
                     # Too few neighbors within delta: the k nearest
-                    distances, aug_neighbor_indices = tree.query(self._points[i], k=k_i)
-                    aug_neighbor_indices = np.array(aug_neighbor_indices)
-                    distances = np.array(distances)
+                    distances, aug_neighbor_indices = nearest(i, k_i)
                     # The kernel's support reaches past the k-th neighbor
                     delta_i = distances.max() * 1.01
                     self._hybrid_expanded_count += 1
@@ -528,8 +536,7 @@ class TaylorOperator(DifferentialOperator):
             # The periodic images' own positions, for the displacements
             neighbor_points = augmented_points[aug_neighbor_indices]
 
-            # The filter acts here, since the sparse matrices are assembled from these stencils. NeighborhoodBuilder
-            # applies it to its own.
+            # The filter acts here, since the sparse matrices are assembled from these stencils
             if self._obstacle_sdf is not None and len(neighbor_indices) > 0:
                 from mfgarchon.geometry.visibility import filter_visible_neighbors
 
@@ -1008,7 +1015,7 @@ class TaylorOperator(DifferentialOperator):
             domain_bounds: Domain bounds, shape (dimension, 2) with [min, max] per axis.
                           If None, inferred from point cloud bounding box.
             boundary_tolerance: Distance threshold for "near boundary" classification.
-                              If None, defaults to 1.5 * delta.
+                              If None, 1.5 * delta, which an operator built without one does not have.
 
         Returns:
             Dictionary with:
@@ -1028,6 +1035,8 @@ class TaylorOperator(DifferentialOperator):
             ...     print("Consider increasing delta near boundaries")
         """
         if boundary_tolerance is None:
+            if self.delta is None:
+                raise ValueError("TaylorOperator: this one has no delta, so boundary_tolerance has to be given.")
             boundary_tolerance = 1.5 * self.delta
 
         if domain_bounds is None:

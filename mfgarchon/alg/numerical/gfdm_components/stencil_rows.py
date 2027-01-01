@@ -43,6 +43,11 @@ _ON_A_NEIGHBOUR = 1e-5
 _OF_THE_SIGN = 1e-12
 #: The angle in radians below which two rays are one, and a gap between two sectors is none.
 _ANGLE = 1e-6
+#: What to do about a row that is not exact, or is not there
+_MORE = (
+    " A row is as good as the neighbours it is built on: a fit needs as many with a weight as it has derivatives, in places "
+    "that tell these derivatives apart. Give these nodes more, by a larger delta or k_neighbors where the stencil has them."
+)
 
 
 @dataclass(frozen=True, eq=False)
@@ -71,12 +76,19 @@ class Cloud:
         ``(places, node)``, for a search of neighbours: the nodes and their images across the periodic axes, (M, d), and the
         node that each is, (M,). The vector from node i to a neighbour is ``places[k] - points[i]``, and its weight belongs
         to column ``node[k]``.
+    box
+        The least and the largest coordinate along each axis, (d, 2), that the geometry gives for the domain of the nodes.
+        Not every face is a wall, nor every wall a face: a periodic axis has no wall at its two, and a disc's or an
+        obstacle's wall lies elsewhere. A stencil that mirrors its nodes at a face of an axis whose period is 0 asks of each
+        boundary node whether it is on it. None where the geometry gives no such bounds, or the conditions have a
+        ``domain_sdf``, from which their walls are read.
     """
 
     points: NDArray
     boundary: tuple[BoundaryNode, ...]
     periods: NDArray
     points_with_images: tuple[NDArray, NDArray]
+    box: NDArray | None
 
     def vectors(self, start: NDArray, end: NDArray) -> NDArray:
         """From each of the nodes ``start`` to the nearest image of the node ``end``, (K, d) for K of each."""
@@ -157,23 +169,14 @@ class StencilRows:
     folded: NDArray | None = None
 
 
-def checked_rows(
-    given: Any,
-    cloud: Cloud,
-    pde_nodes: NDArray,
-    said: str,
-    remedy: Callable[[NDArray], str] | None = None,
-    exact_slopes: bool = True,
-) -> StencilRows:
+def checked_rows(given: Any, cloud: Cloud, said: str, exact_slopes: bool = True) -> StencilRows:
     """``given`` as a step reads it: its matrices in CSR, and ``normal_derivative`` with a row at each node whose condition
     gives a slope. Rows that a step would read as another equation are refused.
 
     Args:
         given: What the stencil returned
         cloud: The cloud it was built on
-        pde_nodes: The nodes whose row is the equation's, by index
         said: What a refusal calls the stencil
-        remedy: What to do about rows that are not exact at these nodes, for a refusal
         exact_slopes: Whether the slope at a wall is checked on linear functions, and not on a constant alone
     """
     if not isinstance(given, StencilRows):
@@ -189,8 +192,8 @@ def checked_rows(
         raise ValueError(f"{said}: gradient is None, and without fans a step reads it.")
     folded = np.zeros(0, dtype=int) if given.folded is None else _nodes(given.folded, (None,), n, f"{said}: folded")
 
-    of_the_equation = np.isin(np.arange(n), pde_nodes)
-    slopes = [b for b in cloud.boundary if b.condition.bc_type is not BCType.DIRICHLET and not of_the_equation[b.index]]
+    pde_nodes = np.setdiff1d(np.arange(n), [b.index for b in cloud.boundary])
+    slopes = [b for b in cloud.boundary if b.condition.bc_type is not BCType.DIRICHLET]
     walls = np.array([b.index for b in slopes], dtype=int)
     normals = np.zeros((n, d))
     for b in slopes:
@@ -206,17 +209,15 @@ def checked_rows(
     else:
         normal = csr_matrix((n, n))
 
-    def refuse(wrong: NDArray, nodes: NDArray, what: str, then: Callable[[NDArray], str] | None = None) -> None:
+    def refuse(wrong: NDArray, nodes: NDArray, what: str, then: str = "") -> None:
         found = nodes[wrong[nodes]]
         if len(found):
             shown = "; ".join(f"{i} at {np.round(cloud.points[i], 6).tolist()}" for i in found[:10])
-            raise ValueError(
-                f"{said}: {what} at {len(found)} node(s). First 10: {shown}." + (f" {then(found)}" if then else "")
-            )
+            raise ValueError(f"{said}: {what} at {len(found)} node(s). First 10: {shown}.{then}")
 
     if given.normal_derivative is None:
         refuse(~normals.any(axis=1), walls, "the condition gives a slope, and no outward normal is known,")
-    refuse(np.diff(normal.indptr) == 0, walls, "the condition gives a slope, and no row reads one,", remedy)
+    refuse(np.diff(normal.indptr) == 0, walls, "the condition gives a slope, and no row reads one,", _MORE)
     for name, A, nodes in (
         ("laplacian", laplacian, pde_nodes),
         *((f"gradient[{k}]", G, pde_nodes) for k, G in enumerate(gradient or ())),
@@ -226,7 +227,7 @@ def checked_rows(
             _off_by(A, cloud, {(): 0.0}) > _ON_CONSTANTS,
             nodes,
             f"the row of {name} is not 0 on a constant",
-            lambda _: "Set the weight at the node itself to minus the sum of the others.",
+            " Set the weight at the node itself to minus the sum of the others.",
         )
 
     if given.exact:
@@ -243,7 +244,7 @@ def checked_rows(
         for name, A, wanted, nodes in checks:
             of_degree = "quadratic" if (0, 0) in wanted else "linear"
             wrong = _off_by(A, cloud, wanted) > _ON_POLYNOMIALS
-            refuse(wrong, nodes, f"the row of {name} is not exact on {of_degree} functions", remedy)
+            refuse(wrong, nodes, f"the row of {name} is not exact on {of_degree} functions", _MORE)
 
     fans = given.fans
     if fans is not None:

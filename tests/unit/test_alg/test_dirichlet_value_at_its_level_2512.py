@@ -29,6 +29,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fem import FPFEMSolver, HJBFEMSolver
 from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -135,7 +136,7 @@ def test_gfdm_reads_a_dirichlet_value_at_its_level(d):
     )
     points = np.stack(np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij"), axis=-1).reshape(-1, d)
     exact = np.stack([u(t, tuple(points.T)) for t in np.linspace(0.0, T, NT + 1)])
-    solver = HJBGFDMSolver(_problem(grid), collocation_points=points, delta=3.0 / (n - 1))
+    solver = HJBGFDMSolver(_problem(grid), collocation_points=points, stencil=TaylorLeastSquares(delta=3.0 / (n - 1)))
     result = solver.solve_hjb_system(
         M_density=np.ones((NT + 1, len(points))), U_terminal=exact[-1], U_coupling_prev=exact
     )

@@ -21,7 +21,13 @@ from scipy.sparse import csr_matrix, eye
 from scipy.stats import qmc
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan, StencilRows
+from mfgarchon.alg.numerical.gfdm_components import (
+    AdvectionFans,
+    JointSOCP,
+    PositiveQPFan,
+    StencilRows,
+    TaylorLeastSquares,
+)
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_operator
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, InnerNewton
 from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
@@ -289,15 +295,34 @@ def _own_fans(cloud):
     return StencilRows(laplacian=csr_matrix(laplacian), fans=fans, normal_derivative=csr_matrix(normal))
 
 
-def _reach(stencil, delta):
-    """A radius for the library's stencils, which a caller's does not read."""
-    return {} if callable(stencil) else {"delta": delta}
+# A stencil for a radius and a dimension, which a caller's does not read
 
 
-def _solved(d, walls, n, inner="newton", stencil=None):
-    if isinstance(stencil, (JointSOCP, PositiveQPFan)):
-        pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
-    on_grid = d == 1 or walls.startswith("periodic") or stencil is _own_fans
+def _least_squares(delta, d):
+    """At least three neighbours for each derivative."""
+    return TaylorLeastSquares(delta=delta, k_neighbors={1: 6, 2: 15}[d])
+
+
+def _joint_socp(delta, d, **options):
+    pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
+    return JointSOCP(_least_squares(delta, d), **options)
+
+
+def _positive_fans(delta, d):
+    pytest.importorskip("cvxpy", reason="the monotone stencils need cvxpy (the `numerical` extra)")
+    return PositiveQPFan()
+
+
+def _callers_fit(delta, d):
+    return _own_fit
+
+
+def _callers_fans(delta, d):
+    return _own_fans
+
+
+def _solved(d, walls, n, inner="newton", stencil=_least_squares):
+    on_grid = d == 1 or walls.startswith("periodic") or stencil is _callers_fans
     periodic = {"periodic": tuple(range(d)), "periodic in x": (0,)}.get(walls, ())
     conditions = {"periodic_dims": periodic} if periodic else {"boundary_conditions": _boundary_conditions(walls, d)}
     if 0 < len(periodic) < d:
@@ -309,27 +334,24 @@ def _solved(d, walls, n, inner="newton", stencil=None):
         _problem(grid),
         collocation_points=points,
         boundary_indices=boundary,
-        **_reach(stencil, (3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1)),
+        stencil=stencil((3.0 if d == 1 else 2.5 if on_grid else 4.5) / (n - 1), d),
         inner_solver=inner,
-        stencil=stencil,
         newton_tolerance=1e-10,
     )
     return _solve(solver, walls, points)
 
 
 def _name(value):
-    if isinstance(value, (str, int)):
-        return str(value)
-    return getattr(value, "__name__", type(value).__name__)
+    return getattr(value, "__name__", str(value)).lstrip("_")
 
 
-QUADRATIC = [(d, walls, "newton", None) for d in (1, 2) for walls in ("Dirichlet", "Neumann", "one slope")]
-QUADRATIC += [(d, "each face its own", "newton", None) for d in (1, 2)]
-QUADRATIC += [(d, "each face its own", "newton", JointSOCP()) for d in (1, 2)]
-QUADRATIC += [(d, walls, "newton", _own_fit) for d in (1, 2) for walls in ("Neumann", "each face its own")]
+QUADRATIC = [(d, walls, "newton", _least_squares) for d in (1, 2) for walls in ("Dirichlet", "Neumann", "one slope")]
+QUADRATIC += [(d, "each face its own", "newton", _least_squares) for d in (1, 2)]
+QUADRATIC += [(d, "each face its own", "newton", _joint_socp) for d in (1, 2)]
+QUADRATIC += [(d, walls, "newton", _callers_fit) for d in (1, 2) for walls in ("Neumann", "each face its own")]
 #: The advection along the rays of a fan is one-sided.
-LINEAR = [(2, "Dirichlet, linear", "policy_iteration", PositiveQPFan())]
-LINEAR += [(2, "Neumann, linear", "policy_iteration", _own_fans)]
+LINEAR = [(2, "Dirichlet, linear", "policy_iteration", _positive_fans)]
+LINEAR += [(2, "Neumann, linear", "policy_iteration", _callers_fans)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)
@@ -338,12 +360,12 @@ def test_a_polynomial_solution_is_reproduced(d, walls, inner, stencil):
     assert largest < 1e-5, largest
 
 
-SECOND = [(d, walls, "newton", None) for d in (1, 2) for walls in ("no flux", "periodic")]
-SECOND += [(2, walls, "newton", None) for walls in ("periodic in x", "a disc", "a disc with an exit")]
-SECOND += [(1, "periodic", "newton", JointSOCP()), (2, "periodic in x", "newton", JointSOCP())]
-SECOND += [(2, "periodic", "newton", _own_fit)]
-FIRST = [(2, "no flux or zero slope", "policy_iteration", PositiveQPFan()), (2, "Dirichlet", "newton", PositiveQPFan())]
-FIRST += [(2, "no flux", "policy_iteration", _own_fans)]
+SECOND = [(d, walls, "newton", _least_squares) for d in (1, 2) for walls in ("no flux", "periodic")]
+SECOND += [(2, walls, "newton", _least_squares) for walls in ("periodic in x", "a disc", "a disc with an exit")]
+SECOND += [(1, "periodic", "newton", _joint_socp), (2, "periodic in x", "newton", _joint_socp)]
+SECOND += [(2, "periodic", "newton", _callers_fit)]
+FIRST = [(2, "no flux or zero slope", "policy_iteration", _positive_fans), (2, "Dirichlet", "newton", _positive_fans)]
+FIRST += [(2, "no flux", "policy_iteration", _callers_fans)]
 
 
 @pytest.mark.parametrize(("d", "walls", "inner", "stencil"), SECOND + FIRST, ids=_name)
@@ -426,7 +448,7 @@ def test_a_step_ends_where_a_callers_hamiltonian_is_finite():
         Nt=1,
     )
     density = np.tile(1 + 0.5 * np.sin(2 * np.pi * x), (2, 1))
-    solver = HJBGFDMSolver(problem, collocation_points=x[:, None], delta=0.5)
+    solver = HJBGFDMSolver(problem, collocation_points=x[:, None], stencil=TaylorLeastSquares(delta=0.5, k_neighbors=6))
     solved = solver.solve_hjb_system(density, np.full(9, 0.5), 0 * density, source_term=source)
     np.testing.assert_allclose(solved[0], 8 * x * (1 - x), rtol=0, atol=1e-6)
 
@@ -455,8 +477,6 @@ def test_the_two_ends_of_a_periodic_axis_are_one_point(walls):
 def _on_the_torus(count, band=0.0, **options):
     """A solver on scattered points of the unit torus, none of them within ``band`` of the seam of x, and the points. The
     points' own geometry is given beside the problem's, and agrees with it."""
-    if isinstance(options.get("stencil"), JointSOCP):
-        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     points = qmc.Sobol(d=2, scramble=True, seed=42).random(count)
     points = points[np.abs(points[:, 0] - 0.5) < 0.5 - band]
     torus = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], periodic_dims=(0, 1))
@@ -464,25 +484,15 @@ def _on_the_torus(count, band=0.0, **options):
     return HJBGFDMSolver(_problem(torus), collocation_points=points, newton_tolerance=1e-10, **options), points
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        {"delta": 0.3, "adaptive_neighborhoods": True, "k_min": 30},
-        {"delta": 0.2, "band": 0.1, "stencil": JointSOCP(max_stencil_enlargements=4)},
-    ],
-    ids=["a larger neighbourhood", "more neighbours for a row"],
-)
-def test_neighbours_that_are_added_come_from_across_the_seam_too(options):
-    solver, points = _on_the_torus(64, **options)
+def test_neighbours_that_are_added_come_from_across_the_seam_too():
+    solver, points = _on_the_torus(64, band=0.1, stencil=_joint_socp(0.2, 2, max_stencil_enlargements=4))
     assert _solve(solver, "periodic", points)[1] < 0.2
 
 
 @pytest.mark.parametrize("axes", [(0, 1), (0,), (1,)], ids=["a torus", "walled in y", "walled in x"])
-@pytest.mark.parametrize("options", [{}, {"stencil": JointSOCP()}], ids=["least squares", "JointSOCP"])
-def test_a_constant_is_kept_where_a_stencil_reaches_past_half_the_period(options, axes):
+@pytest.mark.parametrize("stencil", [_least_squares, _joint_socp], ids=_name)
+def test_a_constant_is_kept_where_a_stencil_reaches_past_half_the_period(stencil, axes):
     """A neighbour is then in the stencil twice, once by each image, and the point itself can be."""
-    if "stencil" in options:
-        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
     walls = {} if len(axes) == 2 else {"boundary_conditions": no_flux_bc(dimension=2)}
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=1.0),
@@ -493,7 +503,8 @@ def test_a_constant_is_kept_where_a_stencil_reaches_past_half_the_period(options
     scattered = qmc.Sobol(d=2, scramble=True, seed=42).random(16)
     points = scattered if len(axes) == 2 else _grid_nodes(2, 5)
     delta = 1.2 if len(axes) == 2 else 0.625
-    solver = HJBGFDMSolver(problem, collocation_points=points, newton_tolerance=1e-10, delta=delta, **options)
+    stencil = stencil(delta, 2)
+    solver = HJBGFDMSolver(problem, collocation_points=points, newton_tolerance=1e-10, stencil=stencil)
     density = np.ones((NT + 1, len(points)))
     solved = solver.solve_hjb_system(density, 3.0 * density[0], 0.0 * density)
     np.testing.assert_allclose(solved, 3.0, rtol=0, atol=1e-8)
@@ -506,7 +517,8 @@ def test_a_grid_node_on_the_seam_takes_its_value_from_both_sides(d):
     n = 21
     points = _grid_nodes(d, n)[(_grid_nodes(d, n) < 1.0).all(axis=1)] + 0.3 / (n - 1)
     torus = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, periodic_dims=tuple(range(d)))
-    solver = HJBGFDMSolver(_problem(torus, volatility=1.0), collocation_points=points, delta=3.0 / (n - 1))
+    stencil = _least_squares(3.0 / (n - 1), d)
+    solver = HJBGFDMSolver(_problem(torus, volatility=1.0), collocation_points=points, stencil=stencil)
     at_the_points = np.sin(2 * np.pi * points[:, 0] + 0.7)
     on_the_grid = solver._mapper.map_collocation_to_grid(at_the_points)
     exact = np.sin(2 * np.pi * _grid_nodes(d, n + 1)[:, 0] + 0.7)
@@ -522,7 +534,7 @@ def test_a_strip_that_repeats_its_faces_condition_does_not_take_the_corner():
     ]
     walls = BoundaryConditions(dimension=2, segments=segments)
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls)
-    solver = HJBGFDMSolver(_problem(grid), collocation_points=_grid_nodes(2, 7), delta=0.5)
+    solver = HJBGFDMSolver(_problem(grid), collocation_points=_grid_nodes(2, 7), stencil=_least_squares(0.5, 2))
     solved = solver.solve_hjb_system(np.ones((NT + 1, 49)), np.full(49, 5.0), np.zeros((NT + 1, 49)))
     np.testing.assert_allclose(np.asarray(solved)[0].reshape(7, 7)[:, -1], 5.0, rtol=0, atol=1e-8)
 
@@ -540,7 +552,7 @@ def test_beside_an_exit_u_stays_between_its_data():
         Nt=10,
     )
     x = np.linspace(0.0, 1.0, 41)
-    solver = HJBGFDMSolver(problem, collocation_points=x[:, None])
+    solver = HJBGFDMSolver(problem, collocation_points=x[:, None], stencil=_least_squares(0.1, 1))
     solved = np.asarray(solver.solve_hjb_system(np.ones((11, 41)), np.cos(np.pi * x), np.zeros((11, 41))))
     assert np.abs(solved).max() < 1.02, (solved.min(), solved.max())
 
@@ -578,7 +590,8 @@ def test_what_is_given_on_the_grid_reaches_the_points_by_position(case):
     if "in its shape" in sigma:
         given["volatility"] = given["volatility"].reshape(shape)
     of_problem, of_solve = (given, {}) if sigma.startswith("problem") else ({"volatility": 9.0}, given)
-    solver = HJBGFDMSolver(_problem(grid, **of_problem), collocation_points=points, delta=0.15 if d == 1 else 0.3)
+    stencil = _least_squares(0.15 if d == 1 else 0.3, d)
+    solver = HJBGFDMSolver(_problem(grid, **of_problem), collocation_points=points, stencil=stencil)
     error = _solve(solver, "no flux", nodes, **of_solve)[2]
     assert error < 0.01, error
 
@@ -589,27 +602,25 @@ def _on_the_interval(n=21, walls=None, periodic=False, **options):
     ends = {"periodic_dims": (0,)} if periodic else {"boundary_conditions": walls}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], **ends)
     points = _grid_nodes(1, n)
-    options = _reach(options.get("stencil"), 0.15) | options
+    options = {"stencil": _least_squares(0.15, 1)} | options
     return HJBGFDMSolver(_problem(grid), collocation_points=points, **options), points
 
 
-@pytest.mark.parametrize("stencil", [None, JointSOCP()], ids=_name)
-def test_the_lax_friedrichs_viscosity_is_the_one_its_bound_gives(stencil):
-    """D = max(sigma^2 / 2, C l_H delta) at each node, with the sigma of the solve and then the problem's again: the solution
-    is the one with that D and no such viscosity."""
-    if stencil is not None:
-        pytest.importorskip("cvxpy", reason="JointSOCP needs cvxpy (the `numerical` extra)")
-    bound = np.linspace(0.0, 3.0, 21)
-    options = {"stencil": stencil}
-    solver, points = _on_the_interval(llf_augmentation=True, llf_l_H=bound, llf_cone_constant=0.4, **options)
+@pytest.mark.parametrize("stencil", [_least_squares, _joint_socp], ids=_name)
+def test_the_least_diffusion_raises_the_problems_where_that_is_less(stencil):
+    """D = max(sigma^2 / 2, diffusion_min) at each node, with the sigma of the solve and then the problem's again: the
+    solution is the one with that D and no least one. Here it is C l_H delta, the local Lax-Friedrichs viscosity."""
+    least = 0.4 * np.linspace(0.0, 3.0, 21) * 0.15
+    options = {"stencil": stencil(0.15, 1)}
+    solver, points = _on_the_interval(diffusion_min=least, **options)
     without = _on_the_interval(**options)[0]
     for own, given in ((0.5, {"volatility": 0.5}), (_sigma(points.T), {})):
-        sigma = np.sqrt(np.maximum(own**2, 2 * 0.4 * bound * 0.15))
+        sigma = np.sqrt(np.maximum(own**2, 2 * least))
         assert 0 < np.count_nonzero(sigma > own) < 21
         augmented = _solve(solver, "no flux", points, **given)[0]
         plain = _solve(without, "no flux", points, volatility=sigma, volatility_kind="field")[0]
         np.testing.assert_allclose(augmented, plain, rtol=0, atol=1e-9)
-        if stencil is not None:  # the weights read are the stencil's own
+        if stencil is not _least_squares:  # the weights read are the stencil's own
             fitted = _solve(_on_the_interval()[0], "no flux", points, volatility=sigma, volatility_kind="field")[0]
             assert np.max(np.abs(plain - fitted)) > 1e-5
 
@@ -623,7 +634,7 @@ def test_a_boundary_condition_declared_after_the_build(whose):
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=5.0)
     own = {"boundary_conditions": right} if whose == "the solver's own" else {}
     points = _grid_nodes(1, 7)
-    solver = HJBGFDMSolver(problem, collocation_points=points, delta=0.5, **own)
+    solver = HJBGFDMSolver(problem, collocation_points=points, stencil=_least_squares(0.5, 1), **own)
     problem.components.boundary_conditions = dirichlet_bc(dimension=1, value=7.0) if own else right
     assert _solve(solver, "Neumann", points)[1] < 1e-5
     if not own:
@@ -655,6 +666,11 @@ def _no_row_at_the_walls(rows):
 REFUSED_AT_CONSTRUCTION = {
     "a wall that no segment governs": ({"walls": ONE_WALL}, ValueError, "no segment governs"),
     "a boundary condition of another type": ({"boundary_conditions": {"type": "dirichlet"}}, TypeError, "dict"),
+    "a mask for the boundary points": (
+        {"boundary_indices": np.arange(21) % 20 == 0},
+        TypeError,
+        "boundary_indices",
+    ),
     "an inner solver of another name": ({"inner_solver": "policy"}, ValueError, "inner_solver"),
     "stencils by their name": ({"stencil": "joint_socp"}, TypeError, "stencil"),
     "a caller's Laplacian of half the size": (
@@ -680,14 +696,26 @@ REFUSED_AT_CONSTRUCTION = {
         "normal_derivative",
     ),
     "a caller's stencil without a slope at a wall": (_own_fit_but(_no_row_at_the_walls), ValueError, "slope"),
-    "a caller's stencil beside a parameter of the fit": (
-        {"stencil": _own_fit, "taylor_order": 3},
+    "no stencil": ({"stencil": None}, TypeError, "stencil"),
+    "a fit with too few neighbours": ({"stencil": TaylorLeastSquares(delta=0.04)}, ValueError, "neighbours"),
+    "a fit that asks for more points than there are": (
+        {"stencil": TaylorLeastSquares(k_neighbors=22)},
+        ValueError,
+        "k_neighbors",
+    ),
+    "an obstacle looked for at no point": (
+        {"stencil": TaylorLeastSquares(delta=0.15, obstacle_sdf=lambda x: 1.0 + 0 * x[0], visibility_samples=0.9)},
+        ValueError,
+        "visibility_samples",
+    ),
+    "a fit of no size": (lambda: TaylorLeastSquares(), ValueError, "delta"),
+    "a fit of radius 0": (lambda: TaylorLeastSquares(delta=0.0), ValueError, "delta"),
+    "a fit to no neighbour": (lambda: TaylorLeastSquares(k_neighbors=0), ValueError, "k_neighbors"),
+    "a fit without a second derivative": (
+        lambda: TaylorLeastSquares(delta=0.1, taylor_order=1),
         ValueError,
         "taylor_order",
     ),
-    "a fit with too few neighbours": ({"delta": 0.04, "neighborhood_mode": "radius"}, ValueError, "neighbours"),
-    "a viscosity with no bound": ({"llf_augmentation": True}, ValueError, "llf_l_H"),
-    "a viscosity with a negative bound": ({"llf_augmentation": True, "llf_l_H": -1.0}, ValueError, "llf_l_H"),
     "walls, and points on a circle": (
         {"collocation_geometry": Hyperrectangle(np.array([[0.0, 1.0]]), periodic_dims=(0,))},
         ValueError,
@@ -698,6 +726,9 @@ REFUSED_AT_CONSTRUCTION = {
         ValueError,
         "periodic",
     ),
+    "the program's rows from another fit": (lambda: JointSOCP(4), TypeError, "fit"),
+    "a negative diffusion": ({"diffusion_min": -1.0}, ValueError, "diffusion_min"),
+    "a diffusion of another length": ({"diffusion_min": np.ones(20)}, ValueError, "diffusion_min"),
 }
 
 
@@ -705,7 +736,7 @@ REFUSED_AT_CONSTRUCTION = {
 def test_a_solver_that_would_solve_another_problem_is_refused(case):
     options, error, named = REFUSED_AT_CONSTRUCTION[case]
     with pytest.raises(error, match=named):
-        _on_the_interval(**options)
+        _on_the_interval(**(options if isinstance(options, dict) else {"stencil": options()}))
 
 
 SIGMA = np.full(21, 0.5)
@@ -759,6 +790,8 @@ def test_a_density_that_fits_neither_the_points_nor_a_grid_is_refused():
     count = problem.geometry.get_grid_shape()[0]
     points = _grid_nodes(1, 31)
     assert count != 31
-    solver = HJBGFDMSolver(problem, collocation_points=points, boundary_conditions=no_flux_bc(dimension=1))
+    solver = HJBGFDMSolver(
+        problem, collocation_points=points, stencil=_least_squares(0.15, 1), boundary_conditions=no_flux_bc(dimension=1)
+    )
     with pytest.raises(ValueError, match="M_density"):
         solver.solve_hjb_system(np.ones((NT + 1, count)), np.zeros(count), np.zeros((NT + 1, count)))

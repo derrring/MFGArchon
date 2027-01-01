@@ -8,7 +8,9 @@ is refused. With `JointSOCP` a step is monotone up to a drift, which `check_dmp=
 
 from __future__ import annotations
 
+import ast
 import logging
+import re
 from dataclasses import replace
 
 import pytest
@@ -22,7 +24,6 @@ from test_gfdm_exact_solutions import (
     _grid_nodes,
     _own_fans,
     _problem,
-    _reach,
     _sigma,
     _solve,
 )
@@ -31,7 +32,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import AdvectionFans, JointSOCP, PositiveQPFan, TaylorLeastSquares
 from mfgarchon.alg.numerical.gfdm_components.monotonicity_enforcer import (
     critical_drift_for_dmp,
     verify_assembled_m_matrix,
@@ -43,7 +44,7 @@ from mfgarchon.core.hamiltonian import (
     QuadraticControlCost,
     SeparableHamiltonian,
 )
-from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry import Hypersphere, TensorProductGrid
 from mfgarchon.geometry.boundary import (
     BCSegment,
     BCType,
@@ -71,8 +72,11 @@ def _solver(stencil, walls=None, cloud=None, problem=None, periodic=(), **option
             bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls or AN_EXIT, periodic_dims=periodic
         )
         problem = _problem(domain)
-    given = {**_reach(stencil, 0.75), **options}
-    return HJBGFDMSolver(problem, collocation_points=points, boundary_indices=boundary, stencil=stencil, **given)
+    return HJBGFDMSolver(problem, collocation_points=points, boundary_indices=boundary, stencil=stencil, **options)
+
+
+def _socp(delta=0.75, **options):
+    return JointSOCP(TaylorLeastSquares(delta=delta, k_neighbors=15), **options)
 
 
 # ---- The rows ----
@@ -86,17 +90,27 @@ def _moments(z):
 OF_THE_LAPLACIAN, OF_X, OF_Y = np.array([0, 0, 0, 1.0, 0, 1.0]), np.eye(6)[1], np.eye(6)[2]
 
 
+def _row(solver, i, delta):
+    """The vectors from node i to those within ``delta``, and their weights in the Laplacian and the gradient."""
+    points = solver.collocation_points
+    near = np.flatnonzero(np.linalg.norm(points - points[i], axis=1) <= delta)
+    assert len(near) >= 15, "below that the fit takes the nearest nodes"
+    laplacian, *gradient = (A[[i]].toarray().ravel()[near] for A in (solver.rows.laplacian, *solver.rows.gradient))
+    return points[near] - points[i], laplacian, np.array(gradient)
+
+
+OF_JOINT_SOCP = "mfgarchon.alg.numerical.gfdm_components.joint_socp"
+
+
 def test_a_joint_socp_row_is_the_minimiser_of_its_program():
     """Over the node's neighbours, min sum_j (L_j^2 + |D_j|^2) / w_j with the second-order moments, L_j >= 0 and
     |D_j| <= 8 L_j / h: w is Wendland's (1 - q)^4 (4 q + 1) at q = |z_j| / delta, 1 / w_j is capped at 1000 times its least
     value, and h is the median distance to the neighbours. With another h the rows still meet the moments and the
     signs, and are other rows (#1793)."""
-    solver = _solver(JointSOCP())
-    points = solver.collocation_points
-    rows = solver._joint_socp_stencils.stencils
-    assert len(rows) == 36
-    for i, row in rows.items():
-        z = points[row.neighbor_indices] - points[i]
+    solver = _solver(_socp())
+    assert len(solver.interior_indices) == 36
+    for i in solver.interior_indices:
+        z, laplacian, gradient = _row(solver, i, 0.75)
         r = np.linalg.norm(z, axis=1)
         h, off = np.median(r[r > 0]), np.flatnonzero(r > 0)
         q = np.minimum(r / 0.75, 1.0)
@@ -114,22 +128,22 @@ def test_a_joint_socp_row_is_the_minimiser_of_its_program():
                 cp.norm(grad[:, off], 2, axis=0) <= 8 * lap[off] / h**2,
             ],
         ).solve(solver="CLARABEL")
-        np.testing.assert_allclose(row.L, lap.value / h**2, rtol=0, atol=1e-4 * np.abs(row.L).max(), err_msg=str(i))
-        np.testing.assert_allclose(row.D, grad.value / h, rtol=0, atol=5e-3 * np.abs(row.D).max(), err_msg=str(i))
+        np.testing.assert_allclose(laplacian, lap.value / h**2, atol=1e-4 * np.abs(laplacian).max(), err_msg=str(i))
+        np.testing.assert_allclose(gradient, grad.value / h, atol=5e-3 * np.abs(gradient).max(), err_msg=str(i))
 
 
-def test_a_relaxed_row_is_the_minimiser_of_the_program_with_slack():
-    """L_j >= -a_j and |D_j| <= 8 (L_j + b_j) / h, with 1e4 (|a|^2 + |b|^2) added to the least value; the row's size in the
-    report is the largest a_j."""
+def test_a_relaxed_row_is_the_minimiser_of_the_program_with_slack(mfg_caplog):
+    """L_j >= -a_j and |D_j| <= 8 (L_j + b_j) / h, with 1e4 (|a|^2 + |b|^2) added to the least value; the size in the report
+    is the largest a_j of all these rows."""
     points, boundary = _cloud(9)
     kept = (np.abs(points[:, 0] - 0.5) >= 0.15) | (np.arange(len(points)) >= boundary[0])
     cloud = points[kept], np.flatnonzero(np.arange(len(points))[kept] >= boundary[0])
-    solver = _solver(BAND["relaxed"], cloud=cloud, delta=0.4)
-    stencils = solver._joint_socp_stencils
-    assert len(stencils.relaxed_rows) == 4
-    for i, size in stencils.relaxed_rows.items():
-        row = stencils.stencils[i]
-        z = cloud[0][row.neighbor_indices] - cloud[0][i]
+    with mfg_caplog.at_level(logging.WARNING, logger=OF_JOINT_SOCP):
+        solver = _solver(BAND["relaxed"], cloud=cloud)
+    (size, relaxed), largest = re.search(r"eps_M = (\S+)\. .*first 10: (\[.*\])", mfg_caplog.messages[-1]).groups(), []
+    assert len(ast.literal_eval(relaxed)) == 4
+    for i in ast.literal_eval(relaxed):
+        z, laplacian, gradient = _row(solver, i, 0.4)
         r = np.linalg.norm(z, axis=1)
         h, off = np.median(r[r > 0]), np.flatnonzero(r > 0)
         q = np.minimum(r / 0.4, 1.0)
@@ -148,9 +162,10 @@ def test_a_relaxed_row_is_the_minimiser_of_the_program_with_slack():
                 cp.norm(grad[:, off], 2, axis=0) <= 8 * (lap[off] / h**2 + b[off]),
             ],
         ).solve(solver="CLARABEL")
-        np.testing.assert_allclose(row.L, lap.value / h**2, rtol=0, atol=1e-3 * np.abs(row.L).max(), err_msg=str(i))
-        np.testing.assert_allclose(row.D, grad.value / h, rtol=0, atol=5e-3 * np.abs(row.D).max(), err_msg=str(i))
-        assert size == pytest.approx(a.value.max(), rel=1e-3), i
+        np.testing.assert_allclose(laplacian, lap.value / h**2, atol=1e-3 * np.abs(laplacian).max(), err_msg=str(i))
+        np.testing.assert_allclose(gradient, grad.value / h, atol=5e-3 * np.abs(gradient).max(), err_msg=str(i))
+        largest.append(a.value.max())
+    assert float(size) == pytest.approx(max(largest), rel=1e-3)
 
 
 def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
@@ -168,11 +183,15 @@ def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
     ]
     walls = BoundaryConditions(dimension=2, segments=segments)
     box = TensorProductGrid(bounds=[(1.0, 2.0)] * 2, Nx_points=[7, 7], boundary_conditions=walls)
-    fan = _solver(PositiveQPFan(), cloud=(points + 1.0, boundary), problem=_problem(box))._positive_qp_fan
-    rows = fan.laplacian.tocsr()
-    assert fan.copy_rows
-    for node, copied in fan.copy_rows.items():
-        assert copied == np.argmin(np.linalg.norm(points[interior] - points[node], axis=1)), node
+    solver = _solver(PositiveQPFan(), cloud=(points + 1.0, boundary), problem=_problem(box))
+    rows, copies = solver.rows.laplacian, solver.rows.normal_derivative
+    reflecting = np.flatnonzero(copies.diagonal())
+    assert len(reflecting)
+    for node in reflecting:
+        copied = np.argmin(np.linalg.norm(points[interior] - points[node], axis=1))
+        np.testing.assert_array_equal(
+            copies[[node]].toarray().ravel(), np.eye(len(points))[node] - np.eye(len(points))[copied]
+        )
     mirrored = 0
     for i in interior:
         near = np.argsort(np.linalg.norm(points - points[i], axis=1))[:21]
@@ -202,10 +221,10 @@ def test_a_row_of_the_positive_laplacian_is_the_minimiser_of_its_program():
 
 
 BAND = {
-    "refused": JointSOCP(),
-    "relaxed": JointSOCP(allow_relaxed_rows=True),
-    "enlarged": JointSOCP(max_stencil_enlargements=4),
-    "enlarged first": JointSOCP(max_stencil_enlargements=4, allow_relaxed_rows=True),
+    "refused": _socp(0.4),
+    "relaxed": _socp(0.4, allow_relaxed_rows=True),
+    "enlarged": _socp(0.4, max_stencil_enlargements=4),
+    "enlarged first": _socp(0.4, max_stencil_enlargements=4, allow_relaxed_rows=True),
 }
 
 
@@ -216,17 +235,40 @@ def test_a_row_with_neighbours_on_one_side_is_refused_or_relaxed_or_enlarged(opt
     points, boundary = _cloud(9)
     kept = (np.abs(points[:, 0] - 0.5) >= 0.15) | (np.arange(len(points)) >= boundary[0])
     cloud = points[kept], np.flatnonzero(np.arange(len(points))[kept] >= boundary[0])
-    options = {"walls": _boundary_conditions("Dirichlet", 2), "cloud": cloud, "delta": 0.4, "newton_tolerance": 1e-10}
+    options = {"walls": _boundary_conditions("Dirichlet", 2), "cloud": cloud, "newton_tolerance": 1e-10}
     if option == "refused":
         with pytest.raises(ValueError, match="allow_relaxed_rows"):
             _solver(BAND[option], **options)
         return
-    with mfg_caplog.at_level(logging.WARNING, logger="mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm"):
+    with mfg_caplog.at_level(logging.WARNING, logger=OF_JOINT_SOCP):
         solver = _solver(BAND[option], **options)
     assert _solve(solver, "Dirichlet", cloud[0])[1] < 1e-5
-    reported = [m for m in mfg_caplog.messages if "allow_relaxed_rows" in m]
-    assert len(reported) == (option == "relaxed"), mfg_caplog.messages
-    assert len(solver._joint_socp_stencils.relaxed_rows) == 4 * (option == "relaxed")
+    reported = [m for m in mfg_caplog.messages if "4 interior row(s) use relaxed-SOCP weights" in m]
+    assert len(reported) == len(mfg_caplog.messages) == (option == "relaxed"), mfg_caplog.messages
+
+
+@pytest.mark.parametrize(
+    "stencil",
+    [
+        lambda **hidden: TaylorLeastSquares(delta=0.5, **hidden),
+        lambda **hidden: JointSOCP(TaylorLeastSquares(delta=0.5, **hidden)),
+        PositiveQPFan,
+    ],
+    ids=["least_squares", "joint_socp", "positive_fans"],
+)
+def test_a_node_behind_an_obstacle_is_in_no_row(stencil):
+    """Two nodes side by side on a lattice, and then with a ball between them. A row that reaches the other node reads
+    through the wall."""
+    points = _grid_nodes(2, 7)
+    cloud = points, np.flatnonzero(np.any((points == 0) | (points == 1), axis=1))
+    one, other = np.flatnonzero((points[:, 1] == 0.5) & (np.abs(points[:, 0] - 7 / 12) < 0.1))
+    ball = Hypersphere(center=[7 / 12, 0.5], radius=0.04)
+    for hidden in ({}, {"obstacle_sdf": ball.signed_distance}):
+        rows = _solver(stencil(**hidden), dirichlet_bc(dimension=2, value=0.0), cloud).rows
+        reached = {j for matrix in (rows.laplacian, *(rows.gradient or ())) for j in matrix[one].nonzero()[1]}
+        if rows.fans is not None:
+            reached |= set(rows.fans.neighbor[rows.fans.node == one].ravel())
+        assert (other in reached) == (not hidden), hidden
 
 
 # ---- The step ----
@@ -324,10 +366,10 @@ NOT_MONOTONE = {
     "a periodic axis": (lambda: _solver(PositiveQPFan(), no_flux_bc(dimension=2), periodic=(0,)), "periodic"),
     "a reflecting curve": (
         lambda: _solver(PositiveQPFan(), _boundary_conditions("a disc", 2), _disc_cloud(11)),
-        "domain_sdf",
+        "off the faces of an axis-aligned box",
     ),
     "an obstacle beside a reflecting face": (
-        lambda: _solver(PositiveQPFan(), obstacle_sdf=lambda x: 1.0 + 0.0 * x[0]),
+        lambda: _solver(PositiveQPFan(obstacle_sdf=lambda x: 1.0 + 0.0 * x[0])),
         "obstacle",
     ),
     "a node whose neighbours all lie on its wall": (
@@ -335,7 +377,6 @@ NOT_MONOTONE = {
         "no mirror row",
     ),
     "a node with no fan": (lambda: _solver(PositiveQPFan(theta0_deg=80, widened_caps_deg=())), "no fan"),
-    "ghost nodes": (lambda: _solver(PositiveQPFan(), use_ghost_nodes=True), "use_ghost_nodes"),
     "another cost": (
         lambda: _solver(PositiveQPFan(), problem=_with_hamiltonian(SeparableHamiltonian(L1ControlCost()))),
         "L1ControlCost",
@@ -348,9 +389,13 @@ NOT_MONOTONE = {
         lambda: _own_fans_but(_a_positive_weight),
         "normal_derivative",
     ),
-    "ghost nodes with JointSOCP": (lambda: _solver(JointSOCP(), use_ghost_nodes=True), "use_ghost_nodes"),
     "a node hidden from itself with JointSOCP": (
-        lambda: _solver(JointSOCP(allow_relaxed_rows=True), obstacle_sdf=_beside_the_node, visibility_margin=0.03),
+        lambda: _solver(
+            JointSOCP(
+                TaylorLeastSquares(delta=0.75, obstacle_sdf=_beside_the_node, visibility_margin=0.03),
+                allow_relaxed_rows=True,
+            )
+        ),
         "visibility_margin",
     ),
 }
@@ -406,8 +451,8 @@ def test_a_drift_past_the_critical_one_is_reported(mfg_caplog):
             conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1e-3),
             Nt=1,
         )
-        options = {"delta": 0.11, "stencil": JointSOCP(check_dmp=True)}
-        solver = HJBGFDMSolver(problem, collocation_points=points, **options)
+        stencil = JointSOCP(TaylorLeastSquares(delta=0.11), check_dmp=True)
+        solver = HJBGFDMSolver(problem, collocation_points=points, stencil=stencil)
         matrix = solver.assemble_hjb_iteration_matrix(np.full((11, 1), slope))
         assert verify_assembled_m_matrix(matrix, np.arange(1, 10))["is_m_matrix"] == (share < 1), (share, sign)
         mfg_caplog.clear()
