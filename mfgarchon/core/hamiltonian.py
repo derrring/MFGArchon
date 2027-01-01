@@ -3015,6 +3015,7 @@ def refuse_a_hamiltonian_whose_reads_disagree(
     from mfgarchon.utils.validation.functions import (
         _FD_STEP,
         _WITNESS_NOISE_SAFETY,
+        LIBRARY,
         SourceEvaluationError,
         SourceShapeError,
         _consistency_probes,
@@ -3132,5 +3133,5 @@ def refuse_a_hamiltonian_whose_reads_disagree(
             f"rows are left out of {door_name}'s comparison with it: "
             f"{'; '.join(left_out[:6])}{' ...' if len(left_out) > 6 else ''} (#2901).",
             UserWarning,
-            stacklevel=3,
+            skip_file_prefixes=(LIBRARY,),
         )

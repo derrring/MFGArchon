@@ -1,8 +1,5 @@
 """
-Perfect Maze Generation for MFG-RL Environments
-
-Implements classic maze generation algorithms for creating guaranteed-solvable
-maze environments for reinforcement learning experiments.
+Perfect mazes as networks, by classic maze generation algorithms.
 
 All algorithms produce perfect mazes with two critical properties:
 1. Fully Connected: Path exists between any two cells

@@ -70,8 +70,7 @@ else:
         missing_deps.append("POT (Python Optimal Transport)")
 
     warnings.warn(
-        f"Optimal transport solvers require {', '.join(missing_deps)}. "
-        f"Install with: pip install mfgarchon[optimization] or pip install scipy pot",
+        f"Optimal transport solvers require {', '.join(missing_deps)}. Install with: pip install pot",
         ImportWarning,
     )
 

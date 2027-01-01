@@ -346,7 +346,9 @@ class FPSLSolver(BaseFPSolver):
         if isinstance(volatility, (int, float)):
             sigma = float(volatility)
         else:
-            raise NotImplementedError(f"Array/callable volatility not yet supported for {type(self).__name__} (#2376)")
+            raise NotImplementedError(
+                f"{type(self).__name__} takes one number as the volatility, not an array or a function. FPFDMSolver takes both."
+            )
 
         # Determine number of time steps from potential_field
         Nt_points = potential_field.shape[0]

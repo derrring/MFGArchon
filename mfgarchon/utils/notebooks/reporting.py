@@ -20,28 +20,29 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-try:
-    import nbformat as nbf
-    from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
-
-    NOTEBOOK_AVAILABLE = True
-except ImportError:
-    NOTEBOOK_AVAILABLE = False
-
-try:
-    import plotly.io as pio
-
-    PLOTLY_AVAILABLE = True
-except ImportError:
-    PLOTLY_AVAILABLE = False
-
 from mfgarchon.utils.mfg_logging import get_logger
 
+if TYPE_CHECKING:
+    from nbformat import NotebookNode
+
 logger = get_logger(__name__)
+
+
+# nbformat and Plotly are imported where a report is written: `import mfgarchon` reads this module and needs neither
+def _add_markdown(nb: NotebookNode, text: str) -> None:
+    from nbformat.v4 import new_markdown_cell
+
+    nb.cells.append(new_markdown_cell(text))
+
+
+def _add_code(nb: NotebookNode, text: str) -> None:
+    from nbformat.v4 import new_code_cell
+
+    nb.cells.append(new_code_cell(text))
 
 
 class NotebookReportError(Exception):
@@ -69,15 +70,7 @@ class MFGNotebookReporter:
             output_dir: Directory for generated reports
             plotly_renderer: Plotly renderer ('notebook', 'browser', 'json')
         """
-        if not NOTEBOOK_AVAILABLE:
-            raise NotebookReportError(
-                "Jupyter notebook support not available. Install with: pip install nbformat jupyter"
-            )
-
-        if not PLOTLY_AVAILABLE:
-            raise NotebookReportError(
-                "Plotly not available for interactive visualizations. Install with: pip install plotly"
-            )
+        import plotly.io as pio
 
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
@@ -112,10 +105,12 @@ class MFGNotebookReporter:
         Returns:
             Path to generated notebook file
         """
+        import nbformat.v4
+
         self.logger.info(f"Creating research report: {title}")
 
         # Create new notebook
-        nb = new_notebook()
+        nb = nbformat.v4.new_notebook()
 
         # Add title and metadata
         self._add_title_section(nb, title, analysis_metadata)
@@ -157,12 +152,12 @@ class MFGNotebookReporter:
         notebook_path = self.output_dir / filename
 
         with open(notebook_path, "w") as f:
-            nbf.write(nb, f)
+            nbformat.write(nb, f)
 
         self.logger.info(f"Research report saved: {notebook_path}")
         return str(notebook_path)
 
-    def _add_title_section(self, nb: nbf.NotebookNode, title: str, metadata: dict | None = None):
+    def _add_title_section(self, nb: NotebookNode, title: str, metadata: dict | None = None):
         """Add title and metadata section."""
         date_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -186,9 +181,9 @@ This interactive notebook presents a comprehensive analysis of Mean Field Games 
 
         title_markdown += "\n---\n"
 
-        nb.cells.append(new_markdown_cell(title_markdown))
+        _add_markdown(nb, title_markdown)
 
-    def _add_problem_configuration_section(self, nb: nbf.NotebookNode, config: dict[str, Any]):
+    def _add_problem_configuration_section(self, nb: NotebookNode, config: dict[str, Any]):
         """Add problem configuration section."""
         config_markdown = """## Problem Configuration
 
@@ -213,7 +208,7 @@ The Mean Field Game system is defined with the following parameters:
                 else:
                     config_markdown += f"- **{key}**: {value}\n"
 
-        nb.cells.append(new_markdown_cell(config_markdown))
+        _add_markdown(nb, config_markdown)
 
         # Add code cell to display configuration programmatically
         config_code = f"""# Problem Configuration Details
@@ -224,9 +219,9 @@ print("MFG Problem Configuration:")
 print("=" * 40)
 pprint.pprint(config, width=60, indent=2)
 """
-        nb.cells.append(new_code_cell(config_code))
+        _add_code(nb, config_code)
 
-    def _add_mathematical_framework_section(self, nb: nbf.NotebookNode):
+    def _add_mathematical_framework_section(self, nb: NotebookNode):
         """Add mathematical framework section with LaTeX equations."""
         math_markdown = """## Mathematical Framework
 
@@ -264,9 +259,9 @@ The system is solved using a **particle-collocation approach**:
 
 ---
 """
-        nb.cells.append(new_markdown_cell(math_markdown))
+        _add_markdown(nb, math_markdown)
 
-    def _add_solver_results_section(self, nb: nbf.NotebookNode, results: dict[str, Any]):
+    def _add_solver_results_section(self, nb: NotebookNode, results: dict[str, Any]):
         """Add solver results section with code to display results."""
         results_markdown = """## Solver Results
 
@@ -274,7 +269,7 @@ The system is solved using a **particle-collocation approach**:
 
 The numerical solution provides the value function $u(t,x)$ and population density $m(t,x)$ over the time-space domain.
 """
-        nb.cells.append(new_markdown_cell(results_markdown))
+        _add_markdown(nb, results_markdown)
 
         # Add code to display basic results information
         results_code = """# Import required libraries
@@ -319,9 +314,9 @@ if hasattr(results['M'], 'shape'):
             elif isinstance(value, dict | list):
                 results_code += f"\n{key} = {value!r}"
 
-        nb.cells.append(new_code_cell(results_code))
+        _add_code(nb, results_code)
 
-    def _add_visualization_section(self, nb: nbf.NotebookNode, results: dict[str, Any]):
+    def _add_visualization_section(self, nb: NotebookNode, results: dict[str, Any]):
         """Add interactive visualization section."""
         viz_markdown = """## Interactive Visualizations
 
@@ -329,7 +324,7 @@ if hasattr(results['M'], 'shape'):
 
 The following interactive plots show the evolution of the value function $u(t,x)$ and population density $m(t,x)$ over time.
 """
-        nb.cells.append(new_markdown_cell(viz_markdown))
+        _add_markdown(nb, viz_markdown)
 
         # Create comprehensive visualization code
         viz_code = """# Create interactive 3D surface plots
@@ -449,7 +444,7 @@ fig.update_yaxes(title_text="Value", row=2, col=2)
 # Show the interactive plot
 fig.show()
 """
-        nb.cells.append(new_code_cell(viz_code))
+        _add_code(nb, viz_code)
 
         # Add code for additional specialized plots
         specialized_viz_code = """# Additional Specialized Visualizations
@@ -513,9 +508,9 @@ if 'M' in locals():
 
     fig_mass.show()
 """
-        nb.cells.append(new_code_cell(specialized_viz_code))
+        _add_code(nb, specialized_viz_code)
 
-    def _add_convergence_analysis_section(self, nb: nbf.NotebookNode, convergence_info: dict[str, Any]):
+    def _add_convergence_analysis_section(self, nb: NotebookNode, convergence_info: dict[str, Any]):
         """Add detailed convergence analysis section."""
         conv_markdown = """## Convergence Analysis
 
@@ -523,7 +518,7 @@ if 'M' in locals():
 
 Analysis of the iterative solver convergence, including error evolution and convergence criteria satisfaction.
 """
-        nb.cells.append(new_markdown_cell(conv_markdown))
+        _add_markdown(nb, conv_markdown)
 
         conv_code = f"""# Convergence Analysis
 convergence_info = {convergence_info}
@@ -549,9 +544,9 @@ if 'error_history' in convergence_info and len(convergence_info['error_history']
     print(f"Average error reduction ratio: {{avg_ratio:.4f}}")
     print(f"Estimated convergence rate: {{-np.log(avg_ratio):.4f}}")
 """
-        nb.cells.append(new_code_cell(conv_code))
+        _add_code(nb, conv_code)
 
-    def _add_mass_conservation_section(self, nb: nbf.NotebookNode, results: dict[str, Any]):
+    def _add_mass_conservation_section(self, nb: NotebookNode, results: dict[str, Any]):
         """Add mass conservation analysis section."""
         mass_markdown = """## Mass Conservation Analysis
 
@@ -561,7 +556,7 @@ Analysis of mass conservation throughout the evolution, which is crucial for the
 
 The total mass should satisfy: $\\int_{\\Omega} m(t,x) dx = 1$ for all $t \\in [0,T]$
 """
-        nb.cells.append(new_markdown_cell(mass_markdown))
+        _add_markdown(nb, mass_markdown)
 
         mass_code = """# Mass Conservation Analysis
 if 'M' in locals() and hasattr(M, 'shape') and len(M.shape) == 2:
@@ -604,23 +599,23 @@ if 'M' in locals() and hasattr(M, 'shape') and len(M.shape) == 2:
 else:
     print("Mass conservation analysis requires 2D density array M")
 """
-        nb.cells.append(new_code_cell(mass_code))
+        _add_code(nb, mass_code)
 
-    def _add_custom_section(self, nb: nbf.NotebookNode, section: dict[str, Any]):
+    def _add_custom_section(self, nb: NotebookNode, section: dict[str, Any]):
         """Add custom section to notebook."""
         if "title" in section:
             title_markdown = f"## {section['title']}\n\n"
             if "description" in section:
                 title_markdown += f"{section['description']}\n\n"
-            nb.cells.append(new_markdown_cell(title_markdown))
+            _add_markdown(nb, title_markdown)
 
         if "code" in section:
-            nb.cells.append(new_code_cell(section["code"]))
+            _add_code(nb, section["code"])
 
         if "markdown" in section:
-            nb.cells.append(new_markdown_cell(section["markdown"]))
+            _add_markdown(nb, section["markdown"])
 
-    def _add_conclusions_section(self, nb: nbf.NotebookNode):
+    def _add_conclusions_section(self, nb: NotebookNode):
         """Add conclusions and summary section."""
         conclusions_markdown = """## Conclusions and Analysis Summary
 
@@ -649,9 +644,9 @@ This solution can be used for:
 
 *This report was generated using the MFGarchon computational framework with interactive Jupyter notebook capabilities.*
 """
-        nb.cells.append(new_markdown_cell(conclusions_markdown))
+        _add_markdown(nb, conclusions_markdown)
 
-    def _add_export_section(self, nb: nbf.NotebookNode):
+    def _add_export_section(self, nb: NotebookNode):
         """Add export and sharing information section."""
         export_markdown = """## Export and Sharing
 
@@ -660,7 +655,7 @@ This solution can be used for:
 This interactive notebook can be exported in multiple formats for sharing and presentation:
 
 """
-        nb.cells.append(new_markdown_cell(export_markdown))
+        _add_markdown(nb, export_markdown)
 
         export_code = """# Export Options
 print("Export and Sharing Options:")
@@ -686,7 +681,7 @@ print("- Plotly plots can be saved as HTML: fig.write_html('plot.html')")
 print("- Static export: fig.write_image('plot.png') # Requires kaleido")
 print("- Vector format: fig.write_image('plot.pdf')")
 """
-        nb.cells.append(new_code_cell(export_code))
+        _add_code(nb, export_code)
 
     def export_to_html(self, notebook_path: str | Path, output_name: str | None = None) -> str:
         """
@@ -749,9 +744,11 @@ print("- Vector format: fig.write_image('plot.pdf')")
         Returns:
             Path to generated comparative notebook
         """
+        import nbformat.v4
+
         self.logger.info(f"Creating comparative report: {title}")
 
-        nb = new_notebook()
+        nb = nbformat.v4.new_notebook()
 
         # Add title
         comp_title_markdown = f"""# {title}
@@ -774,7 +771,7 @@ This notebook provides a comprehensive comparison of different numerical methods
             comp_title_markdown += f"{i}. **{method_name}**\n"
 
         comp_title_markdown += "\n---\n"
-        nb.cells.append(new_markdown_cell(comp_title_markdown))
+        _add_markdown(nb, comp_title_markdown)
 
         # Add comparative visualization code
         comp_viz_code = f"""# Comparative Analysis Setup
@@ -854,7 +851,7 @@ for method, results in results_dict.items():
             print(f"  Final error: {{conv_info['final_error']:.2e}}")
 """
 
-        nb.cells.append(new_code_cell(comp_viz_code))
+        _add_code(nb, comp_viz_code)
 
         # Add conclusions
         comp_conclusions = """## Comparative Conclusions
@@ -879,7 +876,7 @@ Based on the comparative analysis, recommendations for different use cases:
 
 ---
 """
-        nb.cells.append(new_markdown_cell(comp_conclusions))
+        _add_markdown(nb, comp_conclusions)
 
         # Save comparative notebook
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -887,7 +884,7 @@ Based on the comparative analysis, recommendations for different use cases:
         notebook_path = self.output_dir / filename
 
         with open(notebook_path, "w") as f:
-            nbf.write(nb, f)
+            nbformat.write(nb, f)
 
         self.logger.info(f"Comparative report saved: {notebook_path}")
         return str(notebook_path)

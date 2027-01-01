@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-Convergence monitoring utilities for all solver paradigms.
-
-This package provides convergence monitoring utilities that work across
-all MFG solver paradigms (numerical, neural, optimization, reinforcement).
+Convergence monitoring for the solvers.
 
 Modules:
 - **convergence_metrics.py**: General-purpose utilities

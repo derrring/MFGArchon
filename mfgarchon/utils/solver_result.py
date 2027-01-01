@@ -495,7 +495,6 @@ class SolverResult:
 
         Raises:
             ValueError: If output_format is not supported
-            ImportError: If 'notebook' format requested but nbformat unavailable
 
         Example:
             >>> result = solver.solve()
@@ -606,20 +605,12 @@ class SolverResult:
 
         Returns:
             Path to saved notebook file
-
-        Raises:
-            ImportError: If nbformat is not available
         """
-        try:
-            import nbformat as nbf
-            from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
-        except ImportError as e:
-            raise ImportError(
-                "Jupyter notebook export requires nbformat. Install with: pip install nbformat jupyter"
-            ) from e
-
         from datetime import datetime
         from pathlib import Path
+
+        import nbformat as nbf
+        from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
 
         # Create new notebook
         nb = new_notebook()
@@ -814,9 +805,6 @@ comparison = result.compare_to(other_result)
 
         Returns:
             Dictionary with 'notebook' and optionally 'html' keys containing file paths
-
-        Raises:
-            NotebookReportError: If plotly or nbformat is unavailable
 
         Example:
             >>> result = solver.solve()

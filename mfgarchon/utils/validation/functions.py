@@ -7,8 +7,10 @@ errors before they propagate into solver iterations.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
+import os.path
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +26,10 @@ if TYPE_CHECKING:
 
     from mfgarchon.geometry.protocol import GeometryProtocol
     from mfgarchon.types.repeated_nodes import RepeatedNodes
+
+#: Where the library's own files are. A warning about a problem is given at the first line outside. Cut from the path as it
+#: is spelt in ``sys.path``, since a frame's file name keeps that spelling.
+LIBRARY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "")
 
 # --- Finite-difference consistency checking -----
 #
@@ -1116,15 +1122,17 @@ def _compare_derivative(
     warn_rtol: float,
     t: float = 0.0,
     x: np.ndarray | None = None,
+    terms: float = 0.0,
 ) -> _FDComparison:
-    """Compare a central difference of H against a claimed analytical derivative."""
+    """Compare a central difference of H against a claimed analytical derivative. ``terms`` is `_size_of_the_terms`."""
     numerical = (h_plus - h_minus) / (2.0 * step)
     forward = (h_plus - h_center) / step
     backward = (h_center - h_minus) / step
 
     finite = bool(np.isfinite([h_minus, h_center, h_plus, analytical]).all())
     smooth = finite and abs(forward - backward) <= _SMOOTHNESS_RTOL * max(abs(forward), abs(backward), 1.0)
-    noise_bound = float(np.finfo(float).eps) * max(abs(h_minus), abs(h_center), abs(h_plus), 1.0) / step
+    size = max(terms, abs(h_minus), abs(h_center), abs(h_plus), 1.0)
+    noise_bound = float(np.finfo(float).eps) * size / step
 
     return _FDComparison(
         m=m,
@@ -1139,6 +1147,23 @@ def _compare_derivative(
         t=float(t),
         x=None if x is None else np.array(x, dtype=float),
     )
+
+
+def _size_of_the_terms(hamiltonian: Any, t: float, x: np.ndarray, m: float) -> float:
+    """``|V(t, x)| + |f(m)|`` of a Hamiltonian that holds a potential and a density term, and 0 for any other.
+
+    H is rounded at the size of its largest term, and its terms can cancel. The third, the kinetic one, is at most the
+    sum of these two and of H. A term that cannot be read here counts as 0: a ``__call__`` of the caller's own need not
+    read it."""
+    from mfgarchon.core.hamiltonian import _own_rows, _read_of_the_density
+
+    size = 0.0
+    with contextlib.suppress(SourceShapeError, SourceEvaluationError):
+        size += abs(float(_potential_at(hamiltonian, t, x, "validate_hamiltonian_consistency")))
+    if getattr(hamiltonian, "_coupling", None) is not None:
+        with contextlib.suppress(*_EVALUATION_ERRORS):
+            size += abs(_read_of_the_density(hamiltonian, "_coupling", m, _own_rows(m)))
+    return size
 
 
 def _grid_nodes(geometry: GeometryProtocol, dimension: int) -> np.ndarray | None:
@@ -1460,6 +1485,7 @@ def validate_hamiltonian_consistency(
             fail("hamiltonian", t, x, m, p, e)
             continue
         evaluated += 1
+        terms = _size_of_the_terms(hamiltonian, t, x, m)
 
         # --- dH_dm: its read, then H's two reads beside the probe ---
         try:
@@ -1474,7 +1500,9 @@ def validate_hamiltonian_consistency(
             except (SourceShapeError, SourceEvaluationError) as e:
                 fail("hamiltonian", t, x, m, p, e)
             else:
-                comparison = _compare_derivative(h_m_minus, h_center, h_m_plus, step, dm_value, m, p, tolerance, t, x)
+                comparison = _compare_derivative(
+                    h_m_minus, h_center, h_m_plus, step, dm_value, m, p, tolerance, t, x, terms
+                )
                 if comparison.is_witness and dm_witness is None:
                     dm_witness = comparison
                 if comparison.is_inconsistent and dm_inconsistent is None:
@@ -1512,7 +1540,7 @@ def validate_hamiltonian_consistency(
                 continue
             if dp_analytical is not None:
                 comparison = _compare_derivative(
-                    h_minus, h_center, h_plus, step, float(dp_analytical[i]), m, p, tolerance, t, x
+                    h_minus, h_center, h_plus, step, float(dp_analytical[i]), m, p, tolerance, t, x, terms
                 )
                 if comparison.is_witness and dp_witness[i] is None:
                     dp_witness[i] = comparison
@@ -1521,7 +1549,7 @@ def validate_hamiltonian_consistency(
             if control is not None:
                 dp_i = float("nan") if dp_analytical is None else float(dp_analytical[i])
                 comparison = _compare_derivative(
-                    h_minus, h_center, h_plus, step, -float(control[i]), m, p, tolerance, t, x
+                    h_minus, h_center, h_plus, step, -float(control[i]), m, p, tolerance, t, x, terms
                 )
                 if comparison.is_witness and control_witness[i] is None:
                     control_witness[i] = (comparison, dp_i)

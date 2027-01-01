@@ -9,7 +9,7 @@ This module provides BC application for graph-based discretizations:
 BC Types Supported:
 - Dirichlet: Fix values at boundary nodes
 - Absorbing: Remove/zero density at exit nodes
-- Source: Inject density at source nodes
+- Source: Hold the density at a value at source nodes
 - Custom: User-defined node-by-node BC
 
 Design Philosophy:
@@ -61,7 +61,7 @@ class GraphBCType(Enum):
 
     DIRICHLET = "dirichlet"  # Fixed value at nodes
     ABSORBING = "absorbing"  # Remove/zero density
-    SOURCE = "source"  # Inject density
+    SOURCE = "source"  # The density held at a value
     NEUMANN = "neumann"  # Zero flux (no change)
     CUSTOM = "custom"  # User-defined function
 
@@ -353,9 +353,9 @@ class NodeBC:
                 callable(self.value) or (_is_value(self.value) and self.value != 0)
             ):
                 raise NotImplementedError(
-                    f"NodeBC {self.name!r}: GraphBCType.NEUMANN is zero flux, and a non-zero flux "
-                    f"(value={self.value!r}) is not implemented on graphs. It would be dropped rather than "
-                    "imposed. Use value=0.0 (the default), or a SOURCE node to inject mass (#1948)."
+                    f"NodeBC {self.name!r}: GraphBCType.NEUMANN is zero flux, and it is given value={self.value!r}. A "
+                    "non-zero flux is not implemented on graphs, and a function's values cannot be checked. Use "
+                    "value=0.0 (the default). A SOURCE node holds the density at a value, an ABSORBING one at 0 (#1948)."
                 )
             object.__setattr__(self, "_read", _value_reader(self.value, f"NodeBC {self.name!r}: value"))
 
@@ -482,7 +482,7 @@ class GraphApplicator(BaseGraphApplicator):
             (GraphBCType.DIRICHLET, "density"): (
                 "a Dirichlet pin is a condition on the value u (#1471); the exit that removes density is ABSORBING (#1478)"
             ),
-            (GraphBCType.SOURCE, "value"): "a source injects density; u has no source term at the node",
+            (GraphBCType.SOURCE, "value"): "a source holds the density; u has no source term at the node",
             (GraphBCType.NEUMANN, "value"): "zero flux is the graph Laplacian's own condition at a node",
             (GraphBCType.NEUMANN, "density"): "zero flux is the graph Laplacian's own condition at a node",
         }
@@ -738,11 +738,11 @@ class GraphApplicator(BaseGraphApplicator):
         name: str = "source",
     ) -> GraphApplicator:
         """
-        Set source BC on specified nodes (density injection).
+        Hold the density at a value at the given nodes.
 
         Args:
             nodes: Node indices or callable
-            value: Source strength, a constant or a callable of (t, node), time first
+            value: The density held there, a constant or a callable of (t, node), time first
             name: Name for this BC region
 
         Returns:
@@ -1194,8 +1194,8 @@ def create_graph_applicator(
         num_nodes: Total number of nodes
         boundary_nodes: Nodes with Dirichlet BC (default value)
         boundary_value: Value at boundary nodes
-        source_nodes: Nodes with source BC (density injection)
-        source_value: Source strength
+        source_nodes: Nodes where the density is held at a value
+        source_value: The density held there
         absorbing_nodes: Nodes where density is absorbed (set to zero)
 
     Returns:

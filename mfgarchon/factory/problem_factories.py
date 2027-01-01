@@ -4,13 +4,18 @@ builds none: `MFGProblem` is the constructor (#1920).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 __all__ = [
     "lq_mfg_initial_density",
     "lq_mfg_terminal_cost",
 ]
 
 
-def lq_mfg_terminal_cost(Lx: float = 1.0):
+def lq_mfg_terminal_cost(Lx: float = 1.0) -> Callable[[tuple], float]:
     """Classic LQ-MFG terminal cost: g(x) = 5*(cos(2πx/L) + 0.4*sin(4πx/L)).
 
     Args:
@@ -35,7 +40,7 @@ def lq_mfg_terminal_cost(Lx: float = 1.0):
     return u_terminal
 
 
-def lq_mfg_initial_density():
+def lq_mfg_initial_density() -> Callable[[tuple], float]:
     """Classic LQ-MFG initial density: m_0(x) = 2 exp(-200 (x - 0.2)^2) + exp(-200 (x - 0.8)^2), for [0, 1].
 
     Returns:

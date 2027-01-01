@@ -1,9 +1,7 @@
 """
 Monte Carlo utilities for MFG computations.
 
-This module provides reusable Monte Carlo methods used across different
-paradigms (numerical, neural, optimization, RL) for high-dimensional
-integration, sampling, and variance reduction.
+Integration, sampling and variance reduction in high dimension.
 
 Key Components:
 - Sampling strategies (uniform, stratified, importance, adaptive)

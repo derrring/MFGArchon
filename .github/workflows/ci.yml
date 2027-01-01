@@ -132,14 +132,14 @@ jobs:
         echo "Testing package imports..."
         python -c "import mfgarchon; print('✅ Package imports successfully')"
 
-    - name: MyPy type gate (config subpackage, blocking)
+    - name: MyPy type gate (config and factory, blocking)
       timeout-minutes: 2
       run: |
-        echo "Type-checking mfgarchon/config (blocking gate)..."
+        echo "Type-checking mfgarchon/config and mfgarchon/factory (blocking gate)..."
         # `--follow-imports=silent` leaves out the errors of dependencies without annotations. local_ci.sh runs the
         # same.
-        mypy mfgarchon/config --follow-imports=silent
-        echo "✅ config type-checks clean"
+        mypy mfgarchon/config mfgarchon/factory --follow-imports=silent
+        echo "✅ config and factory type-check clean"
 
   test-suite:
     # The name says that it is a subset, so that a green check does not read as "the tests passed".
