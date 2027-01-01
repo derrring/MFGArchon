@@ -97,23 +97,35 @@ class Exploitability:
     convex, it is at least what an agent can gain. It needs no further solve.
 
     The average is of best responses only if the first is taken whole, as by `FictitiousPlayIterator`, or under a damping
-    with ``first_sweep="whole"`` or ``DampingPolicy.aitken(1.0)``. Another first weight is refused.
+    with ``first_sweep="whole"`` or ``DampingPolicy.aitken(1.0)``. Another first weight is refused. Where the Hamiltonian
+    has a kink, E falls to 0 only under weights that fall to 0, as `FictitiousPlayIterator`'s do. Under those it falls
+    about as 1/k.
+
+    It judges M alone. The U of the result is what the damping made of the earlier value functions, and
+    ``sweep.change["l2distu_rel"]`` is how far it is from the value function at M. To bound both::
+
+        gain = Exploitability(1e-3)
+        iterator.solve(stop=lambda sweep: gain(sweep) and sweep.change["l2distu_rel"] < 1e-2)
 
     Args:
-        tolerance: The bound, in the units of the value function, per unit of mass. The solve stops at the first sweep
-            with ``abs(E) <= tolerance``: a pair of solvers that are not adjoint to each other can give a value below 0,
-            by its own error of discretization.
+        tolerance: The bound, in the units of the value function, per unit of mass; it is not relative. The solve stops at
+            the first sweep with ``abs(E) <= tolerance``: a pair of solvers that are not adjoint to each other can give a
+            value below 0, by its own error of discretization.
 
     Attributes:
-        values: E at each sweep of the last solve, from its second sweep on
+        values: E at each sweep of the last solve, from its second sweep on. An object serves one solve at a time.
 
-    Refused, by name, since the cost of an agent is then not the sum above: a Hamiltonian that is not separable, a source
-    of the Fokker-Planck equation, a source or an operator of the HJB equation that reads u, a volatility that reads the
-    density, a drift given to the coupling solver, a constraint on u, and a boundary condition with a value other than 0.
+    Refused, by name, since the sum above is then not the cost of an agent:
+
+    - a Hamiltonian that is not a `SeparableHamiltonian` or `QuadraticMFGHamiltonian` with a control cost of the library's,
+      a source of the Fokker-Planck equation, a source or an operator of the HJB equation that names u, a volatility that
+      names m
+    - a drift given to the coupling solver, a constraint on u, an HJB solver with ``use_newton=False``, a solver with
+      boundary conditions that are not the problem's, a solver built from another problem
 
     Example:
         >>> from mfgarchon.alg.numerical.coupling import Exploitability, FictitiousPlayIterator
-        >>> result = FictitiousPlayIterator(problem, hjb_solver, fp_solver).solve(stop=Exploitability(1e-4))
+        >>> result = FictitiousPlayIterator(problem, hjb_solver, fp_solver).solve(stop=Exploitability(1e-3))
     """
 
     def __init__(self, tolerance: float) -> None:
@@ -127,15 +139,15 @@ class Exploitability:
         if sweep.index == 0:
             reasons = _why_an_agents_cost_is_not_read(sweep.solver)
             if reasons:
-                raise ValueError(f"Exploitability does not read this problem: {'; '.join(reasons)}")
-            self.values = []
+                raise ValueError(f"Exploitability does not read this solve: {'; '.join(reasons)}")
+            self.values, self._average = [], 0.0
         else:
             weight = sweep.weight
             if sweep.index == 1 and weight != 1.0:
                 raise ValueError(
                     f"Exploitability reads the density as an average of best responses, and the first sweep was taken "
-                    f"with weight {weight:g}, so the start is part of it. Use FictitiousPlayIterator, or a damping with "
-                    "first_sweep='whole' or DampingPolicy.aitken(1.0)"
+                    f"with weight {weight:g}, so the start is part of it. Use FictitiousPlayIterator, which takes the first "
+                    "whole and gives later ones weights that fall, or a damping with first_sweep='whole'"
                 )
             if weight is None or not 0.0 <= weight <= 1.0:
                 raise ValueError(
@@ -147,8 +159,10 @@ class Exploitability:
         running = _running_cost(sweep)
 
         def other_costs(M: NDArray) -> float:
-            """The running and the terminal cost of an agent with the density ``M`` that are not the control's."""
-            return problem.dt * float(np.sum(measure.integrate(running * M[1:]))) + float(
+            """The running and the terminal cost of a crowd of density ``M`` that are not the control's. Where nobody is,
+            nobody pays: a cost may be infinite there, as log m is on an exit."""
+            paid = np.multiply(running, M[1:], out=np.zeros_like(running), where=M[1:] != 0)
+            return problem.dt * float(np.sum(measure.integrate(paid))) + float(
                 measure.integrate(sweep.U_map[-1] * M[-1])
             )
 
@@ -159,35 +173,66 @@ class Exploitability:
         if sweep.index == 0:
             return False
         value = (self._average + other_costs(sweep.M) - least) / float(measure.integrate(m0))
+        if not np.isfinite(value):
+            raise ValueError(
+                f"Exploitability is {value} at sweep {sweep.index}: the running cost is not finite at some node where the "
+                "crowd is"
+            )
         self.values.append(value)
         return abs(value) <= self.tolerance
 
 
 def _why_an_agents_cost_is_not_read(solver: BaseCouplingIterator) -> list[str]:
-    """What in ``solver`` and its problem makes the cost of an agent another than `Exploitability` adds up."""
-    from mfgarchon.core.hamiltonian import SeparableHamiltonian
-    from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
+    """What makes the cost of an agent another than `Exploitability` adds up, in the problem or in the pair of solvers.
+
+    The sum rests on three facts. An agent pays for its control, and beside it only what does not depend on it. The HJB
+    solve gives the least of these costs at the density it was handed. And the crowd of the Fokker-Planck solve moves by
+    the control that attains it, between the walls that the agent has.
+    """
+    from mfgarchon.core.hamiltonian import why_the_cost_is_not_the_hamiltonians
     from mfgarchon.types.callable_protocols import SOURCE_TERM_SLOTS, VOLATILITY_SLOTS, bind_user_callable
 
-    problem = solver.problem
+    problem, hjb_solver, fp_solver = solver.problem, solver.hjb_solver, solver.fp_solver
     volatility = problem.volatility if solver.volatility is None else solver.volatility
     source = problem.source_term_hjb
-    values = describe_inhomogeneous_bc_data(problem.get_boundary_conditions())
+    why_not = why_the_cost_is_not_the_hamiltonians(problem.hamiltonian_class)
     found = {
-        f"its Hamiltonian is a {type(problem.hamiltonian_class).__name__}, not a SeparableHamiltonian": not isinstance(
-            problem.hamiltonian_class, SeparableHamiltonian
-        ),
+        f"its Hamiltonian is not a SeparableHamiltonian as the library ships it: {why_not}": why_not is not None,
         "it has a source_term_fp": problem.source_term_fp is not None,
         "it has a nonlocal_operator": problem.nonlocal_operator is not None,
-        "its source_term_hjb reads v": source is not None
+        "its source_term_hjb names v, the value function": source is not None
         and "v" in bind_user_callable(source, SOURCE_TERM_SLOTS, role="source_term_hjb").passes,
-        "its volatility reads m": callable(volatility)
+        "its volatility names m": callable(volatility)
         and "m" in bind_user_callable(volatility, VOLATILITY_SLOTS, role="volatility").passes,
         "the coupling solver was given a drift_field": solver.drift_field is not None,
-        "its HJB solver was given a constraint": getattr(solver.hjb_solver, "constraint", None) is not None,
-        f"its boundary condition has the value(s) {values}": bool(values),
+        "a solver of the pair was built from another problem": not (hjb_solver.problem is fp_solver.problem is problem),
+        "the HJB solver was given a constraint": getattr(hjb_solver, "constraint", None) is not None,
+        "the HJB solver takes the Hamiltonian at the last sweep's gradient, use_newton=False": not getattr(
+            hjb_solver, "_use_newton_default", True
+        ),
+        "a solver of the pair was given boundary_conditions that are not the problem's": not _between_the_problems_walls(
+            solver
+        ),
     }
     return [reason for reason, holds in found.items() if holds]
+
+
+def _between_the_problems_walls(solver: BaseCouplingIterator) -> bool:
+    """Whether both solvers solve with the problem's boundary conditions, each in its equation's reading of them."""
+    from mfgarchon.geometry.boundary.bc_utils import fp_view_of_shared_bc
+
+    def held(half: Any) -> Any:
+        own = getattr(half, "boundary_conditions", None)
+        return half.get_boundary_conditions() if own is None else own
+
+    def same(one: Any, other: Any) -> bool:
+        parts = ("segments", "default_bc", "default_value", "corner_strategy")
+        return one is other or all(getattr(one, part, None) == getattr(other, part, None) for part in parts)
+
+    shared = solver.problem.get_boundary_conditions()
+    return same(held(solver.hjb_solver), shared) and same(
+        held(solver.fp_solver), fp_view_of_shared_bc(shared, consumer="Exploitability")
+    )
 
 
 def _running_cost(sweep: CoupledSweep) -> NDArray:

@@ -405,8 +405,12 @@ result = play.solve(stop=gain)
 print(result.converged, gain.values[-1])
 ```
 
-- It is an upper bound, and it averages the cost of the controls played so far. A damping that forgets the first ones sooner,
-  such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, brings it down sooner.
+- The tolerance is in the units of the value function, per unit of mass, and is not relative. Under fictitious play the gain
+  falls about as $1/k$, so a small tolerance needs a larger `max_iterations`.
+- It is an upper bound, since it averages the cost of the controls played so far. For a small tolerance a damping that
+  forgets the first ones sooner, such as `DampingPolicy.fictitious_play(1.0, lambda k: 2 / (k + 2))`, needs fewer sweeps.
+- It judges the density. The $u$ of the result is the damping's average of the earlier value functions;
+  `sweep.change["l2distu_rel"]` is its distance from the value function at that density, and a stop can bound both.
 - It needs the first sweep taken whole, as `FictitiousPlayIterator` does, and a separable Hamiltonian. Its docstring lists
   what it refuses.
 
