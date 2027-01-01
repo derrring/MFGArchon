@@ -75,7 +75,7 @@ def gate(root: Path, **environment: str) -> tuple[int, str]:
     environment = {"PYTHONPATH": "", "MFG_PYTHON": sys.executable, **environment}
     done = run("bash", root / "scripts" / "local_ci.sh", "--fast", cwd=root, **environment)
     said = done.stdout + done.stderr
-    if "gate interpreter" not in said:
+    if f"MFG_PYTHON={sys.executable} is unusable" in said:
         pytest.skip(f"the gate does not run under {sys.executable}:\n{said[:400]}")
     return done.returncode, said
 
@@ -123,6 +123,8 @@ def test_the_version_of_ruff_is_read_from_its_own_block(tmp_path):
 def test_a_branch_has_landed_only_if_main_holds_its_content(tmp_path):
     """After a squash merge no commit of the branch is on main."""
     who = {f"GIT_{role}_{what}": "t@example.invalid" for role in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+    # Not the developer's own configuration, which may sign every commit
+    who |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 
     def git(*arguments: str) -> None:
         done = run("git", *arguments, cwd=tmp_path, **who)
@@ -147,6 +149,16 @@ def test_a_branch_has_landed_only_if_main_holds_its_content(tmp_path):
     git("update-ref", "refs/remotes/origin/main", "main")
     assert landed("squashed")
     assert not landed("unmerged")
+
+
+@pytest.mark.parametrize(("recorded", "code"), [(1, 0), (0, 1), (2, 1)], ids=["as recorded", "one more", "one less"])
+def test_a_count_of_handlers_is_the_recorded_one(tmp_path, recorded, code):
+    write(tmp_path, **{"pkg/a.py": "try:\n    pass\nexcept Exception:\n    raise\n"})
+    counts = {"bare_except": 0, "broad_except": recorded, "hasattr": 0, "silent_pass": 0}
+    write(tmp_path, **{"baseline.json": json.dumps(counts)})
+    command = (sys.executable, SCRIPTS / "check_fail_fast.py", "--path", "pkg", "--check-baseline", "baseline.json")
+    done = run(*command, cwd=tmp_path)
+    assert done.returncode == code, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize(

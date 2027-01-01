@@ -111,7 +111,7 @@ def each_category_once(obj):
         raise
     try:
         obj()
-    except Exception as exc:       # broad_except
+    except (ValueError, Exception) as exc:  # broad_except
         raise RuntimeError from exc
 """
 
@@ -209,16 +209,17 @@ if __name__ == "__main__":
         improved = [
             (c, counts.get(c, 0), baseline.get(c, 0)) for c in categories if counts.get(c, 0) < baseline.get(c, 0)
         ]
-        if improved:
-            print("FAIL: fewer violations than the baseline records. Record it, or as many new ones would pass:")
-            for c, cur, base in improved:
-                print(f"  {c}: {base} -> {cur} ({cur - base})")
         if regressed:
             print("FAIL: new fail-fast violations introduced (no new broad/bare except, silent pass, or hasattr):")
             for c, cur, base in regressed:
                 print(f"  {c}: {base} -> {cur} (+{cur - base})")
+        if improved:
+            print("FAIL: fewer violations than the baseline records. Record it, or as many new ones would pass:")
+            for c, cur, base in improved:
+                print(f"  {c}: {base} -> {cur} ({cur - base})")
+            if not regressed:
+                print(f"  python scripts/check_fail_fast.py --path {args.path} --write-baseline {args.check_baseline}")
         if improved or regressed:
-            print(f"  python scripts/check_fail_fast.py --path {args.path} --write-baseline {args.check_baseline}")
             sys.exit(1)
         print(f"OK: no new fail-fast violations vs baseline (counts: {counts})")
         sys.exit(0)

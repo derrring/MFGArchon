@@ -83,7 +83,8 @@ LAYERS: dict[str, int] = {
 }
 NAMES = {0: "base", 1: "numerics", 2: "geometry", 3: "operators", 4: "model", 5: "solve", 6: "entry"}
 
-# (importing module, imported module, the stage of #2938 that removes the import): inside a function, and nowhere else.
+# (importing module, imported module, the stage of #2938 that removes the import): inside a function, and nowhere else. A line
+# covers every name that is imported from its module.
 EXCEPTIONS: tuple[tuple[str, str, str], ...] = (  # problem.solve() orchestrates the solve
     ("mfgarchon.core.mfg_problem", "mfgarchon.alg.numerical.coupling", "stage 4"),
     ("mfgarchon.core.mfg_problem", "mfgarchon.utils.adjoint_validation", "stage 4"),
