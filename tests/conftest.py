@@ -176,7 +176,7 @@ def _blas_of(module) -> str | None:
     try:
         name = module.show_config(mode="dicts")["Build Dependencies"]["blas"]["name"]
         return name.lower() if isinstance(name, str) and name else None
-    except Exception:  # an older show_config, a build without the metadata, or no module
+    except Exception:  # an older show_config, or a build without the metadata
         return None
 
 

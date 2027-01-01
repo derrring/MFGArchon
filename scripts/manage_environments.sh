@@ -102,7 +102,7 @@ except Exception as e:
 
 # Function to clean environments
 clean_environments() {
-    print_warning "This will remove all MFGarchon environments. Continue? (y/N)"
+    print_warning "This will remove the environment mfg_dev. Continue? (y/N)"
     read -r response
 
     if [[ "$response" =~ ^[Yy]$ ]]; then
@@ -199,7 +199,7 @@ case "$1" in
         echo "Commands:"
         echo "  create-dev         Create development environment"
         echo "  verify             Verify all environments"
-        echo "  clean              Remove all MFGarchon environments"
+        echo "  clean              Remove the environment mfg_dev"
         echo "  info               Show environment information"
         echo "  activate <name>    Activate specific environment"
         echo

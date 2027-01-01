@@ -4,7 +4,8 @@
     python scripts/check_manifests.py [--self-test]
 
 - A third-party package that is imported when a module of mfgarchon is imported is declared in `pyproject.toml`. One that
-  is not comes with some other dependency, until that one is dropped.
+  is not comes with some other dependency, until that one is dropped. One in the body of a `try` or a `with` is taken for
+  optional, and one under `if TYPE_CHECKING:` is not imported.
 - A required package is imported plainly, in the library, the tests, the examples and the benchmarks: no import of it
   stands in the body of a `try` or of a `with`, whatever is caught there, and no test is skipped for want of it. A missing
   one is Python's own `ModuleNotFoundError`. In the library the same holds for mfgarchon itself: a name that does not
@@ -47,6 +48,10 @@ def names_of(requirements: list[str]) -> list[str]:
     return [normal(re.match(r"[\w.-]*", text.strip())[0]) for text in requirements]
 
 
+def name_of(node: ast.AST) -> str | None:
+    return getattr(node, "attr", getattr(node, "id", None))
+
+
 def imports(node: ast.AST, guarded: bool = False, now: bool = True) -> Iterator[tuple[int, str, bool, bool]]:
     """Each import under `node`: its line, its package, whether it is in the body of a `try` or a `with` or may be
     skipped, and whether it runs when the module is imported."""
@@ -62,11 +67,14 @@ def imports(node: ast.AST, guarded: bool = False, now: bool = True) -> Iterator[
             yield from imports(ast.Module([*child.handlers, *child.orelse, *child.finalbody], []), guarded, now)
         elif isinstance(child, ast.With | ast.AsyncWith):
             yield from imports(child, True, now)
+        elif isinstance(child, ast.If) and name_of(child.test) == "TYPE_CHECKING":
+            yield from imports(ast.Module(child.body, []), guarded, False)
+            yield from imports(ast.Module(child.orelse, []), guarded, now)
         else:
-            if isinstance(child, ast.Call) and child.args and isinstance(child.args[0], ast.Constant):
-                called = getattr(child.func, "attr", getattr(child.func, "id", None))
-                if called in IMPORTING_CALLS and isinstance(child.args[0].value, str):
-                    package = child.args[0].value.split(".")[0]
+            if isinstance(child, ast.Call) and (called := name_of(child.func)) in IMPORTING_CALLS:
+                given = [*child.args, *(keyword.value for keyword in child.keywords)][:1]
+                if given and isinstance(given[0], ast.Constant) and isinstance(given[0].value, str):
+                    package = given[0].value.split(".")[0]
                     yield child.lineno, package or "mfgarchon", guarded or called == "importorskip", now
             yield from imports(child, guarded, now)
 
@@ -81,7 +89,7 @@ def problems(root: Path) -> list[str]:
         return ["no module was read"]
     others = [path for directory in ("tests", "examples", "benchmarks") for path in (root / directory).rglob("*.py")]
     for path in [*library, *sorted(others)]:
-        for line, package, guarded, now in imports(ast.parse(path.read_text())):
+        for line, package, guarded, now in imports(ast.parse(path.read_text(), filename=str(path))):
             name = normal(DISTRIBUTION.get(package, package))
             where = f"{path.relative_to(root)}:{line}"
             if name in required or (package == "mfgarchon" and path in library):
@@ -113,15 +121,19 @@ def self_test() -> int:
         "an undeclared one from which a name is taken": ("from somepackage.low import x\n", 1),
         "an undeclared one in a class": ("class C:\n    import somepackage\n", 1),
         "an undeclared one in a function": ("def f():\n    import somepackage\n", 0),
+        "an undeclared one for the type checker": ("if TYPE_CHECKING:\n    import somepackage\nelse:\n    import other\n", 1),
         "an undeclared one in a try": (guard.format("import somepackage", "ImportError"), 0),
         "an undeclared one under suppress": (under.format("Exception", "import somepackage"), 0),
         "a required one in a try": (guard.format("import numpy.linalg", "ImportError"), 1),
         "the second of two names": (guard.format("import sys, numpy", "Exception"), 1),
         "a name of a required one": (guard.format("from skfem.helpers import dot", "BaseException"), 1),
         "a required one in a try in a function": ("def f():\n    " + guard.format("    import skfem", "ValueError").replace("\n", "\n    ").rstrip() + "\n", 1),
+        "a required one under a bare except": ("try:\n    import numpy\nexcept:\n    pass\n", 1),
+        "a required one in another with": ("with warnings.catch_warnings():\n    import numpy\n", 1),
         "a required one under suppress": (under.format("ImportError", "import numpy"), 1),
         "a required one where an optional one is missing": ("try:\n    import torch\nexcept ImportError:\n    import numpy\n", 0),
         "a name of the package": (guard.format("from .low import y", "ModuleNotFoundError"), 1),
+        "a call that imports by a keyword": (guard.format("import_module(name='numpy')", "ImportError"), 1),
         "a call that imports": (guard.format("__import__('numpy')", "ImportError"), 1),
         "a module of the package by a call": (guard.format("importlib.import_module('.low', __name__)", "ImportError"), 1),
         "a function that a try defines": (guard.format("def f():\n        import numpy", "ImportError"), 0),
@@ -130,7 +142,7 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         toml = '[project]\ndependencies = ["numpy>=2.0", "scikit-fem"{}]\n[project.optional-dependencies]\nnn = ["torch>=2"]\n'
-        module, test = root / "mfgarchon/low/m.py", root / "tests/test_m.py"
+        module, test, example = (root / name for name in ("mfgarchon/low/m.py", "tests/test_m.py", "examples/m.py"))
 
         def expect(count: int, what: str) -> None:
             with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -141,7 +153,7 @@ def self_test() -> int:
         (root / "pyproject.toml").write_text(toml.format(""))
         (root / "README.md").write_text("**Default install** includes: NumPy, scikit-fem.\n")
         expect(1, "no module")
-        for path in (module, test):
+        for path in (module, test, example):
             path.parent.mkdir(parents=True)
             path.write_text("")
         for readme, count in (("NumPy, scikit-fem", 0), ("NumPy", 1), ("NumPy, NumPy, scikit-fem", 1)):
@@ -155,6 +167,11 @@ def self_test() -> int:
         test.write_text("import pytest\npytest.importorskip('numpy')\npytest.importorskip('torch')\n")
         expect(1, "a test skipped for want of a required package")
         test.write_text("")
+        example.write_text(guard.format("import numpy", "ImportError"))
+        expect(1, "an example that tries a required package")
+        example.write_text("")
+        (root / "README.md").write_text("")
+        expect(1, "a README without the line")
         (root / "pyproject.toml").write_text(toml.format(", \"ruamel.yaml>=1; python_version < '3.13'\""))
         (root / "README.md").write_text("**Default install** includes: NumPy, scikit-fem, ruamel_yaml.\n")
         expect(1, "a requirement with a marker")
