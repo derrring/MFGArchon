@@ -83,7 +83,7 @@ def report_inner_solve_failure(
 
     An HJB solver whose iteration exhausts its budget in a step hands the failure here, so the caller gets one answer in
     one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under "record".
-    HJB-FDM raises by itself where its inner solver raised. The minimisations at each node of HJBSemiLagrangianSolver do
+    `solve_a_step` raises by itself where the inner solver raised. The minimisations at each node of HJBSemiLagrangianSolver do
     not come here.
     """
     message = (
@@ -625,16 +625,27 @@ def _hamiltonian_density_terms_at(
     return reads
 
 
-def _with_the_walls_rows(matrix: Any, wall: np.ndarray) -> sparse.csr_matrix:
-    """``matrix`` with the identity's row at each node ``wall`` marks, whose equation is u - g = 0. What the matrix held
-    there is dropped, a NaN included."""
+def _with_the_walls_rows(
+    matrix: Any, wall: np.ndarray, slopes: np.ndarray | None = None, derivative: sparse.csr_matrix | None = None
+) -> sparse.csr_matrix:
+    """``matrix`` with the identity's row at each node ``wall`` marks, whose equation is u - g = 0, and ``derivative``'s at
+    each that ``slopes`` marks. What the matrix held there is dropped, a NaN included."""
     entries = sparse.coo_matrix(matrix, dtype=float)
     walls = np.flatnonzero(wall)
     kept = ~np.ravel(wall)[entries.row]
-    rows = np.concatenate([entries.row[kept], walls])
-    columns = np.concatenate([entries.col[kept], walls])
+    rows, columns, values = [walls], [walls], [np.ones(walls.size)]
+    if slopes is not None and slopes.any():
+        of_slopes = sparse.coo_matrix(derivative)
+        kept &= ~slopes[entries.row]
+        there = slopes[of_slopes.row]
+        rows, columns = [*rows, of_slopes.row[there]], [*columns, of_slopes.col[there]]
+        values = [*values, of_slopes.data[there]]
     return sparse.csr_matrix(
-        (np.concatenate([entries.data[kept], np.ones(walls.size)]), (rows, columns)), shape=entries.shape
+        (
+            np.concatenate([entries.data[kept], *values]),
+            (np.concatenate([entries.row[kept], *rows]), np.concatenate([entries.col[kept], *columns])),
+        ),
+        shape=entries.shape,
     )
 
 
@@ -696,14 +707,14 @@ def matrix_of_a_callable(
     jacobian: BoundCallable,
     u: np.ndarray,
     m: np.ndarray,
-    wall: np.ndarray,
+    with_the_walls_rows: Callable[[Any], sparse.csr_matrix],
     residual: Callable[[np.ndarray], np.ndarray],
     time: float,
 ) -> sparse.csr_matrix:
     """The Newton matrix that the caller's ``jacobian`` returns at the iterate ``u``, with the walls' rows the step's
-    own.
+    own, which ``with_the_walls_rows`` puts there.
 
-    ``jacobian`` reads ``u`` and ``m`` as copies on the grid's shape. It returns a real (N, N) matrix, sparse or
+    ``jacobian`` reads ``u`` and ``m`` as copies, on a grid in its shape and on a cloud (N,). It returns a real (N, N) matrix, sparse or
     dense, its nodes in C order, and anything else is refused. A NaN or infinite entry in a row the step keeps is
     refused by name where ``residual``, the step's, is finite at ``u``; where it is not, the step's own failure
     stands.
@@ -718,7 +729,7 @@ def matrix_of_a_callable(
             f"a real matrix of shape ({n}, {n}), scipy.sparse or ndarray: one row per equation and one column per node, "
             f"in C order."
         )
-    J = _with_the_walls_rows(given, wall)
+    J = with_the_walls_rows(given)
     if not np.all(np.isfinite(J.data)) and np.all(np.isfinite(residual(u))):
         entries = J.tocoo()
         first = np.flatnonzero(~np.isfinite(entries.data))[0]

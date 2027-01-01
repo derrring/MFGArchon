@@ -14,6 +14,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fem import HJBFEMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -69,7 +70,9 @@ def _solve(path: str, *, Nt: int, s: float = 1.0, **kwargs):
     )
     points = np.linspace(0.0, 1.0, 11)
     if path == "GFDM":
-        solver = HJBGFDMSolver(problem, collocation_points=points[:, None], **kwargs)
+        solver = HJBGFDMSolver(
+            problem, collocation_points=points[:, None], stencil=TaylorLeastSquares(k_neighbors=6), **kwargs
+        )
         return solver, solver.solve_hjb_system(np.ones((Nt + 1, 11)), u_terminal(points[None]))
     if path == "meshless":
         solver = MeshlessGalerkinHJBSolver(problem, points[:, None], delta=0.35)
@@ -130,7 +133,7 @@ def test_a_constant_in_u_only_adds_itself_to_gfdms_answer():
     )
 
     def answer(constant):
-        solver = HJBGFDMSolver(problem, collocation_points=x[:, None])
+        solver = HJBGFDMSolver(problem, collocation_points=x[:, None], stencil=TaylorLeastSquares(k_neighbors=6))
         return solver.solve_hjb_system(np.ones((levels, x.size)), 0.1 * np.cos(np.pi * x) + constant) - constant
 
     np.testing.assert_allclose(answer(1e8), answer(0.0), rtol=0, atol=1e-6)

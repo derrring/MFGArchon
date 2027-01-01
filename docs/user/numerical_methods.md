@@ -149,14 +149,15 @@ other. Four methods are reached only this way.
 ```python
 import warnings
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
 nodes = np.linspace(0.0, 1.0, 41)
-spacing = nodes[1] - nodes[0]
+stencil = TaylorLeastSquares(delta=5 * (nodes[1] - nodes[0]))
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")  # the pair is not dual, and the library says so
     result = problem.solve(
-        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], delta=5 * spacing),
+        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], stencil=stencil),
         fp_solver=FPFDMSolver(problem),
         verbose=False,
     )
@@ -165,14 +166,18 @@ assert result.converged
 
 - **Beside a Dirichlet exit, compare the answer with the default solve's.** Where the exit's value is far from the values
   around it, the value function at the first points inside can be wrong while `result.converged` is true (#2610).
-- **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
-  not shrink with the points. A point whose neighbours do not determine the derivatives that a step reads there is refused.
+- **`stencil=` says how the derivatives are built, and has no default.** `TaylorLeastSquares` fits a polynomial to the
+  neighbours of each point. `JointSOCP(TaylorLeastSquares(...))` starts from that fit and makes the weights of the Laplacian
+  away from the point non-negative. `PositiveLaplacianWithAdvectionFans()` is a monotone scheme in two dimensions.
+- **Give a neighbourhood its size:** `delta`, a radius, in proportion to the spacing, or `k_neighbors`, a number of nearest
+  points, or both, where the nearest points serve at a point that has fewer within `delta`. A point whose neighbours do not
+  determine the derivatives that a step reads there is refused.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
-- **`inner_solver="howard"`** solves a step by policy iteration, `HJBHowardSolver`, in place of Newton's method. It needs a
-  quadratic control cost. Beyond one dimension it takes one-sided differences where Newton's method takes centred ones, so
-  its error is larger on the same points. `solve(hjb_solver=HJBHowardSolver(...))` is refused (#3059).
+- **`inner_solver=`** takes what `HJBFDMSolver`'s does (§ *The nonlinear step of the default*). Policy iteration needs a
+  stencil with fans, such as `PositiveLaplacianWithAdvectionFans()` in two dimensions. The advection on fans is
+  one-sided and of first order, so the error is larger than the least-squares stencil's on the same points.
 
 **Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
 the parabola through the three nearest points:
@@ -206,13 +211,14 @@ assert result.converged
   give it.
 - `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
   `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
+  `cloud.box` has the bounds of the domain.
 - The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
 - **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient or a normal derivative
   that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is
   for rows that are consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
 - **That the scheme is monotone is yours to ensure,** unless you give `fans`. They are the sectors around each point in which
-  policy iteration looks for its control, in two dimensions with `inner_solver="howard"`. A stencil with them is refused
-  where it is not monotone.
+  a step looks for its control, in two dimensions and for a quadratic control cost. A stencil with them is refused where it
+  is not monotone.
 - `hjb_solver.rows` holds the stencil in use, the library's own too: `hjb_solver.rows.laplacian @ u`.
 
 **Meshless Galerkin** runs in one dimension only. Its limits are in [Conventions](CONVENTIONS.md), § *The meshless
@@ -308,9 +314,10 @@ def at_one_node(step, u, control):
 hjb_solver = HJBFDMSolver(problem, inner_solver=InnerPolicyIteration(max_iterations=1000, improve=at_one_node))
 ```
 
-A control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
+On a grid a control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
 left and to the right neighbour, neither below 0. With a cost whose controls are bounded, keep its speed on each axis within
-the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`.
+the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`. On the fans of a
+stencil on points a control is a velocity at each point, of shape `(N, 2)`.
 
 **Your own numerical Hamiltonian.** On each axis a step has two differences of the value function, `a` to the left and `b` to
 the right, and `numerical_hamiltonian=` says which value it reads for $H(\nabla u)$ from them. The two named ones evaluate $H$
@@ -388,6 +395,8 @@ hjb_solver = HJBFDMSolver(problem, inner_solver=newton_or_fixed_point)
 
 - The step's equation is `F(u) = 0`. `step.residual(u)` is `F(u)`, with the boundary conditions in it,
   `step.matrix(u)` is its derivative, and `step.guess` is where to start. The docstring of `HJBStep` lists the rest.
+- On points, `F` at a wall with a slope is $\partial u/\partial n - g$, without the `1 / dt` of the other rows. Those
+  nodes are `step.slope_rows`. `InnerFixedPoint` refuses such a step.
 - `step.solved(u)` is the library's test of an iterate. The library applies it to what your function returns, so your
   function decides how a step is solved and not what its answer is.
 - Return the last iterate where your iteration did not succeed. The step is then reported as failed, whatever solved it: a

@@ -39,6 +39,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
@@ -144,6 +145,7 @@ def _grid_problem(bc=None) -> MFGProblem:
         lambda p, bc: HJBGFDMSolver(
             p,
             collocation_points=np.linspace(0, 1, 11).reshape(-1, 1),
+            stencil=TaylorLeastSquares(delta=0.35),
             boundary_conditions=bc,
         ),
         lambda p, bc: MeshlessGalerkinFPSolver(

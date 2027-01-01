@@ -4,6 +4,7 @@ solves, through one owner, `assert_paired_solver_geometry`."""
 from __future__ import annotations
 
 import warnings
+from functools import partial
 
 import pytest
 import skfem
@@ -21,6 +22,7 @@ from mfgarchon.alg.numerical.fem import HJBFEMSolver
 from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
 from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
 from mfgarchon.alg.numerical.meshless_galerkin import MeshlessGalerkinFPSolver, MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -159,7 +161,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
 
     grid, box = _problem(_grid()), _box()
     points = np.linspace(0.0, 1.0, 101)[:, None]
-    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3)
+    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6))
     for side, hjb, fp in (
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), MeshlessGalerkinFPSolver(box, points, delta=0.05)),
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), FPParticleSolver(box, seed=7)),
@@ -223,7 +225,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         ValueError, match=r"^FixedPointIterator: the HJB solver .* whose points are not .*other coordinates"
     ):
         FixedPointIterator(grid, HJBFDMSolver(_problem(_grid(upper=np.nextafter(1.0, 2.0)))), FPFDMSolver(grid))
-    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, delta=0.3)
+    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6))
     for at, hjb, fp in (
         (box, gfdm, FPParticleSolver(box, seed=7)),
         (grid, gfdm, FPFDMSolver(grid)),
@@ -336,7 +338,7 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     for built in (box, rebuild):
         FixedPointIterator(
             box,
-            HJBGFDMSolver(built, collocation_points=points, delta=0.3),
+            HJBGFDMSolver(built, collocation_points=points, stencil=TaylorLeastSquares(delta=0.3, k_neighbors=6)),
             FPParticleSolver(box, seed=7),
         )
     cloud = _problem(PointCloudGeometry(points.copy()))
@@ -347,7 +349,12 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
 
 
 @pytest.mark.parametrize(
-    ("solver", "data", "level"), [(HJBGFDMSolver, "u_terminal", -1), (MeshlessGalerkinFPSolver, "m_initial", 0)]
+    ("solver", "data", "level"),
+    [
+        (partial(HJBGFDMSolver, stencil=TaylorLeastSquares(delta=0.5)), "u_terminal", -1),
+        (partial(MeshlessGalerkinFPSolver, delta=0.5), "m_initial", 0),
+    ],
+    ids=["HJBGFDMSolver", "MeshlessGalerkinFPSolver"],
 )
 def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, level):
     """With as many points as the domain draws the values fit, and would be read at the wrong points. Values of the
@@ -364,9 +371,7 @@ def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, l
         components = MFGComponents(hamiltonian=hamiltonian, boundary_conditions=no_flux_bc(dimension=2), **given)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            return solver(
-                MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points, delta=0.5
-            )
+            return solver(MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points)
 
     with pytest.raises(NotImplementedError, match=data):
         alone(given).solve()

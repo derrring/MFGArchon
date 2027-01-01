@@ -12,8 +12,7 @@ where α(t,x,m) is the drift field. This module helps construct α for various
 physical scenarios.
 
 These helpers return a callable. FPFDMSolver and FPParticleSolver take one in
-``solve_fp_system(..., drift_field=)``, and no other solver does. On
-FPParticleSolver that route returns Nt+2 slices (#2412).
+``solve_fp_system(..., drift_field=)``, and no other solver does.
 
 Usage:
     from mfgarchon.utils.drift_helpers import (

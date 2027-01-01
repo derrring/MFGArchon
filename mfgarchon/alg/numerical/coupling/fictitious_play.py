@@ -141,7 +141,7 @@ class FictitiousPlayIterator(BaseCouplingIterator):
         self.iterations_run = 0
         self._record: SweepRecord | None = None
 
-        self._init_solver_signatures(self.hjb_solver, self.fp_solver)
+        self._init_solver_signatures(self.hjb_solver, self.fp_solver, drift_field)
 
         # The iterate's owner, built on first use: the geometry it sizes the state from is checked there.
         self._state: IterationState | None = None

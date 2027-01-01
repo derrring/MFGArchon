@@ -23,6 +23,7 @@ import numpy as np
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -294,6 +295,7 @@ def test_on_the_legacy_route_each_solver_solves_the_bc_the_owner_returns(name):
         run(_on_grid(no_flux_bc(dimension=1), bc))
 
 
+@pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning")
 def test_hjb_gfdm_solves_the_bc_the_owner_returns_once_newton_converges():
     """HJB-GFDM's default Newton does not converge against a wall datum that jumps from U_T (#2610), and a wall read
     from an unconverged solve says nothing about which BC was resolved. So the datum is U_T = 0.7 + x(1 - x), which
@@ -303,12 +305,16 @@ def test_hjb_gfdm_solves_the_bc_the_owner_returns_once_newton_converges():
     x = np.linspace(0.0, 1.0, N)
     U_T = 0.7 + x * (1.0 - x)
 
+    def gfdm(problem):
+        points = problem.geometry.get_spatial_grid()
+        return HJBGFDMSolver(problem, collocation_points=points, stencil=TaylorLeastSquares(k_neighbors=6))
+
     def run(problem):
-        return _hjb(lambda p: HJBGFDMSolver(p, collocation_points=p.geometry.get_spatial_grid()), problem, U_T)
+        return _hjb(gfdm, problem, U_T)
 
     legacy, exit_grid, no_flux = run(_legacy(_EXIT)), run(_on_grid(_EXIT)), run(_on_grid(no_flux_bc(dimension=1)))
     with pytest.raises(ConvergenceError, match="did not converge"):
-        _hjb(lambda p: HJBGFDMSolver(p, collocation_points=p.geometry.get_spatial_grid()), _on_grid(_EXIT), np.zeros(N))
+        _hjb(gfdm, _on_grid(_EXIT), np.zeros(N))
     np.testing.assert_allclose(legacy[0, [0, -1]], [0.7, 0.7], atol=1e-10)
     np.testing.assert_allclose(legacy, exit_grid)
     assert abs(no_flux[0, 0] - 0.7) > 0.05
@@ -608,7 +614,8 @@ def test_a_solver_on_an_implicit_domain_solves_the_components_bc():
     declared = no_flux_bc(dimension=1)
     problem = MFGProblem(geometry=box, components=_components(declared), T=T, Nt=4, volatility=SIGMA)
     points = np.linspace(0.0, 1.0, 11).reshape(-1, 1)
-    solver = HJBGFDMSolver(problem, collocation_points=points, boundary_indices=np.array([0, 10]))
+    stencil = TaylorLeastSquares(k_neighbors=6)
+    solver = HJBGFDMSolver(problem, collocation_points=points, stencil=stencil, boundary_indices=np.array([0, 10]))
     assert solver.get_boundary_conditions() is declared
     U = np.asarray(solver.solve_hjb_system(np.ones((5, 11)), points[:, 0] ** 2, np.tile(points[:, 0] ** 2, (5, 1))))
     assert U.shape == (5, 11)
@@ -617,6 +624,7 @@ def test_a_solver_on_an_implicit_domain_solves_the_components_bc():
         HJBGFDMSolver(
             MFGProblem(geometry=box, components=_components(), T=T, Nt=4, volatility=SIGMA),
             collocation_points=points,
+            stencil=stencil,
             boundary_indices=np.array([0, 10]),
         )
 
@@ -642,7 +650,10 @@ def _gfdm_own_route():
     problem = MFGProblem(geometry=grid, components=_components(), T=T, Nt=NT, volatility=SIGMA)
     points = np.asarray(grid.get_spatial_grid(), dtype=float).reshape(-1, 1)
     HJBGFDMSolver(
-        problem, collocation_points=points, delta=0.12, boundary_conditions=dirichlet_bc(dimension=1, value=5.0)
+        problem,
+        collocation_points=points,
+        stencil=TaylorLeastSquares(k_neighbors=6),
+        boundary_conditions=dirichlet_bc(dimension=1, value=5.0),
     )
 
 

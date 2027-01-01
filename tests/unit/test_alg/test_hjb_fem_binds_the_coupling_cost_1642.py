@@ -512,6 +512,7 @@ def test_a_reader_that_passes_no_binding_refuses_by_its_name(reader):
     cost = InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.3))
     if reader == "HJBGFDMSolver":
         from mfgarchon.alg.numerical.coupling.base_mfg import hjb_coupling_binding
+        from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
         from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
         problem = MFGProblem(
@@ -528,7 +529,7 @@ def test_a_reader_that_passes_no_binding_refuses_by_its_name(reader):
         points = np.stack(np.meshgrid(np.linspace(0, 1, 8), np.linspace(0, 1, 8)), -1).reshape(-1, 2)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            hjb = HJBGFDMSolver(problem, collocation_points=points)
+            hjb = HJBGFDMSolver(problem, collocation_points=points, stencil=TaylorLeastSquares(delta=0.4))
         with pytest.raises(NotImplementedError, match=rf"{refusal} Hyperrectangle.*#2761"):
             hjb_solve_kwargs(
                 problem,

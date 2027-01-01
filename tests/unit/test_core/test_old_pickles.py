@@ -75,9 +75,10 @@ def loaded(state):
 
 def before_the_problem_held_its_operators(state):
     """They were in the components' private slots, and nothing marked them as derived."""
+    derived = vars(loaded(dict(state)))
     components = copy.copy(state["components"])
     for slot, own in (("_hamiltonian_class", "_hamiltonian"), ("_lagrangian_class", "_lagrangian")):
-        operator = copy.copy(state.pop(own))
+        operator = copy.copy(derived[own])
         vars(operator).pop(_COMPOSED_BY_A_PROBLEM, None)
         f = vars(operator)["_potential"]
         if isinstance(f, types.FunctionType):

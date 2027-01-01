@@ -14,6 +14,12 @@ from typing import Any
 import numpy as np
 
 
+def _as_it_was(cls: type[BaseException], args: tuple[Any, ...], state: dict[str, Any]) -> BaseException:
+    made = cls.__new__(cls, *args)
+    made.__dict__.update(state)
+    return made
+
+
 class MFGSolverError(Exception):
     """
     Base exception for MFG solver errors with helpful context and suggestions.
@@ -54,6 +60,11 @@ class MFGSolverError(Exception):
 
         super().__init__(full_message)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle rebuilds an exception by calling its class with the message alone, which no subclass here takes. So it
+        is rebuilt without the constructor: a worker of a process pool can hand one back."""
+        return _as_it_was, (type(self), self.args, self.__dict__)
+
 
 class ConvergenceError(MFGSolverError, RuntimeError):
     """An iterative solve stopped without converging, so the iterate it reached is not the answer.
@@ -62,7 +73,7 @@ class ConvergenceError(MFGSolverError, RuntimeError):
     ``mfgarchon.alg.numerical.hjb_solvers.ConvergenceError`` are this class. It is a ``RuntimeError`` too.
 
     Attributes:
-        solver_type: The solve that stopped ("newton", "fixed_point", "howard", ...).
+        solver_type: The solve that stopped ("newton", "fixed_point", "policy_iteration", ...).
         iterations: Steps the returned iterate took.
         residual: That iterate's residual, in the solve's own measure.
     """

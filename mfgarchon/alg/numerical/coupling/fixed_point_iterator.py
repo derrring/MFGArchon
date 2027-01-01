@@ -70,8 +70,8 @@ class FixedPointIterator(BaseCouplingIterator):
         drift_field: The drift for the FP solver, instead of the one that U gives:
             - None: the one that U gives (default)
             - ndarray: the drift's values, for an FP solver that reads ``drift_field`` as a velocity, as `FPFDMSolver`
-              does. `FPParticleSolver` reads the array as the value function, and a solver without the parameter gets no
-              drift at all (#3082)
+              does. `FPParticleSolver` takes a function only, and a solver without the parameter takes no drift: each
+              refuses what it cannot take
             - Callable: α(t, x, m) -> ndarray
     """
 
@@ -121,7 +121,7 @@ class FixedPointIterator(BaseCouplingIterator):
         self.iterations_run = 0
         self._record: SweepRecord | None = None
 
-        self._init_solver_signatures(self.hjb_solver, self.fp_solver)
+        self._init_solver_signatures(self.hjb_solver, self.fp_solver, drift_field)
 
         # The iterate's owner, built on first use: the geometry it sizes the state from is checked there.
         self._state: IterationState | None = None

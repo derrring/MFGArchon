@@ -1,0 +1,1 @@
+- **`HJBGFDMSolver.get_boundary_conditions()` returns the condition that the solver was given** (#2853), which is the one it solves with. It returned the problem's.

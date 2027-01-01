@@ -79,10 +79,10 @@ it: a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in every solver that reads
 - **HJB semi-Lagrangian** adds the running cost at the optimal control, $p \cdot \partial_p H - H$, from the same object.
   `diffusion_method='canonical_cs'` has the quadratic cost written into its objective, so it takes only a
   `SeparableHamiltonian` with a `QuadraticControlCost`.
-- **`HJBGFDMSolver(inner_solver="howard")`** adds control cost $+\,V + f$ as a running cost, each from the same object.
-  `NetworkPolicyIterationHJBSolver` computes the built-in quadratic control cost itself and refuses a custom Hamiltonian.
-- **`HJBHowardSolver` used directly** takes its running cost and its feedback from the caller and never reads the
-  problem's $H$.
+- **HJB-GFDM on a stencil with fans,** such as `PositiveLaplacianWithAdvectionFans()`, adds $H$ at $p = 0$ and the
+  control cost, from the same object.
+- **`NetworkPolicyIterationHJBSolver`** computes the built-in quadratic control cost itself and refuses a custom
+  Hamiltonian.
 - **On a network,** a custom `hamiltonian_func` is the whole $H$, with these signs. `node_potential_func` or
   `node_interaction_func` beside it raises.
 
@@ -101,9 +101,7 @@ library does not check the condition either way.
 
 - **`source_term_hjb(t, x, v, m)` is handed one level of the density**, the step's $m^{n+1}$ (§ *The density the HJB step
   reads*), not the trajectory.
-- **An HJB solver that cannot add a source raises `NotImplementedError`.** These are the two network solvers and
-  `HJBHowardSolver`, whose source goes into its constructor's `running_cost`; `HJBGFDMSolver(inner_solver="howard")` does
-  that conversion itself.
+- **An HJB solver that cannot add a source raises `NotImplementedError`.** These are the two network solvers.
 - **A coupling that depends on $p$ does not go through the source.** The FP drift comes from $D_pH$, and a $p$-dependence
   that the Hamiltonian does not see cannot appear in it.
 - **For an interaction energy $F[m]$ the source is $S = +\,\delta F/\delta m$.** `create_lions_source(F, ...)` returns it.
@@ -111,8 +109,7 @@ library does not check the condition either way.
   `PotentialCost(V)` or their sum, and is added to the Hamiltonian's own $f$ and to `source_term_hjb`.
 - **The coupled solve adds these, and a solver called on its own does not.** `solve_hjb_system` and `solve_fp_system` read
   none of the problem's `source_term_hjb`, `source_term_fp` and `coupling_cost`, and most do not say so. Pass the source to the
-  solver, as `source_term=` where it takes one. `HJBHowardSolver` reads no `state_penalty` either: put the wall in its
-  `running_cost`.
+  solver, as `source_term=` where it takes one.
 - **`Model(terminal_coupling=...)` is its terminal counterpart $G$**, with the same specifications. The terminal condition
   is then $u(T, x) = g(x) + \delta G/\delta m$ at $m(T, \cdot)$, and `problem.terminal_value(m_T, binding=...)` is its
   owner.
@@ -230,7 +227,7 @@ or a Lagrangian built on it, stand for the Hamiltonian. So these take nothing el
 
 - every solver that writes the drift as $-c\,\nabla u$ (§ *One drift, one owner*);
 - HJB semi-Lagrangian's `canonical_cs`, and its path for a non-smooth cost;
-- HJB-GFDM's `inner_solver='howard'` and `stencil=PositiveQPFan()`, and `HJBHowardSolver(discretisation='guarded_fan')`.
+- HJB-GFDM on a stencil with fans, `PositiveLaplacianWithAdvectionFans()` or a caller's.
 
 HJB-FDM's `inner_solver='policy_iteration'` takes any control cost, on a Hamiltonian of one of the two classes exactly: it
 reads the cost's `lagrangian`, and a step fails where that is not the Hamiltonian's.
@@ -516,7 +513,7 @@ HJB-FDM that failed and was recorded, the naming reads the terms at $u = 0$ and 
 leave at any size. A step whose Hamiltonian is finite at $p = 0$ and not elsewhere is recorded there and not named.
 
 *Not yet met (#2976, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
-GFDM, Howard, the network HJB solvers and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
+GFDM, the network HJB solvers and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
 back in the solution, or the solve raises something else, such as a failed CFL condition.
 
 ### What the Fokker–Planck solver receives
@@ -688,7 +685,6 @@ field with $\sigma = 0.3, 0.1, 0.1, 0.2$ at four points.
 | HJB semi-Lagrangian | a scalar, or a constant $(d, d)$ tensor; a per-solve override only if it equals the problem's |
 | FVM | a scalar, or a constant field read as its scalar |
 | HJB-GFDM | a scalar, a field constant in time, or a space-only callable $\sigma(x)$; no tensor |
-| Howard (`HJBHowardSolver`) | a scalar or a field, at construction only; a per-solve override is refused |
 | the FP semi-Lagrangian solver, the weak-form family | a scalar only |
 | the three network solvers | a scalar only, as $D = \sigma^2/2$ |
 
@@ -735,7 +731,6 @@ slot.
 | `coupling`, `coupling_dm`, `congestion_factor`, `congestion_factor_dm` | `(m)` |
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
 | `ControlCostBase.optimal_control` / `.lagrangian` | `(p)` / `(alpha)` |
-| `HJBHowardSolver`'s `control_lagrangian` | `(alpha)` |
 | `InnerNewton`'s `jacobian` | `(t, u, m)` |
 | a level set's `velocity`, a sampler's `navigable`, Nitsche's `f` / `u_exact` | `(x)` |
 | `ImplicitHeatSolver`'s `forcing` | `(t, x)` |
@@ -746,7 +741,6 @@ slot.
 | a region: `sdf_region`, `domain_sdf`, `obstacle_sdf`, a `predicate`, meshless Galerkin's `domain`; `state_penalty`; `Mesh1D`'s `refinement_function` | `(x)` |
 | a graph condition's `NodeBC.nodes` | `(num_nodes)` |
 | a variational `state_constraints` / `velocity_constraints` entry | `(t, x)` / `(t, x, v)` |
-| Howard's `alpha_star` / `running_cost` | `(t_idx, x, p, m)` / `(t_idx)` |
 
 ### A callable is read by the names it declares
 
@@ -884,8 +878,7 @@ solve_fp_system(M_initial, drift_field=None, volatility=None, show_progress=None
 
 **Only the leading arrays are positional; pass everything else by keyword.** Solvers add parameters in different places, and
 on the semi-Lagrangian FP solver, the network FP solver and the weak-form family the second positional parameter of
-`solve_fp_system` is `potential_field`. `HJBHowardSolver` takes no `U_coupling_prev`; the network HJB solvers take no
-`source_term`.
+`solve_fp_system` is `potential_field`. The network HJB solvers take no `source_term`.
 
 **Array parameters and results of a solver method are uppercase** (`U`, `M`, `U_terminal`, `M_density`, `M_initial`,
 `SolverResult.U`); scalars and configuration are lowercase, and so are `potential_field` and `drift_field`. A name that ends
@@ -895,9 +888,9 @@ in `_coupling_prev` is state of the outer iteration.
 `U_final_condition_at_T` and `U_from_prev_picard`, with no warning.
 
 **Three nested loops.** The **outer** loop is the coupling iteration, the **middle** one the time steps, the **inner** one
-Newton's or Howard's within a time step. `max_iterations` and `tolerance` are the outer loop's on `MFGProblem.solve`, the
+Newton's or another within a time step. `max_iterations` and `tolerance` are the outer loop's on `MFGProblem.solve`, the
 coupling iterators and `PicardConfig`. The inner loop's tolerance is `newton_tolerance` on HJB-FDM and HJB-GFDM. Its budget is
-`max_iterations` on HJB-FDM's inner solver, such as `InnerNewton`, and `max_newton_iterations` on HJB-GFDM.
+`max_iterations` on their inner solver, such as `InnerNewton`.
 § *What a tolerance bounds* covers the outer tolerance and Newton's. On another solver `tolerance=` or `tol=` bounds what that
 solver's docstring says.
 
@@ -947,8 +940,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **Spatial axes follow `indexing="ij"`**, so axis 1 is $x$ and axis 2 is $y$. Nothing checks the pairing of a tensor's row or
   a grid spacing with its axis.
 - $u$ is solved **backward** from $u(T,\cdot) = g$ and $m$ **forward** from $m(0,\cdot) = m_0$. Both are stored in forward
-  time, index 0 being $t = 0$. *Not yet met (#2412):* `FPParticleSolver` with a callable drift returns `Nt + 2` levels, the last
-  one at $T + \Delta t$. Read $m(T)$ at index `Nt`.
+  time, index 0 being $t = 0$.
 - **A spatial field has no time axis.** A volatility tensor per point is `(*grid_shape, d, d)`, grid axes first.
 
 *Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`.
@@ -1123,8 +1115,8 @@ where
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
-**An FDM step is also solved where $u$ solves it to rounding:** where, with $J = F_n'(u)$, every row meets the first of these
-and the residual the second,
+**A step of FDM, and of GFDM on a stencil with fans, is also solved where $u$ solves it to rounding:** where, with
+$J = F_n'(u)$, every row meets the first of these and the residual the second,
 
 $$
 |F_n(u)| \;\le\; 100\,\varepsilon\,\bigl(|J|\,(|u| + |U^{n+1}|) + |J u - F_n(u)|\bigr) , \qquad
@@ -1138,8 +1130,8 @@ oscillation. $J$ is the library's own under every inner solver, and not a caller
 Hamiltonian of your own it is as exact as its `derivatives`. Where it cannot be built, as where `dp` is not finite, $\tau_n$
 decides alone.
 
-**FDM and GFDM also ask each Dirichlet wall for its value $g$**, FDM under every inner solver, before `constraint=` projects
-the step:
+**FDM and GFDM also ask each Dirichlet wall for its value $g$**, under every inner solver, and FDM before `constraint=`
+projects the step:
 
 $$
 |u - g| \;\le\; \frac{T\,\tau_n + \mathrm{rtol}\,\operatorname{osc}(u)}{\lVert 1\rVert} + 100\,\varepsilon\,|g| .
@@ -1157,7 +1149,7 @@ is far from those around it, $u$ at the first points inside can be off by more t
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
-$\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's steps and GFDM's Newton steps subtract the level $c$ of
+$\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's steps and GFDM's subtract the level $c$ of
 the step before they solve. At a Dirichlet or a Robin wall and in the weak form $c = 0$, and $\rho_n$ and the bound on each
 row grow with a constant in $u$.
 
@@ -1274,16 +1266,18 @@ finite-difference gradients of one coexist.
 
 ### A stencil on points
 
-`HJBGFDMSolver(stencil=)` takes `None`, `JointSOCP(...)`, `PositiveQPFan(...)` or a function `stencil(cloud)` that returns a
-`StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
-x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
+`HJBGFDMSolver(stencil=)` takes `TaylorLeastSquares(...)`, `JointSOCP(...)`, `PositiveLaplacianWithAdvectionFans(...)`
+or any function `stencil(cloud)` that returns a `StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of
+the cloud: `gradient[k] @ u` is $\partial u/\partial x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is
+$\partial u/\partial n$ along the outward normal.
 
-**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
-on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is refused,
-whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant alone, and the
-docstring of `stencil` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
-exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at a wall, which are a
-difference not divided by the distance. Both are checked on a constant alone.
+**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and
+exact on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is
+refused, whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant
+alone, and the docstring of `TaylorLeastSquares` says where they are not exact (#3352). `exact=False` says that the rows
+are consistent without being exact, and `folded` names those that a condition is folded into, as in
+`PositiveLaplacianWithAdvectionFans`'s rows at a wall, which are a difference not divided by the distance. Both are
+checked on a constant alone.
 
 ### A shared Dirichlet condition
 
@@ -1490,5 +1484,5 @@ Open, or not stated anywhere. This page makes no claim about them.
 - Boundary data when $\Sigma = 0$, where the equation degenerates and fewer conditions are admissible.
 - The sign and the normalisation of the reported Nash gap.
 - Ghost cells on vertex- and cell-centred grids (§ *Geometry*).
-- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `HJBGFDMSolver(delta=)` do, or a word, as
+- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `TaylorLeastSquares(delta=)` do, or a word, as
   `discount_rate` and `coupling_coefficient` do.

@@ -15,9 +15,8 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
-from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import PositiveLaplacianWithAdvectionFans
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
-from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -567,12 +566,6 @@ def test_a_smoothed_cost_is_judged_by_the_cost_inside():
     assert _build(hm.SeparableHamiltonian(_PlainL1(), **TERMS).regularize(0.1)).lagrangian_class is None
 
 
-def _howard(problem):
-    x = np.linspace(0.0, 1.0, 11)[:, None]
-    solver = HJBGFDMSolver(problem, collocation_points=x, delta=0.35, inner_solver="howard")
-    return solver.solve_hjb_system(np.ones((5, 11)), np.zeros(11), np.zeros((5, 11)))
-
-
 READERS = {
     "canonical_cs": lambda: HJBSemiLagrangianSolver(
         _build(_Plain(hm.QuadraticControlCost())), diffusion_method="canonical_cs"
@@ -580,13 +573,10 @@ READERS = {
     "the semi-Lagrangian path of a non-smooth cost": lambda: HJBSemiLagrangianSolver(
         _build(_Plain(hm.L1ControlCost()))
     ),
-    "Howard's iteration": lambda: _howard(_build(_Plain(hm.QuadraticControlCost()))),
-    "Howard's iteration on a fan": lambda: HJBGFDMSolver(
+    "a fan": lambda: HJBGFDMSolver(
         _build(_Plain(hm.QuadraticControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
-        inner_solver="howard",
-        stencil=PositiveQPFan(),
+        stencil=PositiveLaplacianWithAdvectionFans(),
     ),
     "a solver that reads the weight": lambda: HJBFDMSolver(
         _build(_Plain(hm.QuadraticControlCost()))
@@ -594,21 +584,7 @@ READERS = {
     "a fan, given an l1 cost": lambda: HJBGFDMSolver(
         _build(hm.SeparableHamiltonian(hm.L1ControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
-        inner_solver="howard",
-        stencil=PositiveQPFan(),
-    ),
-    "the guarded fan, given an l1 cost": lambda: HJBHowardSolver(
-        _build(hm.SeparableHamiltonian(hm.QuadraticControlCost())),
-        stencil_provider=None,
-        discretisation="guarded_fan",
-        control_cost=hm.L1ControlCost(),
-    ),
-    "the guarded fan": lambda: HJBHowardSolver(
-        _build(hm.SeparableHamiltonian(hm.QuadraticControlCost())),
-        stencil_provider=None,
-        discretisation="guarded_fan",
-        control_cost=_PlainCost(),
+        stencil=PositiveLaplacianWithAdvectionFans(),
     ),
 }
 

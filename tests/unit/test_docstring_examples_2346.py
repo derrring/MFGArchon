@@ -1,33 +1,10 @@
-"""The docstring examples that can run, run — and the list says how little of the package that is (#2346).
+"""The docstring examples of the modules listed here run and print what they show.
 
-#674 removed a positional constructor and left 36 of 37 docstring examples dead, 7 raising `TypeError` on the removed
-form, invisible because nothing executed them. #2341 repeated it at one line: `MFGProblem`'s Hamiltonian example taught
-`QuadraticControlCost(1.0)`, which #2345 made raise, and nothing had ever run it.
+Most of the package's examples are fragments that use a name from the text around them, and cannot run alone.
+`scripts/check_docstring_kwargs.py` reads those without running them: a call that names a parameter its function does not
+have is an error there.
 
-Not the first executable coverage in the repo: `tests/unit/test_geometry/test_tensor_grid_docstring_examples.py`
-(#1638) already runs `TensorProductGrid`'s examples, and the review of #2351 measured 48 of its collected tests going
-red under a simulated `Nx` removal. That file is one class; this one is a list.
-
-**Why this is an allowlist and not `--doctest-modules`.** Measured at 408415d4: 2439 examples across 182 modules,
-**1348 of them fail**, and **1153 of those failures are `NameError`** — examples written as narrative fragments that
-use names defined in a neighbouring docstring. `doctest`'s unit of isolation is the docstring, so those can never pass
-under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The modules
-below are the ones whose examples already pass.
-
-**So this covers the modules it lists, and nothing else.** The complement is covered differently and statically, by `scripts/check_docstring_kwargs.py`, which needs no executability and analyses every docstring
-block that parses as Python; running it prints how many.
-
-What reddens this file: any change that breaks an example in a listed module — a renamed parameter, a moved import,
-a changed repr.
-
-What it does NOT redden on, measured rather than assumed: the removal batches. Across the at-risk families of #2343
-and #2331, the listed modules' examples touch two (`Nx` in `types.pde_coefficients`, `num_points` in
-`geometry.graph.maze_hybrid`), and under a simulated `Nx` removal this file stayed GREEN while
-`scripts/check_docstring_kwargs.py` produced 30 findings (review of #2351). The static checker is what protects the
-removal programme; this file's value is that the listed modules' examples break loudly on a repr, import or
-signature change.
-
-Growing the list is deliberate: make a module's examples self-contained, confirm they pass, add it here.
+To list a module, make each of its examples run by itself, without jax or torch: the nightly run installs neither.
 """
 
 from __future__ import annotations
@@ -38,129 +15,39 @@ import warnings
 
 import pytest
 
-# Measured clean at 408415d4 — every example in each of these runs and passes. The trailing count is that module's
-# example count at the time of listing; it is a description, not an assertion, since examples get added.
-#: THE POPULATION WAS CHOSEN ON A MACHINE WITH THE OPTIONAL EXTRAS, AND CI HAS FEWER. A module
-#: enters this list because its examples "already all pass" -- measured here, where jax, torch and
-#: numba are installed. An example needing one passes locally and fails in CI, silently to the
-#: author. That happened: `mfgarchon.backends`'s `create_backend("jax")` was green on every local
-#: gate and red on the first nightly to run this list, 1 failure in 3935 (#2367).
-#:
-#: WHICH extras CI lacks is per-workflow and is NOT "none" -- `nightly.yml` runs
-#: `pip install -e ".[numerical]" --group dev numba`, so numba IS present and jax and torch are not.
-#: `test_optional_backends_are_not_imported_eagerly.py` holds the authoritative per-workflow table
-#: and already struck the phrase "CI installs no extras" as false; this comment said it anyway in
-#: its first draft. Testing with numba absent instead would make 20 modules unimportable and produce
-#: breakage unrelated to the candidate.
-#:
-#: SO BEFORE ADDING A MODULE, run its examples with jax and torch absent -- faithfully. Four
-#: simulations do not work, and they do not fail the same way. Measured on THIS file against the
-#: pre-#2367 tree, where the jax example still exists, each trap installed through a
-#: `sitecustomize.py` so that it is live before collection (control, no trap and jax genuinely
-#: present: 25 passed):
-#:
-#:     finder that returns None    25 passed          <- FALSE GREEN, the dangerous one
-#:     sys.modules["jax"]=None     1 failed, 24 passed   right verdict, wrong mechanism
-#:     finder that RAISES          run aborts at collection
-#:     site-packages off sys.path  numpy and pytest both unimportable
-#:
-#: Only the returning-None finder is silent about being wrong, and it is the one that would wave
-#: a bad module through. Do not read "four traps" as "four ways of getting a false green". Named
-#: rather than called "the first": the three lists in this block are in three different orders,
-#: and an ordinal here has already gone wrong twice. Why each fails:
-#:   - `sys.modules["jax"] = None` breaks scipy's array-API layer. It also passes all three of the
-#:     obvious acceptance checks below, which is why the fourth one is here.
-#:   - a meta-path finder that RETURNS None does not block at all: returning None means "I cannot
-#:     handle this, try the next finder", and the next one resolves jax.
-#:   - a finder that RAISES propagates through `variational_mfg_solver.py`'s
-#:     `find_spec("jax") is not None`, which expects None and gets an exception.
-#:   - removing site-packages from `sys.path` takes numpy and pytest with it, so nothing imports
-#:     at all. This is the one check 3 exists for.
-#: Accept a simulation only when all FOUR hold. No single check rejects every trap, so do not go
-#: looking for the one that does. Measured, one fresh process per cell -- REJECT means the check
-#: catches that trap:
-#:
-#:     trap                          check 1   check 2   check 3   check 4
-#:     sys.modules["jax"]=None       pass      pass      pass*     REJECT
-#:     finder that RAISES            REJECT    pass      pass      pass
-#:     finder that returns None      REJECT    REJECT    pass      pass
-#:     site-packages off sys.path    pass      pass      REJECT    pass
-#:
-#: Run all four. No claim is made here that four is the minimum -- read the table: checks 1, 3 and
-#: 4 already cover these four traps and check 2 rejects only what check 1 does. Two drafts of this
-#: comment tried to explain the number and both were refuted by the table directly above them, so
-#: the table is the statement and there is no story about it. Four is what is cheap and known to
-#: work; a fifth trap would not be the first.
-#: (*) check 3's verdict on the None-injection depends on which function you reach for:
-#: `scipy.linalg.norm`, `scipy.stats.entropy` and `scipy.integrate.quad` all work, while
-#: `scipy.special.logsumexp` raises `AttributeError: 'NoneType' object has no attribute 'Array'`
-#: through the array-API layer. Treat check 3 as a smoke test, not as the discriminator.
-#:   1. `importlib.util.find_spec("jax") is None`
-#:   2. `import jax` raises ModuleNotFoundError
-#:   3. numpy and scipy still work
-#:   4. `"jax" not in sys.modules` -- true absence leaves it out entirely; the None-injection trap
-#:      leaves it present-and-None, and passes checks 1-3.
-#:
-#: A venv running the nightly's own install line satisfies all four. Copy the pip upgrade with it:
-#:   python -m venv /tmp/nojax
-#:   /tmp/nojax/bin/python -m pip install --upgrade pip
-#:   /tmp/nojax/bin/pip install -e ".[numerical]" --group dev numba
-#: The upgrade is not decoration -- it is `nightly.yml`'s `pip install --upgrade pip`, immediately above the install,
-#: and `--group` is newer than the pip a fresh venv ships. Measured here: a 3.12 venv brings pip
-#: 25.0.1, which answers `no such option: --group` (control: the same pip accepts `--dry-run`).
-#:
-#: HOW THE LIST WAS CLEARED, since the number is not in this file and a reader should not have to
-#: guess which instrument produced it: every module named here was run with jax absent, and all of them
-#: passed (24 then; #2648 has since deleted `geometry.graph.maze_config`). That came from a symlink farm of site-packages minus jax, so torch was PRESENT and it is
-#: evidence about jax only. For jax AND torch absent together the evidence is the nightly job
-#: itself, which installs neither: run 35430554819 reports every allowlisted module passing except
-#: `backends`.
 EXECUTABLE = [
-    "mfgarchon.alg.numerical.coupling.graph_coupling",  # 2
-    "mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper",  # 7
-    "mfgarchon.backends",  # 2
-    "mfgarchon.core.regime_switching",  # 4
-    "mfgarchon.geometry.boundary.bc_utils",  # 6
-    "mfgarchon.geometry.boundary.corner.position",  # 3
-    "mfgarchon.geometry.boundary.corner.velocity",  # 10
-    "mfgarchon.geometry.boundary.periodic",  # 13
-    "mfgarchon.geometry.graph.maze_cellular_automata",  # 3
-    "mfgarchon.geometry.graph.maze_hybrid",  # 4
-    "mfgarchon.operators.level_set.eikonal.godunov_update",  # 4
-    "mfgarchon.operators.integro_diff.graphon_coupling",  # 5
-    "mfgarchon.operators.integro_diff.levy_integro_diff",  # 5
-    "mfgarchon.operators.interaction.convolution",  # 6
-    "mfgarchon.types.callable_protocols",  # 16
-    "mfgarchon.types.pde_coefficients",  # 10
-    "mfgarchon.utils.adjoint_validation",  # 14
-    "mfgarchon.utils.numerical.autodiff",  # 3
-    "mfgarchon.utils.numerical.monotonicity_stats",  # 14
-    "mfgarchon.utils.numerical.particle.sampling",  # 19
+    "mfgarchon.alg.numerical.coupling.graph_coupling",
+    "mfgarchon.alg.numerical.gfdm_components.grid_collocation_mapper",
+    "mfgarchon.backends",
+    "mfgarchon.core.regime_switching",
+    "mfgarchon.geometry.boundary.bc_utils",
+    "mfgarchon.geometry.boundary.corner.position",
+    "mfgarchon.geometry.boundary.corner.velocity",
+    "mfgarchon.geometry.boundary.periodic",
+    "mfgarchon.geometry.graph.maze_cellular_automata",
+    "mfgarchon.geometry.graph.maze_hybrid",
+    "mfgarchon.operators.level_set.eikonal.godunov_update",
+    "mfgarchon.operators.integro_diff.graphon_coupling",
+    "mfgarchon.operators.integro_diff.levy_integro_diff",
+    "mfgarchon.operators.interaction.convolution",
+    "mfgarchon.types.callable_protocols",
+    "mfgarchon.types.pde_coefficients",
+    "mfgarchon.utils.adjoint_validation",
+    "mfgarchon.utils.numerical.autodiff",
+    "mfgarchon.utils.numerical.monotonicity_stats",
+    "mfgarchon.utils.numerical.particle.sampling",
 ]
-
-_OPTIONS = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
 
 
 @pytest.mark.parametrize("module_name", EXECUTABLE)
-def test_every_example_in_this_module_still_runs(module_name):
-    """The pin: a listed module's examples execute and produce what they claim.
-
-    Deprecation warnings are silenced rather than asserted -- several listed modules document a deprecated alias on
-    purpose, and the warning census (`scripts/check_warnings.py`) owns whether that set changes.
-    """
+def test_every_example_of_the_module_runs(module_name):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        module = importlib.import_module(module_name)
-        tests = [t for t in doctest.DocTestFinder().find(module) if t.examples]
-        assert tests, (
-            f"{module_name} carries no docstring examples; drop it from the list rather than passing vacuously"
-        )
-        failures = []
-        for test in tests:
-            runner = doctest.DocTestRunner(optionflags=_OPTIONS)
-            report: list[str] = []
-            runner.run(test, out=report.append, clear_globs=True)
-            result = runner.summarize(verbose=False)
-            if result.failed:
-                failures.append(f"{test.name}: {result.failed} of {result.attempted}\n{''.join(report)}")
-    assert not failures, "\n".join(failures)[:4000]
+        examples = [t for t in doctest.DocTestFinder().find(importlib.import_module(module_name)) if t.examples]
+        assert examples, f"{module_name} has no examples: take it off the list"
+        said: list[str] = []
+        for example in examples:
+            doctest.DocTestRunner(verbose=False, optionflags=doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE).run(
+                example, out=said.append
+            )
+    assert not said, "".join(said)[:4000]

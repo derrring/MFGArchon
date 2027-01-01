@@ -518,10 +518,12 @@ class BaseCouplingIterator(ABC):
     def _reshape_to(arr: np.ndarray, shape: tuple) -> np.ndarray:
         return arr.reshape(shape) if arr.shape != shape else arr
 
-    def _init_solver_signatures(self, hjb_solver: Any, fp_solver: Any) -> None:
+    def _init_solver_signatures(self, hjb_solver: Any, fp_solver: Any, drift_field: Any = None) -> None:
         """Read the pair's signatures, bindings and drift convention; call it in ``__init__`` once the solvers are
-        stored.
+        stored. A ``drift_field`` of the caller's that the FP solver does not take is refused here.
         """
+        from .fixed_point_utils import refuse_a_drift_the_solver_does_not_take
+
         self._hjb_solver_name = type(hjb_solver).__name__
         self._fp_solver_name = type(fp_solver).__name__
         self._hjb_coupling_binding = hjb_coupling_binding(hjb_solver)
@@ -529,6 +531,10 @@ class BaseCouplingIterator(ABC):
         self._hjb_sig_params = solver_signature(hjb_solver, "HJB")
         self._fp_sig_params = solver_signature(fp_solver, "FP")
         self._fp_drift_convention = getattr(fp_solver, "_drift_convention", None)
+        if drift_field is not None:
+            refuse_a_drift_the_solver_does_not_take(
+                fp_solver, self._fp_sig_params, self._fp_drift_convention, drift_field
+            )
 
     def _build_hjb_kwargs(
         self,

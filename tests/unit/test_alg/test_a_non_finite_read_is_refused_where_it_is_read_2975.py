@@ -21,6 +21,7 @@ from scipy.sparse.linalg import LinearOperator
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import PotentialCost
@@ -382,7 +383,6 @@ def _door_calls():
     from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
     from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
     from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
@@ -399,16 +399,10 @@ def _door_calls():
 
     def gfdm():
         problem = _problem()
-        return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_spatial_grid().reshape(-1, 1), delta=0.3)
-
-    def howard():
-        problem = _problem()
-        points = problem.geometry.get_spatial_grid().reshape(-1, 1)
-        return HJBHowardSolver(
+        return HJBGFDMSolver(
             problem,
-            stencil_provider=HJBGFDMSolver(problem, collocation_points=points, delta=0.3),
-            alpha_star=lambda t_idx, x, p, m: -p,
-            max_iter=15,
+            collocation_points=problem.geometry.get_spatial_grid().reshape(-1, 1),
+            stencil=TaylorLeastSquares(delta=0.3),
         )
 
     def meshless(solver):
@@ -421,11 +415,6 @@ def _door_calls():
         "HJBFDMSolver": (lambda: HJBFDMSolver(_problem()), "solve_hjb_system", hjb),
         "HJBSemiLagrangianSolver": (lambda: HJBSemiLagrangianSolver(_problem()), "solve_hjb_system", hjb),
         "HJBGFDMSolver": (gfdm, "solve_hjb_system", hjb),
-        "HJBHowardSolver": (
-            howard,
-            "solve_hjb_system",
-            {"M_density": hjb["M_density"], "U_terminal": hjb["U_terminal"]},
-        ),
         "MeshlessGalerkinHJBSolver": (lambda: meshless(MeshlessGalerkinHJBSolver), "solve_hjb_system", hjb),
         "MeshlessGalerkinFPSolver": (lambda: meshless(MeshlessGalerkinFPSolver), "solve_fp_system", fp),
         "NetworkHJBSolver": (
@@ -454,7 +443,6 @@ _CALLED_DOORS = [
     "HJBFDMSolver",
     "HJBSemiLagrangianSolver",
     "HJBGFDMSolver",
-    "HJBHowardSolver",
     "MeshlessGalerkinHJBSolver",
     "MeshlessGalerkinFPSolver",
     "NetworkHJBSolver",
@@ -468,12 +456,9 @@ _CALLED_DOORS = [
 
 
 @pytest.mark.filterwarnings("ignore:HJBGFDMSolver:UserWarning")
-@pytest.mark.filterwarnings("ignore:HJBHowardSolver:UserWarning")
 @pytest.mark.parametrize("solver", _CALLED_DOORS)
 def test_a_door_refuses_a_non_finite_solution_row_by_name(solver):
-    """At 4ca7c9e0 the HJB doors returned a non-finite U for a NaN U_terminal, and the FP doors blamed the CFL condition
-    (#2976, folded here). Howard's and the weak forms' doors are called too, through the meshless solvers, which take
-    the weak forms' doors as they are (review 2 of #2981)."""
+    """The weak forms' doors are called through the meshless solvers, which take them as they are."""
     build, method, handed = _door_calls()[solver]
     row = "U_terminal" if method == "solve_hjb_system" else "M_initial"
     args = dict(handed)

@@ -416,8 +416,7 @@ def test_points_read_with_one_point_or_none_leave_the_next_batch_to_compare():
             read(x=(ELEVEN,))
 
 
-@pytest.mark.parametrize("clock", ["t", "t_idx"])
-def test_a_later_time_is_compared_at_points_read_before(clock):
+def test_a_later_time_is_compared_at_points_read_before():
     """A few rows are, and the others moved: a row that reads the whole batch, of x or of what is cut with it, is found
     whichever row it is."""
     for row in range(0, 101, 5):
@@ -425,14 +424,14 @@ def test_a_later_time_is_compared_at_points_read_before(clock):
         def body(now, x, read, row=row):
             return np.where(np.abs(x[0] - HUNDRED[row]) < 1e-9, np.sum(read), x[0]) if now else 1.0 * x[0]
 
-        if clock == "t":
-            read = bind(lambda t, x, body=body: body(t, x, x[0]), cp.POTENTIAL_SLOTS)
-        else:
-            read = bind(lambda t_idx, x, p, body=body: body(t_idx, x, p), cp.ALPHA_STAR_SLOTS)
-        now = {"t": 0.0, "x": (HUNDRED,), "p": HUNDRED}
-        read(**now | {clock: 0})
-        with pytest.raises(ReadsDisagreeError, match="door"):
-            read(**now | {clock: 3})
+        for slots, batch in ((cp.POTENTIAL_SLOTS, {}), (cp.HAMILTONIAN_SLOTS, {"p": HUNDRED, "m": HUNDRED})):
+            if batch:
+                read = bind(lambda t, x, p, body=body: body(t, x, p), slots)
+            else:
+                read = bind(lambda t, x, body=body: body(t, x, x[0]), slots)
+            read(t=0, x=(HUNDRED,), **batch)
+            with pytest.raises(ReadsDisagreeError, match="door"):
+                read(t=3, x=(HUNDRED,), **batch)
 
 
 def tied(x):

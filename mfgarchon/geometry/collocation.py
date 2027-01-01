@@ -27,6 +27,7 @@ Example:
     >>> solver = HJBGFDMSolver(
     ...     problem,
     ...     collocation_points=coll.points,
+    ...     stencil=TaylorLeastSquares(delta=0.2),
     ...     boundary_indices=coll.boundary_indices,
     ... )
 

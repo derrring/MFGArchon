@@ -25,6 +25,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -135,10 +136,7 @@ def test_a_marked_exit_window_absorbs_only_in_its_cells_on_both_drift_routes_and
     hjb = HJBGFDMSolver(
         problem,
         collocation_points=grid.get_spatial_grid(),
-        delta=0.12,
-        k_neighbors=12,
-        taylor_order=2,
-        weight_function="wendland",
+        stencil=TaylorLeastSquares(delta=0.12, k_neighbors=12),
     )
     fp = FPParticleSolver(problem, num_particles=2000, seed=7)
     with warnings.catch_warnings():
