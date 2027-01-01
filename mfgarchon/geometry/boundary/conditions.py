@@ -2363,19 +2363,19 @@ def robin_bc(
     - ``FPFEMSolver`` (from its own ``boundary_conditions`` only) / ``HJBFEMSolver`` -- weak form, coefficients read:
       ``A_robin = D*(alpha/beta)*int_dOmega phi_i phi_j``, its row-sum lumped diagonal on P1, load
       ``D*(1/beta)*int_dOmega g phi_i``. Constant ``g`` only; ``beta == 0`` fails loud.
+    - ``HJBFDMSolver`` -- the ghost value beyond the wall, ``g`` a number or a function of ``t``.
+    - ``FPFDMSolver`` (from its own ``boundary_conditions`` only) -- its implicit step, ``g`` a number or a function of
+      ``t`` and ``x``.
     - ``HJBGFDMSolver`` -- the ``Robin(0, 1)`` case only, i.e. ``n . grad u = g``.
-    - **Every grid FP solver refuses ROBIN at construction**, uniform and mixed alike: a shared one in
-      ``fp_view_of_shared_bc``, its own in ``_validate_bc_support``. The refusal is load-bearing: the FDM boundary
-      handlers are not passed ``boundary_conditions``, so they read none of ``alpha``/``beta``/``value``. Below the
-      gate -- calling ``solve_timestep_full_nd`` directly, or mutating ``solver.boundary_conditions`` after
-      construction (#2475) -- a ROBIN segment acts as no-flux.
+    - **Every other grid FP solver refuses ROBIN at construction**, uniform and mixed alike.
 
     The perturbation a Robin segment adds to an already-reflecting wall:
 
         J.n = D*(alpha/beta)*m          i.e.   D d_n m = (v_n - D*alpha/beta) * m
 
     It scales with ``D`` and inversely with ``beta``, never with ``v_n``: coefficients with the same ``D*alpha/beta``
-    give the same wall.
+    give the same wall. With ``alpha/beta < 0`` agents enter in proportion to ``m``, and a long time step gives a wrong
+    ``m``, and a wrong ``u`` on the HJB side, without an error (``docs/user/CONVENTIONS.md``).
 
     **The trap.** The reflecting condition's own coefficients are ``(alpha, beta) = (D_pH(x, grad u).n, D)``, so
     ``alpha = -v_n``, NOT ``+v_n``, wherever the FP transport velocity is ``v = -D_pH``. That also follows from the

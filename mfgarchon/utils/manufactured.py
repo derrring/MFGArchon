@@ -523,12 +523,8 @@ def pair_for(
     solution touches zero there and any negative truncation error at the wall is a negative density, which
     ``FPFDMSolver`` refuses. With ``m_floor > 0`` the study runs.
 
-    ROBIN is refused, because no solver could run the pair: ``FPFDMSolver``, ``FPFVMSolver``, ``FPSLSolver`` and
-    ``HJBFDMSolver`` all raise ``NotImplementedError`` at CONSTRUCTION for a ROBIN segment (``_validate_bc_support``);
-    only ``HJBGFDMSolver`` accepts one, and per ``robin_bc``'s own docstring only for the ``Robin(0, 1)`` case (``n .
-    grad u = g``), while the FEM pair reads Robin coefficients but takes a constant ``g`` only. ``g`` for a Robin wall
-    is not a constraint the pair must satisfy but a quantity computed FROM it, ``g = alpha*m + beta*d_n m`` evaluated
-    at the wall, so only ``_profile`` and the BC construction below need a branch.
+    ROBIN has no profile here. Its ``g`` is no constraint that a pair must satisfy: it is computed from the pair, for
+    ``u`` as ``alpha*u + beta*d_n u`` at the wall, and for ``m``, whose condition is on the total flux, with the drift too.
     """
     from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
     from mfgarchon.geometry.protocols.topology import periodic_axes
@@ -564,14 +560,6 @@ def pair_for(
         kind = "dirichlet"
         bc_u = dirichlet_bc(dimension=dim, value=0.0)
         bc_m = dirichlet_bc(dimension=dim, value=m_floor)
-    elif key == "robin":
-        raise NotImplementedError(
-            "pair_for: ROBIN is not generated, and the blocker is downstream of this function. "
-            "FPFDMSolver, FPFVMSolver, FPSLSolver and HJBFDMSolver each raise "
-            "NotImplementedError for a ROBIN segment at CONSTRUCTION (#1456), so a generated pair "
-            "would have no consumer that can run it. See this function's docstring for what the "
-            "generator side would need, which is one branch."
-        )
     else:
         raise NotImplementedError(f"pair_for: no profile for boundary condition {key!r}.")
 

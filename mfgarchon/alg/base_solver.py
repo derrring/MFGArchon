@@ -232,12 +232,14 @@ class BaseMFGSolver(ABC):
         segments = getattr(bc, "segments", None)
         if segments is None:
             return  # not a BoundaryConditions object (a graph geometry's node-BC config)
+        from mfgarchon.geometry.boundary import BCType
+        from mfgarchon.geometry.boundary.types import segment_robin_coefficients
+
         requested = {seg.bc_type for seg in segments}
         default = getattr(bc, "default_bc", None)
         if default is not None:
             requested.add(default)
         if not self.honors_inhomogeneous_neumann:
-            from mfgarchon.geometry.boundary import BCType
             from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
             # Declaring BCType.NEUMANN is not the same as honouring the value attached to it. A value that one half of
@@ -267,6 +269,12 @@ class BaseMFGSolver(ABC):
                 f"default boundary condition and solve the wrong problem (Issue #1456). Use a solver "
                 f"that supports it, or change the problem's boundary conditions."
             )
+        for seg in segments:
+            if seg.bc_type == BCType.ROBIN and segment_robin_coefficients(seg, where=type(self).__name__)[1] == 0:
+                raise NotImplementedError(
+                    f"{type(self).__name__}: the ROBIN condition {seg.name!r} has beta=0, so it says nothing of a slope or "
+                    "a flux. A wall that holds a value is BCType.DIRICHLET."
+                )
 
 
 class InnerSolveRecord:

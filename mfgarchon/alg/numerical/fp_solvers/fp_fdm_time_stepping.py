@@ -23,6 +23,7 @@ assembles its matrix in the fp_fdm_alg_*.py modules.
 
 from __future__ import annotations
 
+import itertools
 import math
 import numbers
 import warnings
@@ -36,7 +37,7 @@ from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
 from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror, shared_at_repeated_endpoints
-from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
+from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_robin_coefficients, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import (
@@ -58,7 +59,7 @@ from mfgarchon.utils.pde_coefficients import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
@@ -166,13 +167,49 @@ def _declares_dirichlet(boundary_conditions: Any) -> bool:
     return getattr(default, "value", None) == "dirichlet"
 
 
-def _declares_flux(boundary_conditions: Any) -> bool:
-    """Could a face be FLUX: a uniform FLUX, a FLUX segment, or a FLUX ``default_bc`` fall-through."""
-    if _get_bc_type(boundary_conditions) == "flux":
-        return True
-    if any(seg.bc_type == BCType.FLUX for seg in getattr(boundary_conditions, "segments", None) or []):
-        return True
-    return getattr(boundary_conditions, "default_bc", None) == BCType.FLUX
+def _declares_a_wall_flux(boundary_conditions: Any) -> bool:
+    """Could a face be FLUX or ROBIN: as a segment, a uniform condition's one segment included, or as ``default_bc``."""
+    declared = [seg.bc_type for seg in getattr(boundary_conditions, "segments", None) or []]
+    return not {BCType.FLUX, BCType.ROBIN}.isdisjoint([*declared, getattr(boundary_conditions, "default_bc", None)])
+
+
+def _wall_nodes(face: BoundaryFace, shape: tuple[int, ...]) -> Iterator[tuple[int, ...]]:
+    """The nodes on a face."""
+    at_the_wall = 0 if face.side == "min" else shape[face.axis] - 1
+    along = [range(n) if axis != face.axis else (at_the_wall,) for axis, n in enumerate(shape)]
+    return itertools.product(*along)
+
+
+def _faces_of(
+    kind: BCType, boundary_conditions: Any, grid: Any, shape: tuple[int, ...]
+) -> list[tuple[BoundaryFace, Any]]:
+    """The faces that a condition of this kind governs, each with its segment, as the face owner says."""
+    if not _declares_a_wall_flux(boundary_conditions):
+        return []
+    faces = [(face, boundary_conditions.segment_for_face(face, grid)) for face in _wall_faces(grid, len(shape))]
+    return [(face, segment) for face, segment in faces if segment.bc_type == kind]
+
+
+def _robin_exits(
+    boundary_conditions: Any, grid: Any, shape: tuple[int, ...], spacing: tuple[float, ...]
+) -> np.ndarray | None:
+    """What a Robin wall takes from the cells of its nodes, per unit of ``D m``: shape ``(*shape, d)``, or None without
+    such a wall.
+
+    A ROBIN face imposes J.n = (D/beta)(alpha m - g). The part in m is an exit at a finite rate, which leaves the cell of
+    a wall node, half a cell wide along the face's axis (the no-flux handler's volume), at (D alpha/beta)/(dx/2). A node
+    that a Dirichlet face takes is that face's.
+    """
+    faces = _faces_of(BCType.ROBIN, boundary_conditions, grid, shape)
+    if not faces:
+        return None
+    exits = np.zeros((*shape, len(shape)))
+    for face, segment in faces:
+        alpha, beta = segment_robin_coefficients(segment, where=f"FP-FDM's ROBIN face {face.to_string()}")
+        for multi_idx in _wall_nodes(face, shape):
+            if not _is_dirichlet_at_point(boundary_conditions, multi_idx, shape, grid):
+                exits[(*multi_idx, face.axis)] = alpha / beta / (spacing[face.axis] / 2.0)
+    return exits
 
 
 def _flux_sources(
@@ -181,47 +218,47 @@ def _flux_sources(
     shape: tuple[int, ...],
     spacing: tuple[float, ...],
     time: float | None,
+    diffusion_at: Callable[[tuple[int, ...], int], float],
 ) -> np.ndarray | None:
-    """The right-hand side a prescribed flux puts on the implicit step, or None when no face is FLUX.
+    """The right-hand side a prescribed flux puts on the implicit step, or None when no face has one.
 
-    A FLUX face imposes J.n = q, outward positive. The wall node owns half a cell along the face's axis (the no-flux
-    handler's volume), so the face's flux enters its balance as -q/(dx/2), with the operator unchanged: the trapezoid
-    mass then changes by exactly -q|face| per unit time. A flux is a face quantity, so a corner node takes each FLUX
+    A FLUX face imposes J.n = q, outward positive, and the datum of a ROBIN face is the flux q = -(D/beta) g beside its
+    exit (`_robin_exits`), with D = ``diffusion_at(node, axis)``. The wall node owns half a cell along the face's axis
+    (the no-flux handler's volume), so the face's flux enters its balance as -q/(dx/2), with the operator unchanged: the
+    trapezoid mass then changes by exactly -q|face| per unit time. A flux is a face quantity, so a corner node takes each
     face's q over that face's piece. Each face is read through the face owner, as the Dirichlet rows read it, and its
-    q at the node and at ``time``, the level solved for, by the value owner a Dirichlet value goes through. A node a
+    datum at the node and at ``time``, the level solved for, by the value owner a Dirichlet value goes through. A node a
     Dirichlet face takes keeps its identity row and gets nothing here.
     """
-    if not _declares_flux(boundary_conditions):
-        return None
-    flux_faces = []
-    for face in _wall_faces(grid, len(shape)):
-        segment = boundary_conditions.segment_for_face(face, grid)
-        if segment.bc_type == BCType.FLUX:
-            flux_faces.append((face, segment))
+    flux_faces = [
+        (face, segment, kind)
+        for kind in (BCType.FLUX, BCType.ROBIN)
+        for face, segment in _faces_of(kind, boundary_conditions, grid, shape)
+    ]
     if not flux_faces:
         return None
     sources = np.zeros(int(np.prod(shape)))
-    for face, segment in flux_faces:
-        wall_index = 0 if face.side == "min" else shape[face.axis] - 1
+    for face, segment, kind in flux_faces:
         half_cell = spacing[face.axis] / 2.0
-        for multi_idx in np.ndindex(*shape):
-            if multi_idx[face.axis] != wall_index or _is_dirichlet_at_point(
-                boundary_conditions, multi_idx, shape, grid
-            ):
+        named = f"FP-FDM's {kind.name} face {face.to_string()}"
+        for multi_idx in _wall_nodes(face, shape):
+            if _is_dirichlet_at_point(boundary_conditions, multi_idx, shape, grid):
                 continue
-            where = f"FP-FDM's FLUX face {face.to_string()} at node {tuple(int(i) for i in multi_idx)}"
+            where = f"{named} at node {tuple(int(i) for i in multi_idx)}"
             q = float(segment_value(segment, t=time, x=_node(grid, multi_idx), where=where, time_keyword="time"))
+            if kind == BCType.ROBIN and q != 0.0:
+                q *= -diffusion_at(multi_idx, face.axis) / segment_robin_coefficients(segment, where=named)[1]
             sources[grid.get_index(multi_idx)] -= q / half_cell
     return sources
 
 
 def _refuse_flux_off_the_implicit_step(boundary_conditions: Any, path: str) -> None:
-    """A step that builds no FLUX source refuses a FLUX face rather than solve it as a no-flux wall."""
-    if _declares_flux(boundary_conditions):
+    """A step that lets nothing through a FLUX or a ROBIN face refuses one rather than solve it as a no-flux wall."""
+    if _declares_a_wall_flux(boundary_conditions):
         raise NotImplementedError(
-            f"FP-FDM's {path} builds no prescribed-flux source, so a FLUX face would be solved as a no-flux wall "
+            f"FP-FDM's {path} lets nothing through a FLUX or a ROBIN face, so it would be solved as a no-flux wall "
             "(#2581). The implicit step (a U-derived or velocity drift, with a scalar, a field or a constant diagonal "
-            "tensor) honours FLUX."
+            "tensor) honours both."
         )
 
 
@@ -1893,18 +1930,6 @@ def solve_timestep_full_nd(
     col_indices: list[int] = []
     data_values: list[float] = []
 
-    # Checked once, before the per-point loop. A uniform 'robin' has no implicit stencil here: the interior handler
-    # would make an absorbing wall of it.
-    _bc_is_uniform = getattr(boundary_conditions, "is_uniform", None)
-    if _bc_is_uniform:
-        _bc_type_str = boundary_conditions.type  # is_uniform is True, so .type does not raise
-        if _bc_type_str == "robin":
-            raise NotImplementedError(
-                "Implicit FDM FP assembly does not support uniform 'robin' boundary conditions; "
-                "the boundary stencil for Robin BC is not implemented on this path. "
-                "Use 'no_flux' or 'neumann' for zero-flux (reflecting) walls. (Issue #1250)"
-            )
-
     # A grid periodic on every axis wraps every node; which axes wrap is the grid's.
     _refuse_partial_periodic(grid, ndim)
     spans = periodic_axis_spans(grid)
@@ -1917,8 +1942,14 @@ def solve_timestep_full_nd(
     # Determine the BC type. An unknown one, and an object without is_uniform, are refused. A uniform 'neumann' is
     # homogeneous Neumann, which this handler takes as no-flux.
     try:
-        # A FLUX wall is the no-flux row with its flux on the right-hand side (`_flux_sources`).
-        is_no_flux = boundary_conditions.is_uniform and boundary_conditions.type in ("no_flux", "neumann", "flux")
+        # A FLUX wall is the no-flux row with its flux on the right-hand side (`_flux_sources`), and a ROBIN wall that
+        # with its exit on the diagonal (`_robin_exits`).
+        is_no_flux = boundary_conditions.is_uniform and boundary_conditions.type in (
+            "no_flux",
+            "neumann",
+            "flux",
+            "robin",
+        )
         is_uniform = boundary_conditions.is_uniform
     except AttributeError:
         # An object without `is_uniform` is no BC this solver can read.
@@ -1945,6 +1976,27 @@ def solve_timestep_full_nd(
 
     multi_indices = [grid.get_multi_index(flat_idx) for flat_idx in range(N_total)]
     kinds = [row_kind(multi_idx) for multi_idx in multi_indices]
+    exits = _robin_exits(boundary_conditions, grid, shape, spacing)
+
+    def add_wall_row(
+        rows: tuple[list, list, list],
+        flat_idx: int,
+        multi_idx: tuple[int, ...],
+        step: float,
+        diffusion: tuple[float, ...],
+        coupling: float,
+        u: np.ndarray,
+        **advection: Any,
+    ) -> None:
+        """The no-flux handler's row at a wall node, and what a Robin wall takes out of its cell, which is a part of the
+        row's diffusion."""
+        _BOUNDARY_HANDLERS[advection_scheme](
+            *rows, flat_idx, multi_idx, shape, ndim, step, diffusion, coupling, spacing, u, grid, **advection
+        )
+        if exits is not None:
+            rate = float(np.asarray(diffusion) @ exits[multi_idx])
+            for triplet, entry in zip(rows, (flat_idx, flat_idx, rate), strict=True):
+                triplet.append(entry)
 
     # A volatility that varies in space is Ito diffusion, Delta(D m): the rows below are then assembled with D = 0, and
     # the handlers' unit stencil (sigma = 1, so D = 1/2, with no time derivative and no advection) is scaled by D column
@@ -1964,9 +2016,7 @@ def solve_timestep_full_nd(
         for flat_idx, (kind, _) in enumerate(kinds):
             multi_idx = multi_indices[flat_idx]
             if kind == "wall":
-                _BOUNDARY_HANDLERS[advection_scheme](
-                    *unit_rows, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, unit_u, grid
-                )
+                add_wall_row(unit_rows, flat_idx, multi_idx, np.inf, unit_diffusion, 0.0, unit_u)
             elif kind == "interior":
                 _INTERIOR_HANDLERS[advection_scheme](
                     *unit_rows,
@@ -2005,26 +2055,31 @@ def solve_timestep_full_nd(
     def add_wall_rows(
         rows: tuple[list, list, list], unit: tuple[list, list, list], flat_idx: int, multi_idx: tuple[int, ...]
     ) -> None:
-        """The no-flux handler's row at a wall node, and its unit stencil when the volatility varies. The one call the
-        assembly below makes at a no-flux wall, and the capped exit's row."""
-        _BOUNDARY_HANDLERS[advection_scheme](
-            *rows,
+        """The row of a wall node, and its unit stencil when the volatility varies. The one call the assembly below makes
+        at a wall, and the capped exit's row."""
+        add_wall_row(
+            rows,
             flat_idx,
             multi_idx,
-            shape,
-            ndim,
             dt,
             local_diffusion(multi_idx),
             coupling_coefficient,
-            spacing,
             u_flat,
-            grid,
             interface_velocity=interface_velocity,
         )
         if varying_sigma and unit is not unit_rows:  # the kept rows' unit stencil is assembled once, above
-            _BOUNDARY_HANDLERS[advection_scheme](
-                *unit, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, zero_u, grid
+            add_wall_row(unit, flat_idx, multi_idx, np.inf, unit_diffusion, 0.0, zero_u)
+
+    def diffusion_at(multi_idx: tuple[int, ...], axis: int) -> float:
+        """D along an axis at a node, for the datum of a Robin wall."""
+        if own_density is not None:
+            raise NotImplementedError(
+                "FP-FDM: a ROBIN wall with a value g that is not 0 lets (D / beta) g in, and this volatility reads the "
+                "density, so D is not known before the step is solved. With g = 0 it is an exit, which the step takes."
             )
+        if varying_sigma:
+            return float(diffusion_from_volatility(float(np.asarray(volatility)[multi_idx])))
+        return local_diffusion(multi_idx)[axis]
 
     def unit_laplacian(unit: tuple[Any, Any, Any]) -> sparse.csr_matrix:
         # the unit rows hold -L/2 (D = 1/2, 1/dt = 0); Dirichlet and repeated-endpoint rows carry no diffusion
@@ -2105,9 +2160,10 @@ def solve_timestep_full_nd(
     # matrix, none when every q is zero, so q = 0 is the no-flux step bit for bit. The flux's own gate refuses the step
     # where the clip would fabricate mass the flux decides, with the post-step guard's weights; otherwise a step whose
     # own clip is past the guard's threshold is the guard's, which decides the step with the flux as it decides any.
-    # Upwind's matrix is an M-matrix (w^T A = w^T/dt), so an inflow's part is non-negative in exact arithmetic;
-    # the linear solve's own negatives are measured on the step that holds them.
-    flux_sources = _flux_sources(boundary_conditions, grid, shape, spacing, time)
+    # Upwind's matrix is an M-matrix, so an inflow's part is non-negative in exact arithmetic; the linear solve's own
+    # negatives are measured on the step that holds them. The exception is a step too long for a Robin wall with
+    # alpha/beta < 0, whose matrix is no M-matrix.
+    flux_sources = _flux_sources(boundary_conditions, grid, shape, spacing, time, diffusion_at)
     has_flux = flux_sources is not None and bool(np.any(flux_sources))
 
     # A capped exit: on its segment m >= 0, J.n <= c and m (c - J.n) = 0, as an active set within the step. Every exit

@@ -34,7 +34,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSo
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, robin_bc
+from mfgarchon.geometry.boundary import BCType, dirichlet_bc, neumann_bc, no_flux_bc, uniform_bc
 
 NT = 4
 N = {1: 21, 2: 9}
@@ -74,14 +74,32 @@ def _solve(solver, dim):
 @pytest.mark.parametrize(
     ("cls", "dim", "unsupported", "refusal", "supported"),
     [
-        (HJBFDMSolver, 1, robin_bc(alpha=1.0, beta=1.0, dimension=1), "ROBIN", dirichlet_bc(value=0.5, dimension=1)),
-        (HJBFDMSolver, 2, robin_bc(alpha=1.0, beta=1.0, dimension=2), "ROBIN", dirichlet_bc(value=0.5, dimension=2)),
+        (
+            HJBFDMSolver,
+            1,
+            uniform_bc(BCType.REFLECTING, dimension=1),
+            "REFLECTING",
+            dirichlet_bc(value=0.5, dimension=1),
+        ),
+        (
+            HJBFDMSolver,
+            2,
+            uniform_bc(BCType.REFLECTING, dimension=2),
+            "REFLECTING",
+            dirichlet_bc(value=0.5, dimension=2),
+        ),
         (HJBSemiLagrangianSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET", None),
         (FPSLSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET", None),
         # The other half: a shared Neumann value, which an FP solver refuses at every read (#2512, row B3).
         (FPSLSolver, 1, neumann_bc(value=-0.3, dimension=1), "has a NEUMANN value that is not zero", None),
     ],
-    ids=["hjb_fdm-1d-robin", "hjb_fdm-2d-robin", "hjb_sl-dirichlet", "fp_sl-dirichlet", "fp_sl-neumann_value"],
+    ids=[
+        "hjb_fdm-1d-reflecting",
+        "hjb_fdm-2d-reflecting",
+        "hjb_sl-dirichlet",
+        "fp_sl-dirichlet",
+        "fp_sl-neumann_value",
+    ],
 )
 def test_a_bc_swapped_onto_the_geometry_is_checked_before_it_is_solved(cls, dim, unsupported, refusal, supported):
     with warnings.catch_warnings():
