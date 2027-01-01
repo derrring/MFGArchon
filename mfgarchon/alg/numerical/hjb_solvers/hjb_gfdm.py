@@ -147,7 +147,7 @@ class _StepOnFans:
         self._diffusion = diags(np.broadcast_to(D, n)) @ rows.laplacian
         self._of_time = eye(n, format="csr") / dt
         self._last: tuple[np.ndarray, ConePolicy] | None = None
-        self._handed: ConePolicy | None = None
+        self._asked = np.zeros(n)
 
     def policy(self, u: np.ndarray) -> ConePolicy:
         """The minimising control at u, in its sectors."""
@@ -158,29 +158,27 @@ class _StepOnFans:
 
     def control(self, u: np.ndarray) -> np.ndarray:
         """The velocities of `policy`, for a caller to keep or to write into."""
-        self._handed = self.policy(u)
-        return self._handed.control.copy()
+        self._asked = u.copy()
+        return self.policy(u).control.copy()
 
     def policy_of(self, velocity: np.ndarray) -> ConePolicy:
-        """Any control, in the sector of each node that holds it. Where sectors overlap, several do: it is the one of
-        `control` where the velocity is the last that `control` handed out."""
+        """Any control, in the sector of each node that holds it. Where sectors overlap, several do: it is the one that
+        serves it best at the u last handed to `control`."""
         velocity = real_array(velocity, (len(self._without_p), 2), "step.equation(control) was handed")
         if not np.all(np.isfinite(velocity)):
             raise CallableRefusedError(
                 f"step.equation(control) was handed {np.sum(~np.isfinite(velocity))} speed(s) that are not finite."
             )
-        s, known = self._sectors, self._handed
+        s, u = self._sectors, self._asked
         along = np.einsum("sij,sj->si", s["zinv"], velocity[s["node"]])
         inside = along.min(axis=1) / np.maximum(np.linalg.norm(along, axis=1), np.finfo(float).tiny)
-        order = np.lexsort((-inside, s["node"]))
+        along = np.maximum(along, 0.0)
+        cost = along[:, 0] * (u[s["j0"]] - u[s["node"]]) + along[:, 1] * (u[s["j1"]] - u[s["node"]])
+        # Up to rounding a sector holds the velocity or not. The one that misses it by least is for the gap that
+        # `checked_rows` allows between two sectors
+        order = np.lexsort((cost, -np.minimum(inside, -1e-12), s["node"]))
         k = order[np.r_[True, np.diff(s["node"][order]) > 0]]
-        found = (s["j0"][k], s["j1"][k], *np.maximum(along[k], 0.0).T)
-        if known is not None:
-            same = np.all(known.control == velocity, axis=1)[known.node]
-            found = tuple(
-                np.where(same, *pair) for pair in zip((known.j0, known.j1, known.lam0, known.lam1), found, strict=True)
-            )
-        return ConePolicy(velocity, s["node"][k], *found)
+        return ConePolicy(velocity, s["node"][k], s["j0"][k], s["j1"][k], *along[k].T)
 
     def residual(self, u: np.ndarray, after: np.ndarray) -> np.ndarray:
         policy = self.policy(u)
@@ -1325,8 +1323,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         off-diagonal positive once ``|α|`` exceeds ``D min_edge(L_ij / ‖D_grad_ij‖)``
         (:func:`critical_drift_for_dmp`). So the discrete maximum principle holds only where diffusion dominates.
 
-        The drift is read from Newton's iterates and from each solved level, as ``|grad u| / lambda`` with the control
-        cost's ``lambda``. That is the drift only where the Hamiltonian and its quadratic cost are as the library ships
+        The drift is read where the step's own matrix is formed, as Newton's method does at each iterate, and from each
+        level that a step returns, as ``|grad u| / lambda`` with the control cost's ``lambda``. That is the drift only where the Hamiltonian and its quadratic cost are as the library ships
         them (`why_the_drift_is_not_the_control_costs`); elsewhere the check is not run, and says so once (#2966).
         """
         if self._dmp_warned or not (isinstance(self.stencil, JointSOCP) and self.stencil.check_dmp):

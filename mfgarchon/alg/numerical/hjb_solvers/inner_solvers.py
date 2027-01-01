@@ -148,8 +148,8 @@ class HJBStep:
         exceed F(u). Under a numerical Hamiltonian of the caller's own it can at any other control, and at ``control(u)``
         it is F(u) only where the ``running_cost`` there is the conjugate that `NumericalHamiltonianForm` states.
 
-        Where the sectors of a caller's fans overlap, a velocity lies in more than one. What the last call of `control`
-        returned is read in the sectors that it chose, and any other velocity in one that holds it."""
+        Where the sectors of a caller's fans overlap, a velocity lies in more than one. It is read in the one that serves it
+        best at the u last handed to `control`."""
         self._refuse_without_controls()
         return self._equation(control)
 
