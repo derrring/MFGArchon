@@ -88,12 +88,11 @@ u_particles = interpolate_grid_to_particles(
 - **`linear`** (default): piecewise linear in each coordinate, continuous.
 - **`nearest`**: the value of the nearest node, discontinuous.
 - **`cubic`** is accepted and interpolates linearly: the result equals `linear`'s. No cubic path exists.
-- **Spell the method.** In 1D the name goes to SciPy's `RegularGridInterpolator`, which refuses one it does not know;
-  in 2D a name outside these three is read as `nearest` and in 3D as `linear`, with no error (#3222).
+- Any other name is refused.
 
 ### What it reads
 
-- **A position outside the grid's box reads 0**, with no error, whatever the field is there (#3222).
+- **A position outside the grid's box reads 0**, with no error, whatever the field is there.
 - **The nodes are taken uniform over `grid_bounds`**, `np.linspace(lo, hi, n)` per axis. For a graded grid pass its
   node coordinates as `grid_axes=(x, y, ...)`; without them its values are misplaced.
 
@@ -293,7 +292,7 @@ interpolate_particles_to_grid(
 
 ```text
 estimate_kde_bandwidth(
-    particle_positions: NDArray[np.floating],  # shape (N, d)
+    particle_positions: NDArray[np.floating],  # shape (N, d), or (N,) in 1D
     method: Literal["scott", "silverman"] = "scott",
 ) -> float
 ```

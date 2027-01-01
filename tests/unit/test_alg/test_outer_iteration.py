@@ -346,7 +346,6 @@ def _wave(x):
     return np.cos(3.0 * x[0])
 
 
-OPERATOR = "an operator on u"
 SOURCE_OF_M = ({"source_term_hjb": lambda t, x, v, m: 2.0 * m}, {"coupling": 2.0})
 #: One term given in two ways, and where the collocation points lie: at the grid's nodes in their order, at some of them
 #: in another order, or off them.
@@ -358,12 +357,17 @@ TERMS = {
         {"potential": lambda x: 2.0 * _wave(x)},
         "some nodes",
     ),
-    OPERATOR: ({"nonlocal_operator": _wave}, {"source_term_hjb": lambda t, x, v, m: _wave(x) * v}, "some nodes"),
+    "an operator on u": (
+        {"nonlocal_operator": _wave},
+        {"source_term_hjb": lambda t, x, v, m: _wave(x) * v},
+        "some nodes",
+    ),
 }
 
 
 @pytest.mark.parametrize("route", ["FixedPoint", "Graph"])
-@pytest.mark.parametrize(("term", "d"), [(term, d) for term in TERMS for d in (1, 2) if (term, d) != (OPERATOR, 2)])
+@pytest.mark.parametrize("d", [1, 2])
+@pytest.mark.parametrize("term", TERMS)
 def test_a_term_reaches_the_collocation_points_as_the_same_term_in_h_does(term, route, d):
     """The iterates and a source's array lie at the grid's nodes, and HJB-GFDM's points need not. Mutants: the points
     handed beside the nodes' density, the nearest node's value for a point's, the axes swapped."""

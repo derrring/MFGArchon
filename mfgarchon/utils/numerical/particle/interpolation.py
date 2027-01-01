@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-InterpolationMethod = Literal["linear", "cubic", "rbf", "kde", "nearest"]
+InterpolationMethod = Literal["linear", "cubic", "nearest"]
 
 
 def interpolate_grid_to_particles(
@@ -93,7 +93,7 @@ def interpolate_grid_to_particles(
     Returns
     -------
     ndarray
-        Interpolated values at particle positions, shape (N,)
+        Interpolated values at particle positions, shape (N,). A position outside the grid reads 0
 
     Raises
     ------
@@ -121,6 +121,12 @@ def interpolate_grid_to_particles(
     ...     u_grid, grid_bounds=((0, 1), (0, 1)), particle_positions=particles
     ... )
     """
+    if method not in ("linear", "cubic", "nearest"):
+        raise ValueError(
+            f"interpolate_grid_to_particles: unknown method {method!r}. Use 'linear', 'cubic' or 'nearest'."
+        )
+    scipy_method = "nearest" if method == "nearest" else "linear"
+
     # Normalize inputs
     grid_values = np.asarray(grid_values)
     particle_positions = np.asarray(particle_positions)
@@ -141,9 +147,7 @@ def interpolate_grid_to_particles(
         if particle_positions.ndim == 2 and particle_positions.shape[1] == 1:
             particle_positions = particle_positions.ravel()
 
-        interp = RegularGridInterpolator(
-            (x,), grid_values, method=method if method != "cubic" else "linear", bounds_error=False, fill_value=0.0
-        )
+        interp = RegularGridInterpolator((x,), grid_values, method=scipy_method, bounds_error=False, fill_value=0.0)
 
         return interp(particle_positions.reshape(-1, 1)).ravel()
 
@@ -152,9 +156,6 @@ def interpolate_grid_to_particles(
         (xmin, xmax), (ymin, ymax) = grid_bounds
         nx, ny = grid_values.shape
         x, y = (np.linspace(xmin, xmax, nx), np.linspace(ymin, ymax, ny)) if grid_axes is None else grid_axes
-
-        # scipy wants (linear, cubic, quintic) for method name
-        scipy_method = "linear" if method in ["linear", "cubic"] else "nearest"
 
         interp = RegularGridInterpolator((x, y), grid_values, method=scipy_method, bounds_error=False, fill_value=0.0)
 
@@ -171,11 +172,7 @@ def interpolate_grid_to_particles(
         )
 
         interp = RegularGridInterpolator(
-            (x, y, z),
-            grid_values,
-            method="linear" if method != "nearest" else "nearest",
-            bounds_error=False,
-            fill_value=0.0,
+            (x, y, z), grid_values, method=scipy_method, bounds_error=False, fill_value=0.0
         )
 
         return interp(particle_positions)
@@ -203,7 +200,7 @@ def interpolate_particles_to_grid(
     Parameters
     ----------
     particle_values : ndarray
-        Values at particle positions, shape (N,)
+        Values at particle positions, shape (N,). ``method="kde"`` does not read them
     particle_positions : ndarray
         Particle positions. Shape:
         - 1D: (N,) or (N, 1)
@@ -222,12 +219,12 @@ def interpolate_particles_to_grid(
     method : {"rbf", "kde", "nearest"}
         Interpolation method:
         - "rbf": Radial Basis Functions (smooth, accurate, slower)
-        - "kde": Kernel Density Estimation (for density fields)
+        - "kde": Kernel Density Estimation: the density of the positions, in which every particle counts once
         - "nearest": Nearest neighbor (fast, discontinuous)
     **kwargs
         Additional parameters:
         - kernel: RBF kernel type ("gaussian", "multiquadric", "thin_plate_spline")
-        - epsilon: RBF shape parameter (default: auto)
+        - epsilon: RBF shape parameter, which "gaussian" and "multiquadric" require
         - bandwidth: KDE bandwidth (default: auto via Scott's rule)
 
     Returns
@@ -394,7 +391,7 @@ def estimate_kde_bandwidth(
     Parameters
     ----------
     particle_positions : ndarray
-        Particle positions, shape (N, d)
+        Particle positions, shape (N, d), or (N,) in 1-D
     method : {"scott", "silverman"}
         Bandwidth selection rule:
         - "scott": n^(-1/(d+4))
@@ -411,7 +408,7 @@ def estimate_kde_bandwidth(
     >>> bw = estimate_kde_bandwidth(particles)
     >>> print(f"Optimal bandwidth: {bw:.4f}")
     """
-    n, d = particle_positions.shape
+    n, d = np.shape(particle_positions) if np.ndim(particle_positions) > 1 else (len(particle_positions), 1)
 
     if method == "scott":
         return n ** (-1.0 / (d + 4))

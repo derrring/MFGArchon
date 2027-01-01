@@ -137,7 +137,8 @@ class FPParticleSolver(BaseFPSolver):
     Density Modes:
         - "grid_only" (default): Store only grid density M
         - "hybrid": Store both grid density M and particle positions for direct queries
-        - "query_only": Store only particles (grid density computed on-demand)
+        - "query_only": Store only particles. With a drift given as a function, ``M_grid`` is estimated only if the drift
+          or the volatility reads m, and holds 0 otherwise
 
         hybrid and query_only answer density queries at arbitrary points.
 
@@ -1215,32 +1216,6 @@ class FPParticleSolver(BaseFPSolver):
                             "either face can hold that image, which the contact loop does not place (#2704). Keep "
                             "obstacles off the faces of a periodic axis."
                         )
-
-    def _infer_reflect_bounds(self, bounds: list[tuple[float, float]]) -> list[tuple[float, float]] | None:
-        """
-        Whether KDE reflection applies, from the solver's BC.
-
-        Returns ALL of `bounds` if there is no explicit BC (no `boundary_conditions` or no segments) OR if ANY segment
-        is reflective (NO_FLUX / REFLECTING / NEUMANN); returns None only when segments exist and NONE is reflective
-        (the caller then uses standard KDE without ghosts).
-
-        LIMITATION (#1557): where reflective and non-reflective faces are mixed (reflecting walls with a Dirichlet
-        exit or a periodic axis, say), the ghosts are made on the non-reflective faces too. Their mass is mirrored back
-        within about one bandwidth, and flattens the density dip that an absorbing exit should produce.
-        """
-        bc = self.boundary_conditions
-        if bc is None or not getattr(bc, "segments", None):
-            # No explicit BC: reflecting on all axes
-            return list(bounds)
-
-        # All axes if any segment is reflective (the limitation above).
-        from mfgarchon.geometry.boundary import BCType
-
-        reflective_types = {BCType.NO_FLUX, BCType.REFLECTING, BCType.NEUMANN}
-        has_reflective = any(getattr(seg, "bc_type", None) in reflective_types for seg in bc.segments)
-        if has_reflective:
-            return list(bounds)
-        return None
 
     def _interpolate_grid_to_particles_nd(
         self,
@@ -2567,14 +2542,19 @@ class FPParticleSolver(BaseFPSolver):
             _IndexPreservingTrajectory(init_p, Nt + 1) if use_segment_aware_bc and self._preserve_indices else None
         )
 
-        # Allocate density array (only used if density_mode != "query_only")
+        # The density on the grid, which the drift and the volatility read at the particles. Under
+        # density_mode="query_only" it is made for them alone.
+        m_is_read = (drift_needs_density and "m" in drift_bound.passes) or (
+            volatility_bound is not None and "m" in volatility_bound.passes
+        )
+        on_the_grid = m_is_read or self.density_mode != "query_only"
         M_density_on_grid = np.zeros((Nt + 1, *grid_shape))
         if M_initial is not None:
             # The caller's own array, used as it stands: it is no reconstruction, so there is no drift to correct and no
             # factor to apply. `m_at_particles` interpolates from `M_density_on_grid[t_idx]`, so this slice is the
             # density the drift callable sees on the first step.
             M_density_on_grid[0] = M_initial.copy()
-        elif self.density_mode != "query_only":
+        elif on_the_grid:
             # From the particles, as every later level
             M_density_on_grid[0] = self._normalize_density_nd(
                 self._estimate_density_from_particles_nd(init_p, coordinates, bounds, level=0),
@@ -2604,33 +2584,14 @@ class FPParticleSolver(BaseFPSolver):
                     particles_list[t_idx + 1] = np.empty((0, dimension), dtype=particles_t.dtype)
                 if preserved is not None:
                     preserved.record(t_idx + 1, particles_list[t_idx + 1], None)
-                if self.density_mode != "query_only":
-                    M_density_on_grid[t_idx + 1] = np.zeros(grid_shape)
-                continue
+                continue  # the density stays 0
 
-            # Estimate density at particle positions for state-dependent drift
-            # Skip if drift_needs_density=False (optimization for drifts that don't use m)
-            if not drift_needs_density:
-                # Drift doesn't depend on density - pass dummy zeros
-                m_at_particles = np.zeros(n_particles_t)
-            elif M_initial is not None:
-                # Standard: interpolate from grid density
-                m_at_particles = self._estimate_density_at_particles(
-                    particles_t, M_density_on_grid[t_idx], coordinates, bounds
-                )
-            else:
-                # Meshfree: use KDE on current particles (for initial_particles mode)
-                # This provides self-consistent density estimate without grid
-                # reflect_bounds makes ghosts at the walls, without which the density there reads about half.
-                from mfgarchon.alg.numerical.fp_solvers.particle_density_query import ParticleDensityQuery
-
-                reflect_bounds = self._infer_reflect_bounds(bounds)
-                query = ParticleDensityQuery(
-                    particles_t,
-                    bandwidth_rule="scott",
-                    reflect_bounds=reflect_bounds,
-                )
-                m_at_particles = query.query_density(particles_t, method="hybrid", k=min(50, len(particles_t) - 1))
+            # A drift that takes m is handed zeros where the caller says that it does not need it
+            m_at_particles = (
+                self._estimate_density_at_particles(particles_t, M_density_on_grid[t_idx], coordinates, bounds)
+                if m_is_read
+                else np.zeros(n_particles_t)
+            )
 
             # Evaluate drift callable
             # For 1D: x is (N,) and returns (N,)
@@ -2706,9 +2667,7 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 current_particles[t_idx + 1] = new_particles
 
-            # Estimate density from particles, except under density_mode="query_only": there it is queried at arbitrary
-            # points via the particle history.
-            if self.density_mode != "query_only":
+            if on_the_grid:
                 M_density_on_grid[t_idx + 1] = self._estimate_density_from_particles_nd(
                     new_particles, coordinates, bounds, level=t_idx + 1
                 )

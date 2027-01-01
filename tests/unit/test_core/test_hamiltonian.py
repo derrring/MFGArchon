@@ -18,6 +18,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core import hamiltonian as hm
+from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.exceptions import ConvergenceError
 
 if TYPE_CHECKING:
@@ -659,6 +660,24 @@ REFUSED = {
         "volatility",
     ),
     "no Lagrangian": (lambda: hm.DualHamiltonian(L1), TypeError, "L1ControlCost"),
+    "a congestion factor below 0": (
+        lambda: hm.CongestionHamiltonian(hm.QuadraticControlCost(1.0), lambda m: 1.2 - m)(0.0, np.zeros(1), 1.0, 3.0),
+        ValueError,
+        "congestion_factor",
+    ),
+    **{
+        f"a complex {name}": (
+            lambda name=name, f=f: hm.SeparableHamiltonian(L1, **{name: f})(
+                0.0, (np.zeros(3),), np.ones((3, 1)), np.array([0.5, -0.1, 0.2])
+            ),
+            CallableRefusedError,
+            name,
+        )
+        for name, f in [
+            ("coupling", lambda m: np.emath.sqrt(m)),
+            ("potential", lambda x: np.emath.sqrt(x[0] - 0.5)),
+        ]
+    },
 }
 
 

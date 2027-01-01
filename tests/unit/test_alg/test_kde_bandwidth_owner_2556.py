@@ -24,6 +24,7 @@ from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
 from mfgarchon.operators.interpolation.projection import GeometryProjector
 from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu, gaussian_kde_gpu_nd
 from mfgarchon.utils.numerical.particle.interpolation import (
+    interpolate_grid_to_particles,
     interpolate_particles_to_grid,
     kde_factor,
     kde_kernel_covariance,
@@ -78,20 +79,24 @@ def test_every_estimate_is_scipys_away_from_a_wall(bandwidth):
         np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="#2758: the query's kernel lacks its factor (2 pi)^(-d/2)"
-)
-def test_a_results_query_is_scipys():
+@pytest.mark.parametrize("method", ["kernel", "hybrid"])
+def test_a_results_query_is_scipys(method):
     x = np.linspace(0.4, 0.6, 21)
     result = FPParticleResult(np.zeros((1, 11)), np.array([0.0]), particle_history=[_ONE_D[:, None]], bandwidth=0.5)
-    got = result.query_density(x[:, None], timestep=0, method="kernel")
-    np.testing.assert_allclose(got, gaussian_kde(_ONE_D, bw_method=0.5)(x), rtol=1e-6)
+    got = result.query_density(x[:, None], timestep=0, method=method)
+    np.testing.assert_allclose(got, gaussian_kde(_ONE_D, bw_method=0.5)(x), rtol=1e-5)
 
 
 @pytest.mark.parametrize("bandwidth", [0, -1.0, np.nan, True, "foo"])
 def test_a_bandwidth_that_is_not_a_factor_is_refused(bandwidth):
     with pytest.raises(ValueError, match=r"bandwidth|foo"):
         kde_factor(bandwidth, _ONE_D)
+
+
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_a_read_of_a_grid_by_a_method_with_no_name_is_refused(d):
+    with pytest.raises(ValueError, match="lienar"):
+        interpolate_grid_to_particles(np.ones((5,) * d), ((0.0, 1.0),) * d, np.full((4, d), 0.3), method="lienar")
 
 
 _LINE = np.linspace(0.0, 1.0, 60)

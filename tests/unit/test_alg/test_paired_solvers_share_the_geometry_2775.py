@@ -58,21 +58,22 @@ _COUPLERS = [
 ]
 
 
-def _problem(domain, conditions=None):
+def _problem(domain, conditions=None, *, T=0.3, Nt=4, volatility=0.3):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the density's mass on these measures is not this pin's subject
         return MFGProblem(
             model=Model(
-                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.3
+                hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+                volatility=volatility,
             ),
             domain=domain,
             conditions=conditions
             or Conditions(
                 u_terminal=lambda x: sum((xi - 0.7) ** 2 for xi in x),
                 m_initial=lambda x: np.exp(-10 * sum((xi - 0.3) ** 2 for xi in x)),
-                T=0.3,
+                T=T,
             ),
-            Nt=4,
+            Nt=Nt,
         )
 
 
@@ -280,6 +281,21 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
 
     with pytest.raises(AttributeError, match="a declared dof_points that fails to read"):
         FixedPointIterator(grid, DeclaresAndFails(grid, None), FPFDMSolver(grid))
+
+
+@pytest.mark.parametrize(
+    ("other", "named"),
+    [({"T": 0.6}, "T=0.6"), ({"Nt": 8}, "Nt=8"), ({"volatility": 0.6}, "volatility|σ")],
+    ids=["T", "Nt", "volatility"],
+)
+def test_a_pair_built_for_another_time_grid_or_volatility_is_refused(other, named):
+    """The loop would solve the equations that the two solvers were built for, and report them as the problem's."""
+    solved, built = _problem(_grid()), _problem(_grid(), **other)
+    for name, make in _COUPLERS:
+        if name == "MFGResidual" and "volatility" in other:
+            continue  # the Newton solver that builds it compares them
+        with pytest.raises(ValueError, match=rf"^{name}.*({named})"):
+            make(solved, HJBFDMSolver(built), FPFDMSolver(built))
 
 
 def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admitted():

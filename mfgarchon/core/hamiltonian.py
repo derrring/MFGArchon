@@ -724,11 +724,22 @@ def _bound_potential(owner: Any) -> BoundCallable:
     return bound_attribute(owner, "_potential", POTENTIAL_SLOTS, role="potential")
 
 
+def _real(owner: Any, name: str, value: Any) -> Any:
+    """What ``owner.<name>`` returned, refused where it is complex: numpy's conversion to float keeps the real part."""
+    if np.iscomplexobj(value):
+        raise CallableRefusedError(
+            f"{type(owner).__name__}.{name.lstrip('_')} returned complex values, and a Hamiltonian is real. Return real "
+            "numbers."
+        )
+    return value
+
+
 def _read_of_the_potential(owner: Any, name: str, x: Any, t: float) -> NDArray:
     """``owner.<name>``, a function of t and x, read at them as the Hamiltonians' evaluation reads it: converted to
     floats as numpy converts, so an entry that holds no number (None) is NaN where the solver reads it. The
     construction check reads a held potential through it too."""
-    return np.asarray(bound_attribute(owner, name, POTENTIAL_SLOTS, role=name.lstrip("_"))(x=x, t=t), dtype=float)
+    value = bound_attribute(owner, name, POTENTIAL_SLOTS, role=name.lstrip("_"))(x=x, t=t)
+    return np.asarray(_real(owner, name, value), dtype=float)
 
 
 def _unpaired_density(
@@ -771,8 +782,8 @@ def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, 
     batch raises, and the problem's check refuses it when it takes the Hamiltonian."""
     read = bound_attribute(owner, name, DENSITY_SLOTS, role=name.lstrip("_"))
     if count is None:
-        return float(read(m=m, cross_density=cross_density))
-    values = np.asarray(read(m=np.asarray(m), cross_density=cross_density), dtype=float).ravel()
+        return float(_real(owner, name, read(m=m, cross_density=cross_density)))
+    values = np.asarray(_real(owner, name, read(m=np.asarray(m), cross_density=cross_density)), dtype=float).ravel()
     if values.size not in (1, count):
         what = f"{type(owner).__name__}.{name.lstrip('_')}"
         raise CallableRefusedError(_unpaired_density(what, np.size(m), count, returned=values.size))
@@ -2658,9 +2669,8 @@ class CongestionHamiltonian(HamiltonianBase):
     control_cost : ControlCostBase
         The control cost, which gives H_control
     congestion_factor : callable
-        c(m) -> float or ndarray. It must be positive at every density of the solve: H is concave in p where
-        c(m) < 0. A problem does not check it; HJB-FDM's upwind scheme does, at the densities 0.5 and 1. Example:
-        ``lambda m: 1 + gamma * domain_volume * m``
+        c(m) -> float or ndarray. It must be positive at every density of the solve. H is concave in p where
+        c(m) < 0, and is refused there. Example: ``lambda m: 1 + gamma * domain_volume * m``
     congestion_factor_dm : callable or None
         c'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
     potential : callable or None
@@ -2710,6 +2720,19 @@ class CongestionHamiltonian(HamiltonianBase):
             _bound_potential(self)
         _bind_density_terms(self, "_coupling", "_coupling_dm")
 
+    def _congestion(self, m: float | NDArray, rows: NDArray, p: NDArray) -> Any:
+        """c(m) at the points of ``p``, refused where it is negative: no control cost has the concave H that it gives."""
+        c_m = _read_of_the_density(self, "_congestion_factor", m, rows, *p.shape[: p.ndim - 1])
+        if np.any(np.less(c_m, 0.0)):
+            at = int(np.argmin(c_m))
+            own = np.broadcast_to(m, np.shape(c_m))
+            raise ValueError(
+                f"CongestionHamiltonian's congestion_factor is {np.ravel(c_m)[at]:.3g} at the density "
+                f"{np.ravel(own)[at]:.3g}. It must be positive at every density of the solve: H is concave in p where it "
+                "is negative."
+            )
+        return c_m
+
     def __call__(
         self,
         t: float,
@@ -2734,11 +2757,7 @@ class CongestionHamiltonian(HamiltonianBase):
         # Kinetic term: H_control(p) / c(m)
         H_kinetic = self.control_cost.evaluate(p_arr)
 
-        # Congestion factor c(m)
-        if is_batch:
-            c_m = _read_of_the_density(self, "_congestion_factor", m, rows, p_arr.shape[0])
-        else:
-            c_m = _read_of_the_density(self, "_congestion_factor", m, rows)
+        c_m = self._congestion(m, rows, p_arr)
 
         H_kinetic = H_kinetic / c_m
 
@@ -2777,11 +2796,7 @@ class CongestionHamiltonian(HamiltonianBase):
         p_arr = np.atleast_1d(p)
         is_batch = p_arr.ndim == 2
 
-        # Congestion factor c(m)
-        if is_batch:
-            c_m = _read_of_the_density(self, "_congestion_factor", m, rows, p_arr.shape[0])
-        else:
-            c_m = _read_of_the_density(self, "_congestion_factor", m, rows)
+        c_m = self._congestion(m, rows, p_arr)
 
         # Its return is checked before the division broadcasts it
         base_dp = checked_control(
@@ -2836,12 +2851,12 @@ class CongestionHamiltonian(HamiltonianBase):
             H_kin = self.control_cost.evaluate(p_arr)
 
             if is_batch:
-                c_m = _read_of_the_density(self, "_congestion_factor", m, _own_rows(m), p_arr.shape[0])
+                c_m = self._congestion(m, _own_rows(m), p_arr)
                 c_dm = _read_of_the_density(self, "_congestion_factor_dm", m, _own_rows(m), p_arr.shape[0])
 
                 kinetic_dm = -c_dm * H_kin / c_m**2
             else:
-                c_m = _read_of_the_density(self, "_congestion_factor", m, _own_rows(m))
+                c_m = self._congestion(m, _own_rows(m), p_arr)
                 c_dm = _read_of_the_density(self, "_congestion_factor_dm", m, _own_rows(m))
                 kinetic_dm = -c_dm * H_kin / c_m**2
 

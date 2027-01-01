@@ -93,7 +93,7 @@ def cfl_substeps(
             f"cfl_target={cfl_target}, more than max_substeps={max_substeps} (capped, each sub-step "
             f"would have CFL number {cfl / max_substeps:.2f}). Neither half caps: a capped HJB step can "
             f"run away (#2438), and the FP half must sub-step as its HJB half does (#1880). Refine dt "
-            f"(a larger Nt, with the solvers rebuilt for it, #2446), or raise max_substeps to at least "
+            f"(a larger Nt, with the solvers rebuilt for it), or raise max_substeps to at least "
             f"{needed}; a later Picard sweep can need more. In Expert Mode, create_paired_solvers(..., "
             f"hjb_config={{'max_substeps': n}}) hands the value to both halves."
         )
@@ -156,6 +156,11 @@ def trace_characteristic_backward_nd(
     return x_vec - p_vec * dt
 
 
+def _wrapped(x: float, xmin: float, xmax: float) -> float:
+    """``x`` itself within ``[xmin, xmax]``, and its periodic image elsewhere."""
+    return x if xmin <= x <= xmax else float(fold_into_domain(np.asarray(x), xmin, xmax, "periodic"))
+
+
 def apply_boundary_conditions_1d(
     x: float,
     xmin: float,
@@ -180,12 +185,7 @@ def apply_boundary_conditions_1d(
         Position within domain bounds
     """
     if bc_type == "periodic":
-        length = xmax - xmin
-        while x < xmin:
-            x += length
-        while x > xmax:
-            x -= length
-        return x
+        return _wrapped(x, xmin, xmax)
 
     if bc_type in ("reflect", "no_flux", "neumann"):
         for _ in range(max_reflections):
@@ -299,11 +299,7 @@ def apply_boundary_conditions_nd(
         xmin, xmax = bounds[d]
         axis_type = bc_type if bc_type is None or isinstance(bc_type, str) else bc_type[d]
         if axis_type == "periodic":
-            length = xmax - xmin
-            while x_bounded[d] < xmin:
-                x_bounded[d] += length
-            while x_bounded[d] > xmax:
-                x_bounded[d] -= length
+            x_bounded[d] = _wrapped(x_bounded[d], xmin, xmax)
         elif axis_type in ("reflect", "no_flux", "neumann"):
             for _ in range(max_reflections):
                 if x_bounded[d] < xmin:

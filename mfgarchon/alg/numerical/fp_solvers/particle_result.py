@@ -35,9 +35,9 @@ class FPParticleResult:
     **The two representations do not share a mass convention, and are not interchangeable.** `M_grid` carries the mass
     the caller handed to the solver, which `solve_fp_system` puts back: a particle method carries no mass of its own.
 
-    `query_density` carries NO mass convention. It rebuilds a density from `particle_history` and never consults
-    `M_grid`, and its three methods do not agree with each other on the mass. Do not integrate a `query_density`
-    result and read it as a mass, and do not compare one against `M_grid`.
+    `query_density` rebuilds the density of a level's particles from `particle_history` and never consults `M_grid`. It is
+    a probability density: its kernels integrate to 1 over the whole space, whatever the mass of `M_grid` is, and a part
+    of them lies past the walls.
 
     Attributes
     ----------
@@ -127,11 +127,11 @@ class FPParticleResult:
             Timestep index (0 to Nt).
         method : str, default="hybrid"
             Density estimation method:
-            - "kernel": Exact Gaussian KDE (slow, matches grid exactly)
+            - "kernel": Gaussian kernel over all particles (slow)
             - "knn": k-nearest neighbors (fast, discontinuous)
-            - "hybrid": Kernel on k-NN subset (recommended)
+            - "hybrid": Kernel over the particles within five bandwidths (recommended)
         k : int, default=50
-            Number of nearest neighbors for "knn" and "hybrid" methods.
+            Number of nearest neighbors for "knn". The other methods do not read it.
 
         Returns
         -------

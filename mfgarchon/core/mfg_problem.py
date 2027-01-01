@@ -104,7 +104,10 @@ def wall_values(penalty: Any, x: Any) -> NDArray:
     """The soft wall's values at ``x``, as the Hamiltonian's composed potential reads them: the bound
     ``state_penalty``'s return as floats, so a return that holds no number is NaN there. The one read of the wall,
     which the composition and `_refuse_a_non_finite_source` both make."""
-    return np.asarray(penalty(x=x), dtype=float)
+    try:
+        return np.asarray(penalty(x=x), dtype=float)
+    except TypeError as error:
+        raise TypeError(f"state_penalty(x) raised it at x = {x}, one entry per coordinate: {error}") from error
 
 
 def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: NDArray, t: float) -> NDArray:
@@ -686,7 +689,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 where nothing reads it
             source_term_hjb, source_term_fp: Source terms ``S(t, x, v, m)`` on the right-hand sides of the HJB and FP
                 equations. A positive source_term_hjb is a cost: it raises u, and repels
-            nonlocal_operator: LinearOperator for integro-differential terms J[v]
+            nonlocal_operator: An integro-differential term J[v]: a matrix or a LinearOperator, which ``@`` applies to u
+                at the grid's nodes, one entry per node in C order
             state_penalty, state_penalty_scale: A soft wall ``state_penalty(x)``, a cost, positive where the region is
                 expensive, and the factor that multiplies it. It is composed into H's potential when the problem is
                 built
@@ -719,6 +723,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # === The model/domain/conditions form ===
         from mfgarchon.core.model import Conditions as _Conditions
         from mfgarchon.core.model import Model as _Model
+        from mfgarchon.geometry import TensorProductGrid
 
         _new_api = model is not None or domain is not None or conditions is not None
         if _new_api:
@@ -1024,6 +1029,18 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if self.hjb_geometry is None:
             self._hold("hjb_geometry", getattr(self, "geometry", None))
             self._hold("fp_geometry", getattr(self, "geometry", None))
+
+        # A finite-element solver of order 2 holds u at more points than the geometry's nodes, so only a grid says the size
+        operator_shape, n_nodes = getattr(self.nonlocal_operator, "shape", None), int(np.prod(self.spatial_shape))
+        if (
+            isinstance(self.geometry, TensorProductGrid)
+            and operator_shape is not None
+            and tuple(operator_shape) != (n_nodes, n_nodes)
+        ):
+            raise ValueError(
+                f"MFGProblem(nonlocal_operator=...) has shape {tuple(operator_shape)}, and the grid has {n_nodes} nodes. It "
+                f"is applied to u at the nodes, so its shape is ({n_nodes}, {n_nodes})."
+            )
 
         # The problem's own copy, made above in the components= form, and built by the model/domain/conditions form
         self._hold("components", components)
@@ -2662,6 +2679,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.utils.adjoint_validation import check_solver_duality
 
         if Nt is not None and checked_time_steps(Nt, "problem.solve()") != self.Nt:
+            if hjb_solver is not None or fp_solver is not None:
+                raise ValueError(
+                    f"solve(Nt={Nt}) is refused with hjb_solver= and fp_solver=: they step on the time grid of the problem "
+                    f"that they were built for, which has Nt={self.Nt}. Build the problem and its solvers with Nt={Nt}."
+                )
             # The arrays the problem holds are on its time grid, so another Nt builds it again
             if self._v1_model is not None:
                 # The rebuild carries only what the constructor was given
@@ -2674,8 +2696,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     verbose=verbose,
                     config=config,
                     scheme=scheme,
-                    hjb_solver=hjb_solver,
-                    fp_solver=fp_solver,
                 )
             else:
                 raise ValueError(

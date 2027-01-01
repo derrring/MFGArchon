@@ -368,13 +368,13 @@ def assemble_robin_terms(
     inhomogeneous** ``BCType.NEUMANN`` **segment**, a NEUMANN ``default_bc`` with its ``default_value`` included,
     **when the caller passes** ``natural_bc="gradient"``: for a weak form that integrates only ``-D*Delta u`` by
     parts, ``du/dn = g`` is ``ROBIN(alpha=0, beta=1, g)`` and contributes the load and no mass. Those coefficients
-    are synthesized, never read off the segment — ``BCSegment`` defaults ``alpha=1.0, beta=0.0``, the Dirichlet
-    weighting. ``natural_bc="flux"`` (the default, because it is the restrictive one) **refuses** an inhomogeneous
-    Neumann: a weak form whose boundary term is the total flux ``J.n`` cannot impose ``dm/dn = g``, and assembling
-    the same load there would silently impose ``J.n = -D*g``. ``ROBIN(alpha=0, beta=1, g)`` is still assembled under
-    ``"flux"``, and by the FP's Robin convention it means exactly that, ``J.n = -D*g``: a condition on the flux, not
-    a second spelling of ``dm/dn = g``. ``NO_FLUX`` and ``REFLECTING`` are excluded throughout: both are homogeneous
-    here, and ``NO_FLUX`` on the FP side is ``J.n = 0``.
+    are synthesized, never read off the segment, whose own belong to a Robin condition. ``natural_bc="flux"`` (the
+    default, because it is the restrictive one) **refuses** an inhomogeneous Neumann: a weak form whose boundary term
+    is the total flux ``J.n`` cannot impose ``dm/dn = g``, and assembling the same load there would silently impose
+    ``J.n = -D*g``. ``ROBIN(alpha=0, beta=1, g)`` is still assembled under ``"flux"``, and by the FP's Robin
+    convention it means exactly that, ``J.n = -D*g``: a condition on the flux, not a second spelling of
+    ``dm/dn = g``. ``NO_FLUX`` and ``REFLECTING`` are excluded throughout: both are homogeneous here, and
+    ``NO_FLUX`` on the FP side is ``J.n = 0``.
 
     Returns ``(None, None)`` when nothing contributes — no Robin segments and no Neumann segment with ``g != 0`` — so
     the caller adds nothing. A callable ``g`` and ``beta == 0`` (pure Dirichlet) are refused: only a constant ``g``
@@ -442,9 +442,7 @@ def assemble_robin_terms(
             # `du/dn = g` is `ROBIN(alpha=0, beta=1, g)`: it owes the boundary load `D * int_dOmega g phi_i` and no
             # boundary mass.
             #
-            # The coefficients are synthesized, never read off the segment: `BCSegment` defaults alpha=1.0, beta=0.0
-            # (the Dirichlet weighting), so a Neumann segment's own alpha and beta describe another condition, and
-            # dividing by that beta would divide by zero.
+            # The coefficients are synthesized, never read off the segment, whose own belong to a Robin condition.
             if natural_bc != "gradient":
                 raise NotImplementedError(
                     f"Inhomogeneous Neumann segment '{segment.name}' (g={g}) on a weak form whose "

@@ -167,7 +167,12 @@ class MultiPopulationIterator:
             raise ValueError(f"Need {K} FP solvers, got {len(fp_solvers)}")
         # Each population's pair is checked: one volatility, one geometry, and a pair a coupled solve accepts
         for _k in range(K):
-            assert_paired_solver_sigma(hjb_solvers[_k], fp_solvers[_k], f"MultiPopulationIterator[population {_k}]")
+            assert_paired_solver_sigma(
+                hjb_solvers[_k],
+                fp_solvers[_k],
+                f"MultiPopulationIterator[population {_k}]",
+                problem=multi_problem.get_population(_k),
+            )
             assert_paired_solver_geometry(
                 hjb_solvers[_k],
                 fp_solvers[_k],

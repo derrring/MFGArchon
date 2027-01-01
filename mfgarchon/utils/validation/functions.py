@@ -973,7 +973,7 @@ def validate_hamiltonian(
         value = _call_h(hamiltonian, x_sample, m_sample, p_sample)
     except TypeError as e:
         result.add_error(
-            f"Hamiltonian has wrong signature: {e}",
+            f"Hamiltonian raised a TypeError at a sample point: {e}",
             location="hamiltonian",
             suggestion=f"A Hamiltonian takes (t, x, p, m) (#2375 ruling 8). {_raw_callable_advice(hamiltonian)}",
         )

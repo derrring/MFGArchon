@@ -146,7 +146,7 @@ class ComposedHJBSource:
 
         - ``source_term_hjb``: its value at ``(t, x, v_t, m)``
         - ``coupling_cost``: the bound cost's delta F / delta m at ``m`` (`_coupling_part`)
-        - ``nonlocal_operator``: the operator ``@ v_t``
+        - ``nonlocal_operator``: the operator ``@ v_t``, one entry per node in the geometry's order
 
         They are in this order, and summed in it. ``x`` is as a call reads it: `evaluate_solver_source` calls a closure
         the library composed with the solver's own x. ``from_nodes`` is the solver's map to ``x`` where the iterates lie
@@ -172,7 +172,7 @@ class ComposedHJBSource:
             out["coupling_cost"] = _coupling_part(bound.energy, bound.nodes, m_t, x, t)
         if "nonlocal_operator" in fields:
             out["nonlocal_operator"] = read_where_the_iterates_lie(
-                lambda at: problem.nonlocal_operator @ v_t, x, from_nodes
+                lambda at: problem.nonlocal_operator @ np.ravel(v_t), x, from_nodes
             )
         return out
 

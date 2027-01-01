@@ -16,8 +16,7 @@ Mathematical Background:
     k-NN Density Estimation:
         m(x) = k / (N · Volume(k-NN ball))
 
-    Hybrid (kernel on k-NN subset):
-        m(x) = ∑ᵢ∈kNN K((x - Xᵢ)/h) / (N · h^d)
+    Hybrid: the kernel estimate over the particles within five bandwidths of x, which the tree finds.
 
 Periodic Topology Support:
     For periodic (torus) domains, KDTree uses Euclidean distance which fails
@@ -50,6 +49,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# The bandwidths past which "hybrid" leaves a particle's kernel out: exp(-5^2 / 2) is below 4e-6 of its height
+_REACH = 5.0
+
 
 class ParticleDensityQuery:
     """
@@ -77,7 +79,7 @@ class ParticleDensityQuery:
     **Method Comparison**:
 
     - "kernel": Gaussian kernel over all particles
-      - Smooth, matches full KDE exactly
+      - Smooth
       - Cost: O(N_particles) per query
 
     - "knn": k-nearest neighbors
@@ -85,9 +87,9 @@ class ParticleDensityQuery:
       - Cost: O(log N_particles) per query
       - Can produce discontinuities
 
-    - "hybrid": Kernel over k-NN subset
-      - Balanced: smooth + fast
-      - Cost: O(k × log N_particles) per query
+    - "hybrid": the kernel over the particles within five bandwidths
+      - Equal to "kernel" but for the tails it leaves out, each below 4e-6 of a kernel's height
+      - Cost: that of the particles in reach
       - Recommended for most applications
 
     **Bandwidth Selection**:
@@ -268,9 +270,9 @@ class ParticleDensityQuery:
             Density estimation method:
             - "kernel": Gaussian kernel over all particles (exact, slow)
             - "knn": k-nearest neighbors (fast, discontinuous)
-            - "hybrid": Kernel over k-NN subset (recommended)
+            - "hybrid": Kernel over the particles within five bandwidths (recommended)
         k : int, default=50
-            Number of nearest neighbors for "knn" and "hybrid" methods.
+            Number of nearest neighbors for "knn". The other methods do not read it.
 
         Returns
         -------
@@ -284,7 +286,7 @@ class ParticleDensityQuery:
         >>>
         >>> # Batch query
         >>> points = np.random.rand(100, 2)
-        >>> densities = query.query_density(points, method="hybrid", k=30)
+        >>> densities = query.query_density(points, method="knn", k=30)
         """
         # Handle single point query
         query_points = np.atleast_2d(query_points)
@@ -297,37 +299,13 @@ class ParticleDensityQuery:
         elif method == "knn":
             return self._query_knn(query_points, k)
         elif method == "hybrid":
-            return self._query_hybrid(query_points, k)
+            return self._query_hybrid(query_points)
         else:
             raise ValueError(f"Unknown method: {method}")
 
     def _query_kernel(self, query_points: NDArray[np.float64]) -> NDArray[np.float64]:
-        """
-        Full kernel density estimation (exact but slow).
-
-        Evaluates Gaussian kernel at all particles for each query point.
-        Cost: O(N_query × N_particles)
-
-        For periodic domains, we compute distances to AUGMENTED particles (including ghosts) to capture periodic
-        wraparound contributions.
-        """
-        N_query = query_points.shape[0]
-        densities = np.zeros(N_query)
-
-        h = self.bandwidth
-        normalization = 1.0 / (self.N_particles * h**self.dimension)
-
-        for i, x in enumerate(query_points):
-            # Compute distances to all particles (augmented if periodic)
-            distances = np.linalg.norm(self._particles_augmented - x, axis=1)
-
-            # Gaussian kernel: K(r) = exp(-r²/2)
-            kernel_values = np.exp(-0.5 * (distances / h) ** 2)
-
-            # Density estimate (normalize by ORIGINAL count, not augmented)
-            densities[i] = normalization * np.sum(kernel_values)
-
-        return densities
+        """The Gaussian kernel summed over every particle. Cost: O(N_query * N_particles)."""
+        return np.array([self._sum_of_kernels(x, self._particles_augmented) for x in query_points])
 
     def _query_knn(self, query_points: NDArray[np.float64], k: int) -> NDArray[np.float64]:
         """
@@ -368,32 +346,19 @@ class ParticleDensityQuery:
 
         return densities
 
-    def _query_hybrid(self, query_points: NDArray[np.float64], k: int) -> NDArray[np.float64]:
-        """
-        Hybrid: Gaussian kernel over k-nearest neighbors.
+    def _query_hybrid(self, query_points: NDArray[np.float64]) -> NDArray[np.float64]:
+        """The Gaussian kernel summed over the particles within `_REACH` bandwidths, which the tree finds."""
+        near = (self.tree.query_ball_point(x, _REACH * self.bandwidth) for x in query_points)
+        return np.array(
+            [
+                self._sum_of_kernels(x, self._particles_augmented[rows])
+                for x, rows in zip(query_points, near, strict=True)
+            ]
+        )
 
-        Balances smoothness (kernel) with efficiency (k-NN subset).
-        Cost: O(N_query × (log N_particles + k))
-
-        For periodic domains, KDTree is built on augmented points (original + ghosts). Distances are correct because
-        ghosts are physical copies. We use distances directly - no index mapping needed for kernel.
-        """
-        N_query = query_points.shape[0]
-        densities = np.zeros(N_query)
-
-        h = self.bandwidth
-        normalization = 1.0 / (self.N_particles * h**self.dimension)
-
-        for i, x in enumerate(query_points):
-            # Find k nearest neighbors (in augmented cloud if periodic)
-            distances, _indices = self.tree.query(x, k=k)
-
-            # Gaussian kernel on nearby particles only
-            # Note: distances are correct even for periodic case because
-            # ghost particles are actual copies at shifted positions
-            kernel_values = np.exp(-0.5 * (distances / h) ** 2)
-
-            # Density estimate (scaled by ORIGINAL population, not augmented)
-            densities[i] = normalization * np.sum(kernel_values)
-
-        return densities
+    def _sum_of_kernels(self, x: NDArray[np.float64], particles: NDArray[np.floating]) -> float:
+        """The sum over ``particles`` of the normal density of width h at ``x``, over the number of the caller's particles:
+        the ghosts add their kernels and are not counted."""
+        scaled = np.linalg.norm(particles - x, axis=1) / self.bandwidth
+        unit = (2.0 * np.pi) ** (-self.dimension / 2) / (self.N_particles * self.bandwidth**self.dimension)
+        return float(unit * np.sum(np.exp(-0.5 * scaled**2)))

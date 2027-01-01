@@ -50,6 +50,29 @@ def test_a_particle_on_the_last_node_takes_the_drift_there():
     np.testing.assert_allclose(second[away] - first[away], -0.05 / 2, rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("reader", ["drift_field", "volatility"])
+@pytest.mark.parametrize("start", ["a density", "particles"])
+@pytest.mark.parametrize("mode", ["grid_only", "query_only"])
+def test_a_coefficient_that_reads_m_is_handed_the_density(mode, start, reader):
+    """Spread evenly between reflecting walls, the density is 1 at every step."""
+    problem, n = _solver(21).problem, 4000
+    handed = []
+
+    def reads_m(t, x, m):
+        if np.size(m) == n:
+            handed.append(np.mean(m))
+        return 0.0 * x[0]
+
+    given = {"drift_field": lambda t, x: 0.0 * x[0], "volatility": 0.1, reader: reads_m}
+    given |= {"volatility_kind": "field"} if reader == "volatility" else {}
+    given |= (
+        {"M_initial": np.ones(21)} if start == "a density" else {"initial_particles": (np.arange(n)[:, None] + 0.5) / n}
+    )
+    FPParticleSolver(problem, num_particles=n, density_mode=mode, seed=3).solve_fp_system(**given, show_progress=False)
+    assert len(handed) >= problem.Nt
+    np.testing.assert_allclose(handed, 1.0, atol=0.08)
+
+
 @pytest.mark.parametrize(("value", "error"), [(np.nan, NonFiniteReadError), (-5.0, ValueError)])
 def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     """Sampled uniformly instead, it would solve another problem (#1071)."""

@@ -630,7 +630,10 @@ def _gate_cases():
         )
     for t in BCType:
         refuses.append((f"NodeBC[BCType.{t.name}]", lambda t=t: NodeBC(nodes=[0], bc_type=t), TypeError, "GraphBCType"))
-        accepts.append((f"BCSegment[{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t, value=0.0).bc_type is t))
+        accepts.append(
+            (f"BCSegment[{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t, value=0.0, beta=1.0).bc_type is t)
+        )
+    refuses.append(("BCSegment[ROBIN, no beta]", lambda: BCSegment(name="s", bc_type=BCType.ROBIN), ValueError, "beta"))
     for t in GraphBCType:
         refuses.append(
             (f"BCSegment[GraphBCType.{t.name}]", lambda t=t: BCSegment(name="s", bc_type=t), TypeError, "BCType")
