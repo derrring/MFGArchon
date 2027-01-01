@@ -516,8 +516,8 @@ def _diffusion_tensor(
     a no-flux wall, along which the difference across it is the one-sided one.
 
     The fluxes telescope, so under no-flux and on a periodic axis the operator conserves the trapezoid sum. For a
-    symmetric D it is then self-adjoint in that sum and nowhere positive: ``-<u, div(D grad u)>`` is the sum of the
-    nodes' energies.
+    symmetric D it is then self-adjoint in that sum, and for a positive semidefinite one nowhere positive:
+    ``-<u, div(D grad u)>`` is the sum of the nodes' energies.
     """
     from mfgarchon.geometry.boundary.periodic import periodic_spans
 

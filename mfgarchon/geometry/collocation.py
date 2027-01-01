@@ -1040,14 +1040,15 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
 
         The implementation is geometry/sdf_gradient.py.
         """
-        from mfgarchon.geometry.sdf_gradient import geometry_outward_normal, unit_normal
+        from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
         # Try analytical gradient first, then numerical
         try:
             grad = self.geometry.signed_distance_gradient(points)
+            norms = np.linalg.norm(grad, axis=1, keepdims=True)
+            return grad / np.maximum(norms, 1e-12)
         except AttributeError:
             return geometry_outward_normal(self.geometry.signed_distance, points)
-        return unit_normal(grad, points)
 
 
 def _optimize_mesh_ratio_interior(

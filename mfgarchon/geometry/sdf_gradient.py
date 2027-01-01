@@ -58,7 +58,7 @@ def outward_normal_from_sdf(
         ...     return np.sqrt(x[0] ** 2 + x[1] ** 2) - 1.0
         >>> normals = outward_normal_from_sdf(circle_sdf, boundary_points)
     """
-    return unit_normal(
+    return _unit_normal(
         function_gradient(_region_at_rows(sdf, points, "sdf"), points, eps=eps, adaptive_eps=adaptive_eps), points
     )
 
@@ -74,21 +74,24 @@ def _region_at_rows(sdf: Callable[..., NDArray | float], points: NDArray, role: 
 def geometry_outward_normal(signed_distance: Callable[..., NDArray], points: NDArray, eps: float = 1e-6) -> NDArray:
     """The outward normal from a geometry's own ``signed_distance`` method, which takes points as an array by the
     ``ImplicitGeometry`` contract, on a subclass a user wrote as well as on the library's."""
-    return unit_normal(function_gradient(signed_distance, points, eps=eps), points)
+    return _unit_normal(function_gradient(signed_distance, points, eps=eps), points)
 
 
-def unit_normal(grad: NDArray, points: NDArray) -> NDArray:
-    """``grad`` at unit length, or a refusal that names the first point at which it vanishes."""
-    norms = np.linalg.norm(grad, axis=-1, keepdims=True)
-    singular = np.flatnonzero(norms < 1e-12)
-    if singular.size:
-        at = np.atleast_2d(points)[singular[0]]
-        raise ValueError(
-            f"no outward normal at {at.tolist()}: the gradient of the signed distance is zero there, as where several "
-            "boundary points are equally near (the centre of a ball, the middle of a strip) or where two bodies touch. "
-            "Move the point off that place."
-        )
-    return grad / norms
+def _unit_normal(grad: NDArray, points: NDArray) -> NDArray:
+    """``grad`` at unit length. Where it vanishes, one point is refused, and a row among others keeps the normal 0."""
+    if grad.ndim == 1:
+        norm = np.linalg.norm(grad)
+        if norm < 1e-12:
+            raise ValueError(
+                f"no outward normal at {np.asarray(points).tolist()}: the gradient of the signed distance is zero there, "
+                "as where several boundary points are equally near (the centre of a ball, the middle of a strip) or where "
+                "two bodies touch."
+            )
+        return grad / norm
+    else:
+        norms = np.linalg.norm(grad, axis=1, keepdims=True)
+        norms = np.maximum(norms, 1e-12)  # Avoid division by zero
+        return grad / norms
 
 
 def sdf_gradient_with_analytical_fallback(

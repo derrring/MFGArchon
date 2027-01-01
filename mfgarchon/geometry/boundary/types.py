@@ -148,7 +148,6 @@ class BCType(Enum):
         NO_FLUX: Used for field-based methods (FDM, FEM, GFDM)
             - Enforces zero probability flux: J dot n = 0
             - For pure diffusion: du/dn = 0 (zero Neumann)
-            - Implementation: ghost cells via np.pad(mode="edge")
 
         REFLECTING: Used for particle-based methods (Lagrangian FP)
             - Enforces elastic reflection at boundary

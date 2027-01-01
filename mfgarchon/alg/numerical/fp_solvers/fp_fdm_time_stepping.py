@@ -1656,46 +1656,76 @@ def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
     return f"entry {tuple(int(j) for j in np.unravel_index(i, array.shape))} of its {array.shape}"
 
 
+def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
+    """Half the largest eigenvalue that ``-div(A grad)`` can have on a grid of spacings ``h``, for a positive semidefinite
+    ``A`` that is the same at every node: ``2 tr(a)`` with ``a_ij = A_ij / (h_i h_j)`` for a diagonal one and in 2-D.
+
+    The kernel's energy, with no flux through the walls, is the sum over the grid's cells of the energies at each cell's
+    ``2^d`` corners. So no eigenvalue is larger than the largest on one cell, and a grid of two nodes an axis has that one.
+    On a cell the products of the axes' alternating modes, one product for each set ``S`` of axes, are a basis, in which
+    half the operator has ``2 sum_(i in S) a_ii`` on its diagonal and ``2 a_ij`` between ``S`` and the set that has ``j`` in
+    place of ``i``. Sets of one axis give the matrix ``2 a``, whose eigenvalues are at most ``2 tr(a)``, and the set of all
+    axes ``2 tr(a)``.
+
+    Without ``walls`` the modes are Fourier's, and one at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2``
+    per axis, at most ``d^2 / (d - 1)``.
+    """
+    d, a = A.shape[-1], A / np.multiply.outer(h, h)
+    trace = np.trace(a, axis1=-2, axis2=-1)
+    if d == 2 or is_diagonal_tensor(A):
+        return 2 * trace
+    if not walls:
+        return d**2 / (2 * (d - 1)) * trace
+    largest, a = trace, np.where(np.isfinite(a), a, 0.0)  # eigvalsh gives numbers for a NaN
+    for size in range(2, d):
+        sets = [set(axes) for axes in itertools.combinations(range(d), size)]
+        block = np.zeros((*a.shape[:-2], len(sets), len(sets)))
+        for p, q in np.ndindex(block.shape[-2:]):
+            if p == q:
+                block[..., p, p] = sum(a[..., i, i] for i in sets[p])
+            elif len(sets[p] - sets[q]) == 1:
+                (i,), (j,) = sets[p] - sets[q], sets[q] - sets[p]
+                block[..., p, q] = a[..., i, j]
+        largest = np.maximum(largest, np.linalg.eigvalsh(block)[..., -1])
+    return 2 * largest
+
+
 def _refuse_a_step_past_the_explicit_limit(
     A: np.ndarray, drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
 ) -> None:
-    """Refuse a forward Euler step longer than ``1 / max(c sum_i A_ii / h_i^2 + outflow)``: each node's upwind outflow
-    over its own control volume (`advective_outflow_rate`), and ``c = 2``, or ``c = d^2 / (2 (d - 1))`` where ``A`` has
-    off-diagonal entries: 2 in 2-D, 9/4 in 3-D.
+    """Refuse a forward Euler step longer than ``1 / max(spread + outflow)``: each node's upwind outflow over its own
+    control volume (`advective_outflow_rate`), and what bounds half the largest eigenvalue of the diffusion with the
+    node's ``A`` everywhere (`_spreading_rate`).
 
     For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
     operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
     non-negative and its mass-weighted L1 norm does not grow. For an ``A`` that reads the density, the caller hands the
     larger of ``A`` and ``A + m dA/dm``, the rate at which a perturbation of the density spreads.
 
-    Where ``A`` has off-diagonal entries it is proved for constant coefficients: no Fourier mode grows inside it. A mode
-    at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis, whose maximum is ``d^2 / (d - 1)`` for
-    ``d > 2`` and 4, at the grid's checkerboard, for ``d = 2``. Where such a tensor, or the drift beside it, changes
-    from node to node, a step inside the limit can still grow, and the limit does not make the density non-negative
-    (#2413).
+    Where ``A`` has off-diagonal entries it is proved for constant coefficients. Where such a tensor, or the drift beside
+    it, changes from node to node, a step inside the limit can still grow, and the limit does not make the density
+    non-negative (#2413).
 
     A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
     """
-    h, d, spans = np.asarray(grid.get_grid_spacing(), dtype=float), A.shape[-1], periodic_axis_spans(grid)
+    h, spans = np.asarray(grid.get_grid_spacing(), dtype=float), periodic_axis_spans(grid)
     faces, seams = [], []
     for axis, component in enumerate(_velocity_field(drift, shape)):
         v = np.moveaxis(component, axis, 0)
         faces.append(np.moveaxis(0.5 * (v[:-1] + v[1:]), 0, axis))
         seams.append(0.5 * (v[-1] + v[0]) if spans[axis] == shape[axis] else None)
     kinds = ["no_flux" if span is None else "periodic" for span in spans]
-    c = d**2 / (2 * (d - 1)) if d > 2 and not is_diagonal_tensor(A) else 2.0
-    rate = c * np.sum(np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + advective_outflow_rate(
-        faces, seams, list(h), kinds, shape, list(spans)
-    )
+    spread = _spreading_rate(A, h, walls="no_flux" in kinds)
+    rate = spread + advective_outflow_rate(faces, seams, list(h), kinds, shape, list(spans))
     worst = float(np.max(rate))
     if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
         return
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
     raise ValueError(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
-        f"{1.0 / worst:.15g} at node {node}: 1 / ({c:g} sum_i A_ii / h_i^2 + the drift's upwind outflow "
-        f"over the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T, or A + m dA/dm "
-        f"where that is larger and Sigma reads the density m. Past it the "
+        f"{1.0 / worst:.15g} at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
+        f"diagonal, + the drift's upwind outflow over the node's control volume, half a spacing wide at a wall), with "
+        f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that is larger and Sigma reads the density m. Past it the "
         f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
         f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
         f"implicitly and has no such limit."

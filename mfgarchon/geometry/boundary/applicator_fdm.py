@@ -435,8 +435,10 @@ class GhostBuffer:
 
     **Its ghosts are those of `pad_array_with_ghosts` for the extrapolation types only.** For any other condition that
     function mirrors the node beside the wall. A calculator does not read that node, whatever its ``grid_type``: it
-    forms the first ghost from the wall node and the condition's value, or from the value alone. On a
-    `TensorProductGrid`, whose walls are nodes, use `pad_array_with_ghosts` or `PreallocatedGhostBuffer` (#1919).
+    forms the first ghost from the wall node and the condition's value, or from the value alone. It is given the
+    spacing at every layer, so beyond the first one a ghost that reads it, as of a Neumann value, a Robin condition or
+    zero total flux, is wrong. On a `TensorProductGrid`, whose walls are nodes, use `pad_array_with_ghosts` or
+    `PreallocatedGhostBuffer` (#1919).
 
     Usage:
         >>> from mfgarchon.geometry.boundary.applicator_base import (
@@ -1124,7 +1126,6 @@ class PreallocatedGhostBuffer:
             time: The time at which a time-dependent condition is read
             g: The number of ghost layers
         """
-        d = self._dimension
         bc_type = segment.bc_type
 
         v = segment_value(
@@ -1134,21 +1135,6 @@ class PreallocatedGhostBuffer:
             x=None,
             where=f"the FDM ghost layer of face {BoundaryFace(axis, side).to_string()}",
         )
-
-        if side == "min":
-            ghost_slices = [slice(None)] * d
-            ghost_slices[axis] = slice(0, g)
-            interior_slices = [slice(None)] * d
-            interior_slices[axis] = slice(g, 2 * g)
-            interior_next = [slice(None)] * d
-            interior_next[axis] = slice(2 * g, 3 * g) if 3 * g <= buf.shape[axis] else slice(g, 2 * g)
-        else:
-            ghost_slices = [slice(None)] * d
-            ghost_slices[axis] = slice(-g, None)
-            interior_slices = [slice(None)] * d
-            interior_slices[axis] = slice(-2 * g, -g)
-            interior_next = [slice(None)] * d
-            interior_next[axis] = slice(-3 * g, -2 * g) if 3 * g <= buf.shape[axis] else slice(-2 * g, -g)
 
         if bc_type == BCType.DIRICHLET:
             # u = v on the wall node: the odd reflection about it

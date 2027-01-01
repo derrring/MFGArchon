@@ -18,6 +18,7 @@ from mfgarchon.geometry.boundary import (
     robin_bc,
 )
 from mfgarchon.operators.differential import DiffusionOperator
+from mfgarchon.utils.numerical.tensor_calculus import diffusion
 
 
 def _tensor(x, y):
@@ -74,6 +75,17 @@ def test_the_error_is_of_first_order_up_to_the_wall(u, bc, periods):
         errors.append(np.abs(operator(u(*np.meshgrid(x, y, indexing="ij"))[0]) - exact).max())
     assert errors[2] < 0.55 * errors[1] < 0.55**2 * errors[0]
     assert abs(2 * errors[2] - errors[1]) < 0.1 * errors[1]
+
+
+def test_a_linear_field_whose_flux_runs_along_two_closed_walls_is_steady():
+    """No flux on two walls, each stated by its own segment, beside another condition on the others (#2632)."""
+    tensor = np.array([[0.6, 0.2], [0.3, 0.45]])
+    walls = [(side, BCType.NO_FLUX, 0.0) for side in ("y_min", "y_max")]
+    walls += [("x_min", BCType.NEUMANN, -1.0), ("x_max", BCType.NEUMANN, 1.0)]
+    bc = mixed_bc([BCSegment(name=w, bc_type=kind, value=g, boundary=w) for w, kind, g in walls], dimension=2)
+    x, y = np.meshgrid(0.25 * np.arange(5), 0.2 * np.arange(6), indexing="ij")
+    u = x - tensor[1, 0] / tensor[1, 1] * y
+    np.testing.assert_allclose(diffusion(u, tensor, (0.25, 0.2), bc=bc), 0.0, atol=1e-13)
 
 
 _RING, _RING_WITH_ITS_FIRST_NODE_TWICE = "ring", "ring with its first node twice"
