@@ -4,6 +4,7 @@ solves, through one owner, `assert_paired_solver_geometry`."""
 from __future__ import annotations
 
 import warnings
+from functools import partial
 
 import pytest
 import skfem
@@ -348,7 +349,12 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
 
 
 @pytest.mark.parametrize(
-    ("solver", "data", "level"), [(HJBGFDMSolver, "u_terminal", -1), (MeshlessGalerkinFPSolver, "m_initial", 0)]
+    ("solver", "data", "level"),
+    [
+        (partial(HJBGFDMSolver, stencil=TaylorLeastSquares(delta=0.5)), "u_terminal", -1),
+        (partial(MeshlessGalerkinFPSolver, delta=0.5), "m_initial", 0),
+    ],
+    ids=["HJBGFDMSolver", "MeshlessGalerkinFPSolver"],
 )
 def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, level):
     """With as many points as the domain draws the values fit, and would be read at the wrong points. Values of the
@@ -365,9 +371,7 @@ def test_a_solver_alone_refuses_a_function_read_at_random_points(solver, data, l
         components = MFGComponents(hamiltonian=hamiltonian, boundary_conditions=no_flux_bc(dimension=2), **given)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            return solver(
-                MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points, delta=0.5
-            )
+            return solver(MFGProblem(geometry=box, components=components, T=0.3, Nt=4, volatility=0.3), points)
 
     with pytest.raises(NotImplementedError, match=data):
         alone(given).solve()
