@@ -634,6 +634,7 @@ class TaylorOperator(DifferentialOperator):
             delta_i = neighborhood.get("delta", self.delta)
             weights = self._compute_weights(neighborhood["distances"], delta=delta_i)
             W = np.diag(weights)
+            # A factorization of sqrt(W) A, not of A^T W A, whose condition number is the square
             sqrt_W = np.sqrt(W)
 
             WA = sqrt_W @ A
@@ -1285,8 +1286,8 @@ class DirectCollocationHandler(BoundaryHandler):
                     normal = normals[local_idx]
                 else:
                     raise ValueError(
-                        "Neumann BC requires normal vectors. "
-                        "Pass normals in bc_config or use BoundaryConditions.get_outward_normal()."
+                        "Neumann BC requires normal vectors. Pass the outward normal of each boundary point in "
+                        "bc_config['normals']."
                     )
 
                 # du/dn = n . grad(u): the sum over dimensions of n[d] * grad_weights[d, :]

@@ -221,8 +221,6 @@ def create_ghost_stencil(
     2. Creates ghost points by reflecting interior neighbors
     3. Returns the augmented stencil (original neighbors + ghost points)
 
-    This is the main entry point for ghost stencil construction in GFDM.
-
     Args:
         boundary_point: The boundary point (stencil center), shape (d,)
         neighbor_points: All neighbor points, shape (n_neighbors, d)

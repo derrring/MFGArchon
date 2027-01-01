@@ -639,7 +639,7 @@ class BoundaryHandler(Protocol):
 
         Enforcement Methods by Solver Type:
             - **FDM**: Ghost cells, one-sided stencils
-            - **GFDM**: Ghost nodes, stencil rotation, penalty weights
+            - **GFDM**: The condition's own row at each boundary node, or ghost nodes
             - **Particle**: Reflection, resampling
             - **FEM**: Essential BCs (modify system), Natural BCs (weak form)
             - **Semi-Lagrangian**: Interpolation with BC constraints
