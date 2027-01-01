@@ -41,15 +41,6 @@ _MESHIO_CELL_TYPE: dict[str, str] = {
 }
 
 
-def _import_meshio():
-    """Import meshio with a clear error message (declared dependency)."""
-    try:
-        import meshio
-    except ImportError as err:  # pragma: no cover - meshio is a hard dependency
-        raise ImportError("meshio is required for VTK export. Install with: pip install meshio") from err
-    return meshio
-
-
 def _as_meshdata(mesh) -> MeshData:
     """Coerce a ``MeshData`` or ``skfem.Mesh`` to ``MeshData`` (fail loud otherwise)."""
     from mfgarchon.geometry.meshes.mesh_data import MeshData
@@ -57,11 +48,9 @@ def _as_meshdata(mesh) -> MeshData:
     if isinstance(mesh, MeshData):
         return mesh
 
-    try:
-        import skfem
-    except ImportError:
-        skfem = None
-    if skfem is not None and isinstance(mesh, skfem.Mesh):
+    import skfem
+
+    if isinstance(mesh, skfem.Mesh):
         from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 
         return skfem_to_meshdata(mesh)
@@ -71,7 +60,7 @@ def _as_meshdata(mesh) -> MeshData:
 
 def _meshio_mesh(mesh_data: MeshData, fields: Mapping[str, NDArray]):
     """Build a ``meshio.Mesh`` from ``MeshData`` + nodal fields, validating both."""
-    meshio = _import_meshio()
+    import meshio
 
     cell_type = _MESHIO_CELL_TYPE.get(mesh_data.element_type)
     if cell_type is None:

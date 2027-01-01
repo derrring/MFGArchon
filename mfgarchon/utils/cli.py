@@ -131,17 +131,16 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         print("Starting MFG solver with configuration:")
         print(json.dumps(config, indent=2, default=str))
 
+    # Late import: CLI lazy-loads heavy modules only when actually invoked
+    import numpy as np
+
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
+
     try:
-        # Late import: CLI lazy-loads heavy modules only when actually invoked
-        import numpy as np
-
-        from mfgarchon import MFGProblem
-        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-        from mfgarchon.core.mfg_components import MFGComponents
-
-        # Create problem instance
-        from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import no_flux_bc
 
         def sample_problem(T, Nt, xmin, xmax, Nx):
             """H = p^2/2, m0 = exp(-10 (x - 0.3)^2), u_T = (x - 0.5)^2 / 2 and volatility 0.1, on [xmin, xmax] with Nx

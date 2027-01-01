@@ -31,7 +31,6 @@ from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
     # For type checking only - these imports may not be available at runtime
-    import contextlib
     from collections.abc import Callable
 
     from numpy.typing import NDArray
@@ -42,9 +41,6 @@ if TYPE_CHECKING:
     except ImportError:
         pass  # JAX not available for type checking
 
-    with contextlib.suppress(ImportError):
-        from scipy.optimize import minimize
-
 logger = get_logger(__name__)
 try:
     import jax.numpy as jnp  # noqa: F401
@@ -53,13 +49,6 @@ try:
     JAX_AVAILABLE = True
 except ImportError:
     JAX_AVAILABLE = False
-
-try:
-    from scipy.optimize import minimize  # noqa: F401
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 @dataclass

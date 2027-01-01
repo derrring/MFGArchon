@@ -13,7 +13,7 @@ from mfgarchon.alg.base_solver import BaseOptimizationSolver
 
 # Optimal transport solvers exist only when POT is installed: the subpackage defines them under that condition and
 # reports it in POT_AVAILABLE, so they are imported only then.
-from .optimal_transport import POT_AVAILABLE, SCIPY_AVAILABLE
+from .optimal_transport import POT_AVAILABLE
 
 # Import variational problem formulation
 from .variational_problem import (
@@ -29,7 +29,7 @@ from .variational_solvers import (
     VariationalSolverResult,
 )
 
-OT_IMPORTS_AVAILABLE = SCIPY_AVAILABLE and POT_AVAILABLE
+OT_IMPORTS_AVAILABLE = POT_AVAILABLE
 
 __all__ = [
     "BaseOptimizationSolver",

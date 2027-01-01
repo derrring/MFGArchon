@@ -9,17 +9,10 @@ Kernel density estimation (KDE) of a particle ensemble on a regular grid.
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.stats import gaussian_kde
 
 if TYPE_CHECKING:
     from mfgarchon.backends.base_backend import BaseBackend
-
-# Try importing scipy for fallback CPU KDE
-try:
-    from scipy.stats import gaussian_kde
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 # Kernel options for the backend estimates
@@ -422,9 +415,6 @@ def gaussian_kde_numpy(
     np.ndarray
         Estimated density on grid, shape (Nx,)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy is required for CPU KDE. Install with: pip install scipy")
-
     kde = gaussian_kde(particles, bw_method=bandwidth)
     density = kde(grid)
     return density

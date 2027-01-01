@@ -247,9 +247,6 @@ class SolverResult:
             x_grid: Optional spatial grid coordinates
             t_grid: Optional temporal grid coordinates
 
-        Raises:
-            ImportError: If h5py not installed
-
         Example:
             >>> result = solver.solve()
             >>> result.save_hdf5('solution.h5')
@@ -298,7 +295,6 @@ class SolverResult:
             SolverResult object reconstructed from file
 
         Raises:
-            ImportError: If h5py not installed
             FileNotFoundError: If file doesn't exist
             KeyError: If file missing required datasets
 
@@ -755,7 +751,7 @@ comparison = result.compare_to(other_result)
 
 - `result.export_summary(output_format='markdown')` - Markdown summary
 - `result.export_summary(output_format='latex')` - LaTeX table
-- `result.create_research_report()` - Comprehensive report (requires plotly)
+- `result.create_research_report()` - Comprehensive report
 
 ---
 
@@ -817,7 +813,6 @@ comparison = result.compare_to(other_result)
             >>> print(f"HTML: {paths['html']}")
 
         Note:
-            Requires plotly for interactive visualizations.
             For lightweight summaries, use export_summary(output_format='notebook').
 
         See Also:

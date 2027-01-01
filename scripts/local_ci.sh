@@ -300,11 +300,9 @@ step "Fail-fast ratchet"
 "${PYS[@]}" scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 check $? "no new silent fallbacks vs baseline"
 
-# A package that is imported at module level and not declared raises ImportError on a fresh install once no other
-# package brings it. A guarded import does not: it is reported and fails nothing.
-step "Manifest ratchet"
+step "What an install guarantees"
 "${PYS[@]}" scripts/check_manifests.py
-check $? "every unguarded import is declared in pyproject.toml"
+check $? "pyproject.toml declares what is imported, and a required package is imported plainly"
 
 # An example that passes a keyword its callee no longer has (#2346). It parses the examples and runs none, so it covers
 # those that nothing runs.
@@ -344,13 +342,12 @@ if [[ $FAST -eq 0 || $TEXT -eq 1 ]]; then
 fi
 
 if [[ $TEXT -eq 1 ]]; then
-  # README's first example, its install commands and its list of packages.
+  # README's first example and its install commands. Its list of packages is read by check_manifests.py above.
   step "The tests that read README"
   PYTHONSAFEPATH=1 "$PY" -P -m pytest -q --disable-warnings \
     tests/unit/test_install_commands_name_real_extras_2167.py \
-    tests/unit/test_required_packages_are_imported_plainly_2930.py \
     tests/integration/test_readme_example_3181.py
-  check $? "README's first example holds, every install command names a real extra, and README lists what pyproject requires"
+  check $? "README's first example holds, and every install command names a real extra"
 fi
 
 if [[ $FAST -eq 0 ]]; then

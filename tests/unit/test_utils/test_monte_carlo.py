@@ -215,10 +215,6 @@ def test_quasi_mc_sampler_halton():
     the equidistributed grid (i + 0.5)/n. Measured 0.0187 here, and across seeds 0/1/7/42/123/
     999/2026 it stays in [0.0135, 0.0201]; the same statistic on pseudo-random draws of the same
     size is 0.052-0.132 over those seeds, and its minimum over 2000 draws is 0.041.
-
-    This also closes a live fail-silent path: ``_init_sequence_generator`` sets
-    ``scipy_available = False`` where ``scipy.stats.qmc`` does not import, and ``sample()`` then
-    falls back to UniformMCSampler, which scores 0.118 at this seed, 3x the threshold.
     """
 
     domain = [(0.0, 1.0)]
@@ -241,10 +237,8 @@ def test_quasi_mc_sampler_latin_hypercube():
 
     That is the defining property, and it is exact rather than statistical -- measured 100
     occupied strata out of 100 in both dimensions. The shape assertion alone is satisfied by
-    np.zeros((100, 2)). Measured on the alternatives: the silent UniformMCSampler fallback
-    (scipy.stats.qmc unavailable) gives 69 and 61, and a Sobol or Halton sequence mistakenly
-    wired to this branch gives 86/83 and 84/86 -- so this separates the LHS branch from every
-    neighbour it could be confused with.
+    np.zeros((100, 2)). Uniform draws fill 69 and 61 strata at this seed, a Sobol sequence 86 and 83, a Halton one 84
+    and 86.
     """
 
     domain = [(0.0, 1.0), (0.0, 1.0)]

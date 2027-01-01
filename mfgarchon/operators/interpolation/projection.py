@@ -973,9 +973,6 @@ def _mesh_to_grid_delaunay(mesh_geo: Any, grid_geo: Any, mesh_values: NDArray, *
     Returns:
         Values on grid (nx+1, ny+1, ...) or (N_grid,)
 
-    Raises:
-        ImportError: If scipy not available
-
     Notes:
         - Uses scipy.interpolate.LinearNDInterpolator internally
         - Points outside mesh convex hull use nearest neighbor extrapolation
@@ -993,15 +990,8 @@ def _mesh_to_grid_delaunay(mesh_geo: Any, grid_geo: Any, mesh_values: NDArray, *
         >>> _mesh_to_grid_delaunay(mesh, grid, U_mesh).shape
         (50, 50)
     """
-    try:
-        from scipy.interpolate import LinearNDInterpolator
-        from scipy.spatial import KDTree
-    except ImportError as e:
-        raise ImportError(
-            "scipy required for Delaunay interpolation. "
-            "Install: pip install scipy. "
-            "Alternatively, use nearest neighbor fallback (automatic)."
-        ) from e
+    from scipy.interpolate import LinearNDInterpolator
+    from scipy.spatial import KDTree
 
     # Get mesh vertex positions
     vertices = mesh_geo.get_spatial_grid()  # (N_vertices, dimension)
@@ -1068,7 +1058,6 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
     return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)
 
 
-# Automatic registration of FEM mesh projections if scipy available
 def _register_fem_mesh_projections():
     """
     Automatically register specialized FEM mesh projections.

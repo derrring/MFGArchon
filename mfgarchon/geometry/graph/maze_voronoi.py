@@ -48,17 +48,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.spatial import Delaunay, Voronoi
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-# Scipy for geometric algorithms
-try:
-    from scipy.spatial import Delaunay, Voronoi
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 @dataclass
@@ -175,9 +168,6 @@ class VoronoiMazeGenerator:
         Args:
             config: Voronoi maze configuration
         """
-        if not SCIPY_AVAILABLE:
-            raise ImportError("scipy is required for Voronoi maze generation. Install with: pip install scipy")
-
         self.config = config
         self.maze: NDArray | None = None
         self.points: NDArray | None = None

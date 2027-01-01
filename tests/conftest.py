@@ -176,7 +176,7 @@ def _blas_of(module) -> str | None:
     try:
         name = module.show_config(mode="dicts")["Build Dependencies"]["blas"]["name"]
         return name.lower() if isinstance(name, str) and name else None
-    except Exception:  # an older show_config, a build without the metadata, or no module
+    except Exception:  # an older show_config, or a build without the metadata
         return None
 
 
@@ -239,10 +239,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         census[key] = census.get(key, 0) + 1
 
     # The versions tell why the set of warnings moved when no code did (#2158).
-    try:
-        import scipy
-    except ImportError:  # a broken scipy must not cost the census
-        scipy = None
+    import scipy
 
     toolchain = {
         "python": ".".join(str(n) for n in sys.version_info[:3]),

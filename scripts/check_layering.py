@@ -47,7 +47,6 @@ LAYERS: dict[str, int] = {
     "utils.exceptions": 0,
     "utils.mfg_logging": 0,
     "utils.dependencies": 0,
-    "utils.numpy_compat": 0,
     "utils.progress": 0,
     "utils.memory_management": 0,
     "utils.solver_result": 0,
@@ -93,7 +92,6 @@ EXCEPTIONS: tuple[tuple[str, str, str], ...] = (  # problem.solve() orchestrates
 
 # (module, mechanism). A further use of a listed mechanism in the same module is not reported.
 COMPUTED: tuple[tuple[str, str], ...] = (
-    ("mfgarchon.geometry", "__import__"),
     ("mfgarchon.geometry.boundary", "__getattr__"),
     ("mfgarchon.geometry.boundary", "import_module"),
     ("mfgarchon.geometry.meshes", "__getattr__"),

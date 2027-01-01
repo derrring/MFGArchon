@@ -134,13 +134,9 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
         """Check that required dependencies are available."""
         try:
             import ot
-
-            import scipy.optimize
-
-            self.ot = ot
-            self.scipy_opt = scipy.optimize
         except ImportError as e:
-            raise ImportError(f"Wasserstein solver requires POT and scipy: {e}. Install with: pip install pot") from e
+            raise ImportError(f"Wasserstein solver requires POT: {e}. Install with: pip install pot") from e
+        self.ot = ot
 
     def _setup_discretization(self) -> None:
         """Setup temporal and spatial discretization."""

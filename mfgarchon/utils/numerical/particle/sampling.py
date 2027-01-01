@@ -212,30 +212,19 @@ class QuasiMCSampler(MCSampler):
 
     def _init_sequence_generator(self):
         """Initialize low-discrepancy sequence generator."""
-        try:
-            from scipy.stats import qmc
+        from scipy.stats import qmc
 
-            if self.sequence_type == "sobol":
-                self.qmc_sampler = qmc.Sobol(d=self.dimension, scramble=True, seed=self.config.seed)
-            elif self.sequence_type == "halton":
-                self.qmc_sampler = qmc.Halton(d=self.dimension, scramble=True, seed=self.config.seed)
-            elif self.sequence_type == "latin_hypercube":
-                self.qmc_sampler = qmc.LatinHypercube(d=self.dimension, seed=self.config.seed)
-            else:
-                raise ValueError(f"Unknown sequence type: {self.sequence_type}")
-
-            self.scipy_available = True
-
-        except ImportError:
-            logger.warning("SciPy QMC not available, falling back to uniform sampling")
-            self.scipy_available = False
+        if self.sequence_type == "sobol":
+            self.qmc_sampler = qmc.Sobol(d=self.dimension, scramble=True, seed=self.config.seed)
+        elif self.sequence_type == "halton":
+            self.qmc_sampler = qmc.Halton(d=self.dimension, scramble=True, seed=self.config.seed)
+        elif self.sequence_type == "latin_hypercube":
+            self.qmc_sampler = qmc.LatinHypercube(d=self.dimension, seed=self.config.seed)
+        else:
+            raise ValueError(f"Unknown sequence type: {self.sequence_type}")
 
     def sample(self, num_samples: int) -> NDArray:
         """Generate quasi-random samples."""
-        if not self.scipy_available:
-            # Fallback to uniform sampling
-            return UniformMCSampler(self.domain, self.config).sample(num_samples)
-
         # Generate unit cube samples
         unit_samples = self.qmc_sampler.random(n=num_samples)
 

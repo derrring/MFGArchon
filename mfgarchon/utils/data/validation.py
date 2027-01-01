@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
@@ -132,8 +134,6 @@ def validate_mfg_solution(U: NDArray[np.floating], M: NDArray[np.floating], stri
             # The grid's measure, not `sum(m)*dx`. The end nodes hold half a cell each. This function has no geometry,
             # so it assumes [0,1]. That is harmless: a uniform rescale of the weights cancels in the ratio below. The
             # choice of functional does not cancel: only the trapezoid mass is conserved at a no-flux wall.
-            from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d
-
             if M.shape[1] > 1:
                 w = quadrature_weights_1d(np.linspace(0.0, 1.0, M.shape[1]))
                 total_masses = integrate_on_weights(M, w)

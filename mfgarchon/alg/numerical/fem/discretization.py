@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .assembly import (
-    _import_skfem,
     assemble_advection,
     assemble_gradient_projection,
     assemble_mass,
@@ -100,7 +99,8 @@ class FEMDiscretization:
         mass: its vertex functions integrate to about 0 on triangles and below 0 on tetrahedra, so its row sums are
         no positive lumping there, though they are on a line. So do the tensor-product elements, Q1 included.
         """
-        skfem = _import_skfem()
+        import skfem
+
         return isinstance(self._basis.elem, (skfem.ElementLineP1, skfem.ElementTriP1, skfem.ElementTetP1))
 
     def advection(self, velocity: NDArray) -> sparse.csr_matrix:

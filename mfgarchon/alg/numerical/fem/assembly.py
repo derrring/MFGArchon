@@ -20,14 +20,6 @@ if TYPE_CHECKING:
     from scipy import sparse
 
 
-def _import_skfem():
-    try:
-        import skfem
-    except ImportError:
-        raise ImportError("scikit-fem is required for FEM assembly. Install with: pip install scikit-fem") from None
-    return skfem
-
-
 def create_basis(mesh: skfem.Mesh, order: int = 1) -> skfem.Basis:
     """
     Create a finite element basis on the given mesh.
@@ -39,7 +31,7 @@ def create_basis(mesh: skfem.Mesh, order: int = 1) -> skfem.Basis:
     Returns:
         scikit-fem Basis object for assembly.
     """
-    skfem = _import_skfem()
+    import skfem
 
     # Map mesh type + order to element type
     element_map = {
@@ -107,7 +99,7 @@ def assemble_stiffness(basis: skfem.Basis) -> sparse.csr_matrix:
     Returns:
         Stiffness matrix K as scipy CSR matrix, shape (N_dof, N_dof).
     """
-    skfem = _import_skfem()
+    import skfem
     from skfem.models import laplace
 
     return skfem.asm(laplace, basis)
@@ -128,7 +120,7 @@ def assemble_mass(basis: skfem.Basis) -> sparse.csr_matrix:
     Returns:
         Mass matrix M as scipy CSR matrix, shape (N_dof, N_dof).
     """
-    skfem = _import_skfem()
+    import skfem
     from skfem.models import mass
 
     return skfem.asm(mass, basis)
@@ -151,7 +143,7 @@ def assemble_advection(
     Returns:
         Advection matrix A as scipy CSR matrix, shape (N_dof, N_dof).
     """
-    skfem = _import_skfem()
+    import skfem
     from skfem import BilinearForm
 
     velocity = np.asarray(velocity, dtype=np.float64)
@@ -194,7 +186,7 @@ def assemble_gradient_projection(basis: skfem.Basis) -> list[sparse.csr_matrix]:
         List of gradient projection matrices [R_0, R_1, ...], one per spatial dimension.
         Each R_d is a scipy CSR matrix of shape (N_dof, N_dof).
     """
-    skfem = _import_skfem()
+    import skfem
     from skfem import BilinearForm
 
     dim = basis.mesh.dim()

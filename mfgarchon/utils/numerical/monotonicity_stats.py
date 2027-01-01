@@ -250,18 +250,14 @@ def verify_m_matrix_property(
 
     # Optional: Check irreducibility (for strict M-matrix)
     if check_irreducibility:
-        try:
-            from scipy.sparse.csgraph import connected_components
+        from scipy.sparse.csgraph import connected_components
 
-            # Graph connectivity check: treat A as adjacency (non-zero = connected)
-            adjacency = sp.csr_matrix(np.abs(A) > tolerance)
-            n_components, _ = connected_components(adjacency, directed=False)
-            is_irreducible = n_components == 1
-            result["is_irreducible"] = is_irreducible
-            result["num_components"] = int(n_components)
-        except ImportError:
-            result["is_irreducible"] = None
-            result["num_components"] = None
+        # Graph connectivity check: treat A as adjacency (non-zero = connected)
+        adjacency = sp.csr_matrix(np.abs(A) > tolerance)
+        n_components, _ = connected_components(adjacency, directed=False)
+        is_irreducible = n_components == 1
+        result["is_irreducible"] = is_irreducible
+        result["num_components"] = int(n_components)
 
     return result
 
