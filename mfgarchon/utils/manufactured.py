@@ -17,11 +17,6 @@ where ``alpha*`` is the optimal control (the FP drift) and ``D`` is the diffusio
 wrong quietly, so a :class:`ManufacturedPair` carries its own analytic derivatives -- written once per family -- and
 the two functions below own the assembly.
 
-Two fixtures manufacture a coupled pair and are the callers this is written for:
-``tests/integration/test_coupled_mms_2d_no_flux.py`` and ``tests/integration/test_coupled_mfg_mms.py``.
-Other MMS fixtures in this repository are NOT coupled pairs -- they manufacture ``m`` alone with a
-prescribed velocity, or ``u`` alone with a constant density, or have no source at all.
-
 NOTHING IS RE-DERIVED HERE
 --------------------------
 Every convention this assembly needs already has a single owner in this package, and each is called

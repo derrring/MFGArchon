@@ -6,10 +6,9 @@ module's own flag. psutil's two flags were deleted when psutil became a plain im
 have no availability flag, which #2930's later stages complete for the others.
 
 Every case runs in a fresh interpreter pointed at this tree explicitly, because under `PYTHONSAFEPATH=1` it would
-resolve `mfgarchon` from the editable install instead (see `test_utils_does_not_import_alg.py`). The case refuses the
-dependency before `mfgarchon` is first imported: a meta-path finder raises `ModuleNotFoundError` for it, and
-`importlib.util.find_spec` returns `None` for it, as on an install that lacks it. The child prints the module it
-loaded, and the test checks it.
+resolve `mfgarchon` from the editable install instead. The case refuses the dependency before `mfgarchon` is first
+imported: a meta-path finder raises `ModuleNotFoundError` for it, and `importlib.util.find_spec` returns `None` for it, as
+on an install that lacks it. The child prints the module it loaded, and the test checks it.
 """
 
 from __future__ import annotations

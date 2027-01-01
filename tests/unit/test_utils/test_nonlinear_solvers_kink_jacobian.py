@@ -1,42 +1,20 @@
 r"""The finite-difference Jacobian must not straddle a kink (#1745).
 
-An upwind HJB residual selects between two one-sided differences, so it is
-non-differentiable where they tie -- and symmetric initial data puts nodes exactly there.
-Measured on the 2-D smoke problem at the stalled iterate: the grid centre's two
-neighbours agree to 9e-11, and dF[60]/dU[59] is +13.395 approached from one side and
--7.9998 from the other. A one-sided quotient reports only the branch on its own side; the
-step built from it is one the line search then cuts to ~0.03, and the solve creeps to its
-iteration budget instead of converging.
+An upwind HJB residual selects between two one-sided differences, so it is not differentiable where they tie, and
+symmetric initial data put nodes exactly there. A one-sided quotient reports the branch on its own side alone. The line
+search cuts the step that is built from it, and the solve creeps to its iteration budget instead of converging.
 
-The system below is that structure in four unknowns, evaluated at the tie. It is built to
-four **structural** properties rather than to a list of mutants, because a mutant list is
-what the author already imagined:
+The system below is that structure in four unknowns, evaluated at the tie:
 
-1. **Every row and every column separates the two quotients.** Row 0 and row 2 through a
-   quadratic (forward reads `2a + h`, central reads `2a`), row 1 through the kink itself,
-   row 3 through `u[1]**2` in a column that is otherwise flat. A Jacobian that is central
-   on some rows or columns and one-sided on the rest is therefore visible somewhere. An
-   earlier revision was linear on rows 0 and 2, and "forward on the even rows" passed the
-   whole file while collapsing the real solve from 13 inner solves to 3.
-2. **The entries bracket the real Jacobian's dynamic range.** Measured over the 84
-   Jacobians the `fdm_upwind_2d` capability cell builds: smallest nonzero `|J| = 0.0356`,
-   largest `= 449.78`. Here the range is `1e-4` to `2000`, so any clipping bound or
-   sparsification threshold that could alter the real solve falls inside what these
-   assertions pin. An earlier revision topped out at 20, and clipping to +-25 -- which
-   kills the real cell in one iteration -- passed.
-3. **One entry's value depends on the step size.** The central quotient of a cubic is
-   `3a^2 + h^2` exactly, so `J[3,3]` reports the epsilon in force. Against a piecewise
-   linear system every quotient is exact at every step size and an epsilon test certifies
-   nothing.
-4. **Each row's residual magnitude is kept near its pinned entries.** Cancellation in a
-   quotient scales with `|F_i|`, not with `|J[i,j]|`, so the small `1e-4` entry sits in
-   row 1 (`|F| ~ 1`), not beside the 2000 in row 2 (`|F| ~ 1000`). Worst realized error is
-   0.36 of its tolerance.
+1. **Every row and every column separates the two quotients.** Rows 0 and 2 do it through a quadratic (forward reads
+   ``2a + h``, central reads ``2a``), row 1 through the kink, and row 3 through ``u[1]**2`` in a column that is otherwise
+   flat. So a Jacobian that is central on some rows or columns and one-sided on the rest shows.
+2. **The entries run from 1e-4 to 2000,** so a bound that clips or a threshold that drops small entries shows.
+3. **One entry depends on the step size.** The central quotient of a cubic is ``3a^2 + h^2`` exactly, so ``J[3, 3]`` reports
+   the step in force. On a piecewise linear system every quotient is exact at every step.
+4. **Each row's residual is of the size of its pinned entries,** since the cancellation in a quotient scales with ``|F_i|``.
 
-**What no fixed-size miniature can catch:** a mutation keyed on the system's size or
-bandwidth. "Forward when n > 8", "forward when n is odd" and "forward outside bandwidth 3"
-all pass here and return the real cell to its pre-fix defect, because n = 4 puts every
-entry in band. Those are a limit of this oracle; the capability cell is what covers them.
+A rule that reads the system's size or its bandwidth is not seen: four unknowns put every entry in the band.
 """
 
 from __future__ import annotations

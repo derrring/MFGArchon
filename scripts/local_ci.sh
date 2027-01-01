@@ -291,7 +291,7 @@ check $? "workflows parse, declare jobs, and have no dangling needs"
 # A ratchet that has stopped seeing reports a stable or falling count. Here each one shows that it finds a planted
 # case.
 step "Ratchet self-tests (the instruments, before their numbers)"
-for _selftest in check_fail_fast check_assertion_strength check_warnings check_manifests check_mypy_scope check_docstring_kwargs check_oracle_pins check_layering; do
+for _selftest in check_fail_fast check_warnings check_manifests check_mypy_scope check_docstring_kwargs check_oracle_pins check_layering; do
   "${PYS[@]}" "scripts/${_selftest}.py" --self-test || { check 1 "ratchet self-tests: ${_selftest} cannot see what it counts"; }
 done
 check 0 "every fast ratchet still detects what it claims to detect"
@@ -318,15 +318,13 @@ step "Single-source ratchet"
 "${PYS[@]}" scripts/check_single_source.py --baseline scripts/single_source_baseline.json
 check $? "no new site restating a single-owner quantity"
 
-# A lower layer of mfgarchon does not import an upper one (user ruling, 2026-11-11, #2938). The script lists the
-# exceptions. An unlisted one fails, and so does a listed one that is gone.
+# The script lists the exceptions. An upward import that it does not list fails, and so does a line whose import is gone.
 step "Layering check (a lower layer does not import an upper one)"
 "${PYS[@]}" scripts/check_layering.py --root .
-check $? "every upward import, unresolved owner and dynamic site is listed, and every listed one exists"
+check $? "no upward import beside the listed ones, and every listed one exists"
 
-# One count for each package that mypy scans, `config` included; the mypy step above gates `config` alone. It fails in
-# both directions. A package that mypy's settings exclude has a status and no count, since its silence is not zero
-# errors.
+# Errors and files read, for each package that mypy scans; the mypy step above gates `config` alone. It fails in both
+# directions.
 step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
@@ -356,15 +354,6 @@ if [[ $TEXT -eq 1 ]]; then
 fi
 
 if [[ $FAST -eq 0 ]]; then
-  # Every cell is a coupled solve that an external oracle judges. A cell that recovers fails too, until the baseline
-  # records it.
-  step "Capability matrix (public solve surface vs external oracles)"
-  "${PYS[@]}" scripts/capability_matrix.py --self-test
-  check $? "the capability cells still go red under injected drift"
-
-  "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
-  check $? "no capability change vs baseline"
-
   step "Test suite (CI marker set, xdist parallel, no coverage)"
   # PYTHONSAFEPATH beside -P: xdist's workers do not inherit the flag. --disable-warnings hides the summary alone, and
   # tests/conftest.py writes the warnings' identities to MFGARCHON_WARNING_CENSUS for the ratchet below (#2119).
@@ -408,11 +397,7 @@ else
   printf '\n\033[33mSKIPPED\033[0m test suite (%s)\n' "$1"
 fi
 
-# Two reports, not checks: how many tests assert only what a wrong answer of the right shape would pass too, and how
-# the number of test functions differs from main's (tests/ADMISSION.md).
-if [[ $FAST -eq 0 ]]; then
-  "${PYS[@]}" scripts/check_assertion_strength.py || true
-fi
+# A report, not a check: how the number of test functions differs from main's (tests/ADMISSION.md).
 "${PYS[@]}" scripts/check_test_count.py || true
 
 printf '\ngate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"

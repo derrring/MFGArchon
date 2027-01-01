@@ -31,16 +31,7 @@ def check_fail_fast_violations(start_path="."):
     3. Bare 'except:' (catches everything, including SystemExit)
     4. Broad 'except Exception:' (hides bugs)
 
-    Detection is AST-based, not textual. Regex scanning was both blind and
-    over-eager here: it missed every *bound* handler (`except Exception as e:`,
-    104 of 115 sites) and every multi-line/tuple form, while counting `hasattr`
-    mentions inside docstrings and comments as if they were calls (40 of 164).
-    An AST walk sees exactly the code, which is the thing the policy governs.
-
-    Note the `hasattr` unit changed with that switch: the regex counted matching
-    *lines*, this counts *calls*, so two calls on one line now count twice. The
-    repo has 129 calls across 124 distinct lines -- a `grep -c` will not reconcile
-    with the baseline, and counting calls is the correct unit for the policy.
+    It reads the syntax tree, so a word in a comment or a docstring does not count, and two calls on one line are two.
     """
 
     issues = {"hasattr": [], "silent_pass": [], "bare_except": [], "broad_except": []}
@@ -105,8 +96,7 @@ def _counts(results: dict) -> dict:
     return {category: len(items) for category, items in results.items()}
 
 
-#: A file every category must fire on, and one every category must ignore. Both halves matter:
-#: the first proves the check still SEES, the second proves it is not matching indiscriminately.
+#: A file on which every category fires, and one on which none does.
 _CONTROL_POSITIVE = """
 def each_category_once(obj):
     if hasattr(obj, "x"):          # hasattr
@@ -121,7 +111,7 @@ def each_category_once(obj):
         raise
     try:
         obj()
-    except Exception as exc:       # broad_except
+    except (ValueError, Exception) as exc:  # broad_except
         raise RuntimeError from exc
 """
 
@@ -140,14 +130,7 @@ def nothing_to_find(obj):
 
 
 def self_test() -> int:
-    """A ratchet whose checks have gone inert reports a stable count and reads like success.
-
-    This is the positive control, and it is two-sided. The one-sided form -- "does it fire on a
-    violation" -- passes for a checker that fires on everything, which would make every count
-    meaningless in the other direction. So a clean file with the same words in docstrings and
-    comments must produce nothing: this module counts CALLS via AST precisely because an earlier
-    regex version counted 40 `hasattr` mentions inside prose as if they were calls.
-    """
+    """Every category fires on the first file, and none on the second, which has the same words in prose."""
     import tempfile
     from pathlib import Path
 
@@ -186,9 +169,8 @@ if __name__ == "__main__":
         "--check-baseline",
         metavar="FILE",
         help=(
-            "Ratchet mode (CI guard): compare current counts to FILE and exit 1 ONLY if any "
-            "category increased (a new fail-fast violation was introduced). Counts may ratchet "
-            "down freely; regenerate the baseline with --write-baseline after fixing violations."
+            "Compare the counts with FILE and exit 1 if one of them differs. A count that fell is "
+            "recorded with --write-baseline; one that rose is repaired."
         ),
     )
 
@@ -227,18 +209,17 @@ if __name__ == "__main__":
         improved = [
             (c, counts.get(c, 0), baseline.get(c, 0)) for c in categories if counts.get(c, 0) < baseline.get(c, 0)
         ]
-        if improved:
-            print("Fail-fast violations DECREASED — please tighten the baseline (run --write-baseline):")
-            for c, cur, base in improved:
-                print(f"  {c}: {base} -> {cur} ({cur - base})")
         if regressed:
             print("FAIL: new fail-fast violations introduced (no new broad/bare except, silent pass, or hasattr):")
             for c, cur, base in regressed:
                 print(f"  {c}: {base} -> {cur} (+{cur - base})")
-            print(
-                "If a decrease is expected, regenerate the baseline: python scripts/check_fail_fast.py "
-                "--path mfgarchon --write-baseline scripts/fail_fast_baseline.json"
-            )
+        if improved:
+            print("FAIL: fewer violations than the baseline records. Record it, or as many new ones would pass:")
+            for c, cur, base in improved:
+                print(f"  {c}: {base} -> {cur} ({cur - base})")
+            if not regressed:
+                print(f"  python scripts/check_fail_fast.py --path {args.path} --write-baseline {args.check_baseline}")
+        if improved or regressed:
             sys.exit(1)
         print(f"OK: no new fail-fast violations vs baseline (counts: {counts})")
         sys.exit(0)

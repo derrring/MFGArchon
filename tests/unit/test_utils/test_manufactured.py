@@ -3,11 +3,8 @@
 
 WHAT EACH GROUP PINS, AND WHAT WOULD CATCH IT
 
-- ``TestAgreesWithTheHandAssembly`` -- the pre-consolidation output, captured here as an
-  INDEPENDENT copy of the arithmetic ``test_coupled_mms_2d_no_flux.py`` wrote by hand before this
-  module existed. It is deliberately NOT imported from that fixture: once the fixture is migrated
-  onto this module, importing its source would make the comparison tautological, which is the
-  failure mode ``domains/cs/_core.md`` names for a consolidation's own pin.
+- ``TestAgreesWithTheHandAssembly`` -- the sources of one pair, written out by hand here and sharing
+  no code with the module.
 - ``TestConventionsComeFromTheirOwners`` -- the assembly convention, adjudicated against this
   package's single-source owners (``H.optimal_control`` for the drift, ``diffusion_from_volatility``
   for sigma -> D) rather than against this module's own arithmetic. This is the group that fails if

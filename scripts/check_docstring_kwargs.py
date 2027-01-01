@@ -1,34 +1,16 @@
 #!/usr/bin/env python3
-"""Every keyword argument in a docstring example must be a real parameter of the callee it names.
+"""Every keyword argument in a docstring example is a parameter of the callee it names (#2346).
 
-#674 removed a positional constructor and left 36 of 37 docstring examples dead, 7 of them raising
-`TypeError` on the removed form, invisible because nothing executed them. #2341 repeated it at one
-line. The deprecation-removal programme (#2343) is that operation at much larger scale, so the rot
-needs an instrument that does not require the examples to be executable -- and most of them are not:
-measured at 408415d4, running the package's examples gives 1348 failures of 2439, of which 1153 are
-`NameError` from examples written as narrative fragments that assume names from a neighbouring
-docstring. Stock per-docstring isolation cannot supply those names; a collector that shares globals
-across a module recovers 154 of the 1153, which still leaves execution a documentation programme
-rather than a check (review of #2351 measured the 154). This is the half that can be checked today.
+It parses the examples and runs none, since most of them are fragments that use names from their surroundings. It does not
+see a positional argument that moved, a keyword whose meaning changed, a callee that it cannot resolve (a local name, a
+method of an instance built in the example), a callee with `**kwargs`, the keywords behind `f(**mapping)`, and a block that
+does not parse.
 
-What it does NOT catch, stated so the number is not read as coverage: a positional argument that
-moved, a keyword whose meaning changed while the name survived, a callee it cannot resolve (a local
-name, a method on an instance built earlier in the example), anything in a `**kwargs` signature,
-keywords hidden behind `f(**mapping)` since those names are not in the AST, and the blocks whose
-source does not parse. Those are excluded from the reported block count rather than counted as
-analysed -- the count this script prints is what was ANALYSED, not what was seen. Run it for the
-number; a count copied here drifted from the tree within a day (#1689).
+A callee is looked up in the namespace of the example's own module first. An attribute call is followed only if its
+receiver is a module of this package.
 
-An aliased import is NOT a miss; it resolves and fires. That was listed as a limit here before the
-review of #2351 measured it.
-
-It resolves the callee in the example's own module namespace first, because a bare-name map resolved
-`MFGComponents` to the wrong class and manufactured 7 findings that do not exist. An ATTRIBUTE call
-follows its receiver only when the receiver names a module this package owns: reducing
-`np.gradient(..., axis=0)` to the bare `gradient` resolved it to this package's own `gradient` and
-put a false positive in the shipped baseline, which is the same wrong-callee class one path over.
-
-Ratchets against a baseline: the count may fall freely, and a rise names the example.
+It fails on a finding that the baseline does not have and on one that is gone, and if the scan saw fewer examples than the
+baseline records.
 """
 
 from __future__ import annotations
@@ -117,11 +99,7 @@ def scan(package_name: str = "mfgarchon") -> tuple[list[str], int, int]:
                 if isinstance(node.func, ast.Name):
                     name = node.func.id
                 elif isinstance(node.func, ast.Attribute):
-                    # `np.gradient(..., axis=0)` is numpy's, not this package's. Reducing it to the bare
-                    # `gradient` resolved it to `utils.numerical.tensor_calculus.gradient` and shipped a FALSE
-                    # POSITIVE in the baseline -- the same wrong-callee class the module-namespace fix was for,
-                    # left on the attribute path (review of #2351). A receiver is only followed when it names a
-                    # module this package owns; anything else is skipped rather than guessed.
+                    # `np.gradient(..., axis=0)` is numpy's, and not this package's `gradient`.
                     receiver = ast.unparse(node.func.value)
                     owner = vars(mod).get(receiver) or test.globs.get(receiver)
                     owner_name = getattr(owner, "__name__", "")
@@ -135,23 +113,12 @@ def scan(package_name: str = "mfgarchon") -> tuple[list[str], int, int]:
                     continue
                 target = vars(mod).get(name) or test.globs.get(name) or fallback.get(name)
                 _check_call(node, target, test, name, findings, counters)
-    # deduplicated: a finding is an (example, keyword) pair, and the same pair can appear twice in one
-    # docstring. Without this the printed count was 24 while `--check-baseline`, which compares sets, said
-    # 22 -- the instrument reporting one population and enforcing another. `checked` is NOT deduplicated
-    # and is not meant to be: it counts occurrences, so the ratio is unique-defects over occurrences.
+    # The same pair of example and keyword may stand twice in one docstring, and the baseline compares sets.
     return sorted(set(findings)), counters["checked"], blocks - unparsed
 
 
 def self_test() -> int:
-    """Run the PRODUCTION `scan()` against a synthetic package, two-sided.
-
-    The first version of this re-implemented the predicate inline and never called `scan()`. Measured in the review
-    of #2351: with `scan()` stubbed to return nothing it still printed OK and exited 0, and with `scan()` restricted
-    to 11 of 182 modules both this and `--check-baseline` exited 0 while the population silently fell from 1029
-    keyword arguments to 92. That is the shape `check_fail_fast.py`'s own self-test docstring warns about -- "a
-    ratchet whose checks have gone inert reports a stable count and reads like success" -- and the siblings all call
-    their production scanner. This one now does too.
-    """
+    """`scan()` on a package written for it: it finds both wrong keywords, and nothing else."""
     import tempfile
     import textwrap
 
@@ -195,13 +162,7 @@ def self_test() -> int:
 
 
                 def attribute_path():
-                    """An ATTRIBUTE call on a module this package owns must be followed (#2351, R4).
-
-                    Without this the attribute branch contributed zero checks against the real package, so
-                    deleting it left the output bit-identical and nothing would have noticed. The receiver is
-                    imported at MODULE level, not inside the example: this check is static, so a name bound by
-                    an example's own `>>> from ... import` is not in the namespace it resolves against -- which
-                    is why the real case (`np` in `drift_helpers`) resolves at all.
+                    """The receiver is imported by the module: a name that the example imports is not looked up.
 
                     >>> neighbour.target(delta=1)
                     """
@@ -257,9 +218,7 @@ def main() -> int:
             json.dumps(
                 {
                     "_comment": __doc__.strip().splitlines()[0],
-                    # the POPULATION, not only the verdict: a scanner that goes blind reports a stable finding
-                    # list and a collapsed population, and without these the ratchet reads that as a pass
-                    # (review of #2351 shrank the scan to 11 of 182 modules and both checks still exited 0)
+                    # A scan that sees less finds less, and would read as a pass.
                     "checked": checked,
                     "blocks": blocks,
                     "findings": findings,
@@ -280,18 +239,13 @@ def main() -> int:
         recorded = set(record["findings"])
         current = set(findings)
         if "checked" not in record or "blocks" not in record:
-            # `.get(..., 0)` here disarmed the floor silently against an older or hand-edited baseline,
-            # restoring exactly the hole the floor closes (review of #2351, R2). Refuse instead.
             print(
                 f"CANNOT RUN: {path} records no population (`checked`, `blocks`), so a scan that went blind "
                 f"would read as a pass. Re-record it with --write-baseline."
             )
             return 2
         floor_checked, floor_blocks = record["checked"], record["blocks"]
-        # Asymmetric on purpose: it may rise freely, and a fall of more than 2% is a finding. A 10% floor
-        # admitted a measured 9.9% loss -- four modules hidden, 62 of 624 blocks -- which is the exact
-        # scenario the message below describes (review of #2351, R3). This population only moves when
-        # someone edits docstrings, so a tight floor costs no false alarms.
+        # More is no finding. The numbers move only with the docstrings, so 2 % is room enough.
         if checked < floor_checked * 0.98 or blocks < floor_blocks * 0.98:
             print(
                 f"FAIL: the scan shrank -- {checked} keyword arguments over {blocks} blocks, against a recorded "
