@@ -235,18 +235,24 @@ class BaseFPSolver(BaseNumericalSolver):
 
     def solve(self) -> np.ndarray:
         """
-        Solve the FP problem (delegates to solve_fp_system).
+        Solve the FP equation alone, from the problem's initial density and with no drift.
 
-        This method satisfies the BaseMFGSolver interface. For FP solvers,
-        the primary interface is solve_fp_system() which accepts explicit
-        drift and diffusion fields.
+        ``solve_fp_system`` takes a drift, a volatility and a source.
 
         Returns:
-            Density evolution M(t,x) using default parameters.
+            The density m(t, x), of shape (Nt+1, *spatial_shape)
+
+        Raises:
+            NotImplementedError: The problem declares a ``source_term_fp``, which this entry does not hand over.
         """
-        # Get initial condition from problem
-        m0 = self.problem.get_m_initial()
-        return self.solve_fp_system(m0)
+        if self.problem.source_term_fp is not None:
+            name = type(self).__name__
+            raise NotImplementedError(
+                f"{name}.solve() hands the problem's source_term_fp to no one, so it would return the density of a problem "
+                "without it. Solve the coupled system with problem.solve(), or pass the source yourself: "
+                f"{name}.solve_fp_system(m0, source_term=...)."
+            )
+        return self.solve_fp_system(self.problem.get_m_initial())
 
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
         """The density this solver's step holds at time level ``level`` (1, ..., Nt) whatever it is handed: the flat

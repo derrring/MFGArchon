@@ -10,6 +10,7 @@ import functools
 import types
 
 import pytest
+import skfem
 
 import numpy as np
 from scipy.special import erf
@@ -22,6 +23,8 @@ from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_sourc
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
+from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
+from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.config.damping import DampingPolicy
@@ -33,6 +36,7 @@ from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 from mfgarchon.utils.functional_calculus import FiniteDifferenceFunctionalDerivative
 
@@ -246,6 +250,21 @@ def test_an_hjb_solve_on_its_own_reads_a_terminal_cost_at_the_uniform_density_an
     np.testing.assert_allclose(alone[-1], at_the_end, rtol=0, atol=1e-13)
     with pytest.raises(NotImplementedError, match="coupling_cost"):
         HJBFDMSolver(posed(grid([(0.0, 2.0)], (21,)), coupling_cost=cost)).solve()
+
+
+def test_an_hjb_solve_on_its_own_reads_the_uniform_density_of_the_whole_domain():
+    """With H = |p|^2 / 2 - m and u(T) = 0, u(0) is T / |Omega|. A mesh's nodes have one axis, whatever its dimension."""
+    mesh = Mesh2D(domain_type="rectangle", bounds=(0.0, 2.0, 0.0, 3.0))
+    mesh.mesh_data = skfem_to_meshdata(skfem.MeshTri.init_tensor(np.linspace(0.0, 2.0, 5), np.linspace(0.0, 3.0, 7)))
+    mesh.boundary_conditions = no_flux_bc(dimension=2)
+    hamiltonian = SeparableHamiltonian(QuadraticControlCost(), coupling=lambda m: m, coupling_dm=lambda m: 1.0)
+    problem = MFGProblem(
+        model=Model(hamiltonian=hamiltonian, volatility=0.3),
+        domain=mesh,
+        conditions=Conditions(m_initial=lambda x: 1.0 / 6.0, u_terminal=lambda x: 0.0, T=0.6),
+        Nt=3,
+    )
+    np.testing.assert_allclose(HJBFEMSolver(problem).solve()[0], 0.1, rtol=1e-10)
 
 
 # --------------------------------------------------------------------------------------- the loops that hand them over

@@ -106,6 +106,20 @@ def report_inner_solve_failure(
     )
 
 
+def _volume(geometry: Any) -> float:
+    """|Omega|: the sum of a mesh's elements, the volume of an implicit domain (an estimate where it has no formula), and
+    of any other geometry the volume of its box."""
+    from mfgarchon.geometry.base import UnstructuredMesh
+    from mfgarchon.geometry.implicit import ImplicitDomain
+
+    if isinstance(geometry, UnstructuredMesh) and geometry.mesh_data is not None:
+        return float(np.sum(geometry.mesh_data.compute_element_volumes()))
+    if isinstance(geometry, ImplicitDomain):
+        return float(geometry.compute_volume())
+    low, high = geometry.get_bounds()
+    return float(np.prod(np.asarray(high) - np.asarray(low)))
+
+
 class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
     """Base class for Hamilton-Jacobi-Bellman equation solvers."""
 
@@ -307,14 +321,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
         Nt_points = self.problem.Nt + 1  # Nt intervals
 
         spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis
-        bounds = self.problem.geometry.get_bounds()
-
-        volume = 1.0
-        for dim in range(len(spatial_shape)):
-            volume *= bounds[1][dim] - bounds[0][dim]
-
-        full_shape = (Nt_points, *spatial_shape)
-        m_uniform = np.ones(full_shape) / volume
+        m_uniform = np.ones((Nt_points, *spatial_shape)) / _volume(self.problem.geometry)
 
         # u(T) at the frozen density: a terminal coupling adds its derivative there
         U_terminal = self.problem.terminal_value(

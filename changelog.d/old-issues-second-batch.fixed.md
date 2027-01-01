@@ -7,3 +7,11 @@
   that a worker raised it in (#2855).
 - Building an `MFGNotebookReporter` or a `MeshPipeline` no longer creates its output directory. It is created when a file is
   written (#1929).
+- **`FPParticleSolver` with a drift given as a function, or a volatility that is not a number, ends at T** (#2412). It made
+  one step more, so that the last density and the last particles were those of $T + \Delta t$, and the result had
+  `Nt + 2` levels. With `initial_particles=` the first level is the density of those particles; it was 0 (#2821).
+- **`BaseHJBSolver.solve()` freezes the density at 1 over the domain's volume** on a mesh and on an implicit domain above 1-D.
+  It was 1 over the length of the first side.
+- **`BaseFPSolver.solve()` refuses a problem with a `source_term_fp`,** which it dropped. Hand the source to
+  `solve_fp_system(m0, source_term=...)`, or solve the coupled system.
+- `ImplicitDomain.compute_volume` gives the same estimate at every call, and leaves `np.random` as it was.
