@@ -24,8 +24,11 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import resolve_fp_drift_kwargs
+from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver, FPSLSolver
 from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import (
     L1ControlCost,
     QuadraticControlCost,
@@ -265,3 +268,12 @@ def test_u_as_drift_field_solves_a_different_problem_than_u_as_potential_field()
         f"{as_drift:.6f} ({relative:.2%} apart). If these ever agree, the two channels have "
         f"become the same object and the argument for #1771 no longer holds."
     )
+
+
+@pytest.mark.parametrize("solver", [FPSLSolver, FPParticleSolver])
+def test_a_drift_the_solver_cannot_take_is_refused(solver):
+    """FP-SL has no such parameter, and the density moved with no drift. The particle solver reads an array as U."""
+    problem = _problem(QuadraticControlCost(control_cost=1.0))
+    pair = FixedPointIterator(problem, HJBFDMSolver(problem), solver(problem), drift_field=np.ones((7, 21)))
+    with pytest.raises(ValueError, match="drift_field= was given"):
+        pair.solve(max_iterations=1, tolerance=1e-6, verbose=False)

@@ -195,6 +195,9 @@ class FrozenSlotError(TypeError):
         super().__init__(message)
         self.frozen = frozen
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.args[0], self.frozen)
+
 
 def refuse_overridden(fn: Any, passes: Collection[str], *, role: str) -> None:
     """Refuse ``fn``, about to be called by name with ``passes``, if that would override what a partial froze."""

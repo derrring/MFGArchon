@@ -281,7 +281,6 @@ class MazeGeometry(GraphGeometry):
         self.rows = rows
         self.cols = cols
         self.algorithm = algorithm
-        self.grid = Grid(rows, cols)
         self._regions: dict[str, np.ndarray] = {}
 
         # Generate maze immediately
@@ -289,7 +288,7 @@ class MazeGeometry(GraphGeometry):
 
     def generate(self, seed: int | None = None) -> MazeGeometry:
         """
-        Generate a perfect maze.
+        Generate a perfect maze, on a new grid: the walls of an earlier one are gone.
 
         Args:
             seed: Random seed for reproducibility
@@ -303,6 +302,7 @@ class MazeGeometry(GraphGeometry):
         """
         if seed is not None:
             random.seed(seed)
+        self.grid = Grid(self.rows, self.cols)
 
         if self.algorithm == MazeAlgorithm.RECURSIVE_BACKTRACKING:
             self._recursive_backtracking()
@@ -794,8 +794,7 @@ def generate_maze(
         Maze shape: (41, 41)
     """
     alg_enum = MazeAlgorithm(algorithm)
-    generator = MazeGeometry(rows, cols, alg_enum)
-    generator.generate(seed=seed)
+    generator = MazeGeometry(rows, cols, alg_enum, seed=seed)
 
     verification = verify_perfect_maze(generator.grid)
     if not verification["is_perfect"]:

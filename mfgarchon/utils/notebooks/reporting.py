@@ -73,7 +73,6 @@ class MFGNotebookReporter:
         import plotly.io as pio
 
         self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(exist_ok=True)
         self.plotly_renderer = plotly_renderer
         self.logger = get_logger(__name__)
 
@@ -149,6 +148,7 @@ class MFGNotebookReporter:
         safe_title = "".join(c for c in title if c.isalnum() or c in (" ", "-", "_")).rstrip()
         safe_title = safe_title.replace(" ", "_")
         filename = f"{safe_title}_{timestamp}.ipynb"
+        self.output_dir.mkdir(exist_ok=True)
         notebook_path = self.output_dir / filename
 
         with open(notebook_path, "w") as f:
@@ -702,6 +702,7 @@ print("- Vector format: fig.write_image('plot.pdf')")
                 raise NotebookReportError(f"Notebook not found: {notebook_path}")
 
             html_path = self.output_dir / f"{output_name}.html" if output_name else notebook_path.with_suffix(".html")
+            html_path.parent.mkdir(exist_ok=True)
 
             # Execute and convert to HTML
             cmd = [
@@ -881,6 +882,7 @@ Based on the comparative analysis, recommendations for different use cases:
         # Save comparative notebook
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"comparative_analysis_{timestamp}.ipynb"
+        self.output_dir.mkdir(exist_ok=True)
         notebook_path = self.output_dir / filename
 
         with open(notebook_path, "w") as f:
