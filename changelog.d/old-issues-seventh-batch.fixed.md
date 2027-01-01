@@ -6,6 +6,6 @@
 - `zero_drift()` is taken above 1-D, by `FPFDMSolver` and by `FPParticleSolver` (#3320).
 - `node_degrees` of the networkx backend, and `average_degree` and `max_degree` of a network, count neighbours on a weighted
   graph too. They were sums of weights (#1951).
-- `RegimeSwitchingConfig.stationary_distribution()` keeps its digits where the rates differ by many orders of magnitude
-  (#3331).
+- `RegimeSwitchingConfig.stationary_distribution()` keeps its digits where the rates differ by many orders of magnitude,
+  and refuses a matrix that is no generator (#3331).
 - A volatility given as a number and as a field of that number has one diffusion to the last bit (#2428).

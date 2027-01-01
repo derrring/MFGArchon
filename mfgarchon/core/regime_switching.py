@@ -59,8 +59,8 @@ class RegimeSwitchingConfig:
         Raises
         ------
         ValueError
-            If Q is not square, has a negative off-diagonal entry, or a row that does not sum to zero, each to
-            round-off.
+            If Q is not square, has an entry that is not finite, a negative one off the diagonal, or a row that does not
+            sum to zero, the last two to round-off.
         """
         Q = self.transition_matrix
         K = Q.shape[0]
@@ -69,13 +69,17 @@ class RegimeSwitchingConfig:
             msg = f"Transition matrix must be square, got shape {Q.shape}"
             raise ValueError(msg)
 
+        if not np.all(np.isfinite(Q)):
+            msg = "transition_matrix has an entry that is not finite"
+            raise ValueError(msg)
+
         off_diag = Q - np.diag(np.diag(Q))
         if np.any(off_diag < -1e-12):
             msg = f"Off-diagonal entries must be non-negative, min={off_diag.min():.2e}"
             raise ValueError(msg)
 
         row_sums = Q.sum(axis=1)
-        if not np.allclose(row_sums, 0, atol=1e-10):
+        if np.any(np.abs(row_sums) > 1e-10 * np.maximum(1.0, np.abs(Q).max(axis=1))):
             msg = f"Rows must sum to zero, got row sums: {row_sums}"
             raise ValueError(msg)
 
@@ -94,13 +98,12 @@ class RegimeSwitchingConfig:
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. Every positive rate counts here. Also if a rate is not finite.
+            distribution of its own. Every positive rate counts here. Also if `validate` refuses Q.
         """
         from scipy.sparse.csgraph import connected_components
 
+        self.validate()
         Q = np.asarray(self.transition_matrix, dtype=float)
-        if not np.all(np.isfinite(Q)):
-            raise ValueError("transition_matrix has a rate that is not finite")
         rates = np.where(np.eye(len(Q)) > 0, 0.0, np.maximum(Q, 0.0))
         count, group = connected_components(rates > 0, connection="strong")
         source, target = np.nonzero(rates)
