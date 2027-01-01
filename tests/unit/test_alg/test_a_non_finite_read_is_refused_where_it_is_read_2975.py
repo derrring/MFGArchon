@@ -19,10 +19,7 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling import FixedPointIterator
-from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
