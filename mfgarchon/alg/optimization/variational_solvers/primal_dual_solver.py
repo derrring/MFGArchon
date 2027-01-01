@@ -21,6 +21,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.optimize import minimize
 
 from mfgarchon.types.callable_protocols import (
     STATE_CONSTRAINT_SLOTS,
@@ -37,12 +38,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 logger = get_logger(__name__)
-try:
-    from scipy.optimize import minimize
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
@@ -97,9 +92,6 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         )
         super().__init__(problem)
         self.solver_name = "PrimalDualMFG"
-
-        if not SCIPY_AVAILABLE:
-            raise ImportError("SciPy is required for PrimalDualMFGSolver")
 
         # Solver configuration
         self.primal_solver = primal_solver

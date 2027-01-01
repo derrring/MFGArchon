@@ -35,17 +35,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.ndimage import convolve
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-try:
-    from scipy.ndimage import convolve as scipy_convolve
-
-    SCIPY_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    SCIPY_AVAILABLE = False
-    scipy_convolve = None
 
 
 @dataclass
@@ -161,18 +154,7 @@ class CellularAutomataGenerator:
         return (maze < self.config.initial_wall_prob).astype(np.int32)
 
     def _apply_ca_step(self) -> NDArray:
-        """
-        Apply one step of cellular automata rules using vectorized NumPy operations.
-
-        Counts neighbors by convolution. Falls back to manual counting if scipy unavailable.
-        """
-        if SCIPY_AVAILABLE:
-            return self._apply_ca_step_vectorized()
-        else:
-            return self._apply_ca_step_manual()
-
-    def _apply_ca_step_vectorized(self) -> NDArray:
-        """Vectorized CA step using scipy convolution (fast)."""
+        """One step of the rules, which counts each cell's neighbours by a convolution."""
         # Create convolution kernel based on neighborhood type
         if self.config.use_moore_neighborhood:
             # 8-connected (Moore) neighborhood
@@ -186,7 +168,7 @@ class CellularAutomataGenerator:
         padded_maze = np.pad(self.maze, pad_width=1, mode="constant", constant_values=1)
 
         # Count wall neighbors using convolution
-        neighbor_counts = scipy_convolve(padded_maze, kernel, mode="constant", cval=0)
+        neighbor_counts = convolve(padded_maze, kernel, mode="constant", cval=0)
 
         # Remove padding
         neighbor_counts = neighbor_counts[1:-1, 1:-1]
@@ -203,43 +185,6 @@ class CellularAutomataGenerator:
         new_maze[open_mask] = (neighbor_counts[open_mask] >= self.config.birth_limit).astype(np.int32)
 
         return new_maze
-
-    def _apply_ca_step_manual(self) -> NDArray:
-        """Manual CA step with nested loops (fallback when scipy unavailable)."""
-        new_maze = np.zeros_like(self.maze)
-
-        for r in range(self.config.rows):
-            for c in range(self.config.cols):
-                wall_count = self._count_wall_neighbors_manual(r, c)
-
-                if self.maze[r, c] == 1:
-                    # Currently a wall
-                    new_maze[r, c] = 1 if wall_count >= self.config.death_limit else 0
-                else:
-                    # Currently open
-                    new_maze[r, c] = 1 if wall_count >= self.config.birth_limit else 0
-
-        return new_maze
-
-    def _count_wall_neighbors_manual(self, row: int, col: int) -> int:
-        """Count wall neighbors around a cell (manual fallback)."""
-        count = 0
-
-        if self.config.use_moore_neighborhood:
-            # 8-connected neighborhood
-            offsets = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
-        else:
-            # 4-connected neighborhood
-            offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-
-        for dr, dc in offsets:
-            r, c = row + dr, col + dc
-
-            # Count edges as walls
-            if r < 0 or r >= self.config.rows or c < 0 or c >= self.config.cols or self.maze[r, c] == 1:
-                count += 1
-
-        return count
 
     def _add_boundary_walls(self) -> None:
         """Add walls around the boundary."""

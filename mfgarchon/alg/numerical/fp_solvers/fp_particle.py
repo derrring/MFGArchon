@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+from scipy.stats import gaussian_kde
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -11,14 +12,6 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry import BoundaryConditions
     from mfgarchon.geometry.implicit import ImplicitDomain
-
-try:  # pragma: no cover - optional SciPy dependency
-    from scipy.stats import gaussian_kde
-
-    SCIPY_AVAILABLE = True
-except ImportError:  # pragma: no cover - graceful fallback when SciPy missing
-    gaussian_kde = None
-    SCIPY_AVAILABLE = False
 
 from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary.applicator_particle import CONTACT_EPS, ParticleApplicator
@@ -1382,10 +1375,7 @@ class FPParticleSolver(BaseFPSolver):
         else:
             try:
                 # The GPU KDE has no boundary correction, so 1D takes the CPU path
-                if SCIPY_AVAILABLE and gaussian_kde is not None:
-                    m_density_estimated = self._apply_kde_method_1d(particles_at_time_t, xSpace, xmin, xmax)
-                else:
-                    raise RuntimeError("SciPy not available for KDE")
+                m_density_estimated = self._apply_kde_method_1d(particles_at_time_t, xSpace, xmin, xmax)
 
             except Exception as e:
                 error_msg = (

@@ -201,9 +201,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
             return self.mesh_data
         try:
             import gmsh
-            import meshio  # noqa: F401
         except ImportError:
-            raise ImportError("gmsh and meshio are required for mesh generation") from None
+            raise ImportError("gmsh is required for mesh generation. Install with: pip install gmsh") from None
 
         self.create_gmsh_geometry()
         with _the_session_ends_on_an_error():

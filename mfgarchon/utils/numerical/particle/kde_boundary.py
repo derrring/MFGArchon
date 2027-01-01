@@ -38,22 +38,11 @@ from itertools import product
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.stats import beta as beta_dist
+from scipy.stats import gaussian_kde
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-# Try to import scipy
-try:
-    from scipy.special import beta as beta_func
-    from scipy.stats import beta as beta_dist
-    from scipy.stats import gaussian_kde
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    gaussian_kde = None
-    beta_func = None
-    beta_dist = None
-    SCIPY_AVAILABLE = False
 
 
 def create_ghost_particles(
@@ -211,8 +200,6 @@ def reflection_kde(
         For periodic BC, use standard KDE (no boundary bias).
         For Dirichlet/absorbing BC, this method may not be appropriate.
     """
-    if not SCIPY_AVAILABLE:
-        raise RuntimeError("scipy is required for KDE. Install with: pip install scipy")
     from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
 
     # Float, so that an integer evaluation point's image across a wall is not truncated
@@ -328,9 +315,6 @@ def beta_kde(
         - Bandwidth h should be chosen appropriately (typically 0.01-0.1).
         - For nD, product kernel assumes approximate independence between dimensions.
     """
-    if not SCIPY_AVAILABLE:
-        raise RuntimeError("scipy is required for Beta KDE. Install with: pip install scipy")
-
     # Normalize input arrays
     particles = np.atleast_1d(particles)
     eval_points = np.atleast_1d(eval_points)
@@ -448,9 +432,6 @@ def renormalization_kde(
         More computationally expensive than reflection KDE due to
         per-point normalization, but provides more uniform estimates.
     """
-    if not SCIPY_AVAILABLE:
-        raise RuntimeError("scipy is required for KDE. Install with: pip install scipy")
-
     from scipy.stats import norm
 
     # Normalize arrays

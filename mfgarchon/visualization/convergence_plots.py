@@ -17,25 +17,13 @@ Essential convergence plots:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 
-try:
-    import matplotlib.pyplot as plt
+if TYPE_CHECKING:
     from matplotlib.figure import Figure
-
-    HAS_MATPLOTLIB = True
-except ImportError:
-    HAS_MATPLOTLIB = False
-    Figure = Any  # type: ignore[misc, assignment]
-
-
-def _check_matplotlib():
-    """Check if matplotlib is available."""
-    if not HAS_MATPLOTLIB:
-        raise ImportError("matplotlib is required for convergence plotting. Install with: pip install matplotlib")
-
 
 # =============================================================================
 # ERROR HISTORY PLOTS
@@ -69,8 +57,6 @@ def plot_error_history(
     Returns:
         Figure object if ax not provided, else None
     """
-    _check_matplotlib()
-
     created_fig = ax is None
     if ax is None:
         fig, ax = plt.subplots(figsize=(8, 5))
@@ -119,8 +105,6 @@ def plot_multi_error_history(
     Returns:
         Figure object
     """
-    _check_matplotlib()
-
     fig, ax = plt.subplots(figsize=(10, 6))
 
     colors = plt.cm.tab10.colors  # type: ignore[attr-defined]
@@ -178,8 +162,6 @@ def plot_distribution_evolution(
     Returns:
         Figure object
     """
-    _check_matplotlib()
-
     fig, ax = plt.subplots(figsize=(10, 6))
 
     n_iter = distributions.shape[0]
@@ -265,8 +247,6 @@ def plot_mass_history(
     Returns:
         Figure object
     """
-    _check_matplotlib()
-
     fig, ax = plt.subplots(figsize=(8, 5))
 
     iterations = np.arange(1, len(mass_values) + 1)
@@ -312,8 +292,6 @@ def plot_convergence_rate(
     Returns:
         (Figure, estimated_order)
     """
-    _check_matplotlib()
-
     fig, ax = plt.subplots(figsize=(8, 6))
 
     errors = np.array(errors)
@@ -388,8 +366,6 @@ def plot_convergence_summary(
     Returns:
         Figure object
     """
-    _check_matplotlib()
-
     tolerances = tolerances or {}
 
     # Determine number of subplots

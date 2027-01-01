@@ -16,13 +16,7 @@ class ConvergenceInfo(NamedTuple):
 
     def plot_convergence(self) -> None:
         """Show the residual history on a logarithmic scale."""
-        # The except covers the import only: an ImportError raised inside matplotlib, such as a backend's missing
-        # dependency, is not "Matplotlib not available".
-        try:
-            import matplotlib.pyplot as plt
-        except ImportError:
-            print("Matplotlib not available for plotting")
-            return
+        import matplotlib.pyplot as plt
 
         plt.figure(figsize=(8, 6))
         plt.semilogy(self.residual_history)

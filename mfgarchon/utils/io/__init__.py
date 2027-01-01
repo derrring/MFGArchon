@@ -9,7 +9,6 @@ This module provides file format support for saving and loading MFG solver resul
 from __future__ import annotations
 
 from .hdf5_utils import (
-    HDF5_AVAILABLE,
     get_hdf5_info,
     load_checkpoint,
     load_hdf5,
@@ -20,7 +19,6 @@ from .hdf5_utils import (
 )
 
 __all__ = [
-    "HDF5_AVAILABLE",
     "get_hdf5_info",
     "load_checkpoint",
     "load_hdf5",

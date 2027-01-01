@@ -19,17 +19,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-# Optional scipy for advanced smoothing
-try:
-    from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 def smooth_walls_morphological(
@@ -64,9 +57,6 @@ def smooth_walls_morphological(
         >>> maze = generator.generate()
         >>> smoothed = smooth_walls_morphological(maze, iterations=2)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for morphological smoothing. Install with: pip install scipy")
-
     walls = maze == 1
 
     if method == "opening":
@@ -112,9 +102,6 @@ def smooth_walls_gaussian(
     Example:
         >>> smoothed = smooth_walls_gaussian(maze, sigma=1.5)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for Gaussian smoothing. Install with: pip install scipy")
-
     # Blur the maze
     blurred = gaussian_filter(maze.astype(float), sigma=sigma)
 

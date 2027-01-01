@@ -21,6 +21,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.optimize import minimize
 
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.numerical.integration import trapezoid
@@ -28,12 +29,6 @@ from mfgarchon.utils.numerical.integration import trapezoid
 from .base_variational import BaseVariationalSolver, VariationalSolverResult
 
 logger = get_logger(__name__)
-try:
-    from scipy.optimize import minimize
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -82,9 +77,6 @@ class VariationalMFGSolver(BaseVariationalSolver):
         )
         super().__init__(problem)
         self.solver_name = "VariationalMFG"
-
-        if not SCIPY_AVAILABLE:
-            raise ImportError("SciPy is required for VariationalMFGSolver")
 
         # Solver configuration
         self.optimization_method = optimization_method

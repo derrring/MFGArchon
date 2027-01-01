@@ -284,8 +284,6 @@ class HDF5Recorder(BaseRecorder):
     - Large experiments (compression built-in)
     - Long-running simulations (crash recovery)
     - Analysis requiring random access to iterations
-
-    Requires h5py: pip install h5py
     """
 
     def __init__(
@@ -302,16 +300,8 @@ class HDF5Recorder(BaseRecorder):
         self.compression_opts = compression_level if compression == "gzip" else None
         self._file: Any = None  # h5py.File
 
-    def _check_h5py(self) -> None:
-        """Check if h5py is available."""
-        try:
-            import h5py  # noqa: F401
-        except ImportError:
-            raise ImportError("h5py is required for HDF5 backend. Install with: pip install h5py") from None
-
     def __enter__(self) -> HDF5Recorder:
         """Open HDF5 file for writing."""
-        self._check_h5py()
         import h5py
 
         self._file = h5py.File(self.filepath, self.mode)
@@ -653,10 +643,7 @@ def _load_npz(filepath: Path) -> dict[str, Any]:
 
 def _load_hdf5(filepath: Path) -> dict[str, Any]:
     """Load data from HDF5 file."""
-    try:
-        import h5py
-    except ImportError:
-        raise ImportError("h5py required to load HDF5 files: pip install h5py") from None
+    import h5py
 
     result: dict[str, Any] = {
         "config": {},

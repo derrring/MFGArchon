@@ -253,10 +253,7 @@ class MeshData(_RefusesWritesOnceBuilt):
         represent boundary elements (edges/faces) rather than vertices or cells.
         Only element_tags (region identifiers) are exported as cell_data.
         """
-        try:
-            import meshio
-        except ImportError as err:
-            raise ImportError("meshio is required for mesh I/O operations") from err
+        import meshio
 
         cells = [(self.element_type, self.elements)]
 

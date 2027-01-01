@@ -624,18 +624,13 @@ def benchmark_polars_vs_pandas(data_size: int = 100000) -> dict[str, Any]:
     )
     results["polars_time"] = time.time() - start_time
 
-    # Try pandas comparison if available
-    try:
-        import pandas as pd
+    import pandas as pd
 
-        start_time = time.time()
-        pd_df = pd.DataFrame(data)
-        _ = pd_df.groupby("group").agg({"x": ["mean", "std"], "y": sum})
-        results["pandas_time"] = time.time() - start_time
-        results["speedup_factor"] = results["pandas_time"] / results["polars_time"]
-    except ImportError:
-        results["pandas_time"] = None
-        results["speedup_factor"] = None
+    start_time = time.time()
+    pd_df = pd.DataFrame(data)
+    _ = pd_df.groupby("group").agg({"x": ["mean", "std"], "y": sum})
+    results["pandas_time"] = time.time() - start_time
+    results["speedup_factor"] = results["pandas_time"] / results["polars_time"]
 
     results["data_size"] = data_size
     results["polars_result_shape"] = pl_result.shape

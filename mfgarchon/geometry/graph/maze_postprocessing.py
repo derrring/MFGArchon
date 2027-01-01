@@ -19,17 +19,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-# Optional scipy for advanced smoothing
-try:
-    from scipy.ndimage import binary_dilation, binary_erosion, gaussian_filter
-
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
 
 
 def smooth_walls_morphological(
@@ -60,9 +53,6 @@ def smooth_walls_morphological(
         >>> ca_maze = CellularAutomataGenerator(config).generate()
         >>> smooth_maze = smooth_walls_morphological(ca_maze, iterations=2)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for morphological smoothing. Install with: pip install scipy")
-
     walls = maze == 1
 
     if operation in ["open", "both"]:
@@ -105,9 +95,6 @@ def smooth_walls_gaussian(
         >>> voronoi_maze = VoronoiMazeGenerator(config).generate()
         >>> smooth_maze = smooth_walls_gaussian(voronoi_maze, sigma=1.5)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for Gaussian smoothing. Install with: pip install scipy")
-
     # Apply Gaussian blur
     blurred = gaussian_filter(maze.astype(float), sigma=sigma)
 
@@ -144,9 +131,6 @@ def smooth_walls_combined(
         >>> ca_maze = CellularAutomataGenerator(config).generate()
         >>> smooth_maze = smooth_walls_combined(ca_maze)  # Best defaults
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for combined smoothing. Install with: pip install scipy")
-
     # Step 1: Morphological opening to remove small protrusions
     smoothed = smooth_walls_morphological(maze, iterations=morph_iterations, operation="open")
 
@@ -177,22 +161,14 @@ def normalize_wall_thickness(
         >>> maze = smooth_walls_combined(original_maze)
         >>> maze = normalize_wall_thickness(maze, target_thickness=1)
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for wall thickness normalization. Install with: pip install scipy")
-
     walls = maze == 1
 
     if target_thickness == 1:
-        # Thin walls to single pixel
-        from scipy.ndimage import binary_erosion
-
         # Erode until single-pixel thick
         thinned = binary_erosion(walls, iterations=1)
         return thinned.astype(np.int32)
     else:
         # Thicken walls
-        from scipy.ndimage import binary_dilation
-
         dilated = binary_dilation(walls, iterations=target_thickness - 1)
         return dilated.astype(np.int32)
 
@@ -349,9 +325,6 @@ def enhance_organic_maze(
         >>> ca_maze = CellularAutomataGenerator(config).generate()
         >>> enhanced = enhance_organic_maze(ca_maze, smoothing_strength="medium")
     """
-    if not SCIPY_AVAILABLE:
-        raise ImportError("scipy required for maze enhancement. Install with: pip install scipy")
-
     # Apply smoothing based on strength
     if smoothing_strength == "light":
         enhanced = smooth_walls_combined(maze, morph_iterations=1, gaussian_sigma=0.5)
