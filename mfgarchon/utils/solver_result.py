@@ -751,7 +751,7 @@ comparison = result.compare_to(other_result)
 
 - `result.export_summary(output_format='markdown')` - Markdown summary
 - `result.export_summary(output_format='latex')` - LaTeX table
-- `result.create_research_report()` - Comprehensive report (requires plotly)
+- `result.create_research_report()` - Comprehensive report
 
 ---
 
@@ -813,7 +813,6 @@ comparison = result.compare_to(other_result)
             >>> print(f"HTML: {paths['html']}")
 
         Note:
-            Requires plotly for interactive visualizations.
             For lightweight summaries, use export_summary(output_format='notebook').
 
         See Also:

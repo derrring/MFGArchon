@@ -161,7 +161,6 @@ __all__ = [
     "check_numerical_stability",
     "configure_logging",
     "configure_research_logging",
-    # Integration utilities
     # Particle interpolation
     "interpolate_grid_to_particles",
     "interpolate_particles_to_grid",

@@ -1387,7 +1387,6 @@ class FPParticleSolver(BaseFPSolver):
                     "  1. Too few particles for reliable KDE (need at least 10-20)\n"
                     "  2. Bandwidth selection failed (try fixed bandwidth like 0.1)\n"
                     "  3. Particles outside domain bounds\n"
-                    "  4. GPU/SciPy library issues\n"
                     "Suggestions:\n"
                     "  - Increase number of particles (Np > 100 recommended)\n"
                     "  - Use fixed bandwidth: kde_bandwidth=0.1\n"

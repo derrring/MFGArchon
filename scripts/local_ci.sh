@@ -302,7 +302,7 @@ check $? "no new silent fallbacks vs baseline"
 
 step "What an install guarantees"
 "${PYS[@]}" scripts/check_manifests.py
-check $? "pyproject.toml declares what is imported, and nothing catches the absence of a required package"
+check $? "pyproject.toml declares what is imported, and a required package is imported plainly"
 
 # An example that passes a keyword its callee no longer has (#2346). It parses the examples and runs none, so it covers
 # those that nothing runs.
