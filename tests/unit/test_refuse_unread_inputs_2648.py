@@ -115,7 +115,7 @@ POSITIONAL = [
     (WeakFormFPSolver.solve_fp_system, 4),
     (compute_gfdm_parameters, 2),
     (HJBFDMSolver, 9),
-    (HJBGFDMSolver, 14),
+    (HJBGFDMSolver, 2),
     (MFGProblem.H, 4),
     (NetworkHamiltonian, 1),
     (SolverResult, 9),

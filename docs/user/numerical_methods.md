@@ -149,14 +149,15 @@ other. Four methods are reached only this way.
 ```python
 import warnings
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
 nodes = np.linspace(0.0, 1.0, 41)
-spacing = nodes[1] - nodes[0]
+stencil = TaylorLeastSquares(delta=5 * (nodes[1] - nodes[0]))
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")  # the pair is not dual, and the library says so
     result = problem.solve(
-        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], delta=5 * spacing),
+        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], stencil=stencil),
         fp_solver=FPFDMSolver(problem),
         verbose=False,
     )
@@ -165,14 +166,18 @@ assert result.converged
 
 - **Beside a Dirichlet exit, compare the answer with the default solve's.** Where the exit's value is far from the values
   around it, the value function at the first points inside can be wrong while `result.converged` is true (#2610).
-- **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
-  not shrink with the points. A point whose neighbours do not determine the derivatives that a step reads there is refused.
+- **`stencil=` says how the derivatives are built, and has no default.** `TaylorLeastSquares` fits a polynomial to the
+  neighbours of each point. `JointSOCP(TaylorLeastSquares(...))` starts from that fit and makes the weights of the Laplacian
+  away from the point non-negative. `PositiveLaplacianWithAdvectionFans()` is a monotone scheme in two dimensions.
+- **Give a neighbourhood its size:** `delta`, a radius, in proportion to the spacing, or `k_neighbors`, a number of nearest
+  points, or both, where the nearest points serve at a point that has fewer within `delta`. A point whose neighbours do not
+  determine the derivatives that a step reads there is refused.
 - Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - At a wall with a Neumann value other than 0, where the terminal and the running cost are constant, a step can be reported
   as not converged although it is solved, on a fine set of points.
 - **`inner_solver=`** takes what `HJBFDMSolver`'s does (§ *The nonlinear step of the default*). Policy iteration needs a
-  stencil with fans, such as `PositiveQPFan()` in two dimensions. The advection on fans is one-sided and of first order, so
-  the error is larger than the default stencil's on the same points.
+  stencil with fans, such as `PositiveLaplacianWithAdvectionFans()` in two dimensions. The advection on fans is
+  one-sided and of first order, so the error is larger than the least-squares stencil's on the same points.
 
 **Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
 the parabola through the three nearest points:
@@ -206,6 +211,7 @@ assert result.converged
   give it.
 - `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
   `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
+  `cloud.box` has the bounds of the domain.
 - The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
 - **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient or a normal derivative
   that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is

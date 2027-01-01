@@ -15,7 +15,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
-from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import PositiveLaplacianWithAdvectionFans
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.geometry import TensorProductGrid
@@ -576,8 +576,7 @@ READERS = {
     "a fan": lambda: HJBGFDMSolver(
         _build(_Plain(hm.QuadraticControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
-        stencil=PositiveQPFan(),
+        stencil=PositiveLaplacianWithAdvectionFans(),
     ),
     "a solver that reads the weight": lambda: HJBFDMSolver(
         _build(_Plain(hm.QuadraticControlCost()))
@@ -585,8 +584,7 @@ READERS = {
     "a fan, given an l1 cost": lambda: HJBGFDMSolver(
         _build(hm.SeparableHamiltonian(hm.L1ControlCost()), 2),
         collocation_points=np.random.default_rng(0).uniform(size=(40, 2)),
-        delta=0.4,
-        stencil=PositiveQPFan(),
+        stencil=PositiveLaplacianWithAdvectionFans(),
     ),
 }
 

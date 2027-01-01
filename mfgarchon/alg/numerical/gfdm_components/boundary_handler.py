@@ -211,8 +211,7 @@ class BoundaryHandler:
 
     def create_bc_config(self) -> dict | None:
         """
-        Create the BC configuration dict that HJBGFDMSolver reads: the global type, where there is one, and the
-        normals.
+        The BC configuration as a dict: the global type, where there is one, and the normals.
 
         Returns
         -------
@@ -582,7 +581,7 @@ class BoundaryHandler:
         ----------
         bc_type_for_point : Callable[[int], str] | None
             Per-point BC type resolver (returns "neumann"/"no_flux"/ "dirichlet"/etc. for a given collocation point
-            index). The HJBGFDMSolver passes ``self._get_bc_type_for_point``.
+            index).
         """
         if len(self.boundary_indices) == 0:
             return
@@ -656,8 +655,7 @@ class BoundaryHandler:
         Get u values for neighbors, mapping ghost indices to mirror values.
 
         A ghost point (negative index) takes the value of its mirror point, which enforces du/dn = 0. With
-        ``use_wind_dependent_bc`` and a ``gradient_computer``, which `HJBGFDMSolver` does not give, a ghost of a
-        boundary point where grad u . n >= 0 is extrapolated linearly through that point instead.
+        ``use_wind_dependent_bc`` and a ``gradient_computer``, a ghost of a boundary point where grad u . n >= 0 is extrapolated linearly through that point instead.
 
         Parameters
         ----------

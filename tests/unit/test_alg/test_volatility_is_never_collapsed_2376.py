@@ -79,18 +79,15 @@ def test_the_scalar_only_hjb_solver_refuses_by_name(volatility):
 
 
 def test_gfdm_falls_back_to_the_field_not_to_one():
-    """HJBGFDMSolver's volatility before a solve is the field at the collocation points: neither its mean nor 1. The
-    Lax-Friedrichs viscosity reads it at construction."""
+    """HJBGFDMSolver's volatility before a solve is the field at the collocation points: neither its mean nor 1."""
+    from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
     from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
-    points = np.linspace(0.0, 1.0, N).reshape(-1, 1)
-    solver = HJBGFDMSolver(_problem(**FIELD), collocation_points=points)
+    points, stencil = np.linspace(0.0, 1.0, N).reshape(-1, 1), TaylorLeastSquares(k_neighbors=6)
+    solver = HJBGFDMSolver(_problem(**FIELD), collocation_points=points, stencil=stencil)
     np.testing.assert_allclose(solver._sigma_for_assembly(), RAMP, rtol=0, atol=1e-15)
     with pytest.raises(NotImplementedError, match="space-only volatility callable"):
-        HJBGFDMSolver(_problem(**CALLABLE), collocation_points=points)._sigma_for_assembly()
-    # A first-order fit has no second derivative, so the diffusion term would be 0
-    with pytest.raises(ValueError, match="taylor_order"):
-        HJBGFDMSolver(_problem(**FIELD), collocation_points=points, taylor_order=1)
+        HJBGFDMSolver(_problem(**CALLABLE), collocation_points=points, stencil=stencil)._sigma_for_assembly()
 
 
 def test_fvm_refuses_the_problems_tensor_even_when_its_entries_are_equal():

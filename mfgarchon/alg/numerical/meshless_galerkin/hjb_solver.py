@@ -3,8 +3,7 @@ Meshless Galerkin (MLS) HJB solver.
 
 Thin subclass over the backend-agnostic ``WeakFormHJBSolver``: builds a
 ``MeshlessGalerkinDiscretization`` from a scattered collocation cloud + support
-radius ``delta`` (mirroring the ``HJBGFDMSolver(problem, collocation_points,
-delta, ...)`` constructor), with interior tensor-Gauss quadrature. Time stepping,
+radius ``delta``, with interior tensor-Gauss quadrature. Time stepping,
 Picard, and Newton are inherited.
 
 ``delta`` is an absolute support radius, in the domain's units, not a multiple of the cloud's spacing. Refining the

@@ -17,6 +17,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBGFDMSolver, InnerNewton
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -93,7 +94,7 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
     solver = HJBGFDMSolver(
         problem,
         collocation_points=x.reshape(-1, 1),
-        delta=3.0 * L / (NX - 1),
+        stencil=TaylorLeastSquares(delta=3.0 * L / (NX - 1)),
         inner_solver=InnerNewton(max_iterations=1),
         on_inner_failure="record",
     )

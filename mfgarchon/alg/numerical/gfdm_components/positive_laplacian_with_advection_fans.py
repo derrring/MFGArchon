@@ -1,4 +1,4 @@
-"""The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())``.
+"""The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveLaplacianWithAdvectionFans())``.
 
 Both are built for the interior nodes of a cloud, and each row is admitted by a certificate, never by a
 solver's status:
@@ -57,12 +57,18 @@ from scipy.spatial import cKDTree
 
 from mfgarchon.alg.numerical.gfdm_components import joint_socp
 from mfgarchon.alg.numerical.gfdm_components.joint_socp import build_taylor_matrix_2d
-from mfgarchon.alg.numerical.gfdm_components.stencil_rows import AdvectionFans, StencilRows, sectors_of
+from mfgarchon.alg.numerical.gfdm_components.stencil_rows import AdvectionFans, Cloud, StencilRows, sectors_of
+from mfgarchon.geometry.boundary.bc_utils import _describe_bc_value
+from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
+from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mfgarchon.core.hamiltonian import QuadraticControlCost
+
+logger = get_logger(__name__)
 
 #: The 2-D Laplacian in the Taylor columns of `build_taylor_matrix_2d`: (1, x, y, x^2/2, xy, y^2/2).
 _E_LAP = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 1.0])
@@ -92,9 +98,17 @@ MIRROR_GAMMA0 = 0.5
 
 
 @dataclass(frozen=True)
-class PositiveQPFan:
-    """``HJBGFDMSolver(stencil=PositiveQPFan(...))``: the positive Laplacian rows and the guarded fans. The defaults are
-    the paper's values.
+class PositiveLaplacianWithAdvectionFans:
+    """``HJBGFDMSolver(stencil=PositiveLaplacianWithAdvectionFans(...))``: the positive Laplacian rows and the
+    guarded fans. The defaults are the paper's values.
+
+    Every interior row of the matrix under a control is an M-matrix row, for every control, so the scheme is monotone and a
+    step has one solution. It needs two dimensions, cvxpy, and a ``SeparableHamiltonian`` with a ``QuadraticControlCost``.
+
+    It closes Dirichlet walls, and homogeneous reflecting ones (no-flux, or Neumann with g = 0) that are whole faces of an
+    axis-aligned box, in any combination. An obstacle in a domain with a reflecting face, a door, a curved reflecting
+    boundary, a no-flux or Neumann datum not verifiably 0, a Robin face and a periodic axis are refused by name; so is a row
+    it cannot build.
 
     Attributes
     ----------
@@ -128,6 +142,9 @@ class PositiveQPFan:
         Pool sizes, the k nearest nodes with the centre, tried in order for a node's Laplacian row. Default
         21, 31, 41, 61. Supported: increasing, each at least 2. Whether a pool places a row is its certificate's
         to decide: a regular grid's five-point stencil is a positive P2 row.
+    obstacle_sdf : Callable
+        ``f(x) -> float``, negative inside an obstacle: a node's Laplacian row and its rays take only the nodes it sees. As
+        in `TaylorLeastSquares`, and so are ``visibility_samples`` and ``visibility_margin``. Default None.
     """
 
     theta0_deg: float = 120.0
@@ -138,9 +155,12 @@ class PositiveQPFan:
     max_expansions: int = 8
     n_candidates: int = 40
     laplacian_pools: tuple[int, ...] = (21, 31, 41, 61)
+    obstacle_sdf: Callable[..., np.ndarray] | None = None
+    visibility_samples: int = 10
+    visibility_margin: float = 0.0
 
     def __post_init__(self) -> None:
-        where = "PositiveQPFan"
+        where = "PositiveLaplacianWithAdvectionFans"
         if not 0.0 < self.thin_deg < self.theta0_deg < 180.0 or not self.thin_deg < 120.0:
             raise ValueError(
                 f"{where}: need 0 < thin_deg < theta0_deg < 180 and thin_deg < 120, got thin_deg={self.thin_deg}, "
@@ -172,6 +192,97 @@ class PositiveQPFan:
                 f"neighbour), got {pools}."
             )
 
+    def __call__(self, cloud: Cloud) -> StencilRows:
+        return self._operator(cloud).rows()
+
+    def _operator(self, cloud: Cloud) -> PositiveLaplacianWithAdvectionFansOperator:
+        """The construction on a cloud, whose walls are refused where it cannot close them."""
+        faces, reflecting = _closure(cloud)
+        interior = np.setdiff1d(np.arange(len(cloud.points)), [wall.index for wall in cloud.boundary])
+        built = PositiveLaplacianWithAdvectionFansOperator(
+            cloud.points, interior, self, reflecting_faces=faces, reflecting_nodes=reflecting
+        )
+        logger.info(f"PositiveLaplacianWithAdvectionFans: {len(interior)} interior rows, {built.report}")
+        return built
+
+
+def _closure(cloud: Cloud) -> tuple[dict[tuple[float, ...], float], np.ndarray]:
+    """How the scheme closes the walls: the reflecting faces of the box, each an outward normal mapped to its offset
+    (`PositiveLaplacianWithAdvectionFansOperator`'s ``reflecting_faces``), and the boundary nodes that take value-copy
+    rows.
+
+    The condition of each boundary node decides, with no value evaluated beyond a stored datum: a Dirichlet node takes its
+    Dirichlet row; a reflecting one -- no-flux, or Neumann, with a datum `bc_utils._describe_bc_value` calls zero -- takes
+    the value-copy row to its nearest interior node, and its box face reflects. A node several faces share has the condition
+    of one of them, so a corner of a Dirichlet face whose neighbour outranks it takes a value-copy row.
+
+    Refused by name: a datum not verifiably 0 (a nonzero, complex, callable or unrecognised value); a Robin face; a
+    reflecting node where the cloud has no box, or off its faces; a face whose nodes off its corners carry both a Dirichlet
+    and a reflecting condition (a door); and a periodic axis, which has no face.
+    """
+    wrapped = np.flatnonzero(cloud.periods)
+    if len(wrapped):
+        raise ValueError(
+            f"PositiveLaplacianWithAdvectionFans: axes {wrapped.tolist()} are periodic, and the scheme "
+            "closes the faces of a box, not a periodic one (#2713)."
+        )
+    refused: list[tuple[int, str]] = []
+    reflecting: list[int] = []
+    conditions: dict[tuple[int, int], set[str]] = {}
+    for wall in cloud.boundary:
+        i, condition = wall.index, wall.condition
+        faces = []
+        if cloud.box is not None:
+            on_it = np.abs(cloud.points[i][:, None] - cloud.box) < BOUNDARY_TOL
+            faces = [(int(axis), int(side)) for axis, side in np.argwhere(on_it)]
+        if condition.bc_type is BCType.DIRICHLET:
+            kind = "dirichlet"
+        elif condition.bc_type not in (BCType.NO_FLUX, BCType.NEUMANN):
+            refused.append((i, f"a {condition.bc_type.value} condition, which the scheme has no row for"))
+            continue
+        elif _describe_bc_value(condition.value) is not None:
+            refused.append(
+                (
+                    i,
+                    f"a {condition.bc_type.value} datum not verifiably 0 ({condition.value!r}): only g = 0 reflects",
+                )
+            )
+            continue
+        elif not faces:
+            why = ", and the cloud has none" if cloud.box is None else ""
+            refused.append((i, f"a reflecting point off the faces of an axis-aligned box{why}"))
+            continue
+        else:
+            kind = "reflecting"
+            reflecting.append(i)
+        if len(faces) == 1:
+            conditions.setdefault(faces[0], set()).add(kind)
+    doors = sorted(face for face, kinds in conditions.items() if len(kinds) > 1)
+    if refused or doors:
+        shown = "; ".join(f"{i} at {np.round(cloud.points[i], 6).tolist()}: {why}" for i, why in refused[:10])
+        door = (
+            f" These faces carry both a Dirichlet and a reflecting condition: {doors} (axis, 0 = min / 1 = max), a door, for "
+            "which the scheme would need reflected candidates and their images at junctions, which it does not have."
+            if doors
+            else ""
+        )
+        raise ValueError(
+            f"PositiveLaplacianWithAdvectionFans: {len(refused)} boundary point(s) the scheme cannot close (#1689 R-D3)"
+            + (f". First 10: {shown}." if refused else ".")
+            + door
+            + " It closes Dirichlet walls and homogeneous reflecting faces (no-flux, or Neumann with g = 0) of an "
+            "axis-aligned box, in any combination of whole faces. stencil=JointSOCP(...) takes doors too, and "
+            "a wall of any shape where the conditions have a domain_sdf, which gives its normal; its rows at the walls are not "
+            "monotone."
+        )
+    reflects = {}
+    for (axis, side), kinds in sorted(conditions.items()):
+        if kinds == {"reflecting"}:
+            outward = 2 * side - 1
+            normal = tuple(float(outward * (k == axis)) for k in range(len(cloud.box)))
+            reflects[normal] = float(outward * cloud.box[axis, side])
+    return reflects, np.asarray(reflecting, dtype=int)
+
 
 def mean_six_spacing(points: np.ndarray) -> np.ndarray:
     """Each node's mean distance to its six nearest other nodes: the fan's length scale ``h6``."""
@@ -180,7 +291,7 @@ def mean_six_spacing(points: np.ndarray) -> np.ndarray:
 
 
 def select_guarded_rays(
-    rays: np.ndarray, spacing: float, cap_deg: float, parameters: PositiveQPFan
+    rays: np.ndarray, spacing: float, cap_deg: float, parameters: PositiveLaplacianWithAdvectionFans
 ) -> np.ndarray | None:
     """Indices into ``rays`` of a fan whose adjacent angular gaps all lie in ``[thin, cap]``, or None.
 
@@ -339,7 +450,7 @@ def value_copy_rows(points: np.ndarray, interior_indices: np.ndarray, nodes: np.
     return {int(b): int(interior[j]) for b, j in zip(nodes, np.atleast_1d(nearest), strict=True)}
 
 
-class PositiveQPFanOperator:
+class PositiveLaplacianWithAdvectionFansOperator:
     """The positive Laplacian rows and the guarded fans of a 2-D cloud's interior nodes, with their certificates.
 
     Parameters
@@ -348,10 +459,7 @@ class PositiveQPFanOperator:
         The collocation points, shape ``(n, 2)``.
     interior_indices : np.ndarray
         The nodes that get a row; the others are boundary nodes, whose rows are their boundary conditions'.
-    parameters : PositiveQPFan
-    obstacle_sdf, visibility_samples, visibility_margin
-        With ``obstacle_sdf``, a node's Laplacian pool and its ray candidates keep only the nodes it sees, by the
-        same filter as the GFDM neighbourhoods.
+    parameters : PositiveLaplacianWithAdvectionFans
     reflecting_faces : dict
         The reflecting faces of the box, each an outward unit normal ``n`` (a tuple) mapped to the face's offset
         ``c``, the face being ``n . x = c``. A node whose nearest of them lies within its reach takes a mirror row
@@ -389,28 +497,24 @@ class PositiveQPFanOperator:
         self,
         points: np.ndarray,
         interior_indices: np.ndarray,
-        parameters: PositiveQPFan,
-        obstacle_sdf: Callable[..., np.ndarray] | None = None,
-        visibility_samples: int = 10,
-        visibility_margin: float = 0.0,
+        parameters: PositiveLaplacianWithAdvectionFans,
         reflecting_faces: dict[tuple[float, ...], float] | None = None,
         reflecting_nodes: np.ndarray | None = None,
     ):
         if not joint_socp._cvxpy():
-            raise ImportError(
-                "HJBGFDMSolver(stencil=PositiveQPFan()) needs cvxpy (with CLARABEL) for its Laplacian rows."
-            )
+            raise ImportError("PositiveLaplacianWithAdvectionFans needs cvxpy (with CLARABEL) for its Laplacian rows.")
         points = np.asarray(points, dtype=float)
         if points.ndim != 2 or points.shape[1] != 2:
             raise ValueError(
-                f"PositiveQPFan is two-dimensional (a fan is angular); got points of shape {points.shape}."
+                f"PositiveLaplacianWithAdvectionFans is two-dimensional (a fan is angular); got points of "
+                f"shape {points.shape}."
             )
-        if reflecting_faces and obstacle_sdf is not None:
+        if reflecting_faces and parameters.obstacle_sdf is not None:
             raise ValueError(
-                "PositiveQPFan: a reflecting face with an obstacle in the "
-                "domain needs exp09's reflected candidate pool, its pairwise images at junctions and the "
-                "visibility-enlarged pool, which are not ported (#1689 R-D3); the mirror row reads no visibility. "
-                "Use stencil=JointSOCP()."
+                "PositiveLaplacianWithAdvectionFans: a reflecting face with an obstacle in the "
+                "domain needs reflected candidates, their pairwise images at junctions and a pool enlarged by visibility, which the "
+                "scheme does not have (#1689 R-D3); the mirror row reads no visibility. "
+                "Use stencil=JointSOCP(...)."
             )
         self.parameters = parameters
         n = len(points)
@@ -418,13 +522,17 @@ class PositiveQPFanOperator:
         h6 = mean_six_spacing(points)
 
         def visible(i: int, nodes: np.ndarray) -> np.ndarray:
-            if obstacle_sdf is None:
+            if parameters.obstacle_sdf is None:
                 return nodes
             from mfgarchon.geometry.visibility import filter_visible_neighbors
 
             others = nodes[nodes != i]
             seen = filter_visible_neighbors(
-                points[i], points[others], obstacle_sdf, n_samples=visibility_samples, margin=visibility_margin
+                points[i],
+                points[others],
+                parameters.obstacle_sdf,
+                n_samples=parameters.visibility_samples,
+                margin=parameters.visibility_margin,
             )
             return np.r_[i, others[seen]]
 
@@ -583,9 +691,9 @@ def _refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
     rows = sorted(unplaced)
     shown = "; ".join(f"{i} at {np.round(points[i], 6).tolist()}: {unplaced[i]}" for i in rows[:10])
     return (
-        f"HJBGFDMSolver(stencil=PositiveQPFan(...)): {len(rows)} interior row(s) cannot be built, so the "
+        f"PositiveLaplacianWithAdvectionFans: {len(rows)} interior row(s) cannot be built, so the "
         f"scheme cannot give them monotone rows (#1689). First 10: {shown}. A node close to a boundary or an obstacle "
-        "with no nodes on its far side has none: add nodes there, or use stencil=JointSOCP()."
+        "with no nodes on its far side has none: add nodes there, or use stencil=JointSOCP(...)."
     )
 
 

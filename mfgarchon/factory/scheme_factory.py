@@ -92,7 +92,7 @@ def create_paired_solvers(
             "crossed the boundary (#2583). Its rebuild, as the discrete adjoint of the GFDM generator, is #2584. On a "
             "grid without obstacles, use a scheme with a dual FP, e.g. problem.solve(scheme=NumericalScheme.FDM_UPWIND), "
             "or, to keep the GFDM HJB, pair it with an FP solver that builds walls: "
-            "problem.solve(hjb_solver=HJBGFDMSolver(problem, collocation_points=...), fp_solver=FPFDMSolver(problem)), "
+            "problem.solve(hjb_solver=HJBGFDMSolver(problem, collocation_points=..., stencil=...), fp_solver=FPFDMSolver(problem)), "
             "a non-dual pair that Expert Mode warns about. On an implicit domain or a grid with obstacles neither runs: "
             "FDM_UPWIND and FPFDMSolver refuse it."
         )

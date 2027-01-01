@@ -30,6 +30,7 @@ from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopu
 from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
@@ -79,7 +80,8 @@ def _solvers_with_their_own_bc(problem):
     """Both solvers carry their own BC, so neither asks the problem's owner."""
     points = np.asarray(problem.geometry.get_spatial_grid()).reshape(-1, 1)
     own = no_flux_bc(dimension=1)
-    hjb = HJBGFDMSolver(problem, collocation_points=points, boundary_conditions=own)
+    stencil = TaylorLeastSquares(k_neighbors=6)
+    hjb = HJBGFDMSolver(problem, collocation_points=points, stencil=stencil, boundary_conditions=own)
     return hjb, FPFDMSolver(problem, boundary_conditions=own)
 
 

@@ -13,6 +13,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
@@ -794,7 +795,12 @@ NODE_CLOUD = {"collocation_points": np.linspace(0.0, 1.0, 11)[:, None], "delta":
 IN_A_SOLVER = {
     "the FDM's HJB source": lambda f: hjb(HJBFDMSolver, lambda t, x: f(x)),
     "the semi-Lagrangian HJB source": lambda f: hjb(HJBSemiLagrangianSolver, lambda t, x: f(x)),
-    "the GFDM's source": lambda f: hjb(HJBGFDMSolver, lambda t, x: f(x), **NODE_CLOUD),
+    "the GFDM's source": lambda f: hjb(
+        HJBGFDMSolver,
+        lambda t, x: f(x),
+        collocation_points=NODE_CLOUD["collocation_points"],
+        stencil=TaylorLeastSquares(delta=NODE_CLOUD["delta"]),
+    ),
     "the weak form's HJB source": lambda f: hjb(MeshlessGalerkinHJBSolver, lambda t, x: f(x), **NODE_CLOUD),
     "the FDM's FP source": lambda f: fp(FPFDMSolver, lambda t, x: f(x)),
     "the finite volumes' source": lambda f: fp(FPFVMSolver, lambda t, x: f(x)),

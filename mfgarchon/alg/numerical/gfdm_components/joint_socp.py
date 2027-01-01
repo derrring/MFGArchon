@@ -33,27 +33,42 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.spatial import cKDTree
 
+from mfgarchon.alg.numerical.gfdm_components.taylor_least_squares import TaylorLeastSquares, rows_of
+from mfgarchon.utils.mfg_logging import get_logger
+
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from mfgarchon.alg.numerical.gfdm_components.stencil_rows import Cloud, StencilRows
+
+logger = get_logger(__name__)
 
 cp = None
 _CVXPY_AVAILABLE: bool | None = None
 
+#: The C of the cone bound in `JointSOCP`'s programs
+_CONE_CONSTANT = 8.0
+
 
 @dataclass(frozen=True)
 class JointSOCP:
-    """``HJBGFDMSolver(stencil=JointSOCP(...))``: each interior row's Laplacian and gradient weights from the joint cone
-    program above. It runs in 1-D and 2-D and needs cvxpy. A cloud with an interior row it cannot place is refused when
-    the solver is built, naming the rows.
+    """``HJBGFDMSolver(stencil=JointSOCP(TaylorLeastSquares(...)))``: each interior row's Laplacian and gradient weights from
+    the joint cone program above, over the neighbourhoods of a least-squares fit. It runs in 1-D and 2-D and needs cvxpy. A
+    cloud with an interior row it cannot place is refused when the solver is built, naming the rows.
+
+    The scheme is not monotone as a whole: the rows hold one by one, a large drift can turn an off-diagonal weight of the
+    assembled matrix positive, and the rows of the walls are the fit's.
 
     Attributes
     ----------
+    fit : TaylorLeastSquares
+        The neighbourhoods, the obstacle that hides a neighbour, the rows of the walls, and the length of the program's
+        kernel: ``delta``, or without one the length that the fit has at the node.
     max_stencil_enlargements : int
         How many times an infeasible row's stencil is rebuilt with ``enlargement_step`` more of its nearest nodes and
         the program solved again. A larger stencil can make a row feasible whose neighbours lie on one side, beside a
-        wall, a corner or an obstacle. The added nodes stay in that row's weights: the solver's neighbourhoods do not
-        change. With ``obstacle_sdf`` they are filtered for visibility; without it they can lie across a wall.
-        Default 0: no enlargement.
+        wall, a corner or an obstacle. With the fit's ``obstacle_sdf`` the added nodes are filtered for visibility; without
+        it they can lie across a wall. Default 0: no enlargement.
     enlargement_step : int
         Nodes added at each enlargement. Default 2. Read only where ``max_stencil_enlargements`` is above 0.
     allow_relaxed_rows : bool
@@ -66,10 +81,88 @@ class JointSOCP:
         assembled matrix are M-matrix rows. The solution does not change. Default False.
     """
 
+    fit: TaylorLeastSquares
     max_stencil_enlargements: int = 0
     enlargement_step: int = 2
     allow_relaxed_rows: bool = False
     check_dmp: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.fit, TaylorLeastSquares):
+            raise TypeError(
+                f"JointSOCP: fit is {self.fit!r}, and it takes a TaylorLeastSquares(...), whose neighbourhoods its program "
+                "runs over."
+            )
+
+    def __call__(self, cloud: Cloud) -> StencilRows:
+        fit = self.fit._on(cloud)
+        weights = {i: fit.get_derivative_weights(i) for i in range(len(cloud.points))}
+        placed = self._placed(cloud, fit.neighborhoods)
+        weights |= {i: placed.get_weights_dict(i) for i in placed.stencils}
+        return rows_of({i: given for i, given in weights.items() if given is not None}, cloud)
+
+    def _placed(self, cloud: Cloud, neighborhoods: list[dict]) -> PrecomputedJointSocpStencils:
+        """The programs' solutions at the interior nodes, which are refused where one has none."""
+        placed = PrecomputedJointSocpStencils(
+            points=cloud.points,
+            interior_indices=np.setdiff1d(np.arange(len(cloud.points)), [wall.index for wall in cloud.boundary]),
+            delta=self.fit.delta,
+            neighborhoods=dict(enumerate(neighborhoods)),
+            cone_constant_C=_CONE_CONSTANT,
+            use_relaxed_fallback=self.allow_relaxed_rows,
+            max_stencil_enlargements=self.max_stencil_enlargements,
+            enlargement_step=self.enlargement_step,
+            obstacle_sdf=self.fit.obstacle_sdf,
+            visibility_samples=self.fit.visibility_samples,
+            visibility_margin=self.fit.visibility_margin,
+            cloud=cloud.points_with_images,
+        )
+        if placed.unplaced_rows:
+            raise ValueError(_refusal(placed.unplaced_rows, cloud.points))
+        stats, rows = placed.stats, sorted(placed.relaxed_rows)
+        logger.info(
+            f"JointSOCP: {stats['n_feasible']} of {stats['n_interior']} interior rows feasible ({stats['n_fast_path']} by the "
+            f"least-squares fast path, {stats['n_socp']} by CLARABEL, {stats['n_enlarged']} on an enlarged stencil), "
+            f"{len(rows)} relaxed, in {stats['time_ms']:.1f} ms"
+        )
+        if rows:
+            logger.warning(
+                f"JointSOCP(..., allow_relaxed_rows=True): {len(rows)} interior row(s) use relaxed-SOCP weights, max eps_M = "
+                f"{stats['max_eps_M']:.4g}. They carry slack on the M-matrix or the cone constraint, so they are not monotone "
+                f"and are not counted as feasible (#1689). Rows, first 10: {rows[:10]}."
+            )
+        return placed
+
+
+def _refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
+    """The refusal for interior rows the joint SOCP could not place: their count, the first ten with their coordinates
+    and reasons, and the way forward for each reason present."""
+    rows = sorted(unplaced)
+    listed = "; ".join(f"{i} at {np.round(points[i], 6).tolist()}: {unplaced[i]}" for i in rows[:10])
+    reasons = set(unplaced.values())
+    remedies = []
+    if any(reason.startswith("SOCP-infeasible") for reason in reasons):
+        remedies.append(
+            "Where the SOCP is infeasible: JointSOCP(..., max_stencil_enlargements=N) retries each such row with up to "
+            "N * enlargement_step more neighbours. The added points are visibility-filtered only when the fit has an "
+            "obstacle_sdf; without it they can cross a wall, so a domain with obstacles should give it. Unless it is "
+            "already set, JointSOCP(..., allow_relaxed_rows=True) accepts relaxed-SOCP rows, which carry slack on the "
+            "M-matrix or the cone constraint: they are reported, not monotone, and not counted as feasible. A reason "
+            "that lists the relaxed SOCP means the row failed that too."
+        )
+    if "its neighbourhood does not contain it" in reasons:
+        remedies.append(
+            "A row whose neighbourhood does not contain it has obstacle_sdf at most visibility_margin at its node, so "
+            "the visibility filter removed the node from its own stencil. A node on or inside the obstacle "
+            "(obstacle_sdf <= 0) is not an interior node of the domain: remove it, or make it a boundary node. "
+            "Otherwise move it out of the margin, or reduce visibility_margin. allow_relaxed_rows does not apply to it."
+        )
+    if "no neighbourhood" in reasons:
+        remedies.append("A row with no neighbourhood is refused whatever the options.")
+    return (
+        f"JointSOCP: {len(rows)} interior row(s) have no joint-SOCP stencil, so it cannot give them monotone weights (#1689). "
+        f"Rows, first 10: {listed}. " + " ".join(remedies)
+    )
 
 
 def _cvxpy() -> bool:
@@ -502,13 +595,13 @@ class PrecomputedJointSocpStencils:
         Collocation points, shape (n_total, dimension).
     interior_indices : np.ndarray
         Indices of the nodes that get a stencil.
-    delta : float
+    delta : float | None
         Wendland kernel support radius. Used for distance-weighted SOCP
-        objective via `wendland_stencil_weights`.
+        objective via `wendland_stencil_weights`. None: each neighbourhood's own ``"delta"``.
     neighborhoods : dict
-        The runtime stencils, ``HJBGFDMSolver.neighborhoods`` built by ``NeighborhoodBuilder``: each weight belongs
-        to one of these indices, or to a node that enlargement added. A neighbour's displacement is its place in
-        ``"points"``, where an image across a periodic axis has its own, minus the centre's.
+        Each node's neighbourhood, as ``TaylorOperator.neighborhoods`` holds it: each weight belongs to one of its
+        ``"indices"``, or to a node that enlargement added. A neighbour's displacement is its place in ``"points"``, where
+        an image across a periodic axis has its own, minus the centre's.
     cloud : tuple[np.ndarray, np.ndarray] | None
         What enlargement searches, ``TaylorOperator.points_with_images()``: the points with their images across a
         periodic axis, and the index of each in ``points``. None (default): ``points`` themselves.
@@ -520,22 +613,22 @@ class PrecomputedJointSocpStencils:
         When > 0, a stencil that remains infeasible after C-bisection is rebuilt with ``enlargement_step`` additional
         next-nearest cloud points and the SOCP retried, up to this many enlargement steps. This can place a stencil
         whose neighbors lie on one side (beside a wall, a corner or an obstacle), which a larger C does not. Default
-        0: no enlargement. The enlarged neighbor set is in ``JointSocpStencilData.neighbor_indices``, which the
-        HJB-GFDM assembly reads; ``neighborhoods``, which the boundary handler reads, does not change.
+        0: no enlargement. The enlarged neighbor set is in ``JointSocpStencilData.neighbor_indices``; ``neighborhoods``
+        does not change.
     enlargement_step : int
         Number of next-nearest cloud points added per enlargement step. Default 2.
     obstacle_sdf : Callable | None
-        Signed-distance function of the obstacle region, same convention and object as passed to ``HJBGFDMSolver`` /
-        ``NeighborhoodBuilder`` (``obstacle_sdf(x) < 0`` means x is INSIDE the obstacle). Enlargement drops
-        candidates whose line of sight to the center it blocks, by the filter the neighborhoods were built with
+        Signed-distance function of the obstacle region (``obstacle_sdf(x) < 0`` means x is INSIDE the obstacle).
+        Enlargement drops candidates whose line of sight to the center it blocks, by the filter the neighborhoods were
+        built with
         (``geometry.visibility.filter_visible_neighbors``), so it couples no node across an obstacle. None (default):
         no filter. Read only when ``max_stencil_enlargements > 0``.
     visibility_samples : int
         Interior samples per candidate edge for the obstacle line-of-sight test
-        during enlargement. Mirrors ``NeighborhoodBuilder``. Default 10.
+        during enlargement. Default 10.
     visibility_margin : float
         Safety margin for obstacle proximity during the enlargement visibility
-        test. Mirrors ``NeighborhoodBuilder``. Default 0.0.
+        test. Default 0.0.
 
     Attributes
     ----------
@@ -550,7 +643,7 @@ class PrecomputedJointSocpStencils:
         node, which the visibility filter leaves for a node whose ``obstacle_sdf`` is at most ``visibility_margin``,
         a node on or inside the obstacle included; or no feasible SOCP after the tiers that ran (C-bisection when
         ``cone_constant_C_max`` allows a step, enlargement when enabled, the relaxed SOCP when enabled).
-        ``HJBGFDMSolver`` refuses a cloud with any.
+        `JointSOCP` refuses a cloud with any.
     stats : dict
         Precomputation statistics: n_feasible (exact rows only), n_infeasible,
         n_fast_path, n_socp, n_relaxed_fallback, max_eps_M, n_enlarged,
@@ -564,7 +657,7 @@ class PrecomputedJointSocpStencils:
         self,
         points: np.ndarray,
         interior_indices: np.ndarray,
-        delta: float,
+        delta: float | None,
         neighborhoods: dict,
         cone_constant_C: float = 1.0,
         eps_pos: float = 0.0,
@@ -584,12 +677,9 @@ class PrecomputedJointSocpStencils:
             raise ImportError("cvxpy is required for joint SOCP. Install with: pip install cvxpy")
         self._points = np.asarray(points)
         self._interior_indices = np.asarray(interior_indices)
-        self._delta = float(delta)
+        self._delta = None if delta is None else float(delta)
         self._C = float(cone_constant_C)
         self._eps_pos = float(eps_pos)
-        # The stencils come from the neighborhoods as the solver uses them, after the visibility filter, the ghost nodes
-        # and any enlargement of delta. The operator's own weights are not a fallback: they belong to other neighbors
-        # where one of those changed a stencil.
         self._neighborhoods = neighborhoods
         # The cap on C. None: C is not raised. Otherwise an infeasible stencil is tried again with C *=
         # cone_constant_C_growth while C stays at or below it.
@@ -610,8 +700,8 @@ class PrecomputedJointSocpStencils:
         self._kdtree = cKDTree(self._cloud) if self._max_enlargements > 0 else None
         # The obstacle that filters the enlargement's candidates, as it filtered the neighborhoods
         self._obstacle_sdf = obstacle_sdf
-        self._visibility_samples = int(visibility_samples)
-        self._visibility_margin = float(visibility_margin)
+        self._visibility_samples = visibility_samples
+        self._visibility_margin = visibility_margin
         self._dimension = self._points.shape[1] if self._points.ndim == 2 else 1
 
         if self._dimension not in (1, 2):
@@ -638,6 +728,10 @@ class PrecomputedJointSocpStencils:
         }
         self._precompute()
 
+    def _length(self, center_global: int) -> float:
+        """The length of the kernel at a node."""
+        return float(self._neighborhoods[center_global]["delta"]) if self._delta is None else self._delta
+
     def _build_stencil_arrays(
         self, center_global: int, nbr: np.ndarray, offsets: np.ndarray
     ) -> tuple[np.ndarray, int, float, np.ndarray]:
@@ -648,19 +742,20 @@ class PrecomputedJointSocpStencils:
         ``center_global`` is present in ``nbr``.
         """
         build_A = build_taylor_matrix_1d if self._dimension == 1 else build_taylor_matrix_2d
+        delta = self._length(center_global)
         offsets_for_taylor = offsets.reshape(-1) if self._dimension == 1 and offsets.ndim == 2 else offsets
         A, _ = build_A(offsets_for_taylor)
 
         if self._dimension == 1:
             offsets_1d = offsets.reshape(-1)
             dists = np.abs(offsets_1d)
-            w_neighbor = wendland_stencil_weights(offsets_1d, self._delta)
+            w_neighbor = wendland_stencil_weights(offsets_1d, delta)
         else:
             dists = np.linalg.norm(offsets, axis=1)
-            w_neighbor = wendland_stencil_weights(offsets, self._delta)
+            w_neighbor = wendland_stencil_weights(offsets, delta)
 
         nz = dists[dists > 1e-12]
-        h_i = float(np.median(nz)) if len(nz) > 0 else self._delta
+        h_i = float(np.median(nz)) if len(nz) > 0 else delta
         # Its periodic images share its index, and at a periodic seam another node shares its place
         own = np.flatnonzero(nbr == center_global)
         center_in_nbr = int(own[np.argmin(dists[own])])
@@ -700,7 +795,9 @@ class PrecomputedJointSocpStencils:
         idxs = np.atleast_1d(np.asarray(idxs))
         # A point is in the stencil if one of its neighbors lies there: an image has its original's index
         nearest = cKDTree(offsets).query(self._cloud[idxs] - self._points[center_global])[0]
-        new = [int(j) for j, distance in zip(idxs, nearest, strict=True) if distance > 1e-9 * self._delta]
+        new = [
+            int(j) for j, distance in zip(idxs, nearest, strict=True) if distance > 1e-9 * self._length(center_global)
+        ]
         if self._obstacle_sdf is not None and new:
             from mfgarchon.geometry.visibility import filter_visible_neighbors
 

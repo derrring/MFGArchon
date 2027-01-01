@@ -79,8 +79,8 @@ it: a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in every solver that reads
 - **HJB semi-Lagrangian** adds the running cost at the optimal control, $p \cdot \partial_p H - H$, from the same object.
   `diffusion_method='canonical_cs'` has the quadratic cost written into its objective, so it takes only a
   `SeparableHamiltonian` with a `QuadraticControlCost`.
-- **HJB-GFDM on a stencil with fans,** such as `PositiveQPFan()`, adds $H$ at $p = 0$ and the control cost, from the same
-  object.
+- **HJB-GFDM on a stencil with fans,** such as `PositiveLaplacianWithAdvectionFans()`, adds $H$ at $p = 0$ and the
+  control cost, from the same object.
 - **`NetworkPolicyIterationHJBSolver`** computes the built-in quadratic control cost itself and refuses a custom
   Hamiltonian.
 - **On a network,** a custom `hamiltonian_func` is the whole $H$, with these signs. `node_potential_func` or
@@ -227,7 +227,7 @@ or a Lagrangian built on it, stand for the Hamiltonian. So these take nothing el
 
 - every solver that writes the drift as $-c\,\nabla u$ (§ *One drift, one owner*);
 - HJB semi-Lagrangian's `canonical_cs`, and its path for a non-smooth cost;
-- HJB-GFDM on a stencil with fans, `PositiveQPFan()` or a caller's.
+- HJB-GFDM on a stencil with fans, `PositiveLaplacianWithAdvectionFans()` or a caller's.
 
 HJB-FDM's `inner_solver='policy_iteration'` takes any control cost, on a Hamiltonian of one of the two classes exactly: it
 reads the cost's `lagrangian`, and a step fails where that is not the Hamiltonian's.
@@ -1262,16 +1262,18 @@ finite-difference gradients of one coexist.
 
 ### A stencil on points
 
-`HJBGFDMSolver(stencil=)` takes `None`, `JointSOCP(...)`, `PositiveQPFan(...)` or a function `stencil(cloud)` that returns a
-`StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of the cloud: `gradient[k] @ u` is $\partial u/\partial
-x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is $\partial u/\partial n$ along the outward normal.
+`HJBGFDMSolver(stencil=)` takes `TaylorLeastSquares(...)`, `JointSOCP(...)`, `PositiveLaplacianWithAdvectionFans(...)`
+or any function `stencil(cloud)` that returns a `StencilRows`. Row $i$ of each of its matrices belongs to point $i$ of
+the cloud: `gradient[k] @ u` is $\partial u/\partial x_k$, `laplacian @ u` is $\Delta u$, and `normal_derivative @ u` is
+$\partial u/\partial n$ along the outward normal.
 
-**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and exact
-on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is refused,
-whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant alone, and the
-docstring of `stencil` says where they are not exact (#3352). `exact=False` says that the rows are consistent without being
-exact, and `folded` names those that a condition is folded into, as in `PositiveQPFan`'s rows at a wall, which are a
-difference not divided by the distance. Both are checked on a constant alone.
+**A row that a step reads is 0 on a constant, exact on linear functions in the gradient and the normal derivative, and
+exact on quadratic ones in the Laplacian.** One that misses by more than a hundredth of what its weights add up to is
+refused, whichever construction gave it. The normal derivatives of the library's own fit are checked on a constant
+alone, and the docstring of `TaylorLeastSquares` says where they are not exact (#3352). `exact=False` says that the rows
+are consistent without being exact, and `folded` names those that a condition is folded into, as in
+`PositiveLaplacianWithAdvectionFans`'s rows at a wall, which are a difference not divided by the distance. Both are
+checked on a constant alone.
 
 ### A shared Dirichlet condition
 
@@ -1478,5 +1480,5 @@ Open, or not stated anywhere. This page makes no claim about them.
 - Boundary data when $\Sigma = 0$, where the equation degenerates and fewer conditions are admissible.
 - The sign and the normalisation of the reported Nash gap.
 - Ghost cells on vertex- and cell-centred grids (§ *Geometry*).
-- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `HJBGFDMSolver(delta=)` do, or a word, as
+- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `TaylorLeastSquares(delta=)` do, or a word, as
   `discount_rate` and `coupling_coefficient` do.

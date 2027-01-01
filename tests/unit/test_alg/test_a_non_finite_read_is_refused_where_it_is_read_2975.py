@@ -21,6 +21,7 @@ from scipy.sparse.linalg import LinearOperator
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import PotentialCost
@@ -398,7 +399,11 @@ def _door_calls():
 
     def gfdm():
         problem = _problem()
-        return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_spatial_grid().reshape(-1, 1), delta=0.3)
+        return HJBGFDMSolver(
+            problem,
+            collocation_points=problem.geometry.get_spatial_grid().reshape(-1, 1),
+            stencil=TaylorLeastSquares(delta=0.3),
+        )
 
     def meshless(solver):
         problem = _problem()

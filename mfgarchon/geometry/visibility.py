@@ -34,6 +34,7 @@ Example:
 
 from __future__ import annotations
 
+from numbers import Integral
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -76,9 +77,17 @@ def segments_clear(
         Boolean array of shape (N,) or (M,). True = segment is clear (no
         obstacle intersection), False = blocked.
 
+    Raises:
+        ValueError: ``n_samples`` is no integer, or less than 1, which samples nothing and finds every segment clear.
+
     Complexity:
         O(N * n_samples * d) for SDF evaluation. Fully vectorized.
     """
+    if not (isinstance(n_samples, Integral) and n_samples >= 1):
+        raise ValueError(
+            f"An obstacle is looked for at {n_samples!r} samples of each line of sight, and their number, visibility_samples "
+            "of a GFDM stencil, is an integer of at least 1."
+        )
     p1 = np.asarray(p1, dtype=np.float64)
     p2 = np.asarray(p2, dtype=np.float64)
 
