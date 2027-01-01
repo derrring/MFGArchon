@@ -276,20 +276,12 @@ class ObstacleConstraint:
         if u.shape != self.obstacle.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match obstacle shape {self.obstacle.shape}")
 
-        # Check constraint
-        if self.constraint_type == "lower":
-            feasible = np.all(u >= self.obstacle - tol)
-        else:  # upper
-            feasible = np.all(u <= self.obstacle + tol)
+        within = self._past_the_bound(u) <= tol
+        return bool(np.all(within if self.region is None else within | ~self.region))
 
-        # If region mask provided, only check constrained region
-        if self.region is not None:
-            if self.constraint_type == "lower":
-                feasible = np.all((u >= self.obstacle - tol) | ~self.region)
-            else:  # upper
-                feasible = np.all((u <= self.obstacle + tol) | ~self.region)
-
-        return bool(feasible)
+    def _past_the_bound(self, u: NDArray) -> NDArray:
+        """How far each value of ``u`` lies past the bound: 0 at it, positive where the constraint is violated."""
+        return self.obstacle - u if self.constraint_type == "lower" else u - self.obstacle
 
     def get_active_set(self, u: NDArray, tol: float = 1e-10) -> NDArray:
         """
@@ -328,13 +320,9 @@ class ObstacleConstraint:
         if u.shape != self.obstacle.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match obstacle shape {self.obstacle.shape}")
 
-        # Binding means "at the bound OR past it", derived from the SAME inequality `is_feasible` tests, so the two
-        # predicates cannot disagree about what "at the bound" means. An active-set method runs on infeasible iterates,
-        # the state before projection, so a point that violates the constraint has to be in the active set.
-        if self.constraint_type == "lower":
-            active = u <= self.obstacle + tol
-        else:  # upper
-            active = u >= self.obstacle - tol
+        # At the bound or past it. An active-set method runs on infeasible iterates, the state before projection, so a
+        # point that violates the constraint has to be in the active set.
+        active = self._past_the_bound(u) >= -tol
 
         # Apply regional mask if provided
         if self.region is not None:
@@ -501,14 +489,12 @@ class BilateralConstraint:
         if u.shape != self.lower_bound.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match bounds shape {self.lower_bound.shape}")
 
-        # Check both bounds
-        feasible = np.all((u >= self.lower_bound - tol) & (u <= self.upper_bound + tol))
+        within = self._past_a_bound(u) <= tol
+        return bool(np.all(within if self.region is None else within | ~self.region))
 
-        # If region mask provided, only check constrained region
-        if self.region is not None:
-            feasible = np.all(((u >= self.lower_bound - tol) & (u <= self.upper_bound + tol)) | ~self.region)
-
-        return bool(feasible)
+    def _past_a_bound(self, u: NDArray) -> NDArray:
+        """How far each value of ``u`` lies past the nearer bound: 0 at it, positive where the constraint is violated."""
+        return np.maximum(self.lower_bound - u, u - self.upper_bound)
 
     def get_active_set(self, u: NDArray, tol: float = 1e-10) -> NDArray:
         """
@@ -536,11 +522,8 @@ class BilateralConstraint:
         if u.shape != self.lower_bound.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match bounds shape {self.lower_bound.shape}")
 
-        # Active if AT or PAST either bound, derived from the same inequalities `is_feasible` tests, as in
-        # `ObstacleConstraint.get_active_set`.
-        active_lower = u <= self.lower_bound + tol
-        active_upper = u >= self.upper_bound - tol
-        active = active_lower | active_upper
+        # At or past either bound, as in `ObstacleConstraint.get_active_set`.
+        active = self._past_a_bound(u) >= -tol
 
         # Apply regional mask if provided
         if self.region is not None:

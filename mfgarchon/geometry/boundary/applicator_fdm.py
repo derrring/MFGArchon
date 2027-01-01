@@ -70,8 +70,6 @@ from .conditions import BoundaryConditions, _group_nodes, wrapped_axes
 from .enforcement import enforce_dirichlet_value_nd, enforce_neumann_value_nd
 from .ghost_cells import (
     GhostCellConfig,
-    ghost_cell_linear_extrapolation,
-    ghost_cell_quadratic_extrapolation,
 )
 from .periodic import periodic_layout
 from .types import (
@@ -554,6 +552,11 @@ class GhostBuffer:
         buf = self._buffer
 
         for axis in range(d):
+            if isinstance(self._calculator, (LinearExtrapolationCalculator, QuadraticExtrapolationCalculator)):
+                for side in ("min", "max"):
+                    _write_extrapolated_ghosts(buf, axis, side, g, self._calculator)
+                continue
+
             dx = self._dx[axis]
 
             lo_ghost = [slice(None)] * d
@@ -573,54 +576,16 @@ class GhostBuffer:
             interior_lo = buf[tuple(lo_interior)]
             interior_hi = buf[tuple(hi_interior)]
 
-            # An extrapolation needs the 2 or 3 layers nearest the wall, counted inward from it, and not the one layer
-            # that a ghost layer is paired with.
-            extra: dict = {}
-            if self._calculator.__class__.__name__ in (
-                "LinearExtrapolationCalculator",
-                "QuadraticExtrapolationCalculator",
-            ):
-                n_pts = 3 if "Quadratic" in self._calculator.__class__.__name__ else 2
-                if buf.shape[axis] - 2 * g < n_pts:
-                    raise ValueError(
-                        f"{self._calculator.__class__.__name__} needs {n_pts} interior cells along "
-                        f"axis {axis} to build its one-sided stencil; this grid has "
-                        f"{buf.shape[axis] - 2 * g}. Refuse rather than silently dropping to a "
-                        f"lower order (#2059)."
-                    )
-
-                def _at(idx: int, ax: int = axis) -> object:
-                    """One interior layer, with its axis kept at length 1, so that it broadcasts against
-                    ``interior_value``, which keeps it too.
-                    """
-                    sl = [slice(None)] * d
-                    sl[ax] = slice(idx, idx + 1) if idx != -1 else slice(idx, None)
-                    return buf[tuple(sl)]
-
-                extra["lo"] = {"second_interior_value": _at(g + 1)}
-                extra["hi"] = {"second_interior_value": _at(-g - 2)}
-                if n_pts == 3:
-                    extra["lo"]["third_interior_value"] = _at(g + 2)
-                    extra["hi"]["third_interior_value"] = _at(-g - 3)
-
-                # The extrapolation is evaluated once, from the wall's own layers, and every ghost layer takes that
-                # value, as in `pad_array_with_ghosts`. At two layers or more the ghosts are then constant and not a
-                # continuation of the line or the parabola (#1966).
-                interior_lo = _at(g)
-                interior_hi = _at(-g - 1)
-
             ghost_lo = self._calculator.compute(
                 interior_value=interior_lo,
                 dx=dx,
                 side="min",
-                **extra.get("lo", {}),
                 **kwargs,
             )
             ghost_hi = self._calculator.compute(
                 interior_value=interior_hi,
                 dx=dx,
                 side="max",
-                **extra.get("hi", {}),
                 **kwargs,
             )
 
@@ -711,6 +676,40 @@ def _spacing_for_wall(dx: float | None, axis: int, side: str) -> float:
             "or domain_bounds=. The former fallback, dx = 1.0, applied a Neumann value g as g/h (#1904, #1936)."
         )
     return dx
+
+
+_EXTRAPOLATIONS: dict[BCType, LinearExtrapolationCalculator | QuadraticExtrapolationCalculator] = {
+    BCType.EXTRAPOLATION_LINEAR: LinearExtrapolationCalculator(),
+    BCType.EXTRAPOLATION_QUADRATIC: QuadraticExtrapolationCalculator(),
+}
+
+
+def _write_extrapolated_ghosts(
+    buf: np.ndarray,
+    axis: int,
+    side: str,
+    g: int,
+    calculator: LinearExtrapolationCalculator | QuadraticExtrapolationCalculator,
+) -> None:
+    """Fill the ``g`` ghost layers beyond one wall, from the wall outward, each by the calculator's formula from the
+    layers before it. Every layer then lies on the one line or parabola through the nodes nearest the wall.
+
+    Layout along ``axis``: [ghost_lo (g) | interior (N) | ghost_hi (g)].
+    """
+    points = calculator.layers_read
+    nodes = buf.shape[axis] - 2 * g
+    if nodes < points:
+        raise ValueError(
+            f"{type(calculator).__name__} needs {points} interior cells along axis {axis} to build its one-sided "
+            f"stencil; this grid has {nodes}. Refuse rather than silently dropping to a lower order (#2059)."
+        )
+    along = np.moveaxis(buf, axis, 0)
+    inward = 1 if side == "min" else -1
+    names = ("interior_value", "second_interior_value", "third_interior_value")[:points]
+    for k in range(g):
+        ghost = g - 1 - k if side == "min" else -(g - k)
+        layers = {name: along[ghost + inward * (j + 1)] for j, name in enumerate(names)}
+        along[ghost] = calculator.compute(dx=1.0, side=side, **layers)  # the formulas do not read dx
 
 
 def _write_wall_ghosts(
@@ -870,8 +869,6 @@ class PreallocatedGhostBuffer:
 
     The layout is [ghosts | nodes | ghosts] along each axis, and `interior` is a view of the nodes.
     `pad_array_with_ghosts` gives the same ghosts for one array.
-
-    **Limit.** With two or more ghost layers, an extrapolation type gives every layer one value (#1966).
 
     Usage:
         buffer = PreallocatedGhostBuffer(interior_shape=(100, 100), boundary_conditions=bc, spacing=(dx, dy))
@@ -1056,7 +1053,6 @@ class PreallocatedGhostBuffer:
             alpha: The Robin coefficient of u, in alpha*u + beta*du/dn = value; read for ROBIN only
             beta: The Robin coefficient of du/dn; read for ROBIN only
         """
-        d = self._dimension
         g = self._ghost_depth
         buf = self._buffer
 
@@ -1086,35 +1082,9 @@ class PreallocatedGhostBuffer:
                     _write_wall_ghosts(buf, axis, side, g, dx, v, alpha, beta)
 
         elif bc_type in (BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC):
-            # Both formulas are one-sided and read INWARD from the wall: forward from the first node on the low side,
-            # backward from the last on the high side. Every ghost layer takes the one value (#1966).
-            n_pts = 2 if bc_type == BCType.EXTRAPOLATION_LINEAR else 3
-            formula = (
-                ghost_cell_linear_extrapolation
-                if bc_type == BCType.EXTRAPOLATION_LINEAR
-                else ghost_cell_quadratic_extrapolation
-            )
             for axis in self._wall_axes():
-                if buf.shape[axis] - 2 * g < n_pts:
-                    raise ValueError(
-                        f"{bc_type.name} needs {n_pts} interior cells along axis {axis} to build "
-                        f"its one-sided stencil; this grid has {buf.shape[axis] - 2 * g}. "
-                        "Refuse rather than silently dropping to a lower order."
-                    )
-
-                def _slice(idx: int, ax: int = axis) -> tuple:
-                    sl = [slice(None)] * d
-                    sl[ax] = idx
-                    return tuple(sl)
-
-                lo_stencil = tuple(buf[_slice(g + j)] for j in range(n_pts))
-                hi_stencil = tuple(buf[_slice(-g - 1 - j)] for j in range(n_pts))
-                lo_value = formula(lo_stencil)
-                hi_value = formula(hi_stencil)
-
-                for k in range(g):
-                    buf[_slice(g - 1 - k)] = lo_value
-                    buf[_slice(-(g - k))] = hi_value
+                for side in ("min", "max"):
+                    _write_extrapolated_ghosts(buf, axis, side, g, _EXTRAPOLATIONS[bc_type])
 
         else:
             _refuse_a_type_with_no_ghost(bc_type)
@@ -1198,30 +1168,7 @@ class PreallocatedGhostBuffer:
             _write_wall_ghosts(buf, axis, side, g, dx, v, alpha, beta)
 
         elif bc_type in (BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC):
-            n_pts = 2 if bc_type == BCType.EXTRAPOLATION_LINEAR else 3
-            formula = (
-                ghost_cell_linear_extrapolation
-                if bc_type == BCType.EXTRAPOLATION_LINEAR
-                else ghost_cell_quadratic_extrapolation
-            )
-            if buf.shape[axis] - 2 * g < n_pts:
-                raise ValueError(
-                    f"{bc_type.name} needs {n_pts} interior cells along axis {axis} to build its "
-                    f"one-sided stencil; this grid has {buf.shape[axis] - 2 * g}. Refuse rather "
-                    "than silently dropping to a lower order."
-                )
-
-            def _slice(idx: int) -> tuple:
-                sl = [slice(None)] * d
-                sl[axis] = idx
-                return tuple(sl)
-
-            # The formula reads INWARD from this wall: forward from the first node at a min face, backward from the last
-            # at a max face. Every ghost layer takes the one value (#1966).
-            stencil = tuple(buf[_slice(g + j if side == "min" else -g - 1 - j)] for j in range(n_pts))
-            ghost_value = formula(stencil)
-            for k in range(g):
-                buf[_slice(g - 1 - k if side == "min" else -(g - k))] = ghost_value
+            _write_extrapolated_ghosts(buf, axis, side, g, _EXTRAPOLATIONS[bc_type])
 
         else:
             _refuse_a_type_with_no_ghost(bc_type)

@@ -13,7 +13,6 @@ OPTIONAL_PACKAGES = {
     "cupy": ("SparseSolver(backend='cupy'); CUDA 12 takes cupy-cuda12x", "pip install cupy-cuda13x"),
     "networkit": ("a graph backend for large networks", "pip install networkit"),
     "networkx": ("a graph backend beside igraph", "pip install networkx"),
-    "numba": ("compiled tensor operators", "pip install numba"),
     "ot": ("the optimal-transport solvers", "pip install pot"),
     "polars": ("data frames of results", "pip install polars"),
     "pyvista": ("the interactive plots of meshes", "pip install pyvista"),

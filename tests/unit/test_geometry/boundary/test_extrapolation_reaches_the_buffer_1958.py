@@ -14,7 +14,12 @@ from mfgarchon.geometry.boundary import (
     pad_array_with_ghosts,
     uniform_bc,
 )
-from mfgarchon.operators.stencils.finite_difference import laplacian_with_bc
+from mfgarchon.geometry.boundary.applicator_fdm import GhostBuffer
+from mfgarchon.geometry.boundary.calculators import (
+    BoundedTopology,
+    LinearExtrapolationCalculator,
+    QuadraticExtrapolationCalculator,
+)
 
 # No two of these are related by a reflection about a wall, so that no two formulas give one ghost
 _U = np.array([2.5, 3.1, 4.0, 5.2, 6.6])
@@ -74,15 +79,32 @@ def test_a_ghost_that_cannot_be_formed_is_refused(u, bc, error, named):
         pad_array_with_ghosts(u, bc, spacing=_DX)
 
 
-@pytest.mark.parametrize(
-    ("field", "bc_type", "laplacian"),
-    [
-        (lambda x: 0.5 * x**2, BCType.EXTRAPOLATION_QUADRATIC, 1.0),
-        (lambda x: 2.0 * x + 1.0, BCType.EXTRAPOLATION_LINEAR, 0.0),
-    ],
-    ids=["a parabola", "a line"],
-)
-def test_the_laplacian_is_exact_where_the_extrapolation_is(field, bc_type, laplacian):
-    x = np.linspace(0.0, 1.0, 11)
-    lap = laplacian_with_bc(field(x), spacings=[x[1] - x[0]], bc=_by_face(bc_type))
-    np.testing.assert_allclose(lap, laplacian, atol=1e-12)
+@pytest.mark.parametrize("bc_type", [BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC], ids=lambda t: t.name)
+@pytest.mark.parametrize("ghosts", ["by face", "uniform", "GhostBuffer"])
+def test_every_ghost_layer_continues_the_line_or_the_parabola(ghosts, bc_type):
+    """The ghosts of a polynomial of the extrapolation's degree are its own values beyond the wall, layer by layer, on
+    each axis (#1966)."""
+    h, k, depth = 0.25, 0.5, 3
+    bend = 1.0 if bc_type == BCType.EXTRAPOLATION_QUADRATIC else 0.0
+
+    def field(i, j):
+        return 1.0 + 2.0 * h * i - 3.0 * k * j + bend * ((h * i) ** 2 - 0.5 * (k * j) ** 2)
+
+    nodes = np.meshgrid(np.arange(6), np.arange(5), indexing="ij")
+    beyond = np.meshgrid(np.arange(-depth, 6 + depth), np.arange(-depth, 5 + depth), indexing="ij")
+    if ghosts == "GhostBuffer":
+        calculator = QuadraticExtrapolationCalculator() if bend else LinearExtrapolationCalculator()
+        buffer = GhostBuffer(BoundedTopology(2, (6, 5)), calculator, dx=(h, k), ghost_depth=depth)
+        buffer.interior[:] = field(*nodes)
+        buffer.update()
+        padded = buffer.padded
+    else:
+        faces = ("x_min", "x_max", "y_min", "y_max") if ghosts == "by face" else (None,)
+        bc = BoundaryConditions(
+            segments=[BCSegment(name=str(face), bc_type=bc_type, value=0.0, boundary=face) for face in faces],
+            dimension=2,
+            default_bc=bc_type,
+            domain_bounds=np.array([[0.0, 5 * h], [0.0, 4 * k]]),
+        )
+        padded = pad_array_with_ghosts(field(*nodes), bc, ghost_depth=depth, spacing=(h, k))
+    np.testing.assert_allclose(padded, field(*beyond), atol=1e-12)

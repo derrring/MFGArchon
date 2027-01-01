@@ -37,10 +37,23 @@ _ROOM_1, _ROOM_2 = _box((0, 0.5), (0, 1)), _box((0.3, 1), (0, 1))
 _WEST, _EAST = _box((0, 0.5), (0, 1)), _box((0.5, 1), (0, 1))
 _ARM_X, _ARM_Y, _QUADRANT = _box((0, 1), (0, 0.5)), _box((0, 0.5), (0, 1)), _box((0.5, 1), (0.5, 1))
 _BLOCK = _box((0.4, 0.6), (0.4, 0.6))
+_BEAD = Hypersphere([0.5, 0.5], 1e-9)
 _DISC = Hypersphere([0.0, 0.0], 1.0)
 
 # (case, domain, a, b, intervals, contact t, contact point, outward normal, the leaf, its face)
 _CASES = [
+    (
+        "a bead of radius 1e-9 on a segment of length 1 through its centre",
+        DifferenceDomain(_SQUARE, _BEAD),
+        [0.2, 0.1],
+        [0.8, 0.9],
+        [(0.0, 0.5 - 1e-9), (0.5 + 1e-9, 1.0)],
+        0.5 - 1e-9,
+        [0.5 - 0.6e-9, 0.5 - 0.8e-9],
+        [0.6, 0.8],
+        _BEAD,
+        0,
+    ),
     (
         "a slab of width 1e-3, against a step of 0.102, which d23a5c87's scan passes over",
         DifferenceDomain(_SQUARE, _SLAB),
@@ -589,10 +602,11 @@ def test_a_gap_through_two_touching_obstacles_is_no_seam():
     the closed domain, at its midpoint. It is 0.028 wide, far wider than ``SEAM_DOUBLES`` coarsest ulps, so it is not
     read: the intervals stay two and the first contact is the entry into the first ball, at x = 0.3."""
     pinch = DifferenceDomain(_box((0, 1)), UnionDomain([Hypersphere([0.307], 0.007), Hypersphere([0.321], 0.007)]))
-    a, b = np.array([[0.278525939767154]]), np.array([[0.36341352620241907]])
+    a, b = np.array([[0.2687756456867076]]), np.array([[0.3608867775980199]])
     found, contact = pinch.segment_intervals(a, b), pinch.first_contact(a, b)
     assert np.sum(~np.isnan(found.t[0, :, 0])) == 2
-    np.testing.assert_allclose(found.t[0, :2], [[0.0, 0.252970559473051], [0.5828185522811953, 1.0]], rtol=1e-12)
+    into, out = (np.array([0.3, 0.328]) - a[0, 0]) / (b[0, 0] - a[0, 0])
+    np.testing.assert_allclose(found.t[0, :2], [[0.0, into], [out, 1.0]], rtol=1e-12)
     assert contact.inside_at_start[0]
     np.testing.assert_allclose(contact.point[0], [0.3], atol=1e-12)
 

@@ -33,6 +33,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     hjb_step_threshold,
     refuse_a_non_finite_dp,
 )
+from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_H_batch
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.core.hamiltonian import HEvalState, checked_control
 from mfgarchon.types.callable_protocols import evaluate_solver_source
@@ -329,7 +330,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
             p_nodal = gradient if k > 0 else np.zeros_like(gradient)
 
             state = HEvalState(x=x_grid, m=m_n, p=p_nodal, t=t)
-            H_vals = H_class.evaluate_H(state).ravel()
+            H_vals = eval_H_batch(H_class, x_grid, m_n, p_nodal, t)
             dH_dp = checked_control(
                 H_class.evaluate_dp(state),
                 p_nodal,
@@ -585,14 +586,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 rhs = (self._M_time / dt) @ U[n + 1]
                 if H_class is not None:
                     p_prev = self._nodal_gradient(U_coupling_prev[n])
-                    H_values = H_class.evaluate_H(
-                        HEvalState(
-                            x=self._disc.dof_coordinates,
-                            m=density_the_hjb_step_reads(M_density, n),
-                            p=p_prev,
-                            t=n * dt,
-                        )
-                    ).ravel()
+                    H_values = eval_H_batch(
+                        H_class, self._disc.dof_coordinates, density_the_hjb_step_reads(M_density, n), p_prev, n * dt
+                    )
                     # MINUS. The canonical equation (the MFGProblem class docstring) is -u_t + H - (sigma^2/2) Lap(u) =
                     # S, so backward Euler gives (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with
                     # a sign flip.

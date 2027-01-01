@@ -43,11 +43,10 @@ jobs:
         python-version: ${{ env.PYTHON_VERSION }}
 
     # Without torch, a large wheel: the marker set leaves out `optional_torch`, and the backends' torch tests skip.
-    # With numba: test_optional_backends_are_not_imported_eagerly.py checks its case only where it is installed.
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[numerical]" --group dev numba
+        pip install -e ".[numerical]" --group dev
         # The gate's tests run ruff, whose version is read where it is pinned (#2172).
         RUFF_PIN=$(python scripts/update_ruff_version.py --print-current) || RUFF_PIN=""
         if [ -z "$RUFF_PIN" ]; then echo "::error::could not read the ruff pin"; exit 1; fi

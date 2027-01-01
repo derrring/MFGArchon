@@ -150,19 +150,29 @@ class Hypersphere(ImplicitDomain):
     def _line_sets(
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """The quadratic |a + t d - c|^2 = r^2, solved exactly by the stable form, which takes the root that does not
-        cancel and the other from the product of the two (see `ImplicitDomain._line_sets`). The constant term is
-        computed as (|a - c| - r)(|a - c| + r) from the phi that `signed_distance` computes, so its sign, and with it
-        whether t = 0 is held, agrees with `contains` at a; the roots' product has that sign. Three limits: that holds
-        unless the discriminant's 4 |d|^2 const underflows to zero, as for a start one ulp off the unit sphere and a
-        step shorter than about 5e-155, or unless |d|^2 overflows, as for a step longer than about 1.3e154; and a line
-        tangent at a representable point can miss the tangency, since this constant is the one `contains` reads and
-        not |a - c|^2 - r^2."""
+        """The quadratic |a + t d - c|^2 = r^2, solved by the stable form, which takes the root that does not cancel and
+        the other from the product of the two (see `ImplicitDomain._line_sets`).
+
+        The constant term is (|a - c| - r)(|a - c| + r), from the phi that `signed_distance` computes, so its sign, and
+        with it whether t = 0 is held, agrees with `contains` at a; the roots' product has that sign. Neither form of
+        the discriminant cancels where it is read: from a start inside, lin^2 - 4 |d|^2 const adds two terms of one sign,
+        and from a start outside it is 4 |d|^2 (r - h)(r + h), h the centre's distance from the line, which holds for a
+        ball far smaller than its distance from the start.
+
+        Two limits: |d|^2 overflows for a step longer than about 1.3e154, and a tangent line is held or missed by the
+        rounding of h."""
         f = a - self.center
         quad, lin = np.einsum("nd,nd->n", d, d), 2.0 * np.einsum("nd,nd->n", f, d)
         norm = np.linalg.norm(f, axis=1)
         const = (norm - self.radius) * (norm + self.radius)
-        disc = lin * lin - 4.0 * quad * const
+        with np.errstate(divide="ignore", invalid="ignore"):
+            along = d / np.linalg.norm(d, axis=1, keepdims=True)
+            height = np.linalg.norm(f - np.einsum("nd,nd->n", f, along)[:, None] * along, axis=1)
+        disc = np.where(
+            const > 0.0,
+            4.0 * quad * (self.radius - height) * (self.radius + height),
+            lin * lin - 4.0 * quad * const,
+        )
         moving = quad > 0.0
         root = np.sqrt(np.maximum(disc, 0.0))
         q = -0.5 * (lin + np.where(lin >= 0.0, root, -root))
@@ -172,7 +182,9 @@ class Hypersphere(ImplicitDomain):
         t2 = np.where(moving, np.maximum(near, far), np.inf)
         tag = np.where(moving, _surface_tag(leaf, 0, outside), _NO_SURFACE)
         if not outside:
-            return _closed_inside(t1, t2, np.where(moving, disc >= 0.0, const <= 0.0), tag, tag)
+            # q = 0 with a start outside is a tangency that rounding puts at the start
+            meets = (disc >= 0.0) & ((q != 0.0) | (const <= 0.0))
+            return _closed_inside(t1, t2, np.where(moving, meets, const <= 0.0), tag, tag)
         return _closed_outside(t1, t2, np.where(moving, (disc > 0.0) & (t1 < t2), const < 0.0), tag, tag)
 
     def _face_normal(self, x: NDArray[np.float64], face: NDArray[np.int64]) -> NDArray[np.float64]:

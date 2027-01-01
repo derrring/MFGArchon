@@ -35,6 +35,7 @@ from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_who
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import ReadsDisagreeError, spread_samples
+from mfgarchon.utils.exceptions import ConvergenceError
 
 NX, NT = 41, 10
 X = np.linspace(0.0, 1.0, NX)
@@ -116,6 +117,18 @@ def test_a_hamiltonian_written_for_one_point_is_refused_on_the_batch_path(case):
         ReadsDisagreeError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently evaluate_H on"
     ):
         _solve(_H(point_only))
+
+
+def test_one_number_for_a_whole_batch_is_refused_at_the_solvers_read():
+    """The construction compares small batches. A form that reduces a larger one to a number passes it, and its value
+    would be broadcast over the field (#2481)."""
+
+    def reduces(t, x, p, m):
+        kinetic = 0.5 * np.sum(np.asarray(p) ** 2, axis=-1)
+        return kinetic.mean() if np.size(kinetic) == NX else kinetic + 0.0 * np.asarray(m)
+
+    with pytest.raises(ConvergenceError, match=r"evaluate_H was handed p of shape \(41, 1\)"):
+        _solve(_H(reduces, dp=lambda t, x, p, m: np.asarray(p, dtype=float)))
 
 
 def test_nan_matches_nan_and_an_infinite_value_does_not_make_the_check_vacuous():

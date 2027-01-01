@@ -55,6 +55,7 @@ from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
 from mfgarchon.utils.numerical.implicit_diffusion import neumann_cn_step
+from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
@@ -644,8 +645,7 @@ class FPSLSolver(BaseFPSolver):
         message names the diffusion step only past that edge, so a negative from another cause is not blamed on
         theta.
 
-        The injected/total ratio is grid-quadrature-invariant on a uniform grid, so raw
-        sums give the correct fraction -- which is what ``mass_of=None`` asserts.
+        Both masses are measured by the grid's own weights, in which a wall node owns half a cell.
         """
         causes = []
         theta = self.diffusion_theta
@@ -668,6 +668,7 @@ class FPSLSolver(BaseFPSolver):
             m,
             context="FP-SL positivity clip",
             remedy="Possible causes: " + "; ".join(causes) + ".",
+            weights=quadrature_weights_nd(self.grid_coordinates),
         )
 
     def _get_solver_type_id(self) -> str | None:

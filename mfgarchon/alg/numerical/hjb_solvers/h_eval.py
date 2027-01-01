@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mfgarchon.core.hamiltonian import HEvalState, checked_control
+from mfgarchon.core.hamiltonian import HEvalState, checked_control, checked_value
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 
@@ -43,9 +43,18 @@ def eval_H_batch(
     cross_density: NDArray | None = None,
 ) -> NDArray:
     """``H(t, x, p, m)`` over a batch of points, by the Hamiltonian's ``evaluate_H``. ``cross_density`` is every
-    population's density at these points, one row each, or None for one population.
+    population's density at these points, one row each, or None for one population. A return that is not one value per
+    row of ``p`` is refused, so that one number is not broadcast over the field.
     """
-    return H_class.evaluate_H(HEvalState(x=x, p=p, m=m, t=t, cross_density=cross_density))
+    return checked_value(
+        H_class.evaluate_H(HEvalState(x=x, p=p, m=m, t=t, cross_density=cross_density)),
+        m,
+        reader="eval_H_batch",
+        source=H_class,
+        p=p,
+        method="evaluate_H",
+        points=np.shape(p)[:-1],
+    )
 
 
 def eval_dH_dp_batch(

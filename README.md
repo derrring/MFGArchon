@@ -113,7 +113,7 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 ```bash
 pip install "git+https://github.com/derrring/MFGArchon"                        # everything the default needs on a grid
 pip install "mfgarchon[nn] @ git+https://github.com/derrring/MFGArchon"        # + PyTorch
-pip install "mfgarchon[all] @ git+https://github.com/derrring/MFGArchon"       # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
+pip install "mfgarchon[all] @ git+https://github.com/derrring/MFGArchon"       # + PyTorch, JAX, CVXPY, plotting and profiling tools
 pip install gmsh                                                               # + Gmsh, which builds the meshes
 ```
 

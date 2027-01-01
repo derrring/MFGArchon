@@ -12,7 +12,9 @@ from dataclasses import dataclass
 from .ghost_cells import (
     ghost_cell_dirichlet,
     ghost_cell_fp_no_flux,
+    ghost_cell_linear_extrapolation,
     ghost_cell_neumann,
+    ghost_cell_quadratic_extrapolation,
     ghost_cell_robin,
 )
 from .protocols import FieldData, GridType
@@ -271,6 +273,8 @@ class LinearExtrapolationCalculator:
     Supports vectorized operations for efficient array processing.
     """
 
+    layers_read = 2
+
     def compute[T: FieldData](
         self,
         interior_value: T,
@@ -299,8 +303,7 @@ class LinearExtrapolationCalculator:
                 "2*u_0 - u_1 and u_1 is not optional. Returning u_0 instead would impose the "
                 "zero-gradient condition, which is a different boundary condition (#2059)."
             )
-        # Vectorized: works for both scalar and array
-        return 2.0 * interior_value - second_interior_value
+        return ghost_cell_linear_extrapolation((interior_value, second_interior_value))
 
     def __repr__(self) -> str:
         return "LinearExtrapolationCalculator()"
@@ -316,6 +319,8 @@ class QuadraticExtrapolationCalculator:
     Suitable for LQG-type problems with quadratic value functions.
     Supports vectorized operations for efficient array processing.
     """
+
+    layers_read = 3
 
     def compute[T: FieldData](
         self,
@@ -347,8 +352,7 @@ class QuadraticExtrapolationCalculator:
                 "third_interior_value: the ghost is 3*u_0 - 3*u_1 + u_2. Silently dropping to "
                 "linear or to edge extension imposes a different boundary condition (#2059)."
             )
-        # Vectorized: works for both scalar and array
-        return 3.0 * interior_value - 3.0 * second_interior_value + third_interior_value
+        return ghost_cell_quadratic_extrapolation((interior_value, second_interior_value, third_interior_value))
 
     def __repr__(self) -> str:
         return "QuadraticExtrapolationCalculator()"

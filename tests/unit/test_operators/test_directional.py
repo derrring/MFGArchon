@@ -466,6 +466,12 @@ class TestOutwardNormal:
 
         np.testing.assert_allclose(normals, circle_points, atol=1e-5)
 
+    @pytest.mark.parametrize("points", [[0.0, 0.0], [[1.0, 0.0], [0.0, 0.0]]], ids=["one point", "among others"])
+    def test_a_point_without_a_normal_is_refused_by_name(self, points):
+        """The centre of the disc, where no direction is outward (#2690)."""
+        with pytest.raises(ValueError, match=r"\[0\.0, 0\.0\]"):
+            outward_normal_from_sdf(_circle_sdf, np.array(points))
+
 
 class TestSDFGradientFallback:
     """Test sdf_gradient_with_analytical_fallback."""

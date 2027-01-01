@@ -7,7 +7,6 @@ echo "🔧 Setting up MFGarchon environment variables..."
 # NumPy/SciPy Performance Optimizations
 export OPENBLAS_NUM_THREADS=4          # Adjust based on your CPU cores
 export MKL_NUM_THREADS=4               # If using Intel MKL
-export NUMBA_NUM_THREADS=4             # Numba parallel threads
 export OMP_NUM_THREADS=4               # OpenMP threads
 
 # JAX Configuration (if using JAX acceleration)
