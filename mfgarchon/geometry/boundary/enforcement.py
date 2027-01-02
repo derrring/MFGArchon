@@ -200,69 +200,49 @@ def enforce_robin_value_nd(
     spacing: float | None = None,
 ) -> None:
     """
-    Enforce Robin BC value along specified axis (in-place).
+    Enforce the Robin condition alpha*u + beta*du/dn = g along the specified axis (in-place), with n the outward normal.
 
-    Robin BC: alpha*u + beta*du/dn = g
-
-    For the special case beta=0 (pure Dirichlet): u = g/alpha
-    For the special case alpha=0 (pure Neumann): du/dn = g/beta
-
-    General case uses extrapolation-based enforcement.
+    The boundary value is solved from the condition with du/dn as the one-sided difference of second order,
+    (3*u[0] - 4*u[1] + u[2]) / (2*h), or of first order on an axis of two nodes.
 
     Args:
         field: Solution array (modified in-place)
         axis: Dimension index (0, 1, 2, ...)
         side: "min" or "max" boundary
         alpha: Coefficient on u
-        beta: Coefficient on du/dn
+        beta: Coefficient on du/dn; with beta = 0 the value is g/alpha
         rhs_value: Right-hand side value g
-        spacing: Grid spacing h, forwarded to ``enforce_neumann_value_nd`` in the pure-Neumann case, which refuses a
-            non-zero value without it
+        spacing: Grid spacing h. Refused when missing, unless it drops out: with beta = 0, or with alpha = 0 and g = 0
 
     Example:
         >>> # Robin BC: u + 0.5*du/dn = 1.0
-        >>> enforce_robin_value_nd(field, axis=0, side="min", alpha=1.0, beta=0.5, rhs_value=1.0)
+        >>> enforce_robin_value_nd(field, axis=0, side="min", alpha=1.0, beta=0.5, rhs_value=1.0, spacing=0.1)
     """
-    # Handle special cases
-    if np.isclose(beta, 0.0):
-        # Pure Dirichlet: alpha*u = g => u = g/alpha
-        if not np.isclose(alpha, 0.0):
-            enforce_dirichlet_value_nd(field, axis, side, rhs_value / alpha)
+
+    def line(step: int) -> tuple:
+        index: list = [slice(None)] * field.ndim
+        index[axis] = step if side == "min" else -1 - step
+        return tuple(index)
+
+    if beta == 0.0 and alpha != 0.0:
+        field[line(0)] = rhs_value / alpha
         return
-
-    if np.isclose(alpha, 0.0):
-        # Pure Neumann: beta*du/dn = g => du/dn = g/beta
-        enforce_neumann_value_nd(field, axis, side, rhs_value / beta, spacing, order=1)
-        return
-
-    # General Robin case: use 2nd-order extrapolation with Robin constraint
-    # For simplicity, fall back to Neumann-like extrapolation
-    # (More accurate Robin enforcement would require solving a system)
-    ndim = field.ndim
-    n_points = field.shape[axis]
-
-    boundary_slicer = [slice(None)] * ndim
-    neighbor_slicer = [slice(None)] * ndim
-    next_slicer = [slice(None)] * ndim
-
-    if side == "min":
-        boundary_slicer[axis] = 0
-        neighbor_slicer[axis] = 1
-        next_slicer[axis] = 2
+    if spacing is None:
+        if alpha != 0.0 or rhs_value != 0.0:
+            raise TypeError("enforce_robin_value_nd needs spacing= to form du/dn at the wall")
+        spacing = 1.0
+    # du/dn = (own * u[0] - others) / h
+    if field.shape[axis] >= 3:
+        own, others = 1.5, 2.0 * field[line(1)] - 0.5 * field[line(2)]
     else:
-        boundary_slicer[axis] = -1
-        neighbor_slicer[axis] = -2
-        next_slicer[axis] = -3
-
-    boundary_slicer = tuple(boundary_slicer)
-    neighbor_slicer = tuple(neighbor_slicer)
-    next_slicer = tuple(next_slicer)
-
-    if n_points >= 3:
-        # 2nd-order extrapolation
-        field[boundary_slicer] = (4.0 * field[neighbor_slicer] - field[next_slicer]) / 3.0
-    else:
-        field[boundary_slicer] = field[neighbor_slicer]
+        own, others = 1.0, field[line(1)]
+    determines = alpha * spacing + beta * own
+    if abs(determines) <= 1e-12 * max(abs(alpha * spacing), abs(beta * own)):  # relative, as in `ghost_cell_robin`
+        raise ValueError(
+            f"enforce_robin_value_nd: alpha={alpha}, beta={beta} and spacing {spacing} leave the value at the wall "
+            "undetermined, since its coefficient in alpha*u + beta*du/dn is 0"
+        )
+    field[line(0)] = (rhs_value * spacing + beta * others) / determines
 
 
 __all__ = [

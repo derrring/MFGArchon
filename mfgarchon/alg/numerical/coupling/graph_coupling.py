@@ -6,7 +6,8 @@ The coupling enters node k through the source terms of its two solvers, on the r
     -dv^k/dt + H^k(x, Dv^k, m^k) = diffusion of v^k + S_hjb^k
      dm^k/dt - L^k[m^k]          = S_fp^k
 
-so a positive S_hjb raises v^k and a positive S_fp adds mass to node k. `GraphMFGSolver` solves such a system, and
+so a positive S_hjb raises v^k and a positive S_fp adds mass to node k. The signs of the library's couplings are in
+docs/user/CONVENTIONS.md, § *Sources that join nodes or regimes*. `GraphMFGSolver` solves such a system, and
 `RegimeSwitchingIterator` the one whose coupling is a Markov chain's generator. A game with finitely many states and
 no space at a node is `NetworkHJBSolver`'s.
 """
@@ -95,12 +96,11 @@ class GraphCouplingOperator(Protocol):
 class AdjacencyCoupling:
     """Coupling through the edges of a weighted graph.
 
-        S_hjb of node i: sum over j != i of A_ij * g_hjb,    by default alpha * (v_i - v_j)
+        S_hjb of node i: sum over j != i of A_ij * g_hjb,    by default alpha * (v_j - v_i)
         S_fp of node i:  sum over j != i of A_ij * g_fp,     by default beta * (m_j - m_i)
 
-    The default FP source moves mass along an edge from the denser node to the other, and conserves the total for a
-    symmetric A. The default HJB source is a cost in proportion to how far v_i is above v_j, so it widens the
-    difference between two joined nodes going back from T (#3001).
+    Positive strengths bring joined nodes together: the default FP source moves mass along an edge from the denser node
+    to the other, and the default HJB source draws v_i towards v_j. For a symmetric A the total mass is conserved.
 
     Parameters
     ----------
@@ -180,7 +180,7 @@ class AdjacencyCoupling:
                     else:
                         v_i, v_j = _at_points(v_i), _at_points(v_j)
                         n = min(len(v_i), len(v_j), Nx)
-                        s[:n] += A_row[j] * alpha * (v_i[:n] - v_j[:n])
+                        s[:n] += A_row[j] * alpha * (v_j[:n] - v_i[:n])
                 return s
 
             return read_where_the_iterates_lie(at, x, from_nodes)
@@ -222,18 +222,18 @@ class AdjacencyCoupling:
 class LaplacianCoupling:
     """Coupling through the graph Laplacian L = D - A, with D the diagonal matrix of A's row sums.
 
-        S_hjb of node i: kappa * sum over j of L_ij v_j
-        S_fp of node i:  kappa * sum over j of L_ij m_j
+        S_hjb of node i: -kappa * sum over j of L_ij v_j
+        S_fp of node i:  -kappa * sum over j of L_ij m_j
 
-    On the right-hand side of the two equations, +kappa L with kappa > 0 widens the differences between joined
-    nodes: it moves mass from the lighter node to the heavier. A diffusion across the graph is -kappa L (#3001).
+    A diffusion across the graph of strength kappa > 0: it moves mass from the denser of two joined nodes to the other.
+    These are `AdjacencyCoupling`'s defaults at alpha = beta = kappa. For a symmetric A the total mass is conserved.
 
     Parameters
     ----------
     adjacency : NDArray
         A, shape (N, N).
     kappa : float
-        The strength.
+        The strength of the diffusion.
     """
 
     def __init__(self, adjacency: NDArray, kappa: float = 0.1):
@@ -271,7 +271,7 @@ class LaplacianCoupling:
                         continue
                     v_j = _at_points(_get_time_slice(values[j], t_eval, dt))
                     n = min(len(v_j), Nx)
-                    s[:n] += kappa * L_row[j] * v_j[:n]
+                    s[:n] -= kappa * L_row[j] * v_j[:n]
                 return s
 
             return read_where_the_iterates_lie(at, x, from_nodes)
@@ -297,7 +297,7 @@ class LaplacianCoupling:
                     continue
                 m_j = _at_points(_get_time_slice(densities[j], t_eval, dt))
                 n = min(len(m_j), Nx)
-                s[:n] += kappa * L_row[j] * m_j[:n]
+                s[:n] -= kappa * L_row[j] * m_j[:n]
             return s
 
         return source

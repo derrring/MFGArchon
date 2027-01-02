@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.sparse import csr_matrix, diags, eye
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.gfdm_components import (
     GridCollocationMapper,
     JointSOCP,
@@ -905,8 +906,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         # A missing density is refused: any value put in its place is a value of the coupling, not the absence of one.
         if M_density is None:
             raise ValueError("M_density is required")
-        # Nt + 1
-        n_time_points = M_density.shape[0]
+        refuse_another_number_of_levels(self, "M_density", M_density, self.problem.Nt)
+        n_time_points = self.problem.Nt + 1
 
         self._output_spatial_shape = M_density.shape[1:]
         is_meshfree_input = self._density_is_at_collocation_points(M_density)

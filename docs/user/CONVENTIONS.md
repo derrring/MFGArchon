@@ -702,7 +702,7 @@ Every operator derives $A$ through `diffusion_from_volatility`, or `diffusion_fr
 its own $\tfrac12\Sigma\Sigma^{\mathsf{T}}$ or $\sigma^2/2$: an HJB solver that drops a cross term its FP partner keeps
 solves another system.
 
-A scalar and a constant field with the same $\sigma$ can differ in the last bit (#2428).
+A scalar and a constant field with the same $\sigma$ have one $A$, to the last bit.
 
 ---
 
@@ -954,6 +954,8 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   `.get_spacing(axis)`. There is no `problem.Nx`, `problem.xSpace` or `problem.dx`.
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
   Solvers handed beside it are built for a problem with that `Nt`.
+- **An array over time that a solver reads has `Nt + 1` levels**, $t = 0$ and the end of each step: a density, a value
+  function or a drift. Any other number is refused.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
 - **A periodic axis of a `TensorProductGrid` includes its endpoint:** `x[0]` and `x[-1]` are one physical point, so
@@ -1221,7 +1223,27 @@ sign, $\partial_t m = -\tfrac{\sigma^2}{2} L m + \dots$, so the graph Laplace op
 
 *Not yet met (#2429, #1951):* the one function that would form $L$ from an adjacency matrix does not exist, and several
 places form it themselves. `node_degrees` counts neighbours on the igraph and networkit backends and sums weights on networkx.
-`LaplacianCoupling.compute_fp_source` returns $+\kappa (Lm)_i$, the opposite sign.
+
+### Sources that join nodes or regimes
+
+Where each node of a graph, or each regime, has its own HJB and FP equation, the term that joins them is a source on the
+**right-hand side** of both, as `source_term_hjb` and `source_term_fp` are (§ 2): a positive $S^{\mathrm{hjb}}_i$ raises
+$u_i$, and a positive $S^{\mathrm{fp}}_i$ adds mass to $i$.
+
+**In the first two rows a positive strength brings joined nodes together, in both equations.**
+
+| coupling | $S^{\mathrm{hjb}}_i$ | $S^{\mathrm{fp}}_i$ |
+|---|---|---|
+| `AdjacencyCoupling(A, alpha=, beta=)`, its defaults | $\alpha \sum_{j} A_{ij} (u_j - u_i)$ | $\beta \sum_{j} A_{ij} (m_j - m_i)$ |
+| `LaplacianCoupling(A, kappa=)` | $-\kappa (L u)_i$ | $-\kappa (L m)_i$ |
+| `RegimeSwitchingIterator`, generator $Q$ | $\sum_{j \neq i} Q_{ij} (u_j - u_i)$ | $\sum_{j \neq i} (Q_{ji} m_j - Q_{ij} m_i)$ |
+
+- **The third row is the general one**: an agent in $i$ moves to $j$ at the rate $Q_{ij}$, and the two sources are adjoint
+  whatever $Q$ is, so mass is conserved.
+- **The first two are one coupling where $\alpha = \beta = \kappa$**, and for a symmetric $A$ it is the third with
+  $Q_{ij} = \kappa A_{ij}$. Where $A$ is not symmetric, its two sources are not adjoint, and the total mass need not be
+  conserved.
+- `coupling_hjb=` and `coupling_fp=` of `AdjacencyCoupling` are your own terms, with the sign of the same right-hand sides.
 
 ### Particles at a wall
 

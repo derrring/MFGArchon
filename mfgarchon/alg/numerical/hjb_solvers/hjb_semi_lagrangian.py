@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 logger = get_logger(__name__)
@@ -844,6 +845,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         self._reset_gradient_stats()
 
+        refuse_another_number_of_levels(self, "M_density", M_density, self.problem.Nt)
         shape = M_density.shape
         Nt_points = shape[0]  # Nt + 1
         grid_shape = shape[1:]

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.sparse.linalg import spsolve
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.flux_correction import limited, upwinded
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
@@ -223,6 +224,8 @@ class WeakFormFPSolver(BaseFPSolver):
             volatility, volatility_kind, problem=self.problem, consumer=f"{type(self).__name__}.solve_fp_system"
         )
         D = self._diffusion_coefficient(volatility)
+        if potential_field is not None and potential_field.ndim > 1:  # 1-D holds at every time
+            refuse_another_number_of_levels(self, "potential_field", potential_field, Nt)
 
         M = np.zeros((Nt + 1, N))
         # The initial density must live on every DOF: P2 has DOFs at the edge midpoints too, so a density on the

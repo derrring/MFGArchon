@@ -18,7 +18,7 @@ prescribed BC. This applicator corrects those values.
 Supported BC Types:
 - **Neumann/no_flux**: 2nd-order extrapolation: U[0] = (4*U[1] - U[2])/3
 - **Dirichlet**: Direct value assignment: U[boundary] = g
-- **Robin**: Linear combination (future extension)
+- **Robin**: the value with which alpha*u + beta*du/dn = g holds, on an axis of 4 nodes or more; it needs `spacing=`
 
 Example:
     >>> from mfgarchon.geometry.boundary import InterpolationApplicator, neumann_bc
@@ -54,9 +54,8 @@ from .types import BCType, BoundaryFace, segment_robin_coefficients, segment_val
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-# The face types whose enforcement reads the value: Dirichlet's u, Neumann's du/dn. Not Robin, whose enforcement below
-# hard-codes its coefficients and reads no value (#2374); it joins this set when it reads the segment's.
-_VALUED = frozenset({"dirichlet", "neumann"})
+# The face types whose enforcement reads the value: Dirichlet's u, Neumann's du/dn, Robin's right-hand side.
+_VALUED = frozenset({"dirichlet", "neumann", "robin"})
 
 
 def _as_str(bc_type: BCType | str) -> str:
@@ -175,7 +174,7 @@ class InterpolationApplicator(BaseBCApplicator):
             field: Solution array to enforce BC on (shape: any dimension)
             boundary_conditions: BC specification
             spacing: Grid spacing, a scalar or one value per axis. Required for a non-zero Neumann value g, which is
-                imposed as du/dn = g against the outward normal; refused without it.
+                imposed as du/dn = g against the outward normal, and for a Robin condition; refused without it.
             time: Current time for time-dependent BC values
             geometry: The grid the field lives on. Its periodic axes have no face, and a BC that names a face of one,
                 or carries any condition when every axis is periodic, is refused (`wrapped_axes`). The face owner
@@ -194,6 +193,8 @@ class InterpolationApplicator(BaseBCApplicator):
 
         - **Dirichlet** (u = g): Direct assignment
           - U[boundary] = g
+
+        - **Robin** (alpha*u + beta*du/dn = g): solved for U[boundary], with du/dn the one-sided second-order difference
 
         Example:
             >>> applicator = InterpolationApplicator()
@@ -226,7 +227,7 @@ class InterpolationApplicator(BaseBCApplicator):
         # Each face's type, and its value where the type's enforcement reads one, from one segment. Then each node
         # several faces share, from the owner's choice for that node (`BoundaryConditions.corner_nodes`): its
         # segment's enforcement along its face, written at the node.
-        def enforce(target: NDArray[np.floating], face: BoundaryFace, bc_type: str, value: float | None) -> None:
+        def enforce(target: NDArray[np.floating], face: BoundaryFace, bc_type: str, value: Any) -> None:
             h = None if h_per_axis is None else float(h_per_axis[face.axis])
             side: Literal["min", "max"] = "min" if face.side == "min" else "max"
             self._enforce_boundary_1d(target, face.axis, side, bc_type, value, self._extrapolation_order, h)
@@ -247,7 +248,7 @@ class InterpolationApplicator(BaseBCApplicator):
         axis: int,
         side: Literal["min", "max"],
         bc_type: str,
-        bc_value: float | None,
+        bc_value: Any,
         order: int,
         spacing: float | None = None,
     ) -> None:
@@ -261,9 +262,9 @@ class InterpolationApplicator(BaseBCApplicator):
             axis: Dimension index (0, 1, 2, ...)
             side: "min" or "max" boundary
             bc_type: BC type string ("neumann", "no_flux", "dirichlet", etc.)
-            bc_value: The segment's value: u for Dirichlet, du/dn (outward) for Neumann
+            bc_value: What the segment states: u for Dirichlet, du/dn (outward) for Neumann, (alpha, beta, g) for Robin
             order: Extrapolation order for a zero Neumann value (1 or 2)
-            spacing: Grid spacing along ``axis``, required for a non-zero Neumann value
+            spacing: Grid spacing along ``axis``, required for a non-zero Neumann value and for Robin
         """
         # Dispatch to shared utilities based on BC type
         if bc_type == "neumann":
@@ -278,8 +279,7 @@ class InterpolationApplicator(BaseBCApplicator):
                 enforce_dirichlet_value_nd(field, axis, side, bc_value)
 
         elif bc_type == "robin":
-            # Robin defaults to Neumann-like extrapolation
-            enforce_robin_value_nd(field, axis, side, alpha=1.0, beta=1.0, rhs_value=0.0)
+            enforce_robin_value_nd(field, axis, side, *bc_value, spacing=spacing)
         else:
             raise NotImplementedError(
                 f"InterpolationApplicator has no enforcement for a {bc_type!r} boundary at the {side} side of "
@@ -293,11 +293,11 @@ class InterpolationApplicator(BaseBCApplicator):
         geometry: Any,
         time: float | None,
         shape: tuple[int, ...] | None = None,
-    ) -> tuple[list[tuple[BoundaryFace, str, float | None]], list[tuple[BoundaryFace, str, float | None, Any]]]:
+    ) -> tuple[list[tuple[BoundaryFace, str, Any]], list[tuple[BoundaryFace, str, Any, Any]]]:
         """Each face's ``(face, type, value)``, from the segment the face owner gives it; and, for a field of ``shape``,
         each group of nodes several faces share as ``(face, type, value, index)``: the owner's choice there
         (`BoundaryConditions.corner_nodes`), to be written along that face at those nodes after the faces. The value
-        is read only where the type's enforcement uses it (``_VALUED``).
+        is read only where the type's enforcement uses it (``_VALUED``); a Robin face's is ``(alpha, beta, g)``.
 
         This applicator imposes one condition per face, and zero flux is one branch whatever spells it -- NO_FLUX,
         REFLECTING, or Neumann with g = 0. So the owner is asked with that equivalence (`_same_enforcement`): a
@@ -319,7 +319,7 @@ class InterpolationApplicator(BaseBCApplicator):
             if all(_zero_flux(kind, value) for kind, value in conditions):
                 return [(face, "no_flux", None) for face in bc.box_faces(ndim, geometry)], []
 
-        def written(segment: Any, face: BoundaryFace) -> tuple[str, float | None]:
+        def written(segment: Any, face: BoundaryFace) -> tuple[str, Any]:
             kind = _as_str(segment.bc_type)
             where = f"InterpolationApplicator, the {face.to_string()} face"
             value = (
@@ -327,6 +327,8 @@ class InterpolationApplicator(BaseBCApplicator):
                 if kind in _VALUED
                 else None
             )
+            if kind == "robin":
+                return kind, (*segment_robin_coefficients(segment, where=where), value)
             return kind, value
 
         faces = bc.box_faces(ndim, geometry)

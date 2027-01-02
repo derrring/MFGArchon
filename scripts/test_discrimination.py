@@ -45,8 +45,8 @@ MUTATIONS: list[Mutation] = [
         name="diffusion_scalar_2x",
         fact="D = sigma^2/2 for a scalar sigma (#811)",
         path="mfgarchon/utils/numerical/volatility.py",
-        old="        return 0.5 * float(arr) ** 2  # scalar isotropic: unambiguous, kind not needed",
-        new="        return float(arr) ** 2  # MUTATED: 2x diffusion",
+        old="        return float(0.5 * np.square(arr))",
+        new="        return float(np.square(arr))  # MUTATED: 2x diffusion",
     ),
     Mutation(
         name="diffusion_field_2x",

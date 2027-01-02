@@ -15,11 +15,12 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.exceptions import INNER_FAILURE_POLICIES, InnerSolveFailure
 
 if TYPE_CHECKING:
-    import numpy as np
     from numpy.typing import NDArray
 
     from mfgarchon.config import BaseConfig
@@ -110,6 +111,17 @@ class SchemeFamily(Enum):
     def __str__(self) -> str:
         """Human-readable string representation."""
         return self.value
+
+
+def refuse_another_number_of_levels(solver: object, name: str, field: Any, Nt: int) -> None:
+    """Refuse a trajectory whose first axis is not the problem's ``Nt + 1`` time levels. Marched at the problem's step,
+    another number of levels is another horizon."""
+    levels = np.shape(field)[0]
+    if levels != Nt + 1:
+        raise ValueError(
+            f"{type(solver).__name__}: {name} has {levels} time levels, and this problem has Nt + 1 = {Nt + 1}: one at "
+            "t = 0 and one at the end of each step."
+        )
 
 
 class BaseMFGSolver(ABC):

@@ -25,6 +25,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     BaseHJBSolver,
     InnerSolveFailure,
@@ -168,10 +169,9 @@ class NetworkHJBSolver(BaseHJBSolver):
         if U_terminal is None:
             raise ValueError("U_terminal is required")
 
-        # Extract dimensions from input
-        # M_density has shape (n_time_points, num_nodes) where n_time_points = problem.Nt + 1
-        n_time_points = M_density.shape[0]
-        return self._solve_ode(U_terminal, M_density, n_time_points, diffusion)
+        Nt = self.network_problem.Nt
+        refuse_another_number_of_levels(self, "M_density", M_density, Nt)
+        return self._solve_ode(U_terminal, M_density, Nt + 1, diffusion)
 
     def _refuse_a_node_bc_it_does_not_apply(self, geometry: NetworkGeometry) -> None:
         """Refuse a node BC this solver cannot honour. The node BC lives on the geometry
@@ -371,6 +371,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         # Nt = number of time intervals
         # n_time_points = Nt + 1 (number of time knots including t=0 and t=T)
         Nt = self.network_problem.Nt
+        refuse_another_number_of_levels(self, "M_density", M_density, Nt)
         n_time_points = Nt + 1
         U = np.zeros((n_time_points, self.num_nodes))
 

@@ -23,6 +23,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
+from mfgarchon.alg.base_solver import refuse_another_number_of_levels
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
 from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.mfg_logging import get_logger
@@ -332,7 +333,7 @@ class FPNetworkSolver(BaseFPSolver):
             n_time_points = self.network_problem.Nt + 1
             effective_U = np.zeros((n_time_points, self.num_nodes))
         elif isinstance(potential_field, np.ndarray):
-            # Precomputed value function field
+            refuse_another_number_of_levels(self, "potential_field", potential_field, self.network_problem.Nt)
             effective_U = potential_field
         elif callable(potential_field):
             # A callable value function
