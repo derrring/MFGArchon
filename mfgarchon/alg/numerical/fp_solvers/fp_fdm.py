@@ -160,21 +160,12 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         # Problem dimension
         self.dimension = self._detect_dimension()
 
-        # The FP's own BC when it was handed one, else the problem's shared BC from its one owner.
-        self._own_bc = boundary_conditions is not None
-        if boundary_conditions is not None:
-            self.boundary_conditions = self._fp_own_bc(boundary_conditions)
-        else:
-            self.boundary_conditions = problem.get_boundary_conditions()
-
-        # A BC this solver was not handed is the problem's shared one: a DIRICHLET(g) is an exit, the HJB's u = g and an
-        # absorbing wall here, a NEUMANN(0) is zero flux here and a nonzero one is refused. A BC passed explicitly is
-        # the FP's own: DIRICHLET(g) is m = g there, and a NEUMANN is refused above.
-        if boundary_conditions is None:
-            self.boundary_conditions = self._fp_view_of_shared(self.boundary_conditions)
-
-        # Refuse here a type FP-FDM has no stencil for, rather than assemble a no-flux wall for it.
-        self._validate_bc_support(self.boundary_conditions)
+        # A BC passed here is the FP's own: DIRICHLET(g) is m = g there, and a NEUMANN is refused. Without one it is the
+        # problem's shared BC: a DIRICHLET(g) is an exit, the HJB's u = g and an absorbing wall here, a NEUMANN(0) is zero
+        # flux here and a nonzero one is refused. A type FP-FDM has no stencil for is refused here too, rather than
+        # assembled as a no-flux wall.
+        self._boundary_conditions = boundary_conditions
+        self.boundary_conditions = self.get_boundary_conditions()
         # This solver wraps every axis or none, so a grid periodic on some axes only is refused here, and by every
         # assembly entry.
         _refuse_partial_periodic(self.problem.geometry, self.dimension)
@@ -194,14 +185,12 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
 
         A ``flux_capacity`` c is accepted on a DIRICHLET segment with value 0 of the BC handed to the constructor: an
         exit on the FP's own BC, with c a finite mass per unit time per unit boundary measure, c >= 0. Which caps are
-        admissible is `_refuse_an_inadmissible_cap`'s, which the step reads too. Any other BC this is asked about --
-        the problem's shared one, read through ``get_boundary_conditions()`` -- keeps the base's refusal: there the
-        HJB reads the exit as u = g, which with a capped FP is not an equilibrium. A BC is this solver's own when it
-        is the one handed to the constructor, whatever object it is: the problem's shared BC object handed over as
-        ``boundary_conditions=`` is the user's choice of an own BC, and its cap is honoured as one.
+        admissible is `_refuse_an_inadmissible_cap`'s, which the step reads too. The problem's shared BC keeps the base's
+        refusal: there the HJB reads the exit as u = g, which with a capped FP is not an equilibrium. The problem's BC
+        object handed over as ``boundary_conditions=`` is the user's choice of an own BC, and its cap is honoured as one.
         """
         capped = [seg for seg in getattr(bc, "segments", None) or () if seg.flux_capacity is not None]
-        if not capped or not (getattr(self, "_own_bc", False) and bc is getattr(self, "boundary_conditions", None)):
+        if not capped or self._boundary_conditions is None:
             super()._validate_bc_support(bc)
             return
         super(BaseFPSolver, self)._validate_bc_support(bc)

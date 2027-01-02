@@ -214,7 +214,7 @@ def test_every_level_the_solver_deposits_carries_the_callers_mass(path):
     crowd = np.zeros([21] * d)
     crowd[(1,) * d] = 3.0
     pull = np.where(np.arange(nt + 1) < 11, 0.0, 1.0 / dt)
-    solver = FPParticleSolver(problem, num_particles=1000, seed=5, kde_method="cic" if "cic" in path else "reflection")
+    solver = FPParticleSolver(problem, num_particles=30, seed=5, kde_method="cic" if "cic" in path else "reflection")
     if path == "1-D GPU":
         pytest.importorskip("torch")
         from mfgarchon.backends.torch_backend import TorchBackend

@@ -336,11 +336,12 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     moved_later[:] = _MOVED_CLOUD  # the caller moves its array after the solvers are built (#2779)
     for solver in (hjb, fp):
         assert np.array_equal(solver.dof_points, _CLOUD)
-        assert not solver.dof_points.flags.writeable
     FixedPointIterator(grid, hjb, fp)
     corners_and_center = np.array([[0.0, 1.0, 1.0, 0.0, 0.1], [0.0, 0.0, 1.0, 1.0, 0.1]])
     fan = np.array([[2, 0, 0, 1], [3, 3, 1, 2], [4, 4, 4, 4]])  # the last side read gives 1 + (0.1 - 1), not 0.1
     rounded = _problem(_on_the_square(skfem.MeshTri(corners_and_center, fan)))
+    for solver in (hjb, fp, HJBFEMSolver(rounded, order=2), FPFEMSolver(rounded, order=2)):
+        assert not solver.dof_points.flags.writeable
     hjb, fp = HJBFEMSolver(rounded), FPFEMSolver(rounded)
     assert not np.array_equal(hjb.basis.doflocs.T, rounded.geometry.get_spatial_grid()), "the mesh shows no rounding"
     FixedPointIterator(rounded, hjb, fp)

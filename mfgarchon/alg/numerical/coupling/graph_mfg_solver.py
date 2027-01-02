@@ -86,8 +86,7 @@ class GraphMFGSolver(BaseCouplingIterator):
     Parameters
     ----------
     problems : list[MFGProblem]
-        One per node, all on one grid and one time grid. The solve refuses time grids and grid shapes that differ. It
-        does not compare where the grids lie, and couples grid point i of one problem to grid point i of the others.
+        One per node, all on the same points and one time grid. The solve refuses any that differ.
     coupling : GraphCouplingOperator
         `AdjacencyCoupling`, `LaplacianCoupling` or your own.
     hjb_solvers : list[BaseHJBSolver]

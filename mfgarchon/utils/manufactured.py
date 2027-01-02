@@ -220,7 +220,8 @@ def _drift_coefficient(hamiltonian: HamiltonianBase, dim: int) -> float:
 
     :class:`SeparableHamiltonian` is required because its ``optimal_control`` depends on ``p``
     alone; for a Hamiltonian whose drift also depends on ``x``, ``m`` or ``t`` a single constant
-    ``c`` measured at one point would not describe it.
+    ``c`` measured at one point would not describe it. :func:`fp_source` compares ``c * p`` with the control
+    at each point it reads, which a subclass, or a cost that bounds its control, can leave.
     """
     if not isinstance(hamiltonian, SeparableHamiltonian):
         raise NotImplementedError(
@@ -330,6 +331,15 @@ def fp_source(
             ),
             dtype=float,
         )
+        if not np.allclose(
+            alpha, coefficient * grad_u, rtol=1e-12, atol=1e-12 * float(np.max(np.abs(alpha), initial=0.0))
+        ):
+            raise NotImplementedError(
+                f"at t = {t} the optimal control of this {type(hamiltonian).__name__} is not {coefficient} * grad u at "
+                "every point, so div(alpha*) is not that constant times tr(Hess u), and this module cannot assemble the "
+                "FP transport term. A control that depends on x, m or t does this, and so does a bound on the control "
+                "that the pair's gradient passes."
+            )
         hess_u = _hessian(pair.at("hess_u", t, pts), n, dim, "hess_u")
         grad_m = _gradient(pair.at("grad_m", t, pts), n, dim, "grad_m")
         hess_m = _hessian(pair.at("hess_m", t, pts), n, dim, "hess_m")

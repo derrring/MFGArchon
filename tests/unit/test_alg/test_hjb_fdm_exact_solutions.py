@@ -653,7 +653,7 @@ def test_the_linearised_operator_is_the_derivative_and_the_transport_of_the_dens
     assert abs(operator[np.setdiff1d(nodes, nodes[inside])]).max() == 0
 
     problem = _plain(shape)
-    operator = HJBFDMSolver(problem, **options).build_linearized_operator(u, m)
+    operator = HJBFDMSolver(problem, **options).build_linearized_operator(u, m, time=0.0)
     transport = FPFDMSolver(problem).build_advection_operator(u)
     block = np.ix_(nodes[inside].ravel(), nodes[inside].ravel())
     apart = np.abs(operator.toarray().T[block] - transport.toarray()[block]).max()
@@ -857,13 +857,13 @@ REFUSED_BY_THE_SOLVE = {
         "below 0",
     ),
     "a linearised operator across a seam": (
-        lambda: HJBFDMSolver(_periodic()).build_linearized_operator(np.ones(9), np.ones(9)),
+        lambda: HJBFDMSolver(_periodic()).build_linearized_operator(np.ones(9), np.ones(9), time=0.0),
         NotImplementedError,
         "periodic",
     ),
     "a linearised operator at an exit": (
         lambda: HJBFDMSolver(_plain((9,), dirichlet_bc(dimension=1, value=0.0))).build_linearized_operator(
-            np.ones(9), np.ones(9)
+            np.ones(9), np.ones(9), time=0.0
         ),
         NotImplementedError,
         "dirichlet",

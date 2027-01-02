@@ -662,7 +662,7 @@ class RandomNetwork(NetworkGeometry):
     """Erdős–Rényi network: each pair of nodes is joined with probability ``connection_prob``, independently.
 
     The edges are drawn from NumPy's global generator when the object is built. ``create_network(seed=...)`` draws
-    them again from a seed, which it sets on that generator. The node positions are random too and carry no
+    them again from a generator of its own. The node positions are random too and carry no
     meaning. The network need not be connected.
     """
 
@@ -686,8 +686,7 @@ class RandomNetwork(NetworkGeometry):
         """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend for
         this build, before ``backend_preference``.
         """
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         backend_type, backend = self._backend_to_build_with(kwargs.get("force_backend"))
 
@@ -696,13 +695,13 @@ class RandomNetwork(NetworkGeometry):
         edges = []
         for i in range(self.num_nodes):
             for j in range(i + 1, self.num_nodes):
-                if np.random.random() < self.connection_prob:
+                if draw.random() < self.connection_prob:
                     edges.append((i, j))
 
         if edges:
             backend.add_edges(graph, edges)
 
-        positions = np.random.rand(self.num_nodes, 2)
+        positions = draw.rand(self.num_nodes, 2)
 
         self.network_data = self._create_network_data_from_backend(graph, backend_type, positions)
 
@@ -735,7 +734,7 @@ class ScaleFreeNetwork(NetworkGeometry):
     with probability proportional to their degree. ``num_edges_per_node`` is m.
 
     The edges are drawn from NumPy's global generator when the object is built. ``create_network(seed=...)`` draws
-    them again from a seed, which it sets on that generator. The nodes are placed near a circle, with random
+    them again from a generator of its own. The nodes are placed near a circle, with random
     offsets; the positions carry no meaning.
     """
 
@@ -759,9 +758,6 @@ class ScaleFreeNetwork(NetworkGeometry):
         """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend for
         this build, before ``backend_preference``.
         """
-        if seed is not None:
-            np.random.seed(seed)
-
         backend_type, backend = self._backend_to_build_with(kwargs.get("force_backend"))
 
         graph = backend.create_graph(self.num_nodes, directed=False)
@@ -779,8 +775,7 @@ class ScaleFreeNetwork(NetworkGeometry):
 
     def _generate_barabasi_albert_edges(self, seed: int | None = None) -> list[tuple[int, int]]:
         """The edges, by preferential attachment."""
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         edges = []
         node_degrees = np.zeros(self.num_nodes)
@@ -799,7 +794,7 @@ class ScaleFreeNetwork(NetworkGeometry):
 
             if total_degree > 0:
                 probabilities = node_degrees[:new_node] / total_degree
-                targets = np.random.choice(
+                targets = draw.choice(
                     new_node,
                     size=min(self.num_edges_per_node, new_node),
                     replace=False,
@@ -807,9 +802,7 @@ class ScaleFreeNetwork(NetworkGeometry):
                 ).tolist()
             else:
                 # No edges yet, so no degrees to weight by
-                targets = np.random.choice(
-                    new_node, size=min(self.num_edges_per_node, new_node), replace=False
-                ).tolist()
+                targets = draw.choice(new_node, size=min(self.num_edges_per_node, new_node), replace=False).tolist()
 
             for target in targets:
                 edges.append((new_node, target))
@@ -820,14 +813,13 @@ class ScaleFreeNetwork(NetworkGeometry):
 
     def _generate_spring_positions(self, seed: int | None = None) -> np.ndarray:
         """Positions on the unit circle, with a normal offset of standard deviation 0.1."""
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         angles = np.linspace(0, 2 * np.pi, self.num_nodes, endpoint=False)
         radius = 1.0
         positions = np.column_stack([radius * np.cos(angles), radius * np.sin(angles)])
 
-        positions += 0.1 * np.random.randn(self.num_nodes, 2)
+        positions += 0.1 * draw.randn(self.num_nodes, 2)
 
         return positions
 

@@ -242,11 +242,10 @@ class Hypersphere(ImplicitDomain):
             >>> dists = np.linalg.norm(surface, axis=1)
             >>> assert np.allclose(dists, 1.0)
         """
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         # Sample from standard Gaussian
-        samples = np.random.normal(size=(n_samples, self.dimension))
+        samples = draw.normal(size=(n_samples, self.dimension))
 
         # Normalize to unit sphere
         norms = np.linalg.norm(samples, axis=1, keepdims=True)

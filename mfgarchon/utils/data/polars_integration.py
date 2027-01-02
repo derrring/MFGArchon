@@ -601,11 +601,11 @@ def benchmark_polars_vs_pandas(data_size: int = 100000) -> dict[str, Any]:
     import time
 
     # Generate test data
-    np.random.seed(42)
+    draw = np.random.RandomState(42)
     data = {
-        "x": np.random.randn(data_size),
-        "y": np.random.randn(data_size),
-        "group": np.random.choice(["A", "B", "C"], data_size),
+        "x": draw.randn(data_size),
+        "y": draw.randn(data_size),
+        "group": draw.choice(["A", "B", "C"], data_size),
     }
 
     results = {}

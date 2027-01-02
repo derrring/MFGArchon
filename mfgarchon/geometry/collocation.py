@@ -286,11 +286,9 @@ class BaseCollocationStrategy(ABC):
 
 class CartesianGridCollocation(BaseCollocationStrategy):
     """
-    Collocation strategy for Cartesian grids (TensorProductGrid).
-
-    For Cartesian grids, points are extracted from the grid structure:
-    - Interior: Grid nodes not on any boundary face
-    - Boundary: Grid nodes on faces, with explicit corner handling
+    Collocation strategy for a box: a `TensorProductGrid`, of which it reads the bounds and the periodic axes, or a
+    `Hyperrectangle`. The points are sampled, and are not the grid's nodes: in the interior by the method asked for, and on
+    the boundary at the corners and spread over each face.
     """
 
     def _get_dimension(self) -> int:
@@ -378,8 +376,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
             for i, j in neighbours.pairs(interaction_radius):
                 diff = neighbours.difference(current[i], current[j])
                 dist = np.linalg.norm(diff)
-                if dist < 1e-10:
-                    diff = np.random.randn(d) * 0.01 * target_spacing
+                if dist < 1e-10:  # two points at one place part along an axis
+                    diff = np.eye(d)[(i + j) % d] * 0.01 * target_spacing
                     dist = np.linalg.norm(diff)
                 force_mag = 1.0 / (dist**2 + 0.01 * target_spacing**2)
                 force_vec = (diff / dist) * force_mag
@@ -442,7 +440,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         all_normals = []
         all_region_ids = []
 
-        corners = self._generate_corners(bounds, walled)
+        corners, corner_normals = self._generate_corners(bounds, walled)
         n_corners = len(corners)
         if n_points < n_corners or (d == 1 and n_points > n_corners):
             raise ValueError(
@@ -450,7 +448,6 @@ class CartesianGridCollocation(BaseCollocationStrategy):
                 f"with {n_corners} corners in {d}-D. "
                 + ("An interval has exactly 2 boundary points." if d == 1 else f"Ask for at least {n_corners}.")
             )
-        corner_normals = self._compute_corner_normals(corners, bounds, walled)
 
         all_points.append(corners)
         all_normals.append(corner_normals)
@@ -468,7 +465,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
                     if n_face <= 0:
                         continue
 
-                    face_pts = self._sample_face(dim, side, n_face, bounds, periodic)
+                    face_pts = self._spread_over_a_face(dim, side, n_face, bounds, periodic)
                     normal = np.zeros(d)
                     normal[dim] = 1.0 if side == 1 else -1.0
 
@@ -482,42 +479,20 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
         return points, normals, region_ids
 
-    def _generate_corners(self, bounds: list[tuple[float, float]], walled: list[int]) -> NDArray:
-        """The vertices of the box, one for those that a periodic axis identifies. None where one axis of several has
-        walls, since no two walls meet."""
+    def _generate_corners(self, bounds: list[tuple[float, float]], walled: list[int]) -> tuple[NDArray, NDArray]:
+        """The vertices of the box, one for those that a periodic axis identifies, each with the average of the normals of
+        the walls that meet there. None where one axis of several has walls, since no two walls meet."""
         from itertools import product
 
         d = len(bounds)
         if len(walled) == 1 < d:
-            return np.zeros((0, d))
-        corners = []
-        for indices in product(*([0, 1] if dim in walled else [0] for dim in range(d))):
-            corner = [bounds[dim][idx] for dim, idx in enumerate(indices)]
-            corners.append(corner)
-        return np.array(corners)
+            return np.zeros((0, d)), np.zeros((0, d))
+        ends = np.array(list(product(*([0, 1] if dim in walled else [0] for dim in range(d)))))
+        normals = np.zeros((len(ends), d))
+        normals[:, walled] = (2 * ends[:, walled] - 1) / np.sqrt(len(walled))
+        return np.take_along_axis(np.array(bounds).T, ends, axis=0), normals
 
-    def _compute_corner_normals(
-        self, corners: NDArray, bounds: list[tuple[float, float]], walled: list[int]
-    ) -> NDArray:
-        """The average of the normals of the walls that meet at each corner."""
-        d = len(bounds)
-        normals = np.zeros_like(corners)
-
-        for i, corner in enumerate(corners):
-            normal = np.zeros(d)
-            for dim in walled:
-                if np.isclose(corner[dim], bounds[dim][0]):
-                    normal[dim] -= 1.0
-                elif np.isclose(corner[dim], bounds[dim][1]):
-                    normal[dim] += 1.0
-            # Normalize
-            norm = np.linalg.norm(normal)
-            if norm > 0:
-                normals[i] = normal / norm
-
-        return normals
-
-    def _sample_face(
+    def _spread_over_a_face(
         self,
         dim: int,
         side: int,
@@ -525,26 +500,24 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         bounds: list[tuple[float, float]],
         periodic: Iterable[int],
     ) -> NDArray:
-        """Sample points evenly spaced on a face (excluding corners).
-
-        Uses linspace for even spacing, which produces much better mesh quality
-        for GFDM than random uniform sampling.
-        """
-        d = len(bounds)
-        points = np.zeros((n_points, d))
-
-        for i in range(d):
-            if i == dim:
-                # Fixed coordinate on this face
-                points[:, i] = bounds[dim][side]
+        """``n_points`` points inside a face: at even steps along its first free axis, and along each other one at the
+        multiples, modulo 1, of a power of 1/g, where g is the root above 1 of g^m = g + 1 and m the number of free axes.
+        With one free axis the points are evenly spaced, and with two they are a golden-ratio lattice."""
+        free = [i for i in range(len(bounds)) if i != dim]
+        g = 2.0
+        for _ in range(60):
+            g = (1.0 + g) ** (1.0 / max(len(free), 2))
+        points = np.zeros((n_points, len(bounds)))
+        points[:, dim] = bounds[dim][side]
+        steps = np.arange(n_points)
+        for k, i in enumerate(free):
+            low, high = bounds[i]
+            if k > 0:
+                points[:, i] = low + (high - low) * ((0.5 + steps * g**-k) % 1.0)
             elif i in periodic:
-                points[:, i] = np.linspace(*bounds[i], n_points, endpoint=False)
+                points[:, i] = np.linspace(low, high, n_points, endpoint=False)
             else:
-                # Evenly spaced (excluding corners which are added separately)
-                # Use linspace with n_points+2 to exclude endpoints
-                lo, hi = bounds[i]
-                points[:, i] = np.linspace(lo, hi, n_points + 2)[1:-1]
-
+                points[:, i] = np.linspace(low, high, n_points + 2)[1:-1]
         return points
 
 
@@ -816,9 +789,8 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
             for i, j in pairs:
                 diff = current[i] - current[j]
                 dist = np.linalg.norm(diff)
-                if dist < 1e-10:
-                    # Identical points: apply random perturbation
-                    diff = np.random.randn(d) * 0.01 * target_spacing
+                if dist < 1e-10:  # two points at one place part along an axis
+                    diff = np.eye(d)[(i + j) % d] * 0.01 * target_spacing
                     dist = np.linalg.norm(diff)
 
                 # Inverse-square repulsion (softer than 1/r^3)

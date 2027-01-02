@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "beyond_the_allowance",
+    "cell_edges_1d",
     "integrate_on_weights",
     "quadrature_weights_1d",
     "quadrature_weights_nd",
@@ -79,6 +80,22 @@ def quadrature_weights_1d(
     w[0] += before
     w[-1] += after
     return w
+
+
+def cell_edges_1d(coordinates: NDArray, bounds: tuple[float, float] | None = None, periodic: bool = False) -> NDArray:
+    """The ends of the cells whose lengths are `quadrature_weights_1d`: node i owns ``[edges[i], edges[i + 1]]``.
+
+    Two neighbours meet halfway. The first and the last cell end at the walls, or at the end nodes where no ``bounds``
+    are given. On a ``periodic`` axis that leaves out its last node they meet halfway across the seam, so one of them
+    reaches past the bounds.
+    """
+    x = np.asarray(coordinates, dtype=float)
+    weights = quadrature_weights_1d(x, bounds, periodic)
+    halfway = (x[1:] + x[:-1]) / 2.0
+    low, high = (x[0], x[-1]) if bounds is None else bounds
+    if periodic:
+        low, high = halfway[0] - weights[0], halfway[-1] + weights[-1]
+    return np.concatenate([[low], halfway, [high]])
 
 
 def quadrature_weights_nd(

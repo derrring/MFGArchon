@@ -134,7 +134,7 @@ _REFUSED = {
         "initial_particles",
     ),
     "particles outside the box": (2, None, {"initial_particles": np.full((_N, 2), 1.01)}, "initial_particles"),
-    "1-D mass inside the obstacle": (1, _DOMAIN[1], {"M_initial": _bump(1, [0.5])}, "m_initial"),
+    "1-D mass inside the obstacle": (1, _DOMAIN[1], {"M_initial": _bump(1, [0.5])}, "no navigable point"),
     "2-D mass inside the obstacle": (2, _DOMAIN[2], {"M_initial": _bump(2, [0.97, 0.5])}, "no navigable point"),
     "a domain short of the grid's box": (
         2,

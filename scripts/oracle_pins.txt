@@ -543,7 +543,6 @@ pin    measure/cell_centred_grid             tests/unit/test_geometry/test_grid_
 row grid/B1_face_segment            tests/unit/test_geometry/boundary/test_particle_corner_is_read_by_the_owner_2512.py
 # B2: one owner evaluates a segment's value, at the time of the level that is solved, and refuses one that reads t where the
 # reader has no time: `bc_to_topology_calculator`, `MeshfreeApplicator.apply_field_bc`, `assemble_robin_terms` (#1237).
-# `HJBFDMSolver.build_linearized_operator` takes t = 0 where none is given.
 row grid/B2_value_form_and_time     tests/unit/test_geometry/boundary/test_boundary_value_owner_2512.py
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_fp_fdm_exact_solutions.py::test_the_density_is_reproduced[density-2-upwind]
 row grid/B2_value_form_and_time     tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py

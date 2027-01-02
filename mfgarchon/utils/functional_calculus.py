@@ -419,9 +419,8 @@ def create_particle_measure(
         particles = np.linspace(xmin, xmax, num_particles)
     elif method == "random":
         # Random uniform particles
-        if seed is not None:
-            np.random.seed(seed)
-        particles = np.random.uniform(xmin, xmax, size=num_particles)
+        draw = np.random if seed is None else np.random.RandomState(seed)
+        particles = draw.uniform(xmin, xmax, size=num_particles)
     elif method == "sobol":
         from scipy.stats import qmc
 

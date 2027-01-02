@@ -25,6 +25,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core.hamiltonian import (
+    BoundedControlCost,
     L1ControlCost,
     QuadraticControlCost,
     SeparableHamiltonian,
@@ -239,6 +240,22 @@ class TestRefusals:
         midway through a solve."""
         with pytest.raises(NotImplementedError, match="not linear in p"):
             fp_source(pair, SeparableHamiltonian(control_cost=L1ControlCost()), SIGMA)
+
+    @pytest.mark.parametrize("which", ["of t", "bounded"])
+    def test_a_drift_that_is_not_c_times_p_at_the_pairs_points_is_refused(self, pair, points, which):
+        """It is where the source measures ``c``, at t = 0 and at small p (#2946, #3093)."""
+
+        class OfTime(SeparableHamiltonian):
+            def optimal_control(self, t, x, p, m):
+                return -(1.0 + 4.0 * t) * p
+
+        steep = dataclasses.replace(pair, grad_u=lambda t, x: 100.0 * pair.grad_u(t, x))
+        solved, hamiltonian = {
+            "of t": (pair, OfTime(control_cost=QuadraticControlCost())),
+            "bounded": (steep, SeparableHamiltonian(control_cost=BoundedControlCost(max_control=2.5))),
+        }[which]
+        with pytest.raises(NotImplementedError, match="grad u"):
+            fp_source(solved, hamiltonian, SIGMA)(1.3, points)
 
     def test_a_non_separable_hamiltonian_is_refused(self, pair):
         class NotSeparable:

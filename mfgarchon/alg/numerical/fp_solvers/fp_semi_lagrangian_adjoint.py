@@ -406,8 +406,6 @@ class FPSLSolver(BaseFPSolver):
                 for _ in range(n_sub):
                     m = self._adjoint_sl_step_1d(m, alpha, dt_sub, sigma)
                 M[n + 1, :] = m
-                if source_term is not None:
-                    M[n + 1, :] += self.dt * _source_increment((n + 1) * self.dt)
             else:
                 # nD solve
                 U_n = potential_field[n].reshape(self.grid_shape)
@@ -418,8 +416,9 @@ class FPSLSolver(BaseFPSolver):
                 for _ in range(n_sub):
                     m = self._adjoint_sl_step_nd(m, alpha, dt_sub, sigma)
                 M[n + 1] = m
-                if source_term is not None:
-                    M[n + 1] += self.dt * _source_increment((n + 1) * self.dt).reshape(M[n + 1].shape)
+            if source_term is not None:
+                M[n + 1] += self.dt * _source_increment((n + 1) * self.dt).reshape(M[n + 1].shape)
+                M[n + 1] = self._clip_nonneg(M[n + 1])
 
         return M
 

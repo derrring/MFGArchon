@@ -455,14 +455,18 @@ def test_a_separable_lagrangian_is_its_cost_and_v_and_f(name):
 
 @pytest.mark.parametrize("d", [1, 2])
 def test_a_hamiltonians_lagrangian_is_the_one_it_came_from(d):
-    """In 1-D the search reads the momenta of a grid, and the controls here have theirs on it."""
-    lagrangian = DriftingHamiltonian().legendre_transform(p_bounds=(-7.0, 7.0), n_search=141)
+    """And the Hamiltonian and the proximal step of that Lagrangian are right, though the searches over alpha pass controls
+    whose momentum is outside ``p_bounds``."""
+    hamiltonian = DriftingHamiltonian()
+    lagrangian = hamiltonian.legendre_transform(p_bounds=(-3.0, 0.45))
     for best in (np.array([0.3, -1.1]), np.array([-2.5, 0.0])):
         p, b = best[:d], SHIFT[:d]
         a = b - p / LAM
         assert lagrangian(alpha=a, **AT) == pytest.approx(0.5 * LAM * sq(a - b) + HELD, abs=1e-8)
         np.testing.assert_allclose(lagrangian.d_alpha(alpha=a, **AT), LAM * (a - b), rtol=0, atol=2e-5)
         assert lagrangian.dm(alpha=a, **AT) == pytest.approx(coupling_dm(AT["m"]), abs=1e-6)
+        assert lagrangian.legendre_transform()(p=p, **AT) == pytest.approx(hamiltonian(p=p, **AT), abs=1e-8)
+        np.testing.assert_allclose(lagrangian.proximal(3.0, a + 3.0 * LAM * (a - b), **AT), a, rtol=0, atol=1e-4)
 
 
 # --- What is refused ------------------------------------------------------------------------------------------------
@@ -482,6 +486,20 @@ def test_a_search_that_stops_at_the_stand_in_box_is_refused(method, far):
     with pytest.raises(ValueError, match="control_bounds"):
         find(Drifting())
     assert find(Drifting((-10.0, 10.0)))[k] == pytest.approx(-10.0 * np.sign(far[k]), abs=1e-4)
+
+
+@pytest.mark.parametrize("far", [[30.0], [-30.0], [30.0, 0.1], [0.1, -30.0]], ids=str)
+def test_a_lagrangian_whose_momentum_is_past_the_box_is_refused(far):
+    """The value at the box's edge is below the supremum (#1644). Along a ray of maximisers that leaves the box it is
+    the supremum: |p| > 0.5 for the control 1 of an L1 cost of weight 0.5 on [-1, 1]."""
+    lagrangian, ray = (hm.DualLagrangian(h) for h in (DriftingHamiltonian(), separable(hm.L1ControlCost(0.5))))
+    far = np.array(far)
+    for read in (lagrangian, lagrangian.d_alpha):
+        with pytest.raises(ValueError, match="p_bounds"):
+            read(alpha=far, **AT)
+    k = int(np.argmax(np.abs(far)))
+    at_the_end = np.where(np.arange(far.size) == k, np.sign(far), 0.0)
+    assert ray(alpha=at_the_end, **AT) == pytest.approx(0.5, abs=1e-9)
 
 
 class Undeclared(Drifting):

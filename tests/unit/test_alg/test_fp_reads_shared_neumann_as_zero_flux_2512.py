@@ -258,6 +258,7 @@ def test_the_refusals_advice_runs(family):
     M = np.asarray(
         solver.solve_fp_system(M_initial=np.ones(x.size), potential_field=np.broadcast_to(-x, (NT + 1, x.size)))
     )
+    assert solver.get_boundary_conditions().declares_the_same_as(no_flux_bc(dimension=1)), "the problem's, not its own"
     assert np.shape(M) == (NT + 1, x.size)
     assert np.all(np.isfinite(M))
     right, middle, left = (int(np.argmin(np.abs(x - at))) for at in (1.0, 0.5, 0.0))
