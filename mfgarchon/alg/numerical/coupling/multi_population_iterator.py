@@ -383,11 +383,11 @@ class MultiPopulationIterator:
                 fp_k = self.fp_solvers[k]
                 # The population's FP source, composed from the density this solve replaces and the new U
                 fp_kwargs = fp_solve_kwargs(prob_k, self._fp_sig_params[k], type(fp_k).__name__, M=M[k], U=U_map[k])
+                if "show_progress" in self._fp_sig_params[k]:
+                    fp_kwargs["show_progress"] = False
 
                 if prob_k.is_network:
-                    M_new_k = call_handed(
-                        fp_k.solve_fp_system, m0_k, potential_field=U_map[k], show_progress=False, **fp_kwargs
-                    )
+                    M_new_k = call_handed(fp_k.solve_fp_system, m0_k, potential_field=U_map[k], **fp_kwargs)
                 else:
                     drift_kwargs = resolve_fp_drift_kwargs(
                         prob_k,
@@ -400,7 +400,7 @@ class MultiPopulationIterator:
                         drift_convention=self._fp_drift_convention[k],
                         fp_solver=fp_k,
                     )
-                    M_new_k = call_handed(fp_k.solve_fp_system, m0_k, show_progress=False, **drift_kwargs, **fp_kwargs)
+                    M_new_k = call_handed(fp_k.solve_fp_system, m0_k, **drift_kwargs, **fp_kwargs)
 
                 M_map[k] = M_new_k
 

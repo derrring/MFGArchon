@@ -12,6 +12,7 @@ Follows the pattern of test_array_field_validation.py.
 """
 
 import inspect
+from unittest.mock import Mock
 
 import pytest
 
@@ -34,20 +35,25 @@ from mfgarchon.utils.validation.runtime import (
 
 _NX = 11
 
-# FP-FDM's solve signature, less `self`, for the Mock FP solvers below: a coupled route reads it and refuses one that
-# names neither potential_field nor drift_field, as a bare Mock's (*args, **kwargs) does (#2209)
-_FP_SIGNATURE = inspect.signature(FPFDMSolver.solve_fp_system).replace(
-    parameters=list(inspect.signature(FPFDMSolver.solve_fp_system).parameters.values())[1:]
-)
+
+def _stand_ins(problem):
+    """An HJB and an FP solver whose solves a test gives. A `Mock` answers a question that it was given no answer for
+    with another `Mock`, so what a coupled solve asks its solvers is answered here: nothing to report, and FP-FDM's
+    parameters."""
+    hjb_solver, fp_solver = Mock(spec=HJBFDMSolver), Mock(spec=FPFDMSolver)
+    for solver in (hjb_solver, fp_solver):
+        solver.problem = problem
+        solver.inner_solve_failures.return_value = None
+    fp_solver.prescribed_density.return_value = None
+    fp_solver.mass_conservation_error_override.return_value = None
+    signature = inspect.signature(FPFDMSolver.solve_fp_system)
+    fp_solver.solve_fp_system.__signature__ = signature.replace(parameters=list(signature.parameters.values())[1:])
+    return hjb_solver, fp_solver
 
 
 def _divergence_probe_problem():
-    """The one problem all the FixedPointIterator divergence tests below run on.
-
-    Extracted after an independent review flagged five byte-identical copies of this
-    construction in this file (Issue #1717 review, MINOR-7). Nothing here is tuned per
-    test -- each test varies only what the mocked HJB/FP solvers return.
-    """
+    """The one problem all the FixedPointIterator divergence tests below run on. Each varies only what its
+    solvers return."""
     return MFGProblem(
         geometry=TensorProductGrid(
             bounds=[(0.0, 1.0)],
@@ -161,45 +167,13 @@ def test_validate_solver_output_negative_density():
 
 def test_fixed_point_nan_early_termination():
     """FixedPointIterator should terminate early when NaN appears in iteration."""
-    from unittest.mock import Mock
-
-    from mfgarchon.alg.numerical.coupling.fixed_point_iterator import (
-        FixedPointIterator,
-    )
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-    from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.core.mfg_problem import MFGProblem
-    from mfgarchon.geometry import TensorProductGrid
-    from mfgarchon.geometry.boundary.conditions import no_flux_bc
-
-    # Pre-existing construction, left inline: folding it into
-    # _divergence_probe_problem() is a change to a test this PR does not otherwise
-    # touch, so it belongs to whoever next edits #688's coverage, not here.
-    Nx = 11
-    geom = TensorProductGrid(
-        bounds=[(0.0, 1.0)],
-        Nx_points=[Nx],
-        boundary_conditions=no_flux_bc(dimension=1),
-    )
-    H = SeparableHamiltonian(
-        control_cost=QuadraticControlCost(control_cost=1.0),
-        coupling=lambda m: -(m**2),
-        coupling_dm=lambda m: -2 * m,
-    )
-    components = MFGComponents(
-        hamiltonian=H,
-        m_initial=lambda x: np.exp(-10 * (x[0] - 0.5) ** 2),
-        u_terminal=lambda x: x[0] ** 2,
-    )
-    problem = MFGProblem(geometry=geom, components=components, Nt=10)
-
+    problem = _divergence_probe_problem()
+    Nx = _NX
     Nt = problem.Nt
     num_time_steps = Nt + 1
     spatial_shape = problem.spatial_shape
 
-    # Mock HJB solver: returns NaN on second call
-    hjb_solver = Mock(spec=HJBFDMSolver)  # spec'd: a bare Mock invents the `dof_points` the pairing check reads (#2775)
-    hjb_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
+    hjb_solver, fp_solver = _stand_ins(problem)
     call_count = [0]
 
     def hjb_side_effect(*args, **kwargs):
@@ -210,17 +184,7 @@ def test_fixed_point_nan_early_termination():
 
     hjb_solver.solve_hjb_system.side_effect = hjb_side_effect
 
-    # Mock FP solver: returns valid density
-    fp_solver = Mock(spec=FPFDMSolver)
-    fp_solver.solve_fp_system.__signature__ = _FP_SIGNATURE
-    fp_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
-    fp_solver.prescribed_density.return_value = None  # its step holds no node the cold start asks about (#2991)
     fp_solver.solve_fp_system.return_value = np.ones((num_time_steps, *spatial_shape)) / Nx
-    # #2188: this FP step completes, so the iterator reaches the override call. A bare Mock would
-    # fabricate a truthy Mock there and put it in SolverResult.mass_conservation_error, whose
-    # contract is `float | None`. Nothing here asserts on that field, so it would stay green while
-    # carrying a type-contract violation.
-    fp_solver.mass_conservation_error_override.return_value = None
 
     # Create iterator and solve
     iterator = FixedPointIterator(
@@ -248,8 +212,6 @@ def test_fp_is_not_solved_after_hjb_returns_nonfinite():
     solver raises a CFL diagnostic -- an FP error for an HJB failure -- and that exception
     escapes before the #1078 HJB-vs-FP attribution can run.
     """
-    from unittest.mock import Mock
-
     problem = _divergence_probe_problem()
     Nx = _NX
     shape = (problem.Nt + 1, *problem.spatial_shape)
@@ -261,8 +223,7 @@ def test_fp_is_not_solved_after_hjb_returns_nonfinite():
         # Second HJB solve diverges.
         return np.full(shape, np.nan) if hjb_calls[0] >= 2 else np.zeros(shape)
 
-    hjb_solver = Mock(spec=HJBFDMSolver)  # spec'd: a bare Mock invents the `dof_points` the pairing check reads (#2775)
-    hjb_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
+    hjb_solver, fp_solver = _stand_ins(problem)
     hjb_solver.solve_hjb_system.side_effect = hjb_side_effect
 
     u_seen_by_fp = []
@@ -276,12 +237,7 @@ def test_fp_is_not_solved_after_hjb_returns_nonfinite():
         u_seen_by_fp.append(any(not np.all(np.isfinite(c)) for c in candidates))
         return np.ones(shape) / Nx
 
-    fp_solver = Mock(spec=FPFDMSolver)
-    fp_solver.solve_fp_system.__signature__ = _FP_SIGNATURE
-    fp_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
-    fp_solver.prescribed_density.return_value = None  # its step holds no node the cold start asks about (#2991)
     fp_solver.solve_fp_system.side_effect = fp_side_effect
-    fp_solver.mass_conservation_error_override.return_value = None  # #2188, see above
 
     FixedPointIterator(
         problem=problem, hjb_solver=hjb_solver, fp_solver=fp_solver, damping=DampingPolicy.constant(0.5)
@@ -305,19 +261,12 @@ def test_mass_conservation_is_unmeasured_when_fp_never_ran():
     the best possible value, for the worst possible solve. Issue #1672 added the None sentinel
     so that "not measured" cannot masquerade as a zero; this pins that it is used here.
     """
-    from unittest.mock import Mock
-
     problem = _divergence_probe_problem()
     Nx = _NX
     shape = (problem.Nt + 1, *problem.spatial_shape)
 
-    hjb_solver = Mock(spec=HJBFDMSolver)  # spec'd: a bare Mock invents the `dof_points` the pairing check reads (#2775)
-    hjb_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
+    hjb_solver, fp_solver = _stand_ins(problem)
     hjb_solver.solve_hjb_system.side_effect = lambda *a, **k: np.full(shape, np.nan)
-    fp_solver = Mock(spec=FPFDMSolver)
-    fp_solver.solve_fp_system.__signature__ = _FP_SIGNATURE
-    fp_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
-    fp_solver.prescribed_density.return_value = None  # its step holds no node the cold start asks about (#2991)
     fp_solver.solve_fp_system.side_effect = lambda *a, **k: np.ones(shape) / Nx
 
     result = FixedPointIterator(
@@ -339,8 +288,6 @@ def test_mass_conservation_is_still_measured_when_fp_ran_before_the_divergence()
     up, `self.M` is a density this solve produced and its mass error is a real number. Here
     FP loses half the mass, so `None` would be hiding a ~50% error behind "not measured".
     """
-    from unittest.mock import Mock
-
     problem = _divergence_probe_problem()
     Nx = _NX
     shape = (problem.Nt + 1, *problem.spatial_shape)
@@ -352,21 +299,11 @@ def test_mass_conservation_is_still_measured_when_fp_ran_before_the_divergence()
         # Diverge on the SECOND solve, so one full FP step has already completed.
         return np.full(shape, np.nan) if hjb_calls[0] >= 2 else np.zeros(shape)
 
-    hjb_solver = Mock(spec=HJBFDMSolver)  # spec'd: a bare Mock invents the `dof_points` the pairing check reads (#2775)
-    hjb_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
+    hjb_solver, fp_solver = _stand_ins(problem)
     hjb_solver.solve_hjb_system.side_effect = hjb_side_effect
     # A density that sheds mass down the time axis: a real, measurable conservation defect.
     losing_mass = np.ones(shape) / Nx * np.linspace(1.0, 0.1, shape[0])[:, None]
-    fp_solver = Mock(spec=FPFDMSolver)
-    fp_solver.solve_fp_system.__signature__ = _FP_SIGNATURE
-    fp_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
-    fp_solver.prescribed_density.return_value = None  # its step holds no node the cold start asks about (#2991)
     fp_solver.solve_fp_system.side_effect = lambda *a, **k: losing_mass
-    # #2188: a real BaseFPSolver's mass_conservation_error_override() returns None by default,
-    # meaning "nothing solver-specific, use the generic grid measurement below". A bare Mock
-    # fabricates a truthy Mock object for any unconfigured method instead, which the iterator
-    # would then treat as an override and use in place of the measurement this test is about.
-    fp_solver.mass_conservation_error_override.return_value = None
 
     result = FixedPointIterator(
         problem=problem, hjb_solver=hjb_solver, fp_solver=fp_solver, damping=DampingPolicy.constant(0.5)
@@ -388,19 +325,12 @@ def test_terminal_condition_survives_an_hjb_divergence():
     The normal path and the two pre-existing divergence breaks all pass through
     preserve_terminal_condition; the new guard must not be the one that returns U[-1] as NaN.
     """
-    from unittest.mock import Mock
-
     problem = _divergence_probe_problem()
     Nx = _NX
     shape = (problem.Nt + 1, *problem.spatial_shape)
 
-    hjb_solver = Mock(spec=HJBFDMSolver)  # spec'd: a bare Mock invents the `dof_points` the pairing check reads (#2775)
-    hjb_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
+    hjb_solver, fp_solver = _stand_ins(problem)
     hjb_solver.solve_hjb_system.side_effect = lambda *a, **k: np.full(shape, np.nan)
-    fp_solver = Mock(spec=FPFDMSolver)
-    fp_solver.solve_fp_system.__signature__ = _FP_SIGNATURE
-    fp_solver.problem = problem  # built for the problem it is paired to (#2420 pairing guard)
-    fp_solver.prescribed_density.return_value = None  # its step holds no node the cold start asks about (#2991)
     fp_solver.solve_fp_system.side_effect = lambda *a, **k: np.ones(shape) / Nx
 
     result = FixedPointIterator(

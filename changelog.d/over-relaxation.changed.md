@@ -1,0 +1,2 @@
+- `InnerFixedPoint(relaxation=)` takes a value above 1, where it refused. Whether a step is solved is judged as before.
+- `ImplicitHeatSolver` at `theta` below 1/2 warns of a step past the limit of stability, where it said nothing.

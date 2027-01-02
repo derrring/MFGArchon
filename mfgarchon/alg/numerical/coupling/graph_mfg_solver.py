@@ -24,6 +24,7 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     discount_kwarg,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
+    resolve_source_kwarg,
     solver_signature,
 )
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
@@ -143,8 +144,10 @@ class GraphMFGSolver(BaseCouplingIterator):
         self._coupling = coupling
         self._hjb = hjb_solvers
         self._fp = fp_solvers
-        # Each node's FP solver's signature, by which `resolve_fp_drift_kwargs` hands it the value function. One per
-        # node, since the nodes may use different solvers. A signature that cannot be read is refused
+        # Each node's solvers' signatures, by which `resolve_source_kwarg` hands them the source and
+        # `resolve_fp_drift_kwargs` the FP solver the value function. One per node, since the nodes may use different
+        # solvers. A signature that cannot be read is refused
+        self._hjb_sig_params_k = [solver_signature(hjb, "HJB") for hjb in hjb_solvers]
         self._fp_sig_params_k = [solver_signature(fp, "FP") for fp in fp_solvers]
         # Each node's FP solver's declared reading of its drift input, a velocity or a potential
         self._fp_drift_convention_k = [getattr(fp, "_drift_convention", None) for fp in fp_solvers]
@@ -256,8 +259,15 @@ class GraphMFGSolver(BaseCouplingIterator):
                     Ms[k],
                     terminals[k],
                     Us_full[k],
-                    source_term=hjb_source,
                     **discount_kwarg(self._problems[k]),
+                    **resolve_source_kwarg(
+                        self._hjb_sig_params_k[k],
+                        hjb_source,
+                        type(self._hjb[k]).__name__,
+                        "solve_hjb_system",
+                        "HJB",
+                        origin="a graph's coupling gives each node a source",
+                    ),
                 )
                 Us_new[k] = U_k
 
@@ -289,8 +299,15 @@ class GraphMFGSolver(BaseCouplingIterator):
                 # `resolve_fp_drift_kwargs` hands the value function over as the potential or the velocity that this
                 # node's FP solver declares it reads. U handed over as ``drift_field`` would be read as a velocity, and
                 # solve another equation with no error.
-                fp_kwargs: dict[str, Any] = {"source_term": fp_source}
                 fp_sig_params_k = self._fp_sig_params_k[k]
+                fp_kwargs: dict[str, Any] = resolve_source_kwarg(
+                    fp_sig_params_k,
+                    fp_source,
+                    type(self._fp[k]).__name__,
+                    "solve_fp_system",
+                    "FP",
+                    origin="a graph's coupling gives each node a source",
+                )
                 drift_kwargs = resolve_fp_drift_kwargs(
                     self._problems[k],
                     fp_sig_params_k,

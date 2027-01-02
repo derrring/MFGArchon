@@ -399,7 +399,7 @@ def _the_best_of_three(step, u, control):
 
 #: What solves a step, and the horizon of its two steps: value iteration needs a short one.
 PATHS = {
-    "fixed point": (InnerFixedPoint(max_iterations=60), 0.001),
+    "over-relaxed": (InnerFixedPoint(max_iterations=60, relaxation=1.2), 0.001),
     "damped": (InnerFixedPoint(max_iterations=300, relaxation=0.4), 0.06),
     "a caller's": (_a_step_of_newtons_and_then_sweeps, 0.001),
     "Howard's": (InnerPolicyIteration(max_iterations=7), 0.2),
@@ -413,7 +413,7 @@ WITH_CONTROLS = [(path, options) for path in list(PATHS)[3:] for options in (OSH
 @pytest.mark.parametrize("walls", ["two values", "slopes that differ", "periodic"])
 @pytest.mark.parametrize(("path", "options"), ON_EVERY_SCHEME + WITH_CONTROLS, ids=_name)
 def test_every_inner_solver_solves_the_same_step(path, options, walls):
-    """Value iteration, also over a step at which it only converges if it is damped, a caller's own, and policy
+    """Value iteration, over-relaxed and over a step at which it only converges if it is damped, a caller's own, and policy
     iteration, with each control's equation solved or only swept, and with the minimising control taken or found among
     others. An offered control wins if `upwind_speed` is not the dual of `upwind_momentum`."""
     how, final = PATHS[path]
@@ -766,7 +766,7 @@ REFUSED_AT_CONSTRUCTION = {
     ),
     "an inner solver": (lambda: {"inner_solver": "howard"}, ValueError, "inner_solver"),
     "no relaxation": (lambda: {"inner_solver": InnerFixedPoint(relaxation=0.0)}, ValueError, "relaxation"),
-    "a relaxation above 1": (lambda: {"inner_solver": InnerFixedPoint(relaxation=1.5)}, ValueError, "relaxation"),
+    "an infinite relaxation": (lambda: {"inner_solver": InnerFixedPoint(relaxation=np.inf)}, ValueError, "relaxation"),
     "no step": (lambda: {"inner_solver": InnerNewton(max_iterations=0)}, ValueError, "max_iterations"),
     "part of a step": (lambda: {"inner_solver": InnerNewton(max_iterations=2.5)}, TypeError, "max_iterations"),
     "a tolerance of 0": (lambda: {"newton_tolerance": 0.0}, ValueError, "newton_tolerance"),
