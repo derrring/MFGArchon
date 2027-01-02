@@ -260,7 +260,7 @@ def _kde_in_a_box(
 
 def _scaled_to_one(density: NDArray[np.floating], eval_points: NDArray[np.floating]) -> NDArray[np.floating]:
     """``density`` scaled so that its sum times the cell of a regular grid on ``eval_points`` is 1. That sum is the integral
-    where the points are the centres of the box's cells."""
+    where the points are the centres of the box's cells. One point, and a density without mass, are left as they are."""
     if len(density) < 2:
         return density
     dV = 1.0

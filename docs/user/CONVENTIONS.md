@@ -1047,7 +1047,7 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
 
   - `point-average` is not an integral, so the mass is then not known: the user is warned, and `mass_conservation_error` is
     `None`.
-  - *Not yet met (#2429, #3067):* some diagnostics still use `np.sum(m) * dx`.
+  - *Not yet met (#2429, #3067, #3371):* some particle and KDE diagnostics still use `np.sum(m) * dx`.
 - **Mass conservation needs the boundary condition and a conservative discretisation.** Between no-flux walls and on a
   periodic domain the divergence-form schemes, FVM and the semi-Lagrangian solver conserve mass to rounding, that clip aside.
   With a caller's `linear_solve=`, FP-FDM conserves it to 1e-10 of the mass over the solve, beside an allowance for rounding

@@ -1,4 +1,4 @@
-- **`FPParticleSolver`'s density keeps its mass, closes at a periodic seam and falls towards an exit** (#3074, #2804, #1557).
+- **`FPParticleSolver`'s density keeps its mass by default, closes at a periodic seam and falls towards an exit** (#3074, #2804, #1557).
   Densities change next to walls, and everywhere on a periodic axis.
 - `kde_method="beta"` is refused on a periodic axis, and does not read an exit.
 - The GPU path gives the density of the other paths. It read neither `kde_method` nor the walls.

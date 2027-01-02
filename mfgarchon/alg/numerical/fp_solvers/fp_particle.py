@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import functools
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -666,11 +665,7 @@ class FPParticleSolver(BaseFPSolver):
             self._reflecting = self._walls_that_reflect(axes, bounds)
         reflects = self._reflecting if level > 0 else None
         wraps = tuple(periodic_axes(self.problem.geometry))
-        corrected = (
-            renormalization_kde
-            if self.kde_method == KDEMethod.RENORMALIZATION
-            else functools.partial(reflection_kde, normalize=False)
-        )
+        corrected = renormalization_kde if self.kde_method == KDEMethod.RENORMALIZATION else reflection_kde
         density = corrected(
             particles,
             nodes,
