@@ -181,12 +181,11 @@ class NetworkData(_RefusesWritesOnceBuilt):
 
         self.is_connected = self._check_connectivity()
 
-        degrees = [self.get_node_degree(node) for node in range(self.num_nodes)]
         metadata = getattr(self, "metadata", {})
         metadata.update(
             {
-                "average_degree": np.mean(degrees),
-                "max_degree": np.max(degrees),
+                "average_degree": np.mean(np.array(A.sum(axis=1)).flatten()),
+                "max_degree": np.max(np.array(A.sum(axis=1)).flatten()),
                 "density": self.num_edges / (self.num_nodes * (self.num_nodes - 1) / 2),
                 "clustering_coefficient": self._compute_clustering_coefficient(),
             }
@@ -217,8 +216,8 @@ class NetworkData(_RefusesWritesOnceBuilt):
         return self.adjacency_matrix[node_i, node_j]
 
     def get_node_degree(self, node_id: int) -> int:
-        """How many neighbours the node has, whatever the edges weigh."""
-        return len(self.get_neighbors(node_id))
+        """Row sum of the adjacency matrix, cut to an integer. It counts the neighbours only where every weight is 1."""
+        return int(self.adjacency_matrix.getrow(node_id).sum())
 
 
 class NetworkGeometry(GraphGeometry):
@@ -872,7 +871,9 @@ class CustomNetwork(NetworkGeometry):
             node_positions: (N, d) node positions, or None
             backend_preference: Kept with the network, which builds no graph with it
         """
-        adjacency_matrix = csr_matrix(adjacency_matrix)
+        if isinstance(adjacency_matrix, np.ndarray):
+            adjacency_matrix = csr_matrix(adjacency_matrix)
+
         num_nodes = adjacency_matrix.shape[0]
         super().__init__(num_nodes, NetworkType.CUSTOM, backend_preference)
 

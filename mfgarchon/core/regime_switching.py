@@ -59,9 +59,8 @@ class RegimeSwitchingConfig:
         Raises
         ------
         ValueError
-            If Q is not square, has an entry that is not finite, a negative one off the diagonal, or a row that does not
-            sum to zero. A negative one may be 1e-12 of the largest rate, and a row's sum 1e-6 of the row's own largest
-            and 1e-12 of the largest.
+            If Q is not square, has a negative off-diagonal entry, or a row that does not sum to zero, each to
+            round-off.
         """
         Q = self.transition_matrix
         K = Q.shape[0]
@@ -70,18 +69,13 @@ class RegimeSwitchingConfig:
             msg = f"Transition matrix must be square, got shape {Q.shape}"
             raise ValueError(msg)
 
-        if not np.all(np.isfinite(Q)):
-            msg = "transition_matrix has an entry that is not finite"
-            raise ValueError(msg)
-
-        largest = np.abs(Q).max()
         off_diag = Q - np.diag(np.diag(Q))
-        if np.any(off_diag < -1e-12 * largest):
+        if np.any(off_diag < -1e-12):
             msg = f"Off-diagonal entries must be non-negative, min={off_diag.min():.2e}"
             raise ValueError(msg)
 
         row_sums = Q.sum(axis=1)
-        if np.any(np.abs(row_sums) > 1e-6 * np.abs(Q).max(axis=1) + 1e-12 * largest):
+        if not np.allclose(row_sums, 0, atol=1e-10):
             msg = f"Rows must sum to zero, got row sums: {row_sums}"
             raise ValueError(msg)
 
@@ -92,24 +86,20 @@ class RegimeSwitchingConfig:
     def stationary_distribution(self) -> NDArray:
         """The stationary distribution, pi @ Q = 0 with sum(pi) = 1, of shape (K,).
 
-        It is found from the rates off the diagonal by elimination (Grassmann, Taksar and Heyman), which subtracts
-        nothing, in logarithms, so rates and probabilities may differ by any order of magnitude. A regime that the chain
-        leaves for good has probability 0.
-
         Raises
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. Every positive rate counts here, and a negative one that `validate` lets pass is 0.
-            Also if `validate` refuses Q.
+            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
+            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
+            up to row sums of 1e-10.
         """
+        from scipy.linalg import null_space
         from scipy.sparse.csgraph import connected_components
 
-        self.validate()
-        Q = np.asarray(self.transition_matrix, dtype=float)
-        rates = np.where(np.eye(len(Q)) > 0, 0.0, np.maximum(Q, 0.0))
-        count, group = connected_components(rates > 0, connection="strong")
-        source, target = np.nonzero(rates)
+        moves = ~(np.asarray(self.transition_matrix) <= 0)  # a NaN counts, and `null_space` refuses it
+        count, group = connected_components(moves, connection="strong")
+        source, target = np.nonzero(moves)
         left = np.unique(group[source[group[source] != group[target]]])
         if count - len(left) > 1:
             msg = (
@@ -118,18 +108,15 @@ class RegimeSwitchingConfig:
             )
             raise ValueError(msg)
 
-        closed = np.flatnonzero(~np.isin(group, left))
-        with np.errstate(divide="ignore"):
-            log_rate = np.log(rates[np.ix_(closed, closed)])
-        for n in range(len(closed) - 1, 0, -1):
-            # regime n is left out: a visit to it goes on to i < n with the rates it leaves at
-            log_rate[:n, n] -= np.logaddexp.reduce(log_rate[n, :n])
-            log_rate[:n, :n] = np.logaddexp(log_rate[:n, :n], log_rate[:n, n, None] + log_rate[n, :n])
-        log_pi = np.zeros(len(closed))
-        for n in range(1, len(closed)):
-            log_pi[n] = np.logaddexp.reduce(log_pi[:n] + log_rate[:n, n])
-        pi = np.zeros(len(Q))
-        pi[closed] = np.exp(log_pi - np.logaddexp.reduce(log_pi))
+        ns = null_space(self.transition_matrix.T)
+        if ns.shape[1] == 0:
+            msg = "Generator matrix has no null space — check validity"
+            raise ValueError(msg)
+        pi = ns[:, 0].real
+        pi = pi / pi.sum()
+        # Entries negative at round-off
+        pi = np.maximum(pi, 0.0)
+        pi = pi / pi.sum()
         return pi
 
     def transition_rate(self, from_regime: int, to_regime: int) -> float:

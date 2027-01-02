@@ -116,7 +116,7 @@ class AbstractNetworkBackend(_RefusesWritesOnceBuilt, ABC):
 
     @abstractmethod
     def node_degrees(self, graph: Any) -> np.ndarray:
-        """How many edges each node has, whatever they weigh, as the graph's own library counts them."""
+        """Get node degrees."""
 
     @abstractmethod
     def clustering_coefficient(self, graph: Any) -> float:
@@ -359,7 +359,7 @@ class NetworkXBackend(AbstractNetworkBackend):
         return [list(component) for component in components]
 
     def node_degrees(self, graph: Any) -> np.ndarray:
-        degrees = dict(graph.degree())
+        degrees = dict(graph.degree(weight="weight"))
         return np.array([degrees[node] for node in sorted(degrees.keys())])
 
     def clustering_coefficient(self, graph: Any) -> float:
