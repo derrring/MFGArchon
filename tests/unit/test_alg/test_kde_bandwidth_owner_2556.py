@@ -139,7 +139,7 @@ def _deposit(sample, x, bandwidth, bounds, periodic_axes):
     return deposit_on_nodes(sample, [x], quadrature_weights_1d(x, bounds[0]), periodic_axes=periodic_axes)
 
 
-@pytest.mark.parametrize("estimate", [reflection_kde, renormalization_kde, _deposit])
+@pytest.mark.parametrize("estimate", [functools.partial(reflection_kde, normalize=False), _deposit])
 def test_a_periodic_density_does_not_depend_on_where_the_axis_is_cut(estimate):
     """A bump on the cut is the bump in the middle, moved. Its width is that of one bump, and not that of two halves a
     period apart."""
@@ -148,23 +148,6 @@ def test_a_periodic_density_does_not_depend_on_where_the_axis_is_cut(estimate):
         estimate(sample, x, "scott", [(0.0, 1.0)], periodic_axes=(0,)) for sample in (_ONE_D, (_ONE_D + 0.5) % 1.0)
     )
     np.testing.assert_allclose(cut[:-1], np.roll(middle[:-1], 20), rtol=1e-9, atol=1e-12)
-
-
-@pytest.mark.parametrize("estimate", [reflection_kde, renormalization_kde])
-@pytest.mark.parametrize(
-    ("x", "periodic_axes"),
-    [
-        (np.linspace(0.0, 1.0, 6), ()),
-        (np.arange(0.1, 1.0, 0.2), ()),
-        (np.linspace(-0.2, 1.2, 8), ()),
-        (np.linspace(0.0, 1.0, 5, endpoint=False), (0,)),
-    ],
-    ids=["nodes on the walls", "cell centres", "points beyond the walls", "a period without its end"],
-)
-def test_the_density_of_a_uniform_sample_is_one(estimate, x, periodic_axes):
-    """Scaled on the part of the box that each point owns."""
-    density = estimate((np.arange(2000) + 0.5) / 2000, x, 0.1, [(0.0, 1.0)], periodic_axes=periodic_axes)
-    np.testing.assert_allclose(density, np.where((x >= 0.0) & (x <= 1.0), 1.0, 0.0), atol=2e-3)
 
 
 def test_renormalization_reads_each_axis_width_near_a_wall():

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -80,7 +81,7 @@ class KDEMethod(StrEnum):
     - STANDARD: Nothing (at a wall it reads about half the density)
     - REFLECTION: Its mirror image (has boundary/adjacent redistribution)
     - RENORMALIZATION: Truncated kernel normalization (has boundary spikes)
-    - BETA: Beta kernel (Chen 1999). It does not read the boundary condition, so it is too low beside an exit
+    - BETA: Beta kernel (Chen 1999). It does not read the boundary condition, so it is too high beside an exit
     - CIC: Cloud-in-Cell deposition - exact mass conservation, O(h^2) accuracy
 
     At a wall where particles leave, REFLECTION and RENORMALIZATION put nothing back there, and the slice is scaled to the
@@ -665,13 +666,16 @@ class FPParticleSolver(BaseFPSolver):
             self._reflecting = self._walls_that_reflect(axes, bounds)
         reflects = self._reflecting if level > 0 else None
         wraps = tuple(periodic_axes(self.problem.geometry))
-        corrected = renormalization_kde if self.kde_method == KDEMethod.RENORMALIZATION else reflection_kde
+        corrected = (
+            renormalization_kde
+            if self.kde_method == KDEMethod.RENORMALIZATION
+            else functools.partial(reflection_kde, normalize=False)
+        )
         density = corrected(
             particles,
             nodes,
             bandwidth=self.kde_bandwidth,
             bounds=bounds,
-            normalize=False,
             periodic_axes=wraps,
             reflects=reflects,
             kernel_sum=kernel_sum,

@@ -173,7 +173,6 @@ def _kde_in_a_box(
     *,
     images_at_walls: bool,
     n_bandwidths: float,
-    normalize: bool,
     periodic_axes: Sequence[int],
     reflects: NDArray[np.bool_] | None,
     kernel_sum: KernelSum | None,
@@ -196,9 +195,9 @@ def _kde_in_a_box(
         return read
 
     sample, points = rows("particles", particles), rows("eval_points", eval_points)
+    periodic_axes = tuple(dict.fromkeys(periodic_axes))
     if any(axis not in range(ndim) for axis in periodic_axes):
-        raise ValueError(f"periodic_axes names axes from 0 to {ndim - 1}; got {tuple(periodic_axes)}.")
-    lattice = points.copy()
+        raise ValueError(f"periodic_axes names axes from 0 to {ndim - 1}; got {periodic_axes}.")
     if reflects is None:
         reflects = np.ones((ndim, 2, len(points)), dtype=bool)
     if np.shape(reflects) != (ndim, 2, len(points)):
@@ -256,33 +255,21 @@ def _kde_in_a_box(
             density /= np.maximum(above - below, 1e-10)
         density[(x < low) | (x > high)] = 0.0
 
-    return _scaled_to_one(density, lattice, bounds, periodic_axes) if normalize else density
+    return density
 
 
-def _scaled_to_one(
-    density: NDArray[np.floating],
-    points: NDArray[np.floating],
-    bounds: Sequence[tuple[float, float]],
-    periodic_axes: Sequence[int],
-) -> NDArray[np.floating]:
-    """``density`` at the points of a lattice, scaled to integrate to 1 over the box, on the quadrature that a
-    `TensorProductGrid` measures with (`quadrature_weights_1d`): a point on a wall owns half a cell, and one half a cell
-    from it a whole one. An axis with one coordinate in the box is left out; one point, and a density with no mass, are
-    left as they are."""
-    from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
-
-    if len(points) < 2:
+def _scaled_to_one(density: NDArray[np.floating], eval_points: NDArray[np.floating]) -> NDArray[np.floating]:
+    """``density`` scaled so that its sum times the cell of a regular grid on ``eval_points`` is 1. That sum is the integral
+    where the points are the centres of the box's cells."""
+    if len(density) < 2:
         return density
-    weights = np.ones(len(points))
-    for axis, (low, high) in enumerate(bounds):
-        nodes, which = np.unique(points[:, axis], return_inverse=True)
-        inside = (nodes >= low) & (nodes <= high)
-        if np.count_nonzero(inside) > 1:
-            owned = np.zeros(len(nodes))
-            owned[inside] = quadrature_weights_1d(nodes[inside], (low, high), axis in periodic_axes)
-            weights = weights * owned[which]
-    mass = float(np.sum(density * weights))
-    return density / mass if mass > 1e-10 else density
+    dV = 1.0
+    for x in np.asarray(eval_points, dtype=float).reshape(len(density), -1).T:
+        unique_coords = np.unique(x)
+        if len(unique_coords) > 1:
+            dV *= (unique_coords[-1] - unique_coords[0]) / (len(unique_coords) - 1)
+    total_mass = np.sum(density) * dV
+    return density / total_mass if total_mass > 1e-10 else density
 
 
 def reflection_kde(
@@ -323,8 +310,8 @@ def reflection_kde(
             (`centred_on_periodic_axes`)
         bounds: Domain bounds [(xmin, xmax), ...] - length determines dimension
         n_bandwidths: Kernel widths from a wall within which a point's image across it is added (default: 3.0)
-        normalize: If True (default), scale the density to integrate to 1 over the box, with the weights of a grid on
-            eval_points: half a cell at a wall (assumes eval_points form a tensor grid over the box).
+        normalize: If True (default), normalize density to integrate to 1 using
+            grid-based quadrature (assumes eval_points form a regular grid).
             Set to False for scattered/meshfree points and normalize externally
             using appropriate integration weights (e.g., Voronoi volumes).
         periodic_axes: The axes that wrap
@@ -337,7 +324,8 @@ def reflection_kde(
 
     Raises:
         ValueError: for a bandwidth that is not a positive factor or a rule, for a sample with no spread
-            (`kde_kernel_covariance`), and for points without one coordinate per axis of ``bounds``.
+            (`kde_kernel_covariance`), for a sample or points without one coordinate per axis of ``bounds``, and for
+            ``periodic_axes`` that ``bounds`` does not have.
 
     Example (1D):
         >>> particles = np.random.uniform(-0.5, 0.5, 5000)
@@ -356,18 +344,18 @@ def reflection_kde(
         ...                          bounds=[(0, 1), (0, 1)], normalize=False)
         >>> density = raw_kde / np.sum(raw_kde * voronoi_volumes)
     """
-    return _kde_in_a_box(
+    density = _kde_in_a_box(
         particles,
         eval_points,
         bandwidth,
         bounds,
         images_at_walls=True,
         n_bandwidths=n_bandwidths,
-        normalize=normalize,
         periodic_axes=periodic_axes,
         reflects=reflects,
         kernel_sum=kernel_sum,
     )
+    return _scaled_to_one(density, eval_points) if normalize else density
 
 
 def beta_kde(
@@ -524,7 +512,6 @@ def renormalization_kde(
     eval_points: NDArray[np.floating],
     bandwidth: float | str,
     bounds: list[tuple[float, float]],
-    normalize: bool = True,
     *,
     periodic_axes: Sequence[int] = (),
     reflects: NDArray[np.bool_] | None = None,
@@ -535,7 +522,8 @@ def renormalization_kde(
 
     At each evaluation point, the truncated kernel is renormalized so that
     it integrates to 1 over the valid domain. This eliminates boundary bias
-    without creating ghost particles.
+    without creating ghost particles. The estimate need not integrate to 1, and is scaled as `reflection_kde` with
+    ``normalize=True``.
 
     Args:
         particles: Particle positions, shape (N,) for 1D or (N, d) for nD
@@ -543,7 +531,7 @@ def renormalization_kde(
         bandwidth: KDE bandwidth: a positive factor of the sample's standard deviation, or 'scott' or
             'silverman' (`kde_factor`); the renormalization reads the same kernel's per-axis widths
         bounds: Domain bounds [(xmin, xmax), ...] - length determines dimension
-        normalize, periodic_axes, reflects, kernel_sum: as `reflection_kde` reads them. The kernel is not renormalized
+        periodic_axes, reflects, kernel_sum: as `reflection_kde` reads them. The kernel is not renormalized
             at a wall that does not reflect, nor on a periodic axis, where it wraps
 
     Returns:
@@ -555,15 +543,15 @@ def renormalization_kde(
         The normalization factor at x is computed using the Gaussian CDF:
         Z(x) = prod_d [Phi((x_d - L_d)/h) - Phi((x_d - U_d)/h)]
     """
-    return _kde_in_a_box(
+    density = _kde_in_a_box(
         particles,
         eval_points,
         bandwidth,
         bounds,
         images_at_walls=False,
         n_bandwidths=3.0,
-        normalize=normalize,
         periodic_axes=periodic_axes,
         reflects=reflects,
         kernel_sum=kernel_sum,
     )
+    return _scaled_to_one(density, eval_points)
