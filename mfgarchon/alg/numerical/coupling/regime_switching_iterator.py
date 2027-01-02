@@ -99,8 +99,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
     Parameters
     ----------
     problems : list[MFGProblem]
-        One per regime, all on one grid and one time grid. The solve refuses time grids and grid shapes that differ. It
-        does not compare where the grids lie, and couples grid point i of one problem to grid point i of the others.
+        One per regime, all on the same points and one time grid. The solve refuses any that differ.
     regime_config : RegimeSwitchingConfig
         The generator Q and the regimes' names. A regime with q_k > 0 needs an FP solver whose boundary data is
         zero, and q_k T at most 50; anything else is refused.

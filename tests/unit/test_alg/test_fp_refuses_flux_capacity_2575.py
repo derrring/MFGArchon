@@ -101,10 +101,6 @@ def _fem_explicit(cap):
 
 ROUTES = {
     "fdm-shared": lambda cap: FPFDMSolver(_grid_problem(_exit(1, cap))),
-    # the shared BC read beside FP-FDM's own uncapped one: honouring a cap on its own BC does not lift the shared one's
-    "fdm-shared-read-beside-own": lambda cap: FPFDMSolver(
-        _grid_problem(_exit(1, cap)), boundary_conditions=_exit(1, None)
-    ).get_boundary_conditions(),
     "particle-shared": lambda cap: FPParticleSolver(_grid_problem(_exit(1, cap)), num_particles=200),
     "particle-explicit": lambda cap: FPParticleSolver(
         _grid_problem(_exit(1, None)), num_particles=200, boundary_conditions=_exit(1, cap)

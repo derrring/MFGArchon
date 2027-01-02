@@ -336,7 +336,7 @@ class PointCloudGeometry(_RefusesWritesOnceBuilt):
 
 
 # Register with GeometryProtocol (runtime checkable)
-assert isinstance(PointCloudGeometry(np.random.rand(10, 2)), GeometryProtocol), (
+assert isinstance(PointCloudGeometry(np.zeros((1, 2))), GeometryProtocol), (
     "PointCloudGeometry must implement GeometryProtocol"
 )
 

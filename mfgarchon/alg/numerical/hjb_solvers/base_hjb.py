@@ -212,8 +212,6 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             "HJBSemiLagrangianSolver": "semi_lagrangian",
             "HJBGFDMSolver": "gfdm",
             "HJBNetworkSolver": "network_solver",
-            "HJBDGMSolver": "dgm",
-            "HJBPINNSolver": "pinn",
         }
         return type_mapping.get(class_name)
 

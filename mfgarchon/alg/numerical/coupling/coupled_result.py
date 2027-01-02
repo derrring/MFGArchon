@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.geometry.protocol import how_points_differ
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.solver_result import SolverResult
 
@@ -192,12 +193,14 @@ def mass_conservation_error(
 def refuse_components_off_one_grid(
     problems: Sequence[Any], shapes: Sequence[tuple[int, ...]], *, reader: str, component: str
 ) -> None:
-    """Refuse, by name and before the first sweep, components that do not share one time grid and one iterate shape.
+    """Refuse, by name and before the first sweep, components that do not share one time grid, one iterate shape and the
+    points it is held at.
 
     - **The time grid, (T, Nt), compared exactly.** A route reads every other component's level at the step it is
       solving, by index: RegimeSwitching's sources read regime j's level ``round(t / dt_k)``, so regimes with
       different time steps would be coupled at different times.
     - **The shape.** The result holds every component's U and M in one array each, of shape ``(K, Nt + 1, *shape)``.
+    - **The points** (`how_points_differ`). A route reads the other components at a point by its index.
     """
     times = [(problem.T, problem.Nt) for problem in problems]
     late = [k for k in range(1, len(times)) if times[k] != times[0]]
@@ -214,6 +217,14 @@ def refuse_components_off_one_grid(
             f"{component} 0's {shapes[0]}. The result holds every {component}'s U and M in one array each, of shape "
             f"(K, Nt + 1, *shape), so the {component}s of one solve share one grid size (#2997)."
         )
+    for k in range(1, len(problems)):
+        how = how_points_differ(problems[k].geometry, problems[0].geometry)
+        if how is not None:
+            raise ValueError(
+                f"{reader}: {component} {k} and {component} 0 do not lie on the same points: {how}. The route reads the "
+                f"other {component}s at a point by its index, so it would couple one place of {component} {k} to another "
+                f"place of {component} 0. Build every {component}'s problem on one geometry."
+            )
 
 
 def coupled_result(

@@ -1,4 +1,5 @@
-"""The generator Q of a regime chain: a matrix that is none is refused, and pi Q = 0 has one solution or is refused."""
+"""The generator Q of a regime chain: a matrix that is none is refused, and pi Q = 0 has one solution or is refused.
+Components on different points, which a route would couple by index, are refused."""
 
 from __future__ import annotations
 
@@ -6,7 +7,16 @@ import pytest
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
+from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
+from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
 
 PAIR = np.array([[-0.05, 0.05], [0.3, -0.3]])
 ROUNDED = np.zeros((4, 4))  # three regimes whose rates have 12 decimals, and one that is not left
@@ -63,3 +73,27 @@ def test_the_stationary_distribution_is_the_only_one(Q, pi):
 
 def test_a_transition_rate_is_from_the_first_regime_to_the_second():
     assert RegimeSwitchingConfig(transition_matrix=PAIR).transition_rate(0, 1) == 0.05
+
+
+@pytest.mark.parametrize("route", [RegimeSwitchingIterator, GraphMFGSolver])
+def test_components_on_different_points_are_refused(route):
+    """Each is solved on 11 points, of [0, 1] and of [5, 6], and the i-th of one was coupled to the i-th of the other."""
+    problems = [
+        MFGProblem(
+            model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost()), volatility=0.3),
+            domain=TensorProductGrid(
+                bounds=[(low, low + 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)
+            ),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
+            Nt=2,
+        )
+        for low in (0.0, 5.0)
+    ]
+    coupled = (
+        RegimeSwitchingConfig(transition_matrix=PAIR)
+        if route is RegimeSwitchingIterator
+        else AdjacencyCoupling(PAIR**2)
+    )
+    solver = route(problems, coupled, [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems])
+    with pytest.raises(ValueError, match="other coordinates"):
+        solver.solve()

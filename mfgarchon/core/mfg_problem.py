@@ -1683,7 +1683,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         itself.
 
         The table reads neither the Hamiltonian nor the volatility, so a name in it does not say that the solver can
-        solve this problem. It lists ``"dgm"`` and ``"pinn"``, which the library has no solver for.
+        solve this problem.
         """
         compatible = []
         recommendations = {}
@@ -1719,13 +1719,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if is_network:
             compatible.append("network_solver")
             recommendations["default"] = "network_solver"
-
-        if is_grid:
-            compatible.append("dgm")
-
-        compatible.append("pinn")
-        if dim and dim >= 5:
-            recommendations["very_high_dimensional"] = "pinn"
 
         self._hold("solver_compatible", compatible)
         self._hold("solver_recommendations", recommendations)
@@ -2303,6 +2296,18 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
         return g + np.asarray(energy.flat_derivative(as_handed(flat), t=self.T), dtype=float).reshape(g.shape)
 
+    def _refuse_a_networks_hamiltonian(self, hamiltonian: Any) -> None:
+        """Refuse a `NetworkHamiltonian` on a domain that is no network: its ``x`` is a node, and its ``p`` the values at
+        every node."""
+        from mfgarchon.extensions.topology import NetworkHamiltonian
+
+        if isinstance(hamiltonian, NetworkHamiltonian):
+            raise TypeError(
+                f"A {type(hamiltonian).__name__} reads the nodes and edges of a network, and the domain of this problem is a "
+                f"{type(self.geometry).__name__}. Give a network as the domain, such as GridNetwork, or a Hamiltonian that "
+                "reads points, such as SeparableHamiltonian."
+            )
+
     def _derive_what_the_routes_read(self) -> Any:
         """Every piece of state the construction derives from its inputs, in one place: the model form's components
         marked as built from its Model, and the Hamiltonian and Lagrangian every route reads, from the fields the
@@ -2314,6 +2319,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if self._v1_model is not None:
             mark_as_built_from_a_model(self.components)
         components = self.components
+        if components is not None and not self.is_network:
+            self._refuse_a_networks_hamiltonian(components.hamiltonian)
         derived = (
             Derived(None, None, None)
             if components is None
@@ -2621,9 +2628,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         The pair of solvers is chosen in one of three ways, which do not mix:
 
-        - ``solve()``: Auto Mode, FEM_P1 on an unstructured mesh and FDM_UPWIND on any other geometry. FDM_UPWIND
-          refuses a geometry that is not a grid, so an implicit domain needs a pair of its own, and a network its
-          network solver.
+        - ``solve()``: Auto Mode, FEM_P1 on an unstructured mesh and FDM_UPWIND on a grid. Any other geometry is
+          refused.
         - ``solve(scheme=)``: Safe Mode, the pair of that scheme.
         - ``solve(hjb_solver=, fp_solver=)``: Expert Mode, your own pair, both required. A pair from two scheme
           families is used, with a warning. ``FPParticleSolver`` and a solver of your own that declares no family go

@@ -31,6 +31,7 @@ import numpy as np
 import mfgarchon.alg.numerical.fp_solvers.fp_fvm as fp_fvm
 from mfgarchon import MFGProblem
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
+from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
@@ -138,24 +139,37 @@ def test_no_constant_speed_drives_a_periodic_density_negative(monkeypatch, recon
     assert min(reached_the_gate) >= 0.0, f"a step reached the gate at min {min(reached_the_gate):.3e} (#2323)"
 
 
-def _solve_with_a_sink(rate: float) -> np.ndarray:
-    """No advection, no diffusion: a sink of ``rate`` on x < 0.5, where the density starts at zero."""
+#: The semi-Lagrangian solver adds the source after its transport, as the finite-volume one does (#3275).
+TAKES_A_SINK = {
+    "FVM": lambda problem, m0, sink: FPFVMSolver(problem, reconstruction="muscl").solve_fp_system(m0, source_term=sink),
+    "SL": lambda problem, m0, sink: FPSLSolver(problem).solve_fp_system(
+        m0, potential_field=np.zeros((problem.Nt + 1, m0.size)), source_term=sink
+    ),
+}
+
+
+def _solve_with_a_sink(solver: str, rate: float) -> np.ndarray:
+    """No advection, no diffusion: a sink of ``rate`` on x < 0.5 in the last step, where the density is zero."""
     problem = _problem(1, 21)
     x = problem.geometry.coordinates[0]
     m0 = np.where(x >= 0.5, 1.0, 0.0)
     m0 = m0 / float(problem.geometry.integrate(m0))
 
+    last = problem.T - (problem.dt if solver == "FVM" else 0.0)  # FVM reads a step's source at the step's start
+
     def sink(t, x):
-        return np.where(x[0] < 0.5, rate, 0.0)
+        return np.where((x[0] < 0.5) & (abs(t - last) < 0.1 * problem.dt), rate, 0.0)
 
-    return FPFVMSolver(problem, reconstruction="muscl").solve_fp_system(m0, source_term=sink)
-
-
-def test_negative_mass_below_the_gate_is_clipped():
-    density = _solve_with_a_sink(-1e-9)
-    assert density.min() >= 0.0, f"min {density.min():.3e}: FVM returned a negative density (#2323)"
+    return TAKES_A_SINK[solver](problem, m0, sink)
 
 
-def test_negative_mass_above_the_gate_stops_the_solve():
+@pytest.mark.parametrize("solver", list(TAKES_A_SINK))
+def test_negative_mass_below_the_gate_is_clipped(solver):
+    density = _solve_with_a_sink(solver, -1e-9)
+    assert density.min() >= 0.0, f"min {density.min():.3e}: {solver} returned a negative density (#2323)"
+
+
+@pytest.mark.parametrize("solver", list(TAKES_A_SINK))
+def test_negative_mass_above_the_gate_stops_the_solve(solver):
     with pytest.raises(ValueError, match="would fabricate"):
-        _solve_with_a_sink(-5.0)
+        _solve_with_a_sink(solver, -5.0)

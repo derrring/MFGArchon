@@ -80,9 +80,6 @@ class WeakFormFPSolver(BaseFPSolver):
         self._boundary_conditions = boundary_conditions
         self._disc = discretization
         self._n_dof = discretization.n_dof
-        # A discretization may keep the caller's array, so the points it was built on are copied here.
-        self._dof_points = np.array(discretization.dof_coordinates, dtype=float)
-        self._dof_points.flags.writeable = False
         self._K = discretization.stiffness()
         self._M = discretization.mass()
         # The time derivative's mass, lumped for P1 FEM; the source, H and the mass a solve measures keep M.
@@ -114,9 +111,9 @@ class WeakFormFPSolver(BaseFPSolver):
 
     @property
     def dof_points(self) -> NDArray:
-        """The points this solver's DOFs sat at when it was built, in their order: an (N, d) read-only copy taken then.
-        A coupling loop compares them with the points of the problem it solves (`assert_paired_solver_geometry`)."""
-        return self._dof_points
+        """The points of this solver's DOFs, in their order, ``(N, d)``. A coupling loop compares them with the points of
+        the problem it solves (`assert_paired_solver_geometry`)."""
+        return self._disc.dof_coordinates
 
     # --- Boundary-condition strategy (subclass-supplied) ----------------------
     def _is_pure_neumann(self) -> bool:

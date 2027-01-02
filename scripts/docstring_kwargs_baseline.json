@@ -1,6 +1,6 @@
 {
   "_comment": "Every keyword argument in a docstring example is a parameter of the callee it names (#2346).",
-  "checked": 918,
+  "checked": 917,
   "blocks": 467,
   "findings": [
     "mfgarchon.operators.reconstruction: compute_weno5_derivative_1d(direction=...)"

@@ -335,11 +335,10 @@ class Hyperrectangle(ImplicitDomain):
             >>> particles = domain.sample_uniform(1000, seed=42)
             >>> assert np.all(particles >= 0) and np.all(particles <= 1)
         """
-        if seed is not None:
-            np.random.seed(seed)
+        draw = np.random if seed is None else np.random.RandomState(seed)
 
         # Sample uniformly from each dimension independently
-        particles = np.random.uniform(low=self.bounds[:, 0], high=self.bounds[:, 1], size=(n_samples, self.dimension))
+        particles = draw.uniform(low=self.bounds[:, 0], high=self.bounds[:, 1], size=(n_samples, self.dimension))
 
         return particles
 

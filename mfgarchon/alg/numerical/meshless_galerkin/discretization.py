@@ -55,6 +55,7 @@ class MeshlessGalerkinDiscretization:
     ) -> None:
         # A copy, so that a write to the caller's array after construction moves nothing this half built.
         self._nodes = np.array(nodes, dtype=np.float64)
+        self._nodes.flags.writeable = False  # the operators are assembled on them, and dof_coordinates hands them out
         self._n_dof = int(self._nodes.shape[0])
         self._dim = int(self._nodes.shape[1])
         self._rho = float(rho)

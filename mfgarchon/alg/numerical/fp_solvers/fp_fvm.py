@@ -160,7 +160,9 @@ class FPFVMSolver(BaseFPSolver):
 
         require_uniform_grid(problem.geometry, "FPFVMSolver")
 
-        self.boundary_conditions = self._resolve_boundary_conditions(boundary_conditions)
+        # The FP's own BC when it was handed one, else the problem's shared BC as an FP solver reads it.
+        self._boundary_conditions = boundary_conditions
+        self.boundary_conditions = self._lookup_boundary_conditions()
         self._bc_types = self._resolve_bc_types(self.boundary_conditions, problem.geometry, self.dimension)
 
         # Refused at construction and not at the solve: the advective flux has no Dirichlet inflow.
@@ -175,21 +177,6 @@ class FPFVMSolver(BaseFPSolver):
     # ------------------------------------------------------------------
     # Setup helpers
     # ------------------------------------------------------------------
-    def _resolve_boundary_conditions(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
-        """The FP's own BC when it was handed one, else the problem's shared BC (`MFGProblem.get_boundary_conditions`),
-        as FPFDMSolver reads it."""
-        return self._boundary_conditions_source(boundary_conditions)
-
-    def _boundary_conditions_source(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
-        """Which object supplies the BC.
-
-        A BC passed here is the FP's own, and a NEUMANN in it is refused; the problem's shared BC is translated, so a
-        NEUMANN there is zero flux.
-        """
-        if boundary_conditions is not None:
-            return self._fp_own_bc(boundary_conditions)
-        return self._fp_view_of_shared(self.problem.get_boundary_conditions())
-
     @staticmethod
     def _resolve_bc_types(bc: BoundaryConditions, geometry: Any, ndim: int) -> list[str]:
         """Per-axis BC type strings: "periodic" on every axis of a grid periodic on every axis, else the type of a
