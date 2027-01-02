@@ -2709,9 +2709,9 @@ class CongestionHamiltonian(HamiltonianBase):
     control_cost : ControlCostBase
         The control cost, which gives H_control
     congestion_factor : callable
-        c(m) -> float or ndarray. It must be positive at every density of the solve: H is concave in p where
-        c(m) < 0. A problem does not check it; HJB-FDM's upwind scheme does, at the densities 0.5 and 1. Example:
-        ``lambda m: 1 + gamma * domain_volume * m``
+        c(m) -> float or ndarray, positive at every density of the solution: no control cost gives H where it is
+        negative. A problem refuses one that is negative at its initial density, and checks no later one. HJB-FDM's
+        upwind scheme reads it at the densities 0.5 and 1 too. Example: ``lambda m: 1 + gamma * domain_volume * m``
     congestion_factor_dm : callable or None
         c'(m) -> float or ndarray. If None, ``dm`` takes finite differences of H.
     potential : callable or None
@@ -2985,6 +2985,31 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
         )
         self.coupling_coefficient = coupling_coefficient
         self._seal(QuadraticMFGHamiltonian)
+
+
+def refuse_a_negative_congestion_factor(hamiltonian: HamiltonianBase, m_initial: NDArray) -> None:
+    """Refuse a `CongestionHamiltonian` whose c(m) is negative at the initial density, one value per node. A later density is
+    not checked: an iterate can have a negative c and the solution none. Nor is a c that reads other populations'
+    densities, or one that raises on the nodes' densities, which is left to the solver that reads it."""
+    from mfgarchon.utils.validation.functions import _EVALUATION_ERRORS
+
+    if not isinstance(hamiltonian, CongestionHamiltonian):
+        return
+    if "congestion_factor" in _terms_reading_every_population(hamiltonian):
+        return
+    m = np.ravel(m_initial)
+    try:
+        with np.errstate(all="ignore"):
+            c = _read_of_the_density(hamiltonian, "_congestion_factor", m, _own_rows(m), m.size)
+    except _EVALUATION_ERRORS:
+        return
+    if np.any(c < 0.0):
+        at = int(np.nanargmin(c))
+        raise ValueError(
+            f"{type(hamiltonian).__name__}: congestion_factor is {c[at]:.6g} at a density of {m[at]:.6g}, which m_initial "
+            "has. Where it is negative no control cost gives this Hamiltonian: make it positive at every density of the "
+            "crowd."
+        )
 
 
 #: The doors that the solvers and a problem read, each with the method it must agree with and a reader that hands it each

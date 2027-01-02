@@ -715,7 +715,7 @@ class _Doubled(_LaxFriedrichs):
 
 
 def _falling():
-    return CongestionHamiltonian(QuadraticControlCost(1.0), lambda m: -(1.0 + m), congestion_factor_dm=lambda m: -1.0)
+    return SeparableHamiltonian(_Cost(unit=-1.0))
 
 
 def _graded():

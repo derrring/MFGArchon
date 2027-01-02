@@ -1912,8 +1912,12 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         points, at 0, T/2 and T: its doors against its methods (`refuse_a_hamiltonian_whose_reads_disagree`), and,
         given ``unwalled``, the H before the wall, the wall read back through its ``__call__``
         (`validate_composed_wall`). On a network geometry neither is read: no grid probe applies there
-        (`_has_a_grid_probe`)."""
-        from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_whose_reads_disagree
+        (`_has_a_grid_probe`). And its congestion factor at the initial density (`refuse_a_negative_congestion_factor`)."""
+        from mfgarchon.core.hamiltonian import (
+            HamiltonianBase,
+            refuse_a_hamiltonian_whose_reads_disagree,
+            refuse_a_negative_congestion_factor,
+        )
         from mfgarchon.utils.validation.functions import _has_a_grid_probe, validate_composed_wall
 
         hamiltonian = self._hamiltonian
@@ -1930,6 +1934,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             refuse_a_hamiltonian_whose_reads_disagree(hamiltonian, grid, times, unwalled)
         if unwalled is not None:
             _raise_or_warn(validate_composed_wall(hamiltonian, unwalled, self.geometry, times))
+        refuse_a_negative_congestion_factor(hamiltonian, self.m_initial)
 
     def _initialize_functions(self) -> None:
         """Build the initial density and the terminal value on the grid, and check what they and the solvers read."""

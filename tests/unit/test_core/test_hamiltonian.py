@@ -17,7 +17,10 @@ import pytest
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core import hamiltonian as hm
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.exceptions import ConvergenceError
 
@@ -692,6 +695,16 @@ REFUSED = {
         lambda: Written().dm(0.0, (0.5,), np.array([1.0]), np.array([1.0, 3.0])),
         ValueError,
         "Written.dm",
+    ),
+    "a crowd that pays for speed where it is dense": (
+        lambda: MFGProblem(
+            model=Model(hamiltonian=hm.CongestionHamiltonian(QUADRATIC, lambda m: 1.2 - m), volatility=0.3),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[5], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x: 2.0 * x[0], u_terminal=lambda x: 0.0, T=1.0),
+            Nt=2,
+        ),
+        ValueError,
+        "congestion_factor",
     ),
     **{
         f"a complex {name}": (
