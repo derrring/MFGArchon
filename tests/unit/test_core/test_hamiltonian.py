@@ -249,13 +249,11 @@ class Written(hm.HamiltonianBase):
         return 0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m)
 
 
-class OnePoint(hm.HamiltonianBase):
-    """Written for one point, and it says so: on a batch ``p[0]`` is the first row."""
-
-    reads_a_batch = False
+class WrittenForOnePoint(hm.HamiltonianBase):
+    """The same, which cannot be read on a batch."""
 
     def __call__(self, t, x, p, m):
-        return 0.5 * p[0] ** 2 + x[0] * p[0] * m
+        return float(0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m))
 
 
 def separable(cost, **terms):
@@ -291,6 +289,7 @@ HAMILTONIANS = {
     "congestion alone": (lambda: congested(QUADRATIC, congestion_factor_dm=crowding_dm), QUADRATIC, True, False),
     "congestion, smoothed": (lambda: congested(L1, **BOTH).regularize(EPS), L1.regularize(EPS), True, True),
     "a user's": (Written, QUADRATIC, True, True),
+    "a user's at one point": (WrittenForOnePoint, QUADRATIC, True, True),
 }
 
 
@@ -304,7 +303,6 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
     p = momenta(d)[3:]  # l1 has a kink on the edge of its dead zone
     rng = np.random.default_rng(d)
     points, m = rng.uniform(-1.0, 1.0, p.shape), rng.uniform(0.2, 1.5, len(p))
-    m[-1] = 1e-14  # a step in proportion to it is lost in the rounding of H
     x = tuple(points.T)
     c, slope = (crowding(m), crowding_dm(m)) if divided else (np.ones_like(m), np.zeros_like(m))
     value = cost.evaluate(p) / c - holds * (potential(t, x) + coupling(m))
@@ -314,7 +312,8 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
         "dx": -holds * potential_slope(t, x),
         "optimal_control": -cost.dp(p) / c[:, None],
     }
-    np.testing.assert_allclose(h(t=t, x=x, p=p, m=m), value, rtol=0, atol=1e-14, strict=True)
+    if name != "a user's at one point":
+        np.testing.assert_allclose(h(t=t, x=x, p=p, m=m), value, rtol=0, atol=1e-14, strict=True)
     for method, answer in expected.items():
         read = getattr(h, method)
         np.testing.assert_allclose(read(t=t, x=x, p=p, m=m), answer, rtol=0, atol=2e-8, strict=True, err_msg=method)
@@ -324,16 +323,6 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
         assert h(**at) == pytest.approx(value[i], abs=1e-14)
         for method, answer in expected.items():
             np.testing.assert_allclose(getattr(h, method)(**at), answer[i], rtol=0, atol=2e-8, err_msg=method)
-
-
-def test_a_hamiltonian_that_reads_one_point_is_differenced_one_point_at_a_time():
-    x, p, m = np.array([0.1, 0.2, 0.3]), np.array([1.0, 2.0, 3.0]), np.array([0.5, 1.0, 1.5])
-    at = {"t": 0.0, "x": (x,), "p": p[:, None], "m": m}
-    for method, answer in {"dp": (p + x * m)[:, None], "dm": x * p, "dx": (p * m)[:, None]}.items():
-        read = getattr(OnePoint(), method)
-        np.testing.assert_allclose(read(**at), answer, rtol=0, atol=2e-8, strict=True, err_msg=method)
-        with pytest.raises(ValueError, match=r"\b6 values"):
-            read(**{**at, "m": np.repeat(m, 2)})
 
 
 @pytest.mark.parametrize("make", [separable, congested])

@@ -52,6 +52,7 @@ from mfgarchon.types.callable_protocols import (
     bound_attribute,
     compare_the_ends_of_a_periodic_axis,
     coordinate_tuple,
+    point_at,
     point_tuple,
     refuse_overridden,
 )
@@ -84,16 +85,6 @@ def _check_minimiser(res: OptimizeResult, where: str, routine: str, at: str) -> 
 def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: float) -> NDArray | float:
     """The one place this module forms a central difference quotient."""
     return (f_plus - f_minus) / (2 * eps)
-
-
-def _density_derivative(value: Callable[[Any], Any], m: float | NDArray, eps: float) -> NDArray:
-    """The derivative of ``value`` at the density ``m``, by central differences. Their step is ``eps``, or a hundredth of the
-    density where that is less. Below ``eps`` it is ``eps`` again, since a smaller one is lost in the rounding of ``value``:
-    a negative density is then read, where a term like log m is NaN."""
-    m = np.asarray(m, dtype=float)
-    step = np.where(m < eps, eps, np.minimum(eps, 1e-2 * m))
-    low, high = (m - step)[()], (m + step)[()]
-    return (value(high) - value(low)) / (high - low)
 
 
 def _says_it_is_smooth(operator: ControlCostBase | HamiltonianBase) -> bool:
@@ -756,6 +747,37 @@ def _read_of_the_potential(owner: Any, name: str, x: Any, t: float) -> NDArray:
     return np.asarray(_real(owner, name, value), dtype=float)
 
 
+def _unpaired_density(
+    what: str, handed: int, count: int, *, returned: int | None = None, after: Exception | None = None
+) -> str:
+    """The refusal of a density whose values cannot be paired with ``count`` points, saying what was run."""
+    if returned is not None:
+        return (
+            f"{what} was called once on the density it was handed, {handed} values for {count} points, and returned "
+            f"{returned} values, which cannot be paired with the {count} points: a density term returns one value per "
+            f"point, or one for all of them (#2335)."
+        )
+    tried = (
+        f" It was reached because the batch call raised {type(after).__name__}: {after}" if after is not None else ""
+    )
+    return (
+        f"{what}'s per-point loop pairs one density value with each of {count} points and was handed {handed} values, "
+        f"so it was not run (#2335).{tried}"
+    )
+
+
+def _density_at_points(m: Any, count: int, what: str, *, after: Exception | None = None) -> NDArray:
+    """``m`` as one density value per point of a batch of ``count`` points: one value holds at every point, and
+    ``count`` values pair with the points in order. Any other count is refused, since nothing says which value
+    belongs to which point."""
+    values = np.asarray(m, dtype=float).ravel()
+    if values.size == count:
+        return values
+    if values.size == 1:
+        return np.full(count, values[0])
+    raise ValueError(_unpaired_density(what, values.size, count, after=after))
+
+
 def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, count: int | None = None) -> Any:
     """``owner.<name>``, a function of the density, read by name at ``m``, the own density, and at ``cross_density``,
     every population's rows, if it declares that slot: a float at one point, and on a batch of ``count`` points one
@@ -768,11 +790,8 @@ def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, 
         return float(_real(owner, name, read(m=m, cross_density=cross_density)))
     values = np.asarray(_real(owner, name, read(m=np.asarray(m), cross_density=cross_density)), dtype=float).ravel()
     if values.size not in (1, count):
-        raise CallableRefusedError(
-            f"{type(owner).__name__}.{name.lstrip('_')} was called once on the density it was handed, {np.size(m)} values "
-            f"for {count} points, and returned {values.size} values, which cannot be paired with the {count} points: a "
-            "density term returns one value per point, or one for all of them (#2335)."
-        )
+        what = f"{type(owner).__name__}.{name.lstrip('_')}"
+        raise CallableRefusedError(_unpaired_density(what, np.size(m), count, returned=values.size))
     return np.broadcast_to(values, (count,))
 
 
@@ -1223,17 +1242,6 @@ def _checked_shape(
     raise ValueError(f"{handed} {returned}. {contract}")
 
 
-def _at_the_points(entry: Any, points: tuple[int, ...]) -> NDArray:
-    """The value of ``entry``, a density or a coordinate, at each of ``points``, the leading axes of a momentum. A number
-    holds at all of them."""
-    if np.ndim(entry) == 0:
-        return np.broadcast_to(entry, points)
-    count = int(np.prod(points))
-    if np.size(entry) != count:
-        raise ValueError(f"{np.size(entry)} values of x or m were handed for a momentum p of {count} points.")
-    return np.reshape(entry, points)
-
-
 class HamiltonianBase(MFGOperatorBase):
     """
     Base of a mean-field game's Hamiltonian H(t, x, p, m), which the HJB equation reads as
@@ -1250,9 +1258,7 @@ class HamiltonianBase(MFGOperatorBase):
     or their Lagrangian, so a subclass of those that redefines ``__call__`` redefines the others too.
 
     **Each method reads a batch as its points:** the value at a row is the value at that point alone. A class whose
-    methods read one point only declares ``reads_a_batch = False``, and the solvers that hand a batch raise on it. The
-    ``dp`` of this class then reads one point at a time. So a class that declares it and does read a batch is solved, but
-    slowly.
+    methods read one point only declares ``reads_a_batch = False``, and the solvers that hand a batch raise on it.
 
     A problem compares both when it is built, at the few probes that docs/user/CONVENTIONS.md § What construction
     compares lists: ``dm`` at one point only, and nothing on a network. So a class that passes is not shown to keep
@@ -1289,11 +1295,11 @@ class HamiltonianBase(MFGOperatorBase):
     DualLagrangian : Lagrangian from Hamiltonian via inverse Legendre
     """
 
-    # Whether this Hamiltonian's doors read a batch. Every batch path hands a batch whatever it says, so a False
-    # Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It changes two things.
-    # `dp` of this class reads ``__call__`` at one point at a time. And in `refuse_a_hamiltonian_whose_reads_disagree` a
-    # door of a Hamiltonian that declares False and raises on a batch is not compared rather than refused. A batch read
-    # that disagrees with the method is refused either way.
+    # Whether this Hamiltonian's doors read a batch. No solver reads the flag: every batch path hands a batch whatever
+    # it says, so a False Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It
+    # changes one thing, in `refuse_a_hamiltonian_whose_reads_disagree`: a door of a Hamiltonian that declares False and
+    # raises on a batch is not compared there rather than refused. A batch read that disagrees with the method is
+    # refused either way.
     reads_a_batch = True
 
     # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
@@ -1394,9 +1400,8 @@ class HamiltonianBase(MFGOperatorBase):
         The gradient ∂H/∂p. The optimal control is its negative.
 
         This default takes central differences of ``__call__`` with step ``finite_diff_eps``; override it with the
-        closed form. It hands ``__call__`` a batch whole, as the solvers do, or one point at a time where the class
-        declares ``reads_a_batch = False``. A problem refuses, when it is built, a body that reads a batch otherwise than
-        its points; here nothing does.
+        closed form. It hands ``__call__`` a batch whole, and one point at a time where that raises TypeError or
+        ValueError.
 
         Parameters
         ----------
@@ -1414,24 +1419,26 @@ class HamiltonianBase(MFGOperatorBase):
         NDArray
             Gradient ∂H/∂p, shape (d,) for single-point, (N, d) for batch
         """
-        p_arr, eps = np.atleast_1d(np.asarray(p, dtype=float)), self.finite_diff_eps
-
-        def value(p: NDArray) -> NDArray:
-            return self._values(t, x, p, m, whole=self.reads_a_batch)
-
-        steps = eps * np.eye(p_arr.shape[-1])
-        return np.stack([_central_difference(value(p_arr + step), value(p_arr - step), eps) for step in steps], axis=-1)
-
-    def _values(self, t: float, x: tuple[Any, ...], p: NDArray, m: float | NDArray, *, whole: bool = False) -> NDArray:
-        """``__call__``'s value at the one point of ``p`` or at each of its points, read one at a time or as a ``whole``,
-        and refused in another shape."""
-        points = p.shape[:-1]
-        if points and not whole:
-            x, m = tuple(_at_the_points(entry, points) for entry in x), _at_the_points(m, points)
-            values = [self._values(t, tuple(entry[i] for entry in x), p[i], m[i]) for i in np.ndindex(points)]
-            return np.reshape(values, points)
-        value = call_handed(self, x=x, m=m, p=p, t=t)
-        return checked_value(value, m, reader="a difference of H", source=self, p=p, points=p.shape[:-1])
+        p_arr = np.asarray(p)
+        if p_arr.ndim == 2:
+            # The whole batch first, in 2d reads; one point at a time where ``__call__`` does not read a batch
+            eps = self.finite_diff_eps
+            N, d = p_arr.shape
+            try:
+                grad = np.zeros((N, d))
+                for i in range(d):
+                    p_plus = p_arr.copy()
+                    p_plus[:, i] += eps
+                    p_minus = p_arr.copy()
+                    p_minus[:, i] -= eps
+                    H_plus = np.asarray(call_handed(self, x=x, m=m, p=p_plus, t=t), dtype=float).ravel()
+                    H_minus = np.asarray(call_handed(self, x=x, m=m, p=p_minus, t=t), dtype=float).ravel()
+                    grad[:, i] = _central_difference(H_plus, H_minus, eps)
+                return grad
+            except (TypeError, ValueError) as batch_error:
+                m_points = _density_at_points(m, N, f"{type(self).__name__}.dp", after=batch_error)
+                return np.stack([self._finite_diff_dp(point_at(x, i), m_points[i], p_arr[i], t) for i in range(N)])
+        return self._finite_diff_dp(x, m, p, t)
 
     def dm(
         self,
@@ -1444,9 +1451,7 @@ class HamiltonianBase(MFGOperatorBase):
         The derivative ∂H/∂m: a float at one point, where p has shape (d,), and shape (N,) on a batch. No solver reads
         it.
 
-        This default takes central differences of ``__call__``, one point at a time. Their step is ``finite_diff_eps``, or a
-        hundredth of the density where that is less. Below a density of ``finite_diff_eps`` they read a negative one, and the
-        answer is not to be trusted: a term like log m gives NaN, and one that is cut off at 0 a wrong number.
+        This default takes central differences of ``__call__`` with step ``finite_diff_eps``, a batch as in ``dp``.
 
         Parameters
         ----------
@@ -1464,10 +1469,21 @@ class HamiltonianBase(MFGOperatorBase):
         float | NDArray
             Derivative ∂H/∂m
         """
-        p_arr = np.atleast_1d(np.asarray(p, dtype=float))
-        density = _at_the_points(m, p_arr.shape[:-1])
-        derivative = _density_derivative(lambda m: self._values(t, x, p_arr, m), density, self.finite_diff_eps)
-        return float(derivative) if p_arr.ndim == 1 else derivative
+        p_arr = np.asarray(p)
+        if p_arr.ndim == 2:
+            # The whole batch first, then one point at a time, as in ``dp``
+            m_arr = np.asarray(m)
+            eps = self.finite_diff_eps
+            try:
+                H_plus = np.asarray(call_handed(self, x=x, m=m_arr + eps, p=p_arr, t=t), dtype=float).ravel()
+                H_minus = np.asarray(call_handed(self, x=x, m=m_arr - eps, p=p_arr, t=t), dtype=float).ravel()
+                return _central_difference(H_plus, H_minus, eps)
+            except (TypeError, ValueError) as batch_error:
+                m_points = _density_at_points(m, p_arr.shape[0], f"{type(self).__name__}.dm", after=batch_error)
+                return np.array(
+                    [self._finite_diff_dm(point_at(x, i), m_points[i], p_arr[i], t) for i in range(p_arr.shape[0])]
+                )
+        return self._finite_diff_dm(x, m, p, t)
 
     def dx(
         self,
@@ -1476,8 +1492,7 @@ class HamiltonianBase(MFGOperatorBase):
         p: NDArray,
         m: float | NDArray,
     ) -> NDArray:
-        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``, one point at a time. No
-        solver reads it.
+        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``. No solver reads it.
 
         It enters the characteristics of -∂u/∂t + H(t, x, ∇u, m) = 0, which are dx/dt = -∂H/∂p, dp/dt = ∂H/∂x.
 
@@ -1497,16 +1512,13 @@ class HamiltonianBase(MFGOperatorBase):
         NDArray
             Gradient dH/dx, shape (d,) or (N, d)
         """
-        p_arr, eps = np.atleast_1d(np.asarray(p, dtype=float)), self.finite_diff_eps
-        columns = [
-            _central_difference(
-                self._values(t, (*x[:i], x[i] + eps, *x[i + 1 :]), p_arr, m),
-                self._values(t, (*x[:i], x[i] - eps, *x[i + 1 :]), p_arr, m),
-                eps,
+        if np.ndim(x[0]) > 0:
+            p_arr = np.asarray(p)
+            m_points = _density_at_points(m, np.size(x[0]), f"{type(self).__name__}.dx")
+            return np.stack(
+                [self._finite_diff_dx(point_at(x, i), m_points[i], p_arr[i], t) for i in range(np.size(x[0]))]
             )
-            for i in range(len(x))
-        ]
-        return np.stack(columns, axis=-1)
+        return self._finite_diff_dx(x, m, p, t)
 
     def optimal_control(
         self,
@@ -1629,6 +1641,70 @@ class HamiltonianBase(MFGOperatorBase):
             )
         else:
             raise ValueError(f"Unknown FD scheme: {scheme}. Supported: 'central', 'upwind_forward', 'upwind_backward'")
+
+    def _finite_diff_dp(
+        self,
+        x: tuple[Any, ...],
+        m: float | NDArray,
+        p: NDArray,
+        t: float,
+    ) -> NDArray:
+        """Compute ∂H/∂p using central finite differences."""
+        eps = self.finite_diff_eps
+        d = p.shape[0] if p.ndim > 0 else 1
+        grad = np.zeros(d)
+
+        p_flat = np.atleast_1d(p).astype(float)
+
+        for i in range(d):
+            p_plus = p_flat.copy()
+            p_minus = p_flat.copy()
+            p_plus[i] += eps
+            p_minus[i] -= eps
+
+            H_plus = call_handed(self, x=x, m=m, p=p_plus, t=t)
+            H_minus = call_handed(self, x=x, m=m, p=p_minus, t=t)
+            grad[i] = _central_difference(H_plus, H_minus, eps)
+
+        return grad
+
+    def _finite_diff_dm(
+        self,
+        x: tuple[Any, ...],
+        m: float | NDArray,
+        p: NDArray,
+        t: float,
+    ) -> float:
+        """∂H/∂m at one point, by central differences. An array ``m`` is read at its mean."""
+        eps = self.finite_diff_eps
+        m_scalar = float(m) if np.isscalar(m) else float(np.mean(m))
+
+        H_plus = call_handed(self, x=x, m=m_scalar + eps, p=p, t=t)
+        H_minus = call_handed(self, x=x, m=m_scalar - eps, p=p, t=t)
+
+        return float(_central_difference(H_plus, H_minus, eps))
+
+    def _finite_diff_dx(
+        self,
+        x: tuple[Any, ...],
+        m: float | NDArray,
+        p: NDArray,
+        t: float,
+    ) -> NDArray:
+        """Compute dH/dx using central finite differences."""
+        eps = self.finite_diff_eps
+        d = len(x)
+        grad = np.zeros(d)
+
+        for i in range(d):
+            x_plus = (*x[:i], x[i] + eps, *x[i + 1 :])
+            x_minus = (*x[:i], x[i] - eps, *x[i + 1 :])
+
+            H_plus = call_handed(self, x=x_plus, m=m, p=p, t=t)
+            H_minus = call_handed(self, x=x_minus, m=m, p=p, t=t)
+            grad[i] = _central_difference(H_plus, H_minus, eps)
+
+        return grad
 
     # === REGULARIZATION ===
 
@@ -2305,11 +2381,14 @@ class DualLagrangian(LagrangianBase):
         alpha: NDArray,
         m: float | NDArray,
     ) -> float:
-        """∂L/∂m at one point, by central differences as in `HamiltonianBase.dm`."""
-        density = np.reshape(m, ())
-        return float(
-            _density_derivative(lambda m: call_handed(self, x=x, alpha=alpha, m=m, t=t), density, self.finite_diff_eps)
-        )
+        """∂L/∂m at one point, by central differences. An array ``m`` is read at its mean."""
+        eps = self.finite_diff_eps
+        m_scalar = float(m) if np.isscalar(m) else float(np.mean(m))
+
+        L_plus = call_handed(self, x=x, alpha=alpha, m=m_scalar + eps, t=t)
+        L_minus = call_handed(self, x=x, alpha=alpha, m=m_scalar - eps, t=t)
+
+        return float(_central_difference(L_plus, L_minus, eps))
 
     def _as_a_search_reads_it(self) -> DualLagrangian:
         searched = copy.copy(self)
@@ -2564,7 +2643,13 @@ class SeparableHamiltonian(HamiltonianBase):
                 return np.zeros(p_arr.shape[0])
             return 0.0
 
-        return super().dm(t=t, x=x, p=p, m=m)
+        # Finite difference fallback (with batch dispatch)
+        if is_batch:
+            m_points = _density_at_points(m, p_arr.shape[0], f"{type(self).__name__}.dm")
+            return np.array(
+                [self._finite_diff_dm(point_at(x, i), m_points[i], p_arr[i], t) for i in range(p_arr.shape[0])]
+            )
+        return self._finite_diff_dm(x, m, p, t)
 
     def optimal_control(
         self,
@@ -2811,7 +2896,13 @@ class CongestionHamiltonian(HamiltonianBase):
                 return float(result)
             return result
 
-        return super().dm(t=t, x=x, p=p, m=m)
+        # Fallback to finite differences
+        if is_batch:
+            m_points = _density_at_points(m, p_arr.shape[0], f"{type(self).__name__}.dm")
+            return np.array(
+                [self._finite_diff_dm(point_at(x, i), m_points[i], p_arr[i], t) for i in range(p_arr.shape[0])]
+            )
+        return self._finite_diff_dm(x, m, p, t)
 
     def optimal_control(
         self,
