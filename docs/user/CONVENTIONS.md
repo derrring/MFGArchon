@@ -114,13 +114,13 @@ the factor $\exp\bigl(-\int_t^s \rho(r, X_r)\,\mathrm{d}r\bigr)$, and so does th
   and no such weight exists.
 - **The step's own condition is $\Delta t \max \rho < 1$,** since the factor has to be positive. A longer step is
   refused, with the `Nt` that the largest rate read needs. It bounds the step and not the rate. A negative
-  rate is always taken.
+  rate is always taken. `NetworkHJBSolver` has no such step: it integrates the nodes' equations with the term $\rho\,u$.
 - **The Lasry–Lions argument for at most one equilibrium** holds where $\rho$ depends on $t$ alone. Where it varies in
   $x$ the argument keeps the term $\int \rho\,(u_1 - u_2)\,\mathrm{d}(m_1 - m_2)$, which has no sign, and the library
   claims nothing.
 - **A solver that reads the rate names it,** as the parameter `discount_rate=None` of its `solve_hjb_system`, and any
-  other is refused for a problem with a rate. None is the rate of the problem that the solver was built for.
-  `HJBFDMSolver` and `HJBGFDMSolver` read it.
+  other is refused for a problem with a rate. None is the rate of the problem that the solver was built for. Of the
+  library's solvers, all but `HJBSemiLagrangianSolver` read it.
 - **A coupling loop and its HJB solver have one rate:** the loop hands it over where its problem has one. It refuses a
   solver whose own problem has another rate, or has one where the other has none. Two numbers are compared by value, and
   two functions are one rate only as one object.
@@ -766,7 +766,7 @@ slot.
 | `u_terminal`, `m_initial` | `(t, x)`; on a network `x` is a node, an `int` |
 | `source_term_hjb`, `source_term_fp` | `(t, x, v, m)` |
 | a solver's `source_term` | `(t, x)` |
-| `potential`, `discount_rate` | `(t, x)` |
+| `potential`, `discount_rate` | `(t, x)`; on a network the rate's `x` is a node, an `int` |
 | `PotentialCost`'s and `PotentialEnergy`'s `V` | `(x)` |
 | `coupling`, `coupling_dm`, `congestion_factor`, `congestion_factor_dm` | `(m)` |
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
@@ -811,7 +811,7 @@ or of every point. The library hands either, so write a body that reads both the
 - **The arrays have the shape that the door holds:** `(N,)` at a problem's conditions and potential and at a solver's own
   `source_term`; the grid's shape at a drift, a volatility and the problem's `source_term_hjb` and `source_term_fp`; one entry per
   particle at the drift and the volatility of the particle solver. One point is a tuple of scalars, in one dimension too.
-- **On a network `x` is a node, an `int`.** `m_initial` and `u_terminal` are read node by node and return one number each. A
+- **On a network `x` is a node, an `int`.** `m_initial`, `u_terminal` and `discount_rate` are read node by node and return one number each. A
   method of a `NetworkHamiltonian` that you call yourself takes an `int`, a numpy integer or a one-entry integer array.
 - **A region that you call yourself takes points of shape `(N, d)`,** as in `sdf_region(sdf)(points)`. For $N$ points on a line
   pass `points.reshape(-1, 1)`. `sdf_region` refuses a 1-D array. **`sphere_region`, `box_region`, `sdf_gradient` and an

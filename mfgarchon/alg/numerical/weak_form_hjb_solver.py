@@ -30,6 +30,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     checked_inner_budget,
     checked_inner_tolerance,
     density_the_hjb_step_reads,
+    discount_factors,
     hjb_residual_norm,
     hjb_step_threshold,
     refuse_a_non_finite_dp,
@@ -270,7 +271,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         Residual: F(U) = (M_t/dt)(U - U_next) + D*K*U + M*H(grad U) - rhs_coupling, with M_t the time mass
         (``_M_time``: lumped for P1 FEM) and M the consistent mass.
-        Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
+        Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d. U_next is the next level, times 1 - dt ρ under a
+        discount.
 
         Start: the first correction linearizes H at p = 0, not at grad U_next. The Galerkin step is not monotone and
         can have a second solution, whose layer at a wall is one or two cells wide on any mesh. U_next with a wall's
@@ -448,12 +450,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
         U_from_prev_picard: NDArray | None = None,
         cross_density=None,
         volatility_kind: str | None = None,
+        discount_rate: float | Callable | None = None,
     ) -> NDArray:
         """Solve the HJB system backward in time on the weak-form operators.
 
-        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + H - D*Lap(u) = S``, with x the solver's own
+        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + ρ u + H - D*Lap(u) = S``, with x the solver's own
         ``(N, d)`` dof coordinates -- the same convention BaseHJBSolver documents and HJBFDMSolver uses, evaluated at
-        the time level being solved. It is SUBTRACTED, per that contract: ``F(u) = (u - u_next)/dt + H - S``.
+        the time level being solved. It is SUBTRACTED, per that contract: ``F(u) = (u - u_next)/dt + ρ u_next + H - S``.
 
         A keyword this signature does not name raises.
 
@@ -463,6 +466,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
         FDM and GFDM; None takes its default. ``max_newton_iterations`` is a step's budget of corrections. With
         streamline diffusion Newton converges linearly, and one step can take several tens. The Picard branch has no inner
         stop and reads neither.
+
+        ``discount_rate`` is ρ, a number or a function of t and x read at the dofs' coordinates; 0 is no discount, and
+        None uses the problem's.
 
         ``M_density`` and ``U_terminal`` are required: both branches read them. ``U_coupling_prev`` is required on
         the Picard branch, which evaluates H at its gradient, and unused by the Newton inner solver.
@@ -567,12 +573,14 @@ class WeakFormHJBSolver(BaseHJBSolver):
         if A_robin is not None:
             A_system = A_system + A_robin
         H_class = self.problem.hamiltonian_class
+        discount = discount_factors(self.problem, discount_rate, self._disc.dof_coordinates, type(self).__name__)
 
         for n in range(Nt - 1, -1, -1):
+            U_next = U[n + 1] if discount is None else discount[n] * U[n + 1]
             if use_newton and H_class is not None:
                 # f(m) is absorbed into H(x, m, p), so the coupling RHS is zero.
                 U[n] = self._solve_timestep_newton(
-                    U_next=U[n + 1],
+                    U_next=U_next,
                     m_n=density_the_hjb_step_reads(M_density, n),
                     D=D,
                     dt=dt,
@@ -584,15 +592,15 @@ class WeakFormHJBSolver(BaseHJBSolver):
                     tolerance=newton_tolerance,
                 )
             else:
-                rhs = (self._M_time / dt) @ U[n + 1]
+                rhs = (self._M_time / dt) @ U_next
                 if H_class is not None:
                     p_prev = self._nodal_gradient(U_coupling_prev[n])
                     H_values = eval_H_batch(
                         H_class, self._disc.dof_coordinates, density_the_hjb_step_reads(M_density, n), p_prev, n * dt
                     )
-                    # MINUS. The equation (the MFGProblem class docstring), without a discount, is
-                    # -u_t + H - (sigma^2/2) Lap(u) = S, so backward Euler gives
-                    # (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with a sign flip.
+                    # MINUS. The equation is -u_t + H - (sigma^2/2) Lap(u) = S, so backward Euler gives
+                    # (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with a sign flip. A discount is
+                    # in U_next.
                     rhs -= self._M @ H_values
                 rhs = rhs + _source_at(n)
                 if rhs_robin is not None:

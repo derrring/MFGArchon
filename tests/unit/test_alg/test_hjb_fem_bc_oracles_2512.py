@@ -15,6 +15,8 @@ beside the spatial one and the ratios are spatial. When this file was written, `
 - The no-flux and reflecting solutions are even about no midline.
 - Dirichlet data are time-independent: the solver reads ``value(x)``, with no ``t``. In 2-D they are per-face
   callables that agree at the corners, as the corner guard requires.
+- The 2-D cells have a discount, of both signs, on the value at the next level, as the step reads it. Newton's is handed
+  to the solve, over another one of the problem's.
 - The 2-D domain is [0, 1] x [0, LY] with LY = 0.6, so dx != dy and the extent is not square (#2547).
 
 **Assertions per arm.**
@@ -83,6 +85,10 @@ def _w(t):
 _DW = -0.4  # dw/dt
 
 
+def _rate(t, x):
+    return (1.0 + t) * np.cos(2.0 * x[0])
+
+
 @dataclass
 class Field:
     """A scalar field on points X of shape (N, d): value, gradient (N, d), Laplacian."""
@@ -109,7 +115,8 @@ class Cell:
         X = np.asarray(x, dtype=float).reshape(-1, self.dim)
         grad = self.psi.grad(X) + _w(t) * self.phi.grad(X)
         lap = self.psi.lap(X) + _w(t) * self.phi.lap(X)
-        return -_DW * self.phi.f(X) + 0.5 * np.sum(grad**2, axis=-1) - D * lap
+        discount = _rate(t, X.T) * self.u(t + T / self.nt, X) if self.dim == 2 else 0.0
+        return -_DW * self.phi.f(X) + discount + 0.5 * np.sum(grad**2, axis=-1) - D * lap
 
 
 def _seg(face, bc_type, value=0.0, alpha=1.0, beta=0.0):
@@ -361,6 +368,7 @@ def _solve(cell: Cell, n: int, newton: bool, bc=None, terminal_offset: float = 0
                 coupling_dm=lambda m: 0.0 * np.asarray(m),
             ),
             volatility=SIGMA,
+            discount_rate=None if cell.dim == 1 else 1.5 if newton else _rate,
         ),
         domain=geometry,
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=T),
@@ -383,6 +391,7 @@ def _solve(cell: Cell, n: int, newton: bool, bc=None, terminal_offset: float = 0
             source_term=lambda t, x: cell.source(t, np.stack(x, axis=-1)),
             use_newton=newton,
             newton_tolerance=1e-12,
+            discount_rate=_rate if newton and cell.dim == 2 else None,
         )
     )
     return U, exact, X
@@ -409,19 +418,19 @@ def _quiet(caplog):
 
 
 # ---------------------------------------------------------------------------------------------- the record
-# The max error over every node and time level, per level, measured at e8905019 (picard, newton), except robin_2d:
-# re-measured with #2845's lumped Robin boundary mass, on parent d254acb1.
+# The max error over every node and time level, per level (picard, newton): the 1-D cells' measured at e8905019, the 2-D
+# ones' when they were given a discount.
 MEASURED = {
     "dirichlet_1d": ((6.0141e-02, 1.5629e-02, 3.9632e-03), (3.9455e-02, 9.8267e-03, 2.4625e-03)),
     "neumann_1d": ((9.6124e-02, 2.6721e-02, 7.0035e-03), (7.6583e-02, 2.0180e-02, 5.2771e-03)),
     "no_flux_1d": ((9.2005e-02, 2.5571e-02, 6.6673e-03), (7.7766e-02, 2.0181e-02, 5.1132e-03)),
     "reflecting_1d": ((9.2005e-02, 2.5571e-02, 6.6673e-03), (7.7766e-02, 2.0181e-02, 5.1132e-03)),
     "robin_1d": ((6.0632e-03, 1.6027e-03, 4.1217e-04), (8.2084e-03, 2.2413e-03, 5.8807e-04)),
-    "dirichlet_2d": ((1.8884e-02, 4.8449e-03, 1.2211e-03), (1.8269e-02, 4.6720e-03, 1.1742e-03)),
-    "neumann_2d": ((3.5555e-02, 1.0471e-02, 2.9211e-03), (4.0363e-02, 1.1029e-02, 3.0541e-03)),
-    "no_flux_2d": ((3.5750e-02, 9.7860e-03, 2.6039e-03), (4.0372e-02, 1.1100e-02, 2.9513e-03)),
-    "reflecting_2d": ((3.5750e-02, 9.7860e-03, 2.6039e-03), (4.0372e-02, 1.1100e-02, 2.9513e-03)),
-    "robin_2d": ((2.9203e-03, 8.2329e-04, 2.2711e-04), (3.3403e-03, 9.4267e-04, 2.5889e-04)),
+    "dirichlet_2d": ((1.8413e-02, 4.7188e-03, 1.1876e-03), (1.8285e-02, 4.6824e-03, 1.1759e-03)),
+    "neumann_2d": ((3.0697e-02, 8.6558e-03, 2.4604e-03), (3.6949e-02, 1.0117e-02, 2.7741e-03)),
+    "no_flux_2d": ((3.1234e-02, 8.6130e-03, 2.3056e-03), (4.1707e-02, 1.1333e-02, 2.9554e-03)),
+    "reflecting_2d": ((3.1234e-02, 8.6130e-03, 2.3056e-03), (4.1707e-02, 1.1333e-02, 2.9554e-03)),
+    "robin_2d": ((3.2385e-03, 8.7207e-04, 2.3320e-04), (3.7341e-03, 1.0057e-03, 2.6837e-04)),
 }
 LEVEL_BAND = 1.25
 RATIO_BAND = (3.0, 5.0)

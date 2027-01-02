@@ -23,6 +23,7 @@ from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical.linear_solve import real_array
+from mfgarchon.utils.validation.components import read_a_condition_at_network_nodes
 from mfgarchon.utils.validation.functions import compares_the_ends_of_a_periodic_axis
 
 if TYPE_CHECKING:
@@ -894,12 +895,40 @@ def level_of_a_step(
     return c if np.isfinite(c) else 0.0
 
 
+def discount_rate_at(
+    problem: MFGProblem, rate: float | Callable | None, points: ArrayLike, solver: str
+) -> Callable[[float], np.ndarray] | None:
+    """The discount ``rate``, or the problem's where it is None, as a function of the time alone: its values at the N
+    ``points``, (N, d), or at a network's N nodes, where a function reads the node as ``x``. None where there is no
+    discount. ``solver`` names the reader."""
+    rate = read_discount_rate(problem.discount_rate if rate is None else rate)
+    if rate is None:
+        return None
+    points = np.asarray(points)
+    shape = (len(points),)
+    if not callable(rate):
+        rates = np.full(shape, rate)
+        return lambda t: rates
+    read = _remembered(rate, DISCOUNT_RATE_SLOTS, "discount_rate")
+    x = None if problem.is_network else coordinate_tuple(points, problem.dimension)
+
+    def at(t: float) -> np.ndarray:
+        rates = read_a_condition_at_network_nodes(read, problem.geometry, t)
+        if rates is None:
+            value = np.asarray(read(t=t, x=x))
+            value = real_array(value, shape if value.ndim else (), f"{solver}: discount_rate returned")
+            rates = np.broadcast_to(value, shape)
+        refuse_a_non_finite_read(solver, f"t={t:g}", {"discount_rate": rates})
+        return rates
+
+    return at
+
+
 def discount_factors(
     problem: MFGProblem, rate: float | Callable | None, points: ArrayLike, solver: str
 ) -> np.ndarray | None:
-    """What each step multiplies u^{n+1} by under the discount ``rate``, or the problem's where it is None: an array of
-    shape (Nt, N) whose row n is ``1 - dt rho``, with rho at t_n and at each of the N ``points``, (N, d). None where there
-    is no discount. ``solver`` names the reader.
+    """What each step multiplies u^{n+1} by under the discount that `discount_rate_at` reads: an array of shape (Nt, N)
+    whose row n is ``1 - dt rho``, with rho at t_n. None where there is no discount.
 
     So the step is ``(u^n - u^{n+1}) / dt + rho u^{n+1} + H(u^n) - ... = S``. With rho on u^{n+1}, and not on the
     unknown, the step has the matrix of a step without a discount, whose transpose moves the density, and the two
@@ -907,21 +936,10 @@ def discount_factors(
     is never negative, but a stationary u would then solve the equation at another rate. So a factor that is not
     positive is refused before the first step.
     """
-    rate = read_discount_rate(problem.discount_rate if rate is None else rate)
-    if rate is None:
+    rate_at = discount_rate_at(problem, rate, points, solver)
+    if rate_at is None:
         return None
-    points = np.asarray(points)
-    shape = (problem.Nt, len(points))
-    if callable(rate):
-        read = _remembered(rate, DISCOUNT_RATE_SLOTS, "discount_rate")
-        x, said = coordinate_tuple(points, problem.dimension), f"{solver}: discount_rate returned"
-        rates = np.empty(shape)
-        for n in range(problem.Nt):
-            value = np.asarray(read(t=n * problem.dt, x=x))
-            rates[n] = real_array(value, shape[1:] if value.ndim else (), said)
-            refuse_a_non_finite_read(solver, f"t={n * problem.dt:g}", {"discount_rate": rates[n]})
-    else:
-        rates = np.broadcast_to(float(rate), shape)
+    rates = np.array([rate_at(n * problem.dt) for n in range(problem.Nt)])
     largest = float(rates.max())
     if largest * problem.T >= problem.Nt:
         raise ValueError(

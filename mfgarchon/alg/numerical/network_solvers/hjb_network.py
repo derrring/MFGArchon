@@ -4,11 +4,12 @@ HJB Solver for Networks/Graphs.
 The Hamilton-Jacobi-Bellman equation of a Mean Field Game on a graph.
 
 Mathematical formulation:
--∂u/∂t - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0 at node i
-u(T, i) = g(i)                                       terminal condition
+-∂u/∂t + ρ u - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0 at node i
+u(T, i) = g(i)                                             terminal condition
 
 where:
 - H_i: Hamiltonian at node i
+- ρ: the discount rate, a number or a function of t and x, with x the node; 0 unless the model has one
 - Δ_G = -L, with L = diag(row sums of A) - A the graph Laplacian; σ is the solve's volatility
 - ∇_G: Discrete gradient on graph
 - Network-specific boundary conditions
@@ -32,6 +33,8 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     InnerSolveFailure,
     checked_inner_budget,
     density_the_hjb_step_reads,
+    discount_factors,
+    discount_rate_at,
 )
 from mfgarchon.alg.numerical.network_solvers.fp_network import (
     network_diffusion,
@@ -42,6 +45,8 @@ from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
 
@@ -60,9 +65,10 @@ class NetworkHJBSolver(BaseHJBSolver):
     on a network, ``problem.solve()`` included (#2568).
 
     Solves the discrete HJB equation:
-    -∂u/∂t - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0
+    -∂u/∂t + ρ u - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0
 
-    with σ the solve's volatility: ``volatility=`` where it is given, else the problem's.
+    with σ the solve's volatility and ρ its discount rate: ``volatility=`` and ``discount_rate=`` where they are given,
+    else the problem's.
 
     Required Geometry Traits:
         - SupportsGraphLaplacian: Discrete Laplacian L = D - A for diffusion operators
@@ -139,6 +145,7 @@ class NetworkHJBSolver(BaseHJBSolver):
         U_coupling_prev: np.ndarray | None = None,
         volatility: float | np.ndarray | None = None,
         volatility_kind: str | None = None,
+        discount_rate: float | Callable | None = None,
     ) -> np.ndarray:
         """
         Solve HJB system on network with given density evolution.
@@ -150,6 +157,8 @@ class NetworkHJBSolver(BaseHJBSolver):
             volatility: The SDE volatility sigma, a scalar; the viscous term is ``D Lap_G(u)``, D = sigma^2/2. None
                 reads the problem's. For a coupled solve, pass the same sigma to ``FPNetworkSolver.solve_fp_system``.
             volatility_kind: "field" or "tensor" for an array volatility.
+            discount_rate: The rate ρ, a number or a function of t and x, with x the node; 0 is no discount, and None
+                uses the problem's.
 
         Returns:
             (Nt+1, num_nodes) value function evolution
@@ -172,7 +181,8 @@ class NetworkHJBSolver(BaseHJBSolver):
 
         Nt = self.network_problem.Nt
         refuse_another_number_of_levels(self, "M_density", M_density, Nt)
-        return self._solve_ode(U_terminal, M_density, Nt + 1, diffusion)
+        rate_at = discount_rate_at(self.network_problem, discount_rate, np.arange(self.num_nodes), type(self).__name__)
+        return self._solve_ode(U_terminal, M_density, Nt + 1, diffusion, rate_at)
 
     def _refuse_a_node_bc_it_does_not_apply(self, geometry: NetworkGeometry) -> None:
         """Refuse a node BC this solver cannot honour. The node BC lives on the geometry
@@ -216,17 +226,19 @@ class NetworkHJBSolver(BaseHJBSolver):
         M_density: np.ndarray,
         n_time_points: int,
         diffusion: float,
+        rate_at: Callable[[float], np.ndarray] | None,
     ) -> np.ndarray:
         """Solve HJB backward via scipy.integrate.solve_ivp.
 
         Reformulates the backward HJB system as an ODE:
-            du/ds = -H(u, m(T-s), T-s) - D L u,  s in [0, T],  u(0) = U_terminal
-        with ``D L u = -D Lap_G(u)`` the viscous term, absent at D = 0.
+            du/ds = -H(u, m(T-s), T-s) - D L u - ρ(T-s) u,  s in [0, T],  u(0) = U_terminal
+        with ``D L u = -D Lap_G(u)`` the viscous term, absent at D = 0, and ρ the discount, absent where there is none.
 
         where s = T - t is the reversed time variable.
 
         The density is constant over each step of the time grid, the one the step reads (`density_the_hjb_step_reads`),
-        so the integrator's order in time is not the solve's.
+        so the integrator's order in time is not the solve's. No step of the integrator is longer than one of the grid: it
+        would pass over a cost or a rate that lasts one step.
         """
         from scipy.integrate import solve_ivp
 
@@ -240,7 +252,11 @@ class NetworkHJBSolver(BaseHJBSolver):
             m = density_the_hjb_step_reads(M_density, step)
             # -u_t + H = 0 with H = control - V - f, added whole. In reversed time s = T - t this is du/ds = -H.
             du = -self._evaluate_hamiltonian_batch(u_flat, m, t_physical)
-            return du - diffusion * (self.laplacian_matrix @ u_flat) if diffusion else du
+            if diffusion:
+                du -= diffusion * (self.laplacian_matrix @ u_flat)
+            if rate_at is not None:
+                du -= rate_at(t_physical) * u_flat
+            return du
 
         sol = solve_ivp(
             rhs,
@@ -250,6 +266,7 @@ class NetworkHJBSolver(BaseHJBSolver):
             t_eval=np.linspace(0, T, n_time_points),
             rtol=self.tolerance,
             atol=self.tolerance * 0.1,
+            max_step=self.dt,
         )
 
         if not sol.success:
@@ -346,8 +363,10 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         U_coupling_prev: np.ndarray | None = None,
         volatility: float | np.ndarray | None = None,
         volatility_kind: str | None = None,
+        discount_rate: float | Callable | None = None,
     ) -> np.ndarray:
-        """Solve HJB using policy iteration; ``volatility`` as `NetworkHJBSolver.solve_hjb_system` reads it."""
+        """Solve HJB using policy iteration; ``volatility`` and ``discount_rate`` as `NetworkHJBSolver.solve_hjb_system`
+        reads them."""
         # The geometry's node BCs, which a network a built problem holds keeps as its problem was built with
         node_bc = GraphApplicator.of_the_geometry(self.network)
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
@@ -382,12 +401,14 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         # Backward time stepping with policy iteration
         # Nt steps from index (Nt-1) down to 0
         self._begin_inner_solve_record()
+        discount = discount_factors(self.network_problem, discount_rate, np.arange(self.num_nodes), type(self).__name__)
         for n in range(Nt - 1, -1, -1):
             t = self.times[n]
             m_current = density_the_hjb_step_reads(M_density, n)
 
             held = {} if node_bc is None else node_bc.held_values(t)
-            U[n, :] = self._policy_iteration_step(U[n + 1, :], m_current, t, diffusion, t_idx=n, held=held)
+            u_next = U[n + 1] if discount is None else discount[n] * U[n + 1]
+            U[n, :] = self._policy_iteration_step(u_next, m_current, t, diffusion, t_idx=n, held=held)
 
             # A CUSTOM rule reads the solved values, so it is applied to them
             if node_bc is not None:
@@ -405,14 +426,15 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         *,
         held: dict[int, float],
     ) -> np.ndarray:
-        """Single backward time step via Howard policy iteration.
+        """Single backward time step via Howard policy iteration. ``u_next`` is the next level, times 1 - dt ρ under a
+        discount.
 
         The "policy" is the full transition-rate vector ``alpha*(u) = H.optimal_control`` (not a single dominant
         action). Each iteration solves the linear policy-evaluation
         ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source``, then recomputes the rates, until they stabilize.
         At the fixed point this is the backward-Euler discretization of the HJB that `NetworkHJBSolver` integrates:
         with the generator's action ``= 2*H_control`` and ``c = H_control`` the row reads
-        ``-du/dt = -H_control + source``. The nodes of ``held`` take the value given there, and the others read it.
+        ``-du/dt + ρ u = -H_control + source``. The nodes of ``held`` take the value given there, and the others read it.
         """
         self._initialize_policy(u_next, m, t)
         u_current = u_next.copy()
@@ -482,7 +504,8 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     def _policy_evaluation(
         self, u_next: np.ndarray, m: np.ndarray, t: float, diffusion: float, held: dict[int, float]
     ) -> np.ndarray:
-        """Solve ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source`` for the frozen rate policy.
+        """Solve ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source`` for the frozen rate policy, with the ``u_next``
+        of `_policy_iteration_step`.
 
         ``D L`` is the viscous term, L the problem's graph Laplacian; it keeps the matrix an M-matrix (off-diagonals
         <= 0, rows summing to 0), and is not added at D = 0.

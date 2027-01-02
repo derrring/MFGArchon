@@ -132,7 +132,8 @@ RIVAL = {"dirichlet": "no_flux", "no_flux": "dirichlet_zero"}
 RIVAL_FP = {"dirichlet_exit": "no_flux", "no_flux": "exit"}
 ROUTES = [(kind, dim, route) for kind in ("hjb", "fp") for dim in (1, 2) for route in ("reflecting", "neumann_zero")]
 
-# Measured at cf7da4adb: each reading at each ladder level, and at the 2-D default delta.
+# Measured at cf7da4adb: each reading at each ladder level, and at the 2-D default delta. The HJB's 2-D cells had no
+# discount then, and read within LEVEL_FACTOR of it with one.
 MEASURED: dict[tuple[str, str], dict[str, tuple[float, ...]]] = {
     ("hjb", "dirichlet_1d"): {
         "field array": (1.7626e-04, 1.4108e-05, 2.7985e-06, 1.0085e-06),
@@ -233,7 +234,9 @@ def _problem(dim: int, n: int, bc: BoundaryConditions, sigma: float, T: float, n
     grid = TensorProductGrid(bounds=bounds, Nx_points=[n] * dim, boundary_conditions=bc)
     coupling = {"coupling": lambda m: 0.0 * np.asarray(m), "coupling_dm": lambda m: 0.0 * np.asarray(m)} if hjb else {}
     model = Model(
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0), **coupling), volatility=sigma
+        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0), **coupling),
+        volatility=sigma,
+        discount_rate=hf._rate if hjb and dim == 2 else None,
     )
     area = 1.0 if dim == 1 else LY
     return MFGProblem(

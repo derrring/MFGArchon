@@ -2,7 +2,7 @@
 
 On a graph with weights ``W``, Laplacian ``L`` and ``D = sigma^2 / 2``, node i's equations are
 
-    -du_i/dt + sum_j W_ij max(u_i - u_j, 0)^2 / 2 + D (L u)_i = V_i(t) + f_i(t, m),
+    -du_i/dt + rho_i(t) u_i + sum_j W_ij max(u_i - u_j, 0)^2 / 2 + D (L u)_i = V_i(t) + f_i(t, m),
     dm_i/dt = sum_j (a_ji m_j - a_ij m_i) - D (L m)_i,    a_ij = W_ij max(u_i - u_j, 0).
 
 A value function is chosen and V computed from it, by the step that a solver takes, written here. The density has no
@@ -81,9 +81,13 @@ def network(kind=None, given=0.0, *, node=0):
     return net
 
 
-def problem(hamiltonian=None, domain=None, *, sigma=SIGMA, m0=lambda x: 1.0 / N, u_T=lambda x: 0.0, **given):
+def rate(t, x):
+    return (1.0 + t) * (-1.0) ** x * (1.0 + 0.5 * x)
+
+
+def problem(hamiltonian=None, domain=None, *, sigma=SIGMA, m0=lambda x: 1.0 / N, u_T=lambda x: 0.0, rate=None, **given):
     return MFGProblem(
-        model=Model(hamiltonian=hamiltonian or NetworkHamiltonian(), volatility=sigma),
+        model=Model(hamiltonian=hamiltonian or NetworkHamiltonian(), volatility=sigma, discount_rate=rate),
         domain=domain or network(),
         conditions=Conditions(m_initial=m0, u_terminal=u_T, T=T),
         Nt=NT,
@@ -152,27 +156,45 @@ def an_own_hamiltonian(t, node, neighbors, p, m):
     return part - crowd(t, node, m) - ode_potential(t, node, part=2.0, own=True)
 
 
-def ode_potential(t, node, *, part=1.0, own, sigma=SIGMA):
+def ode_potential(t, node, *, part=1.0, own, sigma=SIGMA, rho=0.0):
     step = min(int(t / DT), NT - 1)
     slope = 2.0 * np.cos(1.3 * NODES + 0.4) + 6.0 * np.cos(6.0 * t)
-    left = -slope + part * control_part(value(t)) + sigma**2 / 2 * (L @ value(t))
+    left = -slope + rho * value(t) + part * control_part(value(t)) + sigma**2 / 2 * (L @ value(t))
     return float((left - coupling(t, density(TIMES[step + 1]), own))[node])
 
 
 @pytest.mark.parametrize("scheme", ["RK45", "BDF"])
-@pytest.mark.parametrize("given", ["the default coupling", "a coupling", "a whole Hamiltonian", "no diffusion"])
+@pytest.mark.parametrize(
+    "given",
+    ["the default coupling", "a coupling", "a whole Hamiltonian", "no diffusion", "a discount", "a solve's discount"],
+)
 def test_the_value_function_solves_the_nodes_equations(given, scheme):
     own, sigma = given != "the default coupling", 0.0 if given == "no diffusion" else SIGMA
+    discounted = given in ("a discount", "a solve's discount")
     if given == "a whole Hamiltonian":
         H = NetworkHamiltonian(an_own_hamiltonian)
     else:
         H = NetworkHamiltonian(
-            node_potential_func=lambda t, node: ode_potential(t, node, own=own, sigma=sigma),
+            node_potential_func=lambda t, node: ode_potential(
+                t, node, own=own, sigma=sigma, rho=rate(t, node) if discounted else 0.0
+            ),
             node_interaction_func=crowd if own else None,
         )
-    solver = NetworkHJBSolver(problem(H, sigma=sigma), scheme=scheme, tolerance=1e-9)
-    solved = solver.solve_hjb_system(np.array([density(t) for t in TIMES]), value(T))
+    built = problem(H, sigma=sigma, rate={"a discount": rate, "a solve's discount": 1.5}.get(given))
+    solver = NetworkHJBSolver(built, scheme=scheme, tolerance=1e-9)
+    of_solve = {"discount_rate": rate} if given == "a solve's discount" else {}
+    solved = solver.solve_hjb_system(np.array([density(t) for t in TIMES]), value(T), **of_solve)
     np.testing.assert_allclose(solved, [value(t) for t in TIMES], rtol=0, atol=1e-6)
+
+
+def test_a_cost_that_lasts_one_step_is_paid():
+    """Longer steps of the integrator, which nothing else calls for here, pass over it."""
+    H = NetworkHamiltonian(
+        node_potential_func=lambda t, node: 8.0 * (TIMES[2] < t < TIMES[3]),
+        node_interaction_func=lambda t, node, m: 0.0,
+    )
+    solved = NetworkHJBSolver(problem(H), scheme="BDF").solve_hjb_system(np.ones((NT + 1, N)) / N, np.zeros(N))
+    np.testing.assert_allclose(solved[0], 8.0 * DT, rtol=1e-3)
 
 
 def held_value(t, node):
@@ -181,7 +203,7 @@ def held_value(t, node):
 
 @pytest.mark.parametrize("sigma", ["the problem's", "the solve's", "none"])
 @pytest.mark.parametrize("kind", [None, *(k for k in GraphBCType if k is not GraphBCType.CUSTOM)], ids=str)
-@pytest.mark.parametrize("own", [False, True], ids=["the default coupling", "a coupling"])
+@pytest.mark.parametrize("own", [False, True], ids=["the default coupling", "a coupling and a discount"])
 def test_policy_iteration_solves_each_implicit_step(own, kind, sigma):
     """At a node whose value a condition holds, the potential is off by 50, and no other node reads that. A condition of
     another kind leaves its node as the others, and its value is off instead."""
@@ -191,14 +213,17 @@ def test_policy_iteration_solves_each_implicit_step(own, kind, sigma):
 
     def potential(t, node):
         left = (value(t) - value(t + DT)) / DT + control_part(value(t)) + diffusion * (L @ value(t))
+        if own:
+            left += rate(t, node) * value(t + DT)
         off = -50.0 if held and node == 0 else 0.0
         return float((left - coupling(t, density(t + DT), own))[node]) + off
 
     H = NetworkHamiltonian(node_potential_func=potential, node_interaction_func=crowd if own else None)
     given = held_value if held else 0.0
-    built = problem(H, network(kind, given), sigma=own_sigma)
+    of_solve = {"volatility": SIGMA, "discount_rate": rate if own else 0.0} if sigma == "the solve's" else {}
+    built = problem(H, network(kind, given), sigma=own_sigma, rate=1.5 if of_solve else rate if own else None)
     solved = NetworkPolicyIterationHJBSolver(built).solve_hjb_system(
-        np.array([density(t) for t in TIMES]), value(T), **({"volatility": SIGMA} if sigma == "the solve's" else {})
+        np.array([density(t) for t in TIMES]), value(T), **of_solve
     )
     np.testing.assert_allclose(solved, [value(t) for t in TIMES], rtol=0, atol=1e-10)
 

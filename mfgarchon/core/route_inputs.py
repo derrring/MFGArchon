@@ -176,8 +176,8 @@ def refuse_a_solver_that_drops_the_discount(problem: Any, hjb_solver: Any) -> No
         return
     raise NotImplementedError(
         f"{type(hjb_solver).__name__} does not read the problem's Model(discount_rate=): it would solve the HJB "
-        "equation without the term rho u. HJBFDMSolver and HJBGFDMSolver read it. With another solver that takes a "
-        "source, a coupled solve can have the term as source_term_hjb=lambda t, x, v, m: -rho * v in place of the "
-        "rate. A solver of your own defines solve_hjb_system with a parameter discount_rate=None, and solves with that "
-        "rate, or with its problem's where it is None (#3362)."
+        "equation without the term rho u. Of the library's solvers, all but HJBSemiLagrangianSolver read it. With a "
+        "solver that takes a source, a coupled solve can have the term as source_term_hjb=lambda t, x, v, m: -rho * v "
+        "in place of the rate. A solver of your own defines solve_hjb_system with a parameter discount_rate=None, and "
+        "solves with that rate, or with its problem's where it is None (#3362)."
     )
