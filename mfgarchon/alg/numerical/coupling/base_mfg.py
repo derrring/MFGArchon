@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
     from mfgarchon.core.mfg_problem import CouplingBinding, MFGProblem
 
+    from .coupled_result import SweepRecord
     from .iteration_state import IterationState
 else:
     pass
@@ -527,6 +528,8 @@ class BaseCouplingIterator(ABC):
     volatility: float | np.ndarray | Any | None
     volatility_kind: str | None
     drift_field: np.ndarray | Callable | Any | None
+    #: The record of a solve's sweeps on those routes. Each solve makes its own.
+    _record: SweepRecord | None
 
     def __init__(self, problem: MFGProblem) -> None:
         """
