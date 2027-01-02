@@ -1223,6 +1223,17 @@ def _checked_shape(
     raise ValueError(f"{handed} {returned}. {contract}")
 
 
+def _at_the_points(entry: Any, points: tuple[int, ...]) -> NDArray:
+    """The value of ``entry``, a density or a coordinate, at each of ``points``, the leading axes of a momentum. A number
+    holds at all of them."""
+    if np.ndim(entry) == 0:
+        return np.broadcast_to(entry, points)
+    count = int(np.prod(points))
+    if np.size(entry) != count:
+        raise ValueError(f"{np.size(entry)} values of x or m were handed for a momentum p of {count} points.")
+    return np.reshape(entry, points)
+
+
 class HamiltonianBase(MFGOperatorBase):
     """
     Base of a mean-field game's Hamiltonian H(t, x, p, m), which the HJB equation reads as
@@ -1239,8 +1250,9 @@ class HamiltonianBase(MFGOperatorBase):
     or their Lagrangian, so a subclass of those that redefines ``__call__`` redefines the others too.
 
     **Each method reads a batch as its points:** the value at a row is the value at that point alone. A class whose
-    methods read one point only declares ``reads_a_batch = False``: this class then differences it one point at a time,
-    and the solvers that hand a batch raise on it.
+    methods read one point only declares ``reads_a_batch = False``, and the solvers that hand a batch raise on it. The
+    ``dp`` of this class then reads one point at a time. So a class that declares it and does read a batch is solved, but
+    slowly.
 
     A problem compares both when it is built, at the few probes that docs/user/CONVENTIONS.md § What construction
     compares lists: ``dm`` at one point only, and nothing on a network. So a class that passes is not shown to keep
@@ -1277,11 +1289,11 @@ class HamiltonianBase(MFGOperatorBase):
     DualLagrangian : Lagrangian from Hamiltonian via inverse Legendre
     """
 
-    # Whether this Hamiltonian's doors read a batch. No solver reads the flag: every batch path hands a batch whatever
-    # it says, so a False Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It
-    # changes two things. The differences of this class read ``__call__`` at one point at a time (`_values`). And in
-    # `refuse_a_hamiltonian_whose_reads_disagree` a door of a Hamiltonian that declares False and raises on a batch is
-    # not compared rather than refused. A batch read that disagrees with the method is refused either way.
+    # Whether this Hamiltonian's doors read a batch. Every batch path hands a batch whatever it says, so a False
+    # Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It changes two things.
+    # `dp` of this class reads ``__call__`` at one point at a time. And in `refuse_a_hamiltonian_whose_reads_disagree` a
+    # door of a Hamiltonian that declares False and raises on a batch is not compared rather than refused. A batch read
+    # that disagrees with the method is refused either way.
     reads_a_batch = True
 
     # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
@@ -1384,7 +1396,7 @@ class HamiltonianBase(MFGOperatorBase):
         This default takes central differences of ``__call__`` with step ``finite_diff_eps``; override it with the
         closed form. It hands ``__call__`` a batch whole, as the solvers do, or one point at a time where the class
         declares ``reads_a_batch = False``. A problem refuses, when it is built, a body that reads a batch otherwise than
-        its points and does not say so; here nothing does.
+        its points; here nothing does.
 
         Parameters
         ----------
@@ -1403,23 +1415,20 @@ class HamiltonianBase(MFGOperatorBase):
             Gradient ∂H/∂p, shape (d,) for single-point, (N, d) for batch
         """
         p_arr, eps = np.atleast_1d(np.asarray(p, dtype=float)), self.finite_diff_eps
+
+        def value(p: NDArray) -> NDArray:
+            return self._values(t, x, p, m, whole=self.reads_a_batch)
+
         steps = eps * np.eye(p_arr.shape[-1])
-        columns = [
-            _central_difference(self._values(t, x, p_arr + step, m), self._values(t, x, p_arr - step, m), eps)
-            for step in steps
-        ]
-        return np.stack(columns, axis=-1)
+        return np.stack([_central_difference(value(p_arr + step), value(p_arr - step), eps) for step in steps], axis=-1)
 
-    def _values(self, t: float, x: tuple[Any, ...], p: NDArray, m: float | NDArray) -> NDArray:
-        """``__call__``'s value at each row of ``p``, or at its one point, refused in another shape. A class that says it
-        reads one point is handed the rows one at a time."""
+    def _values(self, t: float, x: tuple[Any, ...], p: NDArray, m: float | NDArray, *, whole: bool = False) -> NDArray:
+        """``__call__``'s value at the one point of ``p`` or at each of its points, read one at a time or as a ``whole``,
+        and refused in another shape."""
         points = p.shape[:-1]
-        if points and not self.reads_a_batch:
-
-            def row(entry: Any, i: tuple[int, ...]) -> Any:
-                return np.asarray(entry)[i] if np.ndim(entry) else entry
-
-            values = [self._values(t, tuple(row(c, i) for c in x), p[i], row(m, i)) for i in np.ndindex(points)]
+        if points and not whole:
+            x, m = tuple(_at_the_points(entry, points) for entry in x), _at_the_points(m, points)
+            values = [self._values(t, tuple(entry[i] for entry in x), p[i], m[i]) for i in np.ndindex(points)]
             return np.reshape(values, points)
         value = call_handed(self, x=x, m=m, p=p, t=t)
         return checked_value(value, m, reader="a difference of H", source=self, p=p, points=p.shape[:-1])
@@ -1435,7 +1444,7 @@ class HamiltonianBase(MFGOperatorBase):
         The derivative ∂H/∂m: a float at one point, where p has shape (d,), and shape (N,) on a batch. No solver reads
         it.
 
-        This default takes central differences of ``__call__``, a batch as in ``dp``. Their step is ``finite_diff_eps``, or a
+        This default takes central differences of ``__call__``, one point at a time. Their step is ``finite_diff_eps``, or a
         hundredth of the density where that is less. Below a density of ``finite_diff_eps`` they read a negative one, and the
         answer is not to be trusted: a term like log m gives NaN, and one that is cut off at 0 a wrong number.
 
@@ -1456,12 +1465,9 @@ class HamiltonianBase(MFGOperatorBase):
             Derivative ∂H/∂m
         """
         p_arr = np.atleast_1d(np.asarray(p, dtype=float))
-        one_point = p_arr.ndim == 1
-        if one_point and np.size(m) != 1:
-            raise ValueError(f"{type(self).__name__}.dm was handed {np.size(m)} densities for the one point of p.")
-        density = np.reshape(m, ()) if one_point else m
+        density = _at_the_points(m, p_arr.shape[:-1])
         derivative = _density_derivative(lambda m: self._values(t, x, p_arr, m), density, self.finite_diff_eps)
-        return float(derivative) if one_point else derivative
+        return float(derivative) if p_arr.ndim == 1 else derivative
 
     def dx(
         self,
@@ -1470,7 +1476,7 @@ class HamiltonianBase(MFGOperatorBase):
         p: NDArray,
         m: float | NDArray,
     ) -> NDArray:
-        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``, a batch as in ``dp``. No
+        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``, one point at a time. No
         solver reads it.
 
         It enters the characteristics of -∂u/∂t + H(t, x, ∇u, m) = 0, which are dx/dt = -∂H/∂p, dp/dt = ∂H/∂x.

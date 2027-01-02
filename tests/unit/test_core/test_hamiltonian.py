@@ -330,8 +330,10 @@ def test_a_hamiltonian_that_reads_one_point_is_differenced_one_point_at_a_time()
     x, p, m = np.array([0.1, 0.2, 0.3]), np.array([1.0, 2.0, 3.0]), np.array([0.5, 1.0, 1.5])
     at = {"t": 0.0, "x": (x,), "p": p[:, None], "m": m}
     for method, answer in {"dp": (p + x * m)[:, None], "dm": x * p, "dx": (p * m)[:, None]}.items():
-        read = getattr(OnePoint(), method)(**at)
-        np.testing.assert_allclose(read, answer, rtol=0, atol=2e-8, strict=True, err_msg=method)
+        read = getattr(OnePoint(), method)
+        np.testing.assert_allclose(read(**at), answer, rtol=0, atol=2e-8, strict=True, err_msg=method)
+        with pytest.raises(ValueError, match=r"\b6 values"):
+            read(**{**at, "m": np.repeat(m, 2)})
 
 
 @pytest.mark.parametrize("make", [separable, congested])
