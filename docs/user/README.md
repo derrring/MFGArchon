@@ -72,6 +72,7 @@ Step-by-step learning from basics to advanced:
 | [Boundary Conditions](guides/boundary_conditions.md) | BC types, mixed BC, ghost cells, periodic compatibility |
 | [Solving on a Mesh](mesh_domains.md) | A domain that is not a box: building the mesh, its boundary conditions, reading the result |
 | [Choosing a Numerical Method](numerical_methods.md) | The default, the other schemes, what each accepts and its known limits |
+| [Writing a Part of Your Own](your_own_parts.md) | Your own solver of a step, linear solve, stencil, numerical Hamiltonian, solver or loop |
 | [Signed Distance Functions](sdf_utilities.md) | Shapes, their unions and intersections, gradients |
 | [Particle Interpolation](particle_interpolation.md) | Between a grid field and scattered positions |
 
