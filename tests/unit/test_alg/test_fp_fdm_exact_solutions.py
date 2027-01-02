@@ -1031,10 +1031,12 @@ PAST_THE_EXPLICIT_LIMIT = {
 
 @pytest.mark.parametrize("case", PAST_THE_EXPLICIT_LIMIT)
 def test_a_tensor_step_past_its_limit_is_taken_with_one_warning(case):
-    """A step 6% shorter is inside the limit and is taken without one. What the first step adds is dt times a rate that does
-    not depend on dt."""
+    """A step 6% shorter is inside the limit and is taken without one. What the first step adds is dt times a rate that
+    does not depend on dt."""
     conditions, d, final, given = PAST_THE_EXPLICIT_LIMIT[case]
-    given = {"volatility_kind": "tensor", **given}
+    start = np.ones(SHAPE[:d])
+    start[tuple(n // 2 for n in start.shape)] += 0.001
+    given = {"volatility_kind": "tensor", "start": start, **given}
     with pytest.warns(RuntimeWarning) as said:
         past = _run(_shared(conditions, d, final=final), d=d, **given)
     assert sum("past the step's limit" in str(each.message) for each in said) == 1

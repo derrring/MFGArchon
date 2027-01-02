@@ -1117,8 +1117,8 @@ def solve_fp_nd_full_system(
         ``linear_solve`` is not exact enough (`_judged`): "raise", or "record" into ``inner_failures``, by
         `mfgarchon.utils.exceptions.report_inner_failure`.
     warned_of : set, optional
-        What `_warn_where_the_flux_falls` and `_warn_of_a_step_past_the_explicit_limit` have warned of. A caller that hands
-        its own set is warned once of each for that set; None warns once for this call.
+        What `_warn_where_the_flux_falls` and `_warn_of_a_step_past_the_explicit_limit` have warned of. A caller that
+        hands its own set is warned once of each for that set; None warns once for this call.
     linear_solve : callable, optional
         ``linear_solve(A, b, x0) -> x`` for each linear system of the steps, judged by `_judged`. None is a direct solve.
 
@@ -1593,14 +1593,14 @@ def solve_fp_nd_full_system(
         if min_val < 0:
             fabricated = mass_fabricated_by_clip(M_next)
             remedy = (
-                "'divergence_centered' is not positivity-preserving: it oscillates at "
+                "This tensor volatility is stepped explicitly, and the density keeps its sign only below the step's "
+                "limit, of which the solver warns. Reduce dt (increase Nt). The cross terms can go negative at any dt: "
+                "for a smooth density a finer grid helps then."
+                if use_tensor_diffusion
+                else "'divergence_centered' is not positivity-preserving: it oscillates at "
                 "cell-Peclet > 2. Switch to 'divergence_upwind', add diffusion (sigma > 0), "
                 "or refine the grid."
                 if advection_scheme == "divergence_centered"
-                else "A tensor volatility that is not a constant diagonal one is stepped explicitly, and the density keeps "
-                "its sign only below the step's limit, of which the solver warns. Reduce dt (increase Nt). The cross terms "
-                "can go negative at any dt: where a smaller step does not help, a finer grid does."
-                if use_tensor_diffusion
                 else "'divergence_upwind' preserves positivity only under a CFL-type "
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
                 "diffusion (sigma > 0)."
@@ -1716,10 +1716,10 @@ def _warn_of_a_step_past_the_explicit_limit(
     n_steps: int,
     warned_of: set[str],
 ) -> None:
-    """Warn, unless ``warned_of`` has it already, of a forward Euler step longer than ``1 / max(spread + outflow)``: each
-    node's upwind outflow over its own control volume (`advective_outflow_rate`), and what bounds half the largest
-    eigenvalue of the diffusion with the node's tensor everywhere (`_spreading_rate`). Of two ``tensors``, as ``A`` and the
-    ``A + m dA/dm`` of one that reads the density, the one that spreads faster at the node counts.
+    """Warn, unless ``warned_of`` has it already, of a forward Euler step longer than ``1 / max(spread + outflow)``:
+    each node's upwind outflow over its own control volume (`advective_outflow_rate`), and what bounds half the largest
+    eigenvalue of the diffusion with the node's tensor everywhere (`_spreading_rate`). Of two ``tensors``, as ``A`` and
+    the ``A + m dA/dm`` of one that reads the density, the one that spreads faster at the node counts.
 
     For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
     operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
@@ -1749,13 +1749,12 @@ def _warn_of_a_step_past_the_explicit_limit(
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
     warnings.warn(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
-        f"{1.0 / worst:.15g}, first at t = {t:.6g}, at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
-        f"positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half "
-        f"a spacing wide at a wall), with "
-        f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that spreads faster and Sigma reads the density m. Past it the "
-        f"density can oscillate from node to node with a growing amplitude, and a coupled solve can still converge. Nt >= "
-        f"{math.ceil(n_steps * dt * worst)} meets it at that t and drift. A constant diagonal tensor whose drift is no callable is "
-        f"stepped implicitly and has no such limit. Said once for each solver.",
+        f"{1.0 / worst:.15g}, first at t = {t:.6g}, at node {node}: 1 / (the rate at which the tensor spreads, "
+        "2 sum_i A_ii / h_i^2 where it is positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over "
+        "the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T, or A + m dA/dm where that "
+        "spreads faster and Sigma reads the density m. Past it the density can oscillate from node to node with a growing "
+        f"amplitude, and a coupled solve can still converge. Nt >= {math.ceil(n_steps * dt * worst)} meets it at that t "
+        "and drift. A constant diagonal tensor whose drift is no callable is stepped implicitly and has no such limit.",
         RuntimeWarning,
         skip_file_prefixes=(LIBRARY,),
     )
