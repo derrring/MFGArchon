@@ -146,22 +146,18 @@ def neumann_cn_step(
 
     st = neumann_cn_stencil(cn_alpha(dt, volatility, dx), treatment=treatment, theta=theta)
 
+    # In both, the first and the last row are the walls', and the only place `treatment` acts.
     ab = np.zeros((3, n))
     ab[0, 1:] = st.implicit_off
     ab[1, :] = st.implicit_main
     ab[2, :-1] = st.implicit_off
-
-    rhs = np.zeros_like(values)
-    rhs[1:-1] = st.explicit_main * values[1:-1] + st.explicit_off * (values[:-2] + values[2:])
-
-    # The wall rows, and the only place `treatment` acts.
-    rhs[0] = st.explicit_wall_main * values[0] + st.explicit_wall_off * values[1]
-    ab[1, 0] = st.implicit_wall_main
-    ab[0, 1] = st.implicit_wall_off
-
-    rhs[-1] = st.explicit_wall_main * values[-1] + st.explicit_wall_off * values[-2]
-    ab[1, -1] = st.implicit_wall_main
-    ab[2, -2] = st.implicit_wall_off
+    ab[1, 0] = ab[1, -1] = st.implicit_wall_main
+    ab[0, 1] = ab[2, -2] = st.implicit_wall_off
 
     # A value that is not finite goes through: the solver refuses it after the step, and names the step
+    with np.errstate(invalid="ignore"):
+        rhs = st.explicit_main * values
+        rhs[1:-1] += st.explicit_off * (values[:-2] + values[2:])
+        rhs[0] = st.explicit_wall_main * values[0] + st.explicit_wall_off * values[1]
+        rhs[-1] = st.explicit_wall_main * values[-1] + st.explicit_wall_off * values[-2]
     return solve_banded((1, 1), ab, rhs, check_finite=False)
