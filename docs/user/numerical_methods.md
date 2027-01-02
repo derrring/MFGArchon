@@ -134,8 +134,7 @@ assert result.converged
 ```
 
 - **`SL_CUBIC` interpolates the value function to a higher order and the density as `SL_LINEAR` does.** It pays only
-  where the volatility is small, and in two dimensions it is several times slower.
-- Both are slower than the default in two dimensions.
+  where the volatility is small.
 - `L1ControlCost` is refused.
 
 ## A pair built by hand

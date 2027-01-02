@@ -576,8 +576,9 @@ def test_a_moved_density_keeps_the_moments_that_its_splat_reproduces(method, deg
 @pytest.mark.parametrize("d", [1, 2, 3])
 @pytest.mark.parametrize("half", [HJB, FP], ids=_name)
 def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, theta):
-    """A cosine between walls, and a sine of the period, are eigenvectors of the three-point Laplacian on the grid."""
-    periodic, shape, steps, dt = periodic[:d], (9, 8, 6)[:d], 3, 0.1
+    """A cosine between walls, and a sine of the period, are eigenvectors of the three-point Laplacian on the grid. In 3-D
+    the last axis is two walls and no node between them."""
+    periodic, shape, steps, dt = periodic[:d], (9, 8, 2)[:d], 3, 0.1
     sigma = np.diag([0.5, 0.3, 0.4][:d]) if half is HJB and d > 1 else 0.5
     problem = MFGProblem(
         model=Model(
@@ -591,7 +592,7 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
     )
     mode, factor = 1.0, 1.0
     for i, x in enumerate(_nodes(shape)):
-        angle = (2 if i in periodic else 1) * 2 * np.pi / LENGTH[i]
+        angle = (4 if i in periodic else 1) * np.pi / LENGTH[i]
         mode = mode * np.sin(angle * (x - START[i]) + (0.4 if i in periodic else np.pi / 2))
         h = LENGTH[i] / (shape[i] - 1)
         alpha = (sigma[i, i] if np.ndim(sigma) else sigma) ** 2 / 2 * dt / h**2 * (2 - 2 * np.cos(angle * h))
@@ -809,8 +810,8 @@ def test_a_solver_that_would_solve_another_problem_is_refused(case):
         _solver(half, **options)
 
 
-def _solve_hjb(solver, slope=0.0, **given):
-    shape = (3, *solver.problem.geometry.get_grid_shape())
+def _solve_hjb(solver, slope=0.0, shape=None, **given):
+    shape = (3, *(shape or solver.problem.geometry.get_grid_shape()))
     return solver.solve_hjb_system(np.ones(shape), slope * np.indices(shape[1:])[0] / 8, np.zeros(shape), **given)
 
 
@@ -842,6 +843,8 @@ REFUSED_BY_THE_SOLVE = {
     "HJB, a source with a bounded control": (HJB, {"cost": BoundedControlCost()}, SOURCE, "source_term"),
     "FP, sigma a field": (FP, {}, {"volatility": np.full(9, 0.3), "volatility_kind": "field"}, "volatility"),
     "FP, sigma a function": (FP, {}, {"volatility": lambda x: 0.3 + 0.0 * x[0]}, "volatility"),
+    "HJB, fields that are transposed": (HJB, {"shape": (9, 7)}, {"shape": (7, 9)}, "shape"),
+    "FP, a density that is negative at a node": (FP, {}, {"m": 1 - 1.1 * np.eye(9)[4]}, "M_initial"),
     "HJB, more cuts than allowed": (HJB, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, more cuts than allowed": (FP, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, a density that a long step turns negative": (FP, {"volatility": 3.0}, {"m": np.eye(9)[4]}, "diffusion_theta"),
