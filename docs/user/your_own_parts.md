@@ -4,28 +4,29 @@ The library solves a game with parts that can be yours. Which one to write depen
 
 | What is yours | Where it goes | What the library checks |
 |---|---|---|
-| the game: a Hamiltonian, a control cost, a coupling, a volatility, a source | `Model`, `Conditions`, `MFGProblem` | its shape, and that it reads a batch of points as it reads one |
+| the game: a Hamiltonian, a control cost, a coupling, a volatility, a source | `Model`, `Conditions`, `MFGProblem` | that it reads a batch of points as it reads one, and a Hamiltonian's derivatives against differences of it |
 | [what solves a time step](#your-own-solver-of-a-step) | `inner_solver=` of `HJBFDMSolver`, `HJBGFDMSolver` | the residual of each step |
 | [a linear solve](#your-own-linear-solve) | `linear_solve=` of `InnerNewton`, `InnerPolicyIteration`, `FPFDMSolver` | the residual of each step |
 | [the next control of a policy iteration](#your-own-policy-iteration) | `improve=` of `InnerPolicyIteration` | the residual of each step |
 | [the numerical Hamiltonian](#your-own-numerical-hamiltonian) | `numerical_hamiltonian=` of `HJBFDMSolver` | that it is consistent, at a few momenta |
 | [the derivatives on scattered points](#your-own-stencil) | `stencil=` of `HJBGFDMSolver` | that they are exact on polynomials |
 | [when a coupled solve stops](numerical_methods.md#when-the-coupling-stops) | `stop=` of `problem.solve()` and two iterators | that the steps of the last sweep were solved |
-| [a whole solver](#your-own-solver) | `hjb_solver=` and `fp_solver=` of `problem.solve()` | that both are built for the grid, `T` and `Nt` of the problem |
+| [a whole solver](#your-own-solver) | `hjb_solver=` and `fp_solver=` of `problem.solve()` | that both are built for the problem's grid, `T`, `Nt`, volatility and discount rate |
 | [the loop over the two](#your-own-loop) | your script | nothing |
 
 The functions of the game have their own pages: [Conventions](CONVENTIONS.md), § *Callable signatures*, and the tutorial
-[Custom Hamiltonian](../../examples/tutorials/02_custom_hamiltonian.ipynb). The rest is below.
+[Custom Hamiltonian](../../examples/tutorials/02_custom_hamiltonian.ipynb). The rest is below. Smaller parts, such as
+`InnerNewton(jacobian=)` or the loops' `iteration_callback=`, are in the docstrings.
 
 ## How a part comes in
 
-- **Pass it as an argument.** It is a function, or an object with the methods that its section names, and it needs no base
-  class. A subclass of a solver that overrides an inner method rests on code that changes between versions.
-- **The library's own parts go the same way,** by name or as an object: `inner_solver="newton"` is
+- **Pass it as an argument.** Each part below is a function, or an object with the methods that its section names, and none
+  needs a base class. A subclass of a solver that overrides an inner method rests on code that changes between versions.
+- **A built-in part goes in by the same argument,** by its name where it has one: `inner_solver="newton"` is
   `inner_solver=InnerNewton()`.
-- **Do not write into what your part is handed.** Copy an array first. Most of them are read-only.
-- **The answer is judged, not your part's word for it.** A step that your part did not solve is reported as failed, and a
-  coupled solve does not report convergence over one.
+- **Do not write into what your part is handed.** Copy an array first.
+- **Where your part solves a time step, the library judges the answer.** A step that it did not solve is reported as failed,
+  and a coupled solve does not report convergence over one.
 - **What the library cannot check is yours to ensure,** and each section says what that is.
 
 The examples below solve this game:
@@ -54,8 +55,8 @@ problem = MFGProblem(
 ## Your own solver of a step
 
 Each time step of the value function is a nonlinear equation. `inner_solver=` of `HJBFDMSolver` and `HJBGFDMSolver` takes a
-function `inner_solver(step)` that returns the value function of the step's time as an array on the grid's shape. This one
-takes the fixed point where Newton's method stops without a solution:
+function `inner_solver(step)` that returns the value function of the step's time, an array of the shape of `step.guess`. This
+one takes the fixed point where Newton's method stops without a solution:
 
 ```python
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
@@ -275,29 +276,30 @@ from mfgarchon.geometry.boundary import BCType
 from mfgarchon.operators import laplacian_operator
 
 class HopfCole:
-    """u = -2 lambda D log(w), where w solves a linear equation, in one dimension."""
+    """u = -2 lambda D log(w), where w solves the heat equation. Each step takes the running cost first, and then the noise."""
 
     def __init__(self, problem):
         H, walls = problem.hamiltonian_class, problem.geometry.get_boundary_conditions()
         if type(H) is not SeparableHamiltonian or type(H.control_cost) is not QuadraticControlCost:
             raise NotImplementedError("HopfCole takes a separable Hamiltonian with a quadratic control cost.")
-        if not np.isscalar(problem.volatility) or [wall.bc_type for wall in walls.segments] != [BCType.NO_FLUX]:
-            raise NotImplementedError("HopfCole takes one number for the volatility, and no-flux walls.")
+        if problem.dimension != 1 or not (walls.is_uniform and walls.bc_type is BCType.NO_FLUX):
+            raise NotImplementedError("HopfCole solves in one dimension, between no-flux walls.")
+        if not np.isscalar(problem.volatility):
+            raise NotImplementedError("HopfCole takes one number for the volatility.")
         self.problem = problem
 
     def solve_hjb_system(self, M_density, U_terminal, U_coupling_prev):
-        game, H = self.problem, self.problem.hamiltonian_class
+        game, H, N = self.problem, self.problem.hamiltonian_class, len(U_terminal)
         x, dt, D = game.geometry.meshgrid(), game.T / game.Nt, game.volatility**2 / 2
-        scale, at_zero = 2 * H.control_cost.lambda_ * D, np.zeros((len(U_terminal), 1))  # p = 0, a row for each node
-        walls = game.geometry.get_boundary_conditions()
-        laplacian = laplacian_operator(game.geometry, bc=walls).as_scipy_sparse()
+        scale, at_rest = 2 * H.control_cost.lambda_ * D, np.zeros((N, 1))  # p = 0, a row for each node
+        laplacian = laplacian_operator(game.geometry, bc=game.geometry.get_boundary_conditions()).as_scipy_sparse()
+        noise = (sparse.identity(N) - dt * D * laplacian).tocsc()
         U = np.empty_like(M_density)
         U[-1] = U_terminal
         for n in reversed(range(game.Nt)):
-            at_rest = H(n * dt, x, at_zero, M_density[n + 1])
-            A = sparse.identity(len(U_terminal)) - dt * (D * laplacian + sparse.diags(at_rest / scale))
-            level = U[n + 1].min()  # taken out before the exponential, which could overflow
-            U[n] = level - scale * np.log(spsolve(A.tocsc(), np.exp((level - U[n + 1]) / scale)))
+            V = U[n + 1] - dt * H(n * dt, x, at_rest, M_density[n + 1])
+            level = V.min()  # taken out before the exponential, which could overflow
+            U[n] = level - scale * np.log(spsolve(noise, np.exp((level - V) / scale)))
         return U
 
 result = problem.solve(hjb_solver=HopfCole(problem), fp_solver=FPFDMSolver(problem), verbose=False)
@@ -306,17 +308,20 @@ assert result.converged
 
 - **The arrays hold `Nt + 1` time levels,** level 0 at $t = 0$. Step `n` of the HJB equation goes from level `n + 1` to level
   `n` and reads the density of level `n + 1`.
-- **Name the keywords that you solve with:** `source_term`, `volatility` with `volatility_kind`, and `discount_rate`. The
-  library hands over each one that the problem or the call has, and refuses a solver that does not name it. So `HopfCole` is
-  refused for a problem with a `source_term_hjb=`.
-- **Refuse what you do not read.** The library sees the names of your parameters and not what you leave out of the equation,
-  such as a kind of wall, a control cost or a volatility that varies. `HopfCole` refuses those when it is built.
-- **Raise an error at a step that you could not solve.** Without one, a coupled solve takes the array as the answer.
-- **A solver of the density** is handed `potential_field=U` where the problem has a smooth `SeparableHamiltonian`, and forms
-  the drift from it, which is the Hamiltonian's `optimal_control`. Elsewhere it is handed the drift, as `drift_field=`. It has
-  one more method, `prescribed_density(level)`: None, or the nodes whose density a wall fixes at that time level, and the
-  values there.
-- **That the two halves solve one game is yours to ensure,** and so is that they are discretely adjoint.
+- **Two things arrive as keywords, `source_term` and `discount_rate`.** The library hands each over where the problem has one,
+  and refuses a solver that does not name it: `HopfCole` is refused for a problem with a `source_term_hjb=`. An HJB solver
+  calls the source as `source_term(t, x, hjb_step=n)` at step `n`.
+- **Read everything else from `problem`,** the volatility too. `volatility=` is for the one that a loop was given in its place,
+  and None says that the problem's holds.
+- **Refuse what you do not solve.** The library does not see what you leave out of the equation, such as a kind of wall, a
+  control cost or a volatility that varies. `HopfCole` refuses those when it is built.
+- **Raise an error at a step that you could not solve.** The library does not judge the steps of a solver of your own.
+- **A solver of the density** names `potential_field`, which is the value function, and forms the drift from it: the
+  `optimal_control` of the problem's Hamiltonian, whatever that is. One that takes the drift itself is described in
+  [Conventions](CONVENTIONS.md), § *What the Fokker–Planck solver receives*. Its class has one more method,
+  `prescribed_density(self, level)`: None, or the nodes whose density a wall fixes at that time level, and the values there.
+- **That the two halves solve one game is yours to ensure.** `HopfCole` and `FPFDMSolver` do as the grid is refined, and are not
+  discretely adjoint.
 
 ## Your own loop
 
@@ -346,8 +351,10 @@ without an error:
   `nonlocal_operator` or `coupling_cost`. `compose_hjb_source(problem, M, U)` and `compose_fp_source(problem, M, U)` of
   `mfgarchon.alg.numerical.coupling.source_composition` give what goes into `source_term=`, or None. A `terminal_coupling` is
   in `problem.terminal_value(M[-1])`, which then takes the place of `u_terminal`.
-- **The drift.** `FPFDMSolver` reads `potential_field=U` under a quadratic control cost, and refuses it under `L1ControlCost`
-  or `BoundedControlCost`. Pass `drift_field=compute_fp_velocity_field(problem, U, M, problem.hamiltonian_class)` there, from
+- **The drift.** Pass `U` by its keyword: the second argument of `FPFDMSolver.solve_fp_system` is a velocity. Under
+  `L1ControlCost` and `BoundedControlCost` it refuses `potential_field=`. There, pass
+  `drift_field=compute_fp_velocity_field(problem, U, M, problem.hamiltonian_class)`, from
   `mfgarchon.alg.numerical.coupling.fixed_point_utils`.
-- **A step that is not solved.** A solver called by hand raises an error at one. With `on_inner_failure="record"` it goes on,
-  as in a coupled solve, and `hjb_solver.inner_solve_failures()` lists those of its last solve.
+- **A step that is not solved.** A solver called by hand raises an error at one. After
+  `hjb_solver.on_inner_failure = "record"` it goes on, as in a coupled solve, and `hjb_solver.inner_solve_failures()` lists
+  those of its last solve.
