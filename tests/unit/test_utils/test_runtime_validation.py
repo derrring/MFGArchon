@@ -45,7 +45,6 @@ def _stand_ins(problem):
         solver.problem = problem
         solver.inner_solve_failures.return_value = None
     fp_solver.prescribed_density.return_value = None
-    fp_solver.mass_conservation_error_override.return_value = None
     signature = inspect.signature(FPFDMSolver.solve_fp_system)
     fp_solver.solve_fp_system.__signature__ = signature.replace(parameters=list(signature.parameters.values())[1:])
     return hjb_solver, fp_solver

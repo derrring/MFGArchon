@@ -82,7 +82,7 @@ def extract_value_slices(result: SolverResult, x_grid, t_grid, times=None) -> pd
 
 def extract_mass_history(result: SolverResult, x_grid) -> pd.DataFrame:
     r"""Total mass $\int m(t,x)\,dx$ per time step (trapezoidal over ``x_grid``) — columns
-    ``step, total_mass``. Exposes the series behind the scalar ``mass_conservation_error``.
+    ``step, total_mass``. An exit's outflow shows here, where ``result.mass_conservation_error`` is None.
 
     >>> extract_mass_history(result, x_grid).plot(x="step", y="total_mass")  # your own matplotlib
     """

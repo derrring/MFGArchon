@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.geometry.boundary import BCType, BoundaryConditions
 from mfgarchon.geometry.protocol import how_points_differ
 from mfgarchon.utils.solver_result import SolverResult
 
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from mfgarchon.config.damping import DampingPolicy
+
+#: The walls that mass can cross in the FP equation
+_OPEN_WALLS = frozenset({BCType.DIRICHLET, BCType.ROBIN, BCType.FLUX})
 
 _KEYS = ("l2distu_abs", "l2distm_abs", "l2distu_rel", "l2distm_rel")
 
@@ -45,8 +49,8 @@ class MassInvariant(Enum):
     to zero (`RegimeSwitchingConfig.validate` refuses a Q whose rows do not), and Graph's nodes through a coupling whose
     FP sources sum to zero over the nodes. The default couplings' do on an adjacency whose weighted in-degree equals its
     out-degree at every node, a symmetric one or a directed cycle among them. An adjacency where the two differ at some
-    node changes the total by design, as a custom ``coupling_fp`` can, and its drift is then the coupling's net source,
-    to be read against the coupling as a wall's loss is. A component's own drift is partly the exchange."""
+    node changes the total by design, as a custom ``coupling_fp`` can, and its drift is then the coupling's net source.
+    A component's own drift is partly the exchange."""
 
 
 class DensityRecord:
@@ -119,11 +123,16 @@ def _mass_history(M: Any, problem: Any) -> np.ndarray | None:
     return np.asarray(measure.integrate(M), dtype=float)
 
 
-def _override(fp_solver: Any) -> float | None:
-    """The FP solver's own number, `BaseFPSolver.mass_conservation_error_override`, or None: the coupling layer
-    duck-types its solvers, and one without the seam reports nothing solver-specific, as the base class's does."""
-    method = getattr(fp_solver, "mass_conservation_error_override", None)
-    return method() if callable(method) else None
+def _the_equation_can_change_the_mass(problem: Any, fp_solver: Any) -> bool:
+    """Whether the problem has a ``source_term_fp``, or the walls declare an exit (DIRICHLET), a ROBIN or a FLUX: by their
+    types, and not by what their data come to. The walls are those the solver was handed, else the problem's. A solver's
+    own reading of the problem's is not asked for, since it can refuse, and the solve is over."""
+    if problem.source_term_fp is not None:
+        return True
+    handed = [getattr(fp_solver, name, None) for name in ("boundary_conditions", "_boundary_conditions")]
+    declared = [*handed, problem.get_boundary_conditions()]
+    bc = next((bc for bc in declared if isinstance(bc, BoundaryConditions)), None)
+    return bc is not None and not _OPEN_WALLS.isdisjoint([*(s.bc_type for s in bc.segments), bc.default_bc])
 
 
 def _drift(mass: np.ndarray) -> float | None:
@@ -144,28 +153,23 @@ def mass_conservation_error(
     None means not measured, which is not 0.0:
     - ``measured`` is False when the density is not one this solve produced (`DensityRecord.measured`): M is then the
       cold start or a warm start;
+    - a component whose equation can itself change the mass has a drift that need be no error
+      (`_the_equation_can_change_the_mass`);
     - a component whose density is not finite has no drift to measure: a solve the FP-output rule or the post-update
       rule stopped publishes it with its bad values kept. That component's figure is None and the other components'
       stand; the top level is then None, since the worst drift, or the total's, is not known;
     - a published density of that kind can start from a level of no positive, finite mass, and there is no drift from it;
     - a problem whose measure is an average has no total mass (`_mass_history`).
-
-    An FP solver whose state holds what the grid density discards, the particles still alive, reports its own number
-    (`mass_conservation_error_override`). A total over components cannot combine such a number with the others, so
-    under `MassInvariant.TOTAL` it leaves the top level None, and each component's number stands.
     """
     if not measured:
         return None, [None] * len(Ms)
-    finite = [bool(np.all(np.isfinite(np.asarray(M, dtype=float)))) for M in Ms]
-    overrides = [_override(solver) if ok else None for solver, ok in zip(fp_solvers, finite, strict=True)]
     histories = [
-        None if override is not None or not ok else _mass_history(M, problem)
-        for M, problem, override, ok in zip(Ms, problems, overrides, finite, strict=True)
+        None
+        if _the_equation_can_change_the_mass(problem, solver) or not np.all(np.isfinite(np.asarray(M, dtype=float)))
+        else _mass_history(M, problem)
+        for M, problem, solver in zip(Ms, problems, fp_solvers, strict=True)
     ]
-    per_component = [
-        None if not ok else override if override is not None else (None if mass is None else _drift(mass))
-        for override, mass, ok in zip(overrides, histories, finite, strict=True)
-    ]
+    per_component = [None if mass is None else _drift(mass) for mass in histories]
     if invariant is MassInvariant.EACH:
         if any(drift is None for drift in per_component):
             return None, per_component

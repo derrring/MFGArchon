@@ -141,6 +141,13 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
         _solver(31).solve_fp_system(m0, potential_field=np.zeros((6, 31)))
 
 
+def test_a_solver_without_particles_is_refused():
+    """It would return a density of 0 at every level after the first."""
+    problem = _solver(31).problem
+    with pytest.raises(ValueError, match="num_particles"):
+        FPParticleSolver(problem, num_particles=0)
+
+
 @pytest.mark.parametrize("d", [1, 2])
 def test_the_values_of_a_drift_move_a_particle_that_is_between_the_nodes(d):
     """With no noise a step is Euler's, and an affine drift read linearly between the nodes is itself. The control cost is

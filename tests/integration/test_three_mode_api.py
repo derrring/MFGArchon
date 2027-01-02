@@ -54,9 +54,7 @@ def _assert_is_a_plausible_solution(result, problem, *, mass_rtol: float = 1e-9,
         SL_LINEAR       True     True    2.220e-16
 
     A 6378x mass blow-up is finite, has non-negative density, and a non-constant U. Only the
-    mass check separates it. ``result.mass_conservation_error`` cannot be used for this: it is
-    never populated on the ``problem.solve()`` path and reads ``0.0`` even for that solve
-    (Issue #1672), so it is computed here from ``result.M`` directly.
+    mass check separates it.
     """
     assert result is not None, "solve() returned None"
 

@@ -206,6 +206,8 @@ class FPParticleSolver(BaseFPSolver):
         if isinstance(problem.geometry, CartesianGrid):
             require_uniform_grid(problem.geometry, "FPParticleSolver")
 
+        if not num_particles >= 1:
+            raise ValueError(f"FPParticleSolver: num_particles must be at least 1, got {num_particles!r}")
         self.num_particles = num_particles
         self.fp_method_name = "Particle"
 
@@ -736,47 +738,6 @@ class FPParticleSolver(BaseFPSolver):
 
         # Return grid density only
         return M_density_on_grid
-
-    def mass_conservation_error_override(self) -> float | None:
-        """Fraction of particles absorbed, counted on `M_particles_trajectory`: `max_t |count_t / count_0 - 1|`. The
-        grid density gives it only up to the reconstruction's bias at the walls.
-
-        The survivors are counted by representation:
-
-        1. Non-absorbing BC: a fixed-shape array (Nt, num_particles[, dim]), with no NaN. The answer is 0.0.
-        2. Absorbing BC, `preserve_indices=False` (the default): a list of variable-length arrays, one per
-           timestep. The array's length is the surviving count.
-        3. Absorbing BC, `preserve_indices=True`: a list whose entries keep one length, with absorbed particles
-           marked NaN. The count is the rows without NaN.
-        """
-        trajectory = self.M_particles_trajectory
-        if trajectory is None:
-            # No solve has run on this instance yet: None sends the caller to the generic measurement.
-            return None
-        slices = trajectory if isinstance(trajectory, list) else [trajectory[t] for t in range(trajectory.shape[0])]
-        counts = np.array([self._surviving_particle_count(s) for s in slices], dtype=float)
-        # `counts.size == 0` before indexing counts[0], so that an empty trajectory raises the ValueError below.
-        initial_count = counts[0] if counts.size else 0.0
-        if initial_count <= 0:
-            # Raised, and not None: None sends the caller to the measurement on the grid's density, which returns a
-            # plausible number for a solve that started with no particles.
-            raise ValueError(
-                f"the particle trajectory starts with {int(initial_count)} live particles, so mass "
-                "conservation is undefined and the solve that produced it is already wrong "
-                "(FPParticleSolver(num_particles=0), or every particle absorbed before the first "
-                "recorded step)"
-            )
-        return float(np.max(np.abs(counts / initial_count - 1.0)))
-
-    @staticmethod
-    def _surviving_particle_count(particles_at_t: np.ndarray) -> int:
-        """Live particles at one timestep: absorption either shrinks the array (compact removal)
-        or marks a row NaN in place (`preserve_indices=True`) -- length alone sees only the
-        first. A row counts as absorbed if ANY of its coordinates is NaN."""
-        arr = np.asarray(particles_at_t)
-        if arr.ndim <= 1:
-            return int(np.sum(~np.isnan(arr)))
-        return int(np.sum(~np.isnan(arr).any(axis=-1)))
 
     def _create_timestep_range(self, n_steps: int, desc: str = "FP Particle"):
         """

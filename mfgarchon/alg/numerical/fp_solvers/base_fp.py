@@ -121,17 +121,6 @@ class BaseFPSolver(BaseNumericalSolver):
     # refused, rather than handed U.
     _forms_its_drift_from_u: bool = False
 
-    def mass_conservation_error_override(self) -> float | None:
-        """This solver's own account of mass conservation, where the grid density cannot give it.
-
-        `FixedPointIterator` measures mass conservation by integrating `self.M`, the grid density.
-        `FPParticleSolver`'s `M` is a kernel-density reconstruction scaled by N_t/N_0, whose integral carries the
-        KDE's wall bias, so that solver overrides this and reads its particle count.
-
-        `None`, the default, means the generic grid-density measurement.
-        """
-        return None
-
     def __init__(self, problem: MFGProblem, config: BaseConfig | None = None) -> None:
         """
         Initializes the FP solver with the MFG problem definition.
