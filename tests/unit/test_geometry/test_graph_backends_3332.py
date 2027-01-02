@@ -1,10 +1,12 @@
-"""The library that builds a network's graph is the one that the caller names, and every library builds the same graph."""
+"""The library that builds a network's graph is the one that the caller names, and every library builds the same graph, with
+the same degrees."""
 
 import sys
 
 import pytest
 
 import numpy as np
+from scipy.sparse import csr_array
 
 from mfgarchon.geometry.graph import network_backend
 from mfgarchon.geometry.graph.network_backend import (
@@ -13,7 +15,7 @@ from mfgarchon.geometry.graph.network_backend import (
     get_backend_manager,
     set_preferred_backend,
 )
-from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
 
 AUTO, IGRAPH, NETWORKX = NetworkBackendType.AUTO, NetworkBackendType.IGRAPH, NetworkBackendType.NETWORKX
 
@@ -30,7 +32,14 @@ def _built_with(own=AUTO, **call):
         network.create_network(**call)
     # Two edges along each axis at every node, also along the axis of two nodes: one of its edges crosses the seam
     np.testing.assert_array_equal(network.get_adjacency_matrix().sum(axis=1), 4)
-    return network.network_data.backend_type
+    # Those two are one edge of weight 2, so a node has three neighbours. networkx gives a matrix as a sparse array
+    data = network.network_data
+    library = get_backend_manager().get_backend(data.backend_type)
+    np.testing.assert_array_equal(library.node_degrees(data.backend_graph), 3)
+    for read in (data, CustomNetwork(csr_array(data.adjacency_matrix)).network_data):
+        assert {read.get_node_degree(node) for node in range(6)} == {3}
+        assert read.metadata["average_degree"] == read.metadata["max_degree"] == 3
+    return data.backend_type
 
 
 def test_a_call_goes_before_the_network_and_the_network_before_the_preference():
