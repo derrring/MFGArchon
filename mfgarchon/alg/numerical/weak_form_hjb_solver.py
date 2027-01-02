@@ -271,7 +271,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         Residual: F(U) = (M_t/dt)(U - U_next) + D*K*U + M*H(grad U) - rhs_coupling, with M_t the time mass
         (``_M_time``: lumped for P1 FEM) and M the consistent mass.
-        Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
+        Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d. U_next is the next level, times 1 - dt ρ under a
+        discount.
 
         Start: the first correction linearizes H at p = 0, not at grad U_next. The Galerkin step is not monotone and
         can have a second solution, whose layer at a wall is one or two cells wide on any mesh. U_next with a wall's
@@ -453,9 +454,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
     ) -> NDArray:
         """Solve the HJB system backward in time on the weak-form operators.
 
-        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + H - D*Lap(u) = S``, with x the solver's own
+        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + ρ u + H - D*Lap(u) = S``, with x the solver's own
         ``(N, d)`` dof coordinates -- the same convention BaseHJBSolver documents and HJBFDMSolver uses, evaluated at
-        the time level being solved. It is SUBTRACTED, per that contract: ``F(u) = (u - u_next)/dt + H - S``.
+        the time level being solved. It is SUBTRACTED, per that contract: ``F(u) = (u - u_next)/dt + ρ u_next + H - S``.
 
         A keyword this signature does not name raises.
 

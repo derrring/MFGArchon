@@ -1451,7 +1451,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     @property
     def discount_rate(self) -> float | Callable | None:
         """``Model.discount_rate``, a number or a function of t and x. None for a problem with no
-        discount, which a rate of 0 is, and for one not built from a ``Model``. `discount_factors` evaluates it."""
+        discount, which a rate of 0 is, and for one not built from a ``Model``. `discount_rate_at` evaluates it."""
         model = self.__dict__.get("_v1_model")
         return None if model is None else read_discount_rate(model.discount_rate)
 

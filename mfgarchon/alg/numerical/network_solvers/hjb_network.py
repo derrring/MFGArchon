@@ -181,7 +181,7 @@ class NetworkHJBSolver(BaseHJBSolver):
 
         Nt = self.network_problem.Nt
         refuse_another_number_of_levels(self, "M_density", M_density, Nt)
-        rate_at = discount_rate_at(self.network_problem, discount_rate, U_terminal, type(self).__name__)
+        rate_at = discount_rate_at(self.network_problem, discount_rate, np.arange(self.num_nodes), type(self).__name__)
         return self._solve_ode(U_terminal, M_density, Nt + 1, diffusion, rate_at)
 
     def _refuse_a_node_bc_it_does_not_apply(self, geometry: NetworkGeometry) -> None:
@@ -237,7 +237,8 @@ class NetworkHJBSolver(BaseHJBSolver):
         where s = T - t is the reversed time variable.
 
         The density is constant over each step of the time grid, the one the step reads (`density_the_hjb_step_reads`),
-        so the integrator's order in time is not the solve's.
+        so the integrator's order in time is not the solve's. No step of the integrator is longer than one of the grid: it
+        would pass over a cost or a rate that lasts one step.
         """
         from scipy.integrate import solve_ivp
 
@@ -265,6 +266,7 @@ class NetworkHJBSolver(BaseHJBSolver):
             t_eval=np.linspace(0, T, n_time_points),
             rtol=self.tolerance,
             atol=self.tolerance * 0.1,
+            max_step=self.dt,
         )
 
         if not sol.success:
@@ -399,7 +401,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         # Backward time stepping with policy iteration
         # Nt steps from index (Nt-1) down to 0
         self._begin_inner_solve_record()
-        discount = discount_factors(self.network_problem, discount_rate, U_terminal, type(self).__name__)
+        discount = discount_factors(self.network_problem, discount_rate, np.arange(self.num_nodes), type(self).__name__)
         for n in range(Nt - 1, -1, -1):
             t = self.times[n]
             m_current = density_the_hjb_step_reads(M_density, n)
@@ -424,14 +426,15 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         *,
         held: dict[int, float],
     ) -> np.ndarray:
-        """Single backward time step via Howard policy iteration.
+        """Single backward time step via Howard policy iteration. ``u_next`` is the next level, times 1 - dt ρ under a
+        discount.
 
         The "policy" is the full transition-rate vector ``alpha*(u) = H.optimal_control`` (not a single dominant
         action). Each iteration solves the linear policy-evaluation
         ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source``, then recomputes the rates, until they stabilize.
         At the fixed point this is the backward-Euler discretization of the HJB that `NetworkHJBSolver` integrates:
         with the generator's action ``= 2*H_control`` and ``c = H_control`` the row reads
-        ``-du/dt = -H_control + source``. The nodes of ``held`` take the value given there, and the others read it.
+        ``-du/dt + ρ u = -H_control + source``. The nodes of ``held`` take the value given there, and the others read it.
         """
         self._initialize_policy(u_next, m, t)
         u_current = u_next.copy()
@@ -501,7 +504,8 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     def _policy_evaluation(
         self, u_next: np.ndarray, m: np.ndarray, t: float, diffusion: float, held: dict[int, float]
     ) -> np.ndarray:
-        """Solve ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source`` for the frozen rate policy.
+        """Solve ``(I/dt + L^pi + D L) u = u_next/dt + c(alpha) + source`` for the frozen rate policy, with the ``u_next``
+        of `_policy_iteration_step`.
 
         ``D L`` is the viscous term, L the problem's graph Laplacian; it keeps the matrix an M-matrix (off-diagonals
         <= 0, rows summing to 0), and is not added at D = 0.

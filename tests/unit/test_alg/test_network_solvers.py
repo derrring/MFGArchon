@@ -165,11 +165,12 @@ def ode_potential(t, node, *, part=1.0, own, sigma=SIGMA, rho=0.0):
 
 @pytest.mark.parametrize("scheme", ["RK45", "BDF"])
 @pytest.mark.parametrize(
-    "given", ["the default coupling", "a coupling", "a whole Hamiltonian", "no diffusion", "a discount"]
+    "given",
+    ["the default coupling", "a coupling", "a whole Hamiltonian", "no diffusion", "a discount", "a solve's discount"],
 )
 def test_the_value_function_solves_the_nodes_equations(given, scheme):
     own, sigma = given != "the default coupling", 0.0 if given == "no diffusion" else SIGMA
-    discounted = given == "a discount"
+    discounted = given in ("a discount", "a solve's discount")
     if given == "a whole Hamiltonian":
         H = NetworkHamiltonian(an_own_hamiltonian)
     else:
@@ -179,10 +180,21 @@ def test_the_value_function_solves_the_nodes_equations(given, scheme):
             ),
             node_interaction_func=crowd if own else None,
         )
-    built = problem(H, sigma=sigma, rate=rate if discounted else None)
+    built = problem(H, sigma=sigma, rate={"a discount": rate, "a solve's discount": 1.5}.get(given))
     solver = NetworkHJBSolver(built, scheme=scheme, tolerance=1e-9)
-    solved = solver.solve_hjb_system(np.array([density(t) for t in TIMES]), value(T))
+    of_solve = {"discount_rate": rate} if given == "a solve's discount" else {}
+    solved = solver.solve_hjb_system(np.array([density(t) for t in TIMES]), value(T), **of_solve)
     np.testing.assert_allclose(solved, [value(t) for t in TIMES], rtol=0, atol=1e-6)
+
+
+def test_a_cost_that_lasts_one_step_is_paid():
+    """Longer steps of the integrator, which nothing else calls for here, pass over it."""
+    H = NetworkHamiltonian(
+        node_potential_func=lambda t, node: 8.0 * (TIMES[2] < t < TIMES[3]),
+        node_interaction_func=lambda t, node, m: 0.0,
+    )
+    solved = NetworkHJBSolver(problem(H), scheme="BDF").solve_hjb_system(np.ones((NT + 1, N)) / N, np.zeros(N))
+    np.testing.assert_allclose(solved[0], 8.0 * DT, rtol=1e-3)
 
 
 def held_value(t, node):
@@ -208,9 +220,10 @@ def test_policy_iteration_solves_each_implicit_step(own, kind, sigma):
 
     H = NetworkHamiltonian(node_potential_func=potential, node_interaction_func=crowd if own else None)
     given = held_value if held else 0.0
-    built = problem(H, network(kind, given), sigma=own_sigma, rate=rate if own else None)
+    of_solve = {"volatility": SIGMA, "discount_rate": rate if own else 0.0} if sigma == "the solve's" else {}
+    built = problem(H, network(kind, given), sigma=own_sigma, rate=1.5 if of_solve else rate if own else None)
     solved = NetworkPolicyIterationHJBSolver(built).solve_hjb_system(
-        np.array([density(t) for t in TIMES]), value(T), **({"volatility": SIGMA} if sigma == "the solve's" else {})
+        np.array([density(t) for t in TIMES]), value(T), **of_solve
     )
     np.testing.assert_allclose(solved, [value(t) for t in TIMES], rtol=0, atol=1e-10)
 
