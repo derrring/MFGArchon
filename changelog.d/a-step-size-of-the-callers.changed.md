@@ -1,0 +1,1 @@
+- `reinitialize(method="pde", dtau=)` takes a pseudo-time step of any size. Above the size up to which its step is monotone it warns, where it refused above half the least spacing.

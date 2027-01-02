@@ -7,6 +7,8 @@ and performance characteristics.
 Created: 2026-01-18 (Issue #605 Phase 1.2)
 """
 
+import warnings
+
 import pytest
 
 import numpy as np
@@ -251,18 +253,22 @@ class TestReinitializationNarrowBand:
 class TestReinitializationEdgeCases:
     """Test edge cases and error handling."""
 
-    def test_invalid_dtau_raises(self):
-        """Test that invalid dtau raises ValueError for PDE method."""
-        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
-        x = grid.coordinates[0]
-        phi = x - 0.5
+    def test_a_dtau_above_the_monotone_one_is_taken_with_a_warning(self):
+        """One step from a slope of 2 along x takes sign(phi) * dtau off, whatever dtau is."""
+        grid = TensorProductGrid(
+            bounds=[(0.0, 1.0), (0.0, 1.0)], Nx=[10, 5], boundary_conditions=no_flux_bc(dimension=2)
+        )
+        phi = 2.0 * (grid.meshgrid()[0] - 0.55)
+        limit = (10.0**2 + 5.0**2) ** -0.5
 
-        # dtau too large (violates CFL) - only applies to PDE method
-        h_min = min(grid.spacing)
-        dtau_invalid = 0.6 * h_min  # CFL = 0.6 > 0.5
+        with pytest.warns(UserWarning, match="dtau"):
+            above = reinitialize(phi, grid, method="pde", max_iterations=1, dtau=1.01 * limit)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            below = reinitialize(phi, grid, method="pde", max_iterations=1, dtau=0.99 * limit)
 
-        with pytest.raises(ValueError, match="CFL condition"):
-            reinitialize(phi, grid, method="pde", dtau=dtau_invalid)
+        np.testing.assert_allclose(above, phi - 1.01 * limit * np.sign(phi), atol=1e-12)
+        np.testing.assert_allclose(below, phi - 0.99 * limit * np.sign(phi), atol=1e-12)
 
     def test_handles_sign_zero(self):
         """Test that sign(0) = 0 is handled correctly."""

@@ -38,6 +38,7 @@ References:
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -79,7 +80,8 @@ def reinitialize(
             - "pde": PDE-based pseudo-time evolution (legacy, slower)
         max_iterations: For PDE method: max pseudo-time iterations (default: 20)
                        For FSM method: max sweep cycles (default: 20)
-        dtau: For PDE method: pseudo-time step (default: auto = 0.1·min(h))
+        dtau: For PDE method: pseudo-time step (default: auto = 0.1·min(h)). Above (Σ 1/h_i²)^(-1/2), with h_i the
+            spacings, the step is not monotone, and a warning says so.
         tolerance: For PDE method: stop once ||∇φ| - 1| is below it everywhere (default: 0.01)
                    For FSM method: stop once a cycle changes no distance by more (default: 1e-10)
         narrow_band_width: For PDE method: only reinitialize |φ| < width
@@ -89,7 +91,7 @@ def reinitialize(
         Reinitialized level set φ with |∇φ| = 1, same shape as input
 
     Raises:
-        ValueError: If method is unknown or dtau violates CFL (PDE method)
+        ValueError: If method is unknown
         ConvergenceError: If max_iterations sweep cycles end before the tolerance is met (FSM method)
 
     Examples:
@@ -210,22 +212,17 @@ def _reinitialize_pde(
 
     phi_initial = shared_at_repeated_endpoints(phi_initial, periodic_axis_spans(geometry), phi_initial.shape)
 
-    # Auto-select pseudo-timestep based on CFL
-    # Note: Reinitialization requires smaller CFL than regular evolution
     if dtau is None:
-        spacing = geometry.spacing
-        h_min = min(spacing)
-        dtau = 0.1 * h_min  # CFL = 0.1 (very conservative for reinitialization)
-        logger.debug(f"Auto-selected dtau = {dtau:.2e} (0.1 * min(spacing))")
-    else:
-        # Validate user-provided dtau
-        h_min = min(geometry.spacing)
-        cfl = dtau / h_min
-        if cfl > 0.5:
-            raise ValueError(
-                f"dtau = {dtau:.2e} violates CFL condition for reinitialization. "
-                f"Must have dtau < {0.5 * h_min:.2e} for stability."
-            )
+        dtau = 0.1 * min(geometry.spacing)
+    # Up to this size the explicit step is monotone: the upwind slope at a node takes one difference on each axis.
+    largest = 1.0 / np.sqrt(sum(h**-2.0 for h in geometry.spacing))
+    if dtau > largest:
+        warnings.warn(
+            f"reinitialize(method='pde'): dtau={dtau:.3g} is above {largest:.3g}, up to which the explicit step is "
+            "monotone on this grid. Above it an error can grow from one iteration to the next.",
+            UserWarning,
+            stacklevel=3,
+        )
 
     # Initialize
     phi = phi_initial.copy()
@@ -279,9 +276,8 @@ def _reinitialize_pde(
             logger.warning(
                 f"Reinitialization diverging at iteration {iteration}: "
                 f"max(||grad phi| - 1|) = {max_deviation:.4f}. "
-                f"Stopping early and returning last stable state."
+                "Stopping early and returning phi as it is."
             )
-            # Revert to previous state
             break
 
         # Early stopping if converged
