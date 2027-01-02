@@ -252,7 +252,8 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     def is_smooth(self) -> bool:
         """Whether H_control is C^1 in p; a class may return False for an H that is C^1 too, as ``BoundedControlCost``
         does, to have it treated as one that is not. HJB-SL solves a separable Hamiltonian that says False on its
-        dynamic-programming path where it and its cost are as the library ships them, and refuses any other.
+        dynamic-programming path where it and its cost are as the library ships them, and refuses any other, unless its
+        ``step=`` has a foot of the caller's own.
 
         Default True. ``regularize`` does not read the default as an answer: it regularizes a cost for which no
         class overrides this."""

@@ -22,24 +22,24 @@ References:
 
 from __future__ import annotations
 
+import math
+from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from mfgarchon.alg.base_solver import refuse_another_number_of_levels
-from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import (
-    DEFAULT_DIFFUSION_THETA,
-    adi_diffusion_step,
-    check_diffusion_theta,
-    positivity_edge,
-)
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
+from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import adi_diffusion_step
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_characteristics import (
-    DEFAULT_CFL_TARGET,
-    DEFAULT_MAX_SUBSTEPS,
-    cfl_substeps,
-    check_substep_settings,
+    CarriedField,
+    SemiLagrangianStep,
+    carried_value,
     fold_into_domain,
+    node_gradient,
+    step_named,
 )
+from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_interpolation import sl_backend
 from mfgarchon.geometry.boundary.bc_utils import (
     per_axis_diffusion_types,
     per_axis_operations,
@@ -57,7 +57,7 @@ from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
-from .base_fp import BaseFPSolver, DriftConvention
+from .base_fp import BaseFPSolver, DriftConvention, drift_at_the_nodes
 from .fp_sl_splatting import splat_1d, splat_nd
 
 if TYPE_CHECKING:
@@ -80,7 +80,7 @@ class FPSLSolver(BaseFPSolver):
 
     Algorithm (operator splitting):
         1. Advection: Forward trace x_dest = x + α*dt, scatter mass via splatting
-        2. Diffusion: implicit theta-step, Crank-Nicolson unless ``diffusion_theta`` says otherwise
+        2. Diffusion: an implicit step, backward Euler unless ``step`` says otherwise
 
     Key Properties:
         - The trapezoid mass is conserved (`fp_sl_splatting`), unless the positivity gate clips
@@ -107,7 +107,8 @@ class FPSLSolver(BaseFPSolver):
           component changes sign along its own axis: whole grid lines (2-D) or planes (3-D) only when that set follows
           the grid.
         - With σ > 0, away from walls, the excess is diffused and the density converges pointwise. Where mass reaches
-          a no-flux wall, at the default ``diffusion_theta``, it need not: the wall node can stall (#1855).
+          a no-flux wall, under a diffusion scheme that leaves the grid's shortest wave, as 'crank_nicolson' does, it need
+          not: the wall node can stall (#1855).
         - A deposit consistent where the drift changes sign would depart from the published scheme (#2645).
 
     Important: The interpolation_method must match the HJB solver's method
@@ -142,10 +143,7 @@ class FPSLSolver(BaseFPSolver):
         problem: MFGProblem,
         boundary_conditions: BoundaryConditions | None = None,
         interpolation_method: str = "linear",
-        cfl_target: float = DEFAULT_CFL_TARGET,
-        max_substeps: int = DEFAULT_MAX_SUBSTEPS,
-        enable_adaptive_substepping: bool = True,
-        diffusion_theta: float = DEFAULT_DIFFUSION_THETA,
+        step: str | SemiLagrangianStep = "lie",
     ):
         """
         Initialize Adjoint Semi-Lagrangian FP solver.
@@ -160,27 +158,14 @@ class FPSLSolver(BaseFPSolver):
                 - 'cubic': Cubic splatting (Catmull-Rom interpolation's transpose; may produce negatives)
                 - 'quintic': Quintic splatting (6-point Lagrange interpolation's transpose; may produce negatives)
                 Must match the HJB solver's interpolation_method for adjoint consistency.
-            cfl_target, max_substeps, enable_adaptive_substepping: How a step whose CFL number exceeds max(1,
-                cfl_target) is cut into sub-steps (``cfl_substeps``), measured on this solver's own velocity. **Pair
-                them with the HJB solver**: sub-step exactly when it does
-                (``HJBSemiLagrangianSolver.substeps_characteristics``). A ``cfl_target`` above 1 is accepted with a
-                UserWarning. A pair that sub-steps on one side only can be unstable, whichever side it is.
-                ``_create_sl_pair`` does this for you. A step that needs more than ``max_substeps`` is refused with a
-                ValueError.
-            diffusion_theta: The theta of the implicit diffusion step, in [0.5, 1]. **Pair it with the HJB solver's**;
-                ``_create_sl_pair`` does. 0.5, Crank-Nicolson (default), keeps a density non-negative up to diffusion
-                number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1, backward Euler, at every
-                step, at first order in time. At a no-flux wall the choice is a trade-off the library leaves to the
-                caller (#1855). Take dt as the step the advection takes, and |alpha| dt / h at most 1. The split
-                step's steady state depends on (1 - theta) dt, because theta's explicit part diffuses the advection's
-                wall increment apart from the diffusive increment that balances it. The wall node's bias is the
-                semi-discrete steady state's, first order in h, plus an excess of the same sign, of the order of (1 -
-                theta) |alpha| dt / h. That excess does not refine away along dt proportional to h at 0.5, and is
-                absent at 1. A step whose foot CFL exceeds max(1, cfl_target) is cut into sub-steps
-                (``cfl_substeps``), which keeps the advection step's CFL at most cfl_target. A step left whole above
-                CFL 1 (sub-stepping off, or cfl_target above 1) leaves this split: the bias at 1 grows with dt, and
-                the excess falls below that order. At 1 the error away from the walls is larger, and a pair whose HJB
-                half does not sub-step can run away faster (#2465).
+            step: The step: 'lie', the default, or a `SemiLagrangianStep`. **Give it the HJB solver's**, as ``_create_sl_pair``
+                does. Where the HJB solver searches for its control and cuts no step, as for a Hamiltonian with a kink, that
+                is a step whose foot has ``cfl_target=None``.
+                At a no-flux wall that mass reaches, the steady state of a node has the semi-discrete one's error, first
+                order in h, and under a diffusion scheme other than backward Euler an excess beside it, of the order of
+                |alpha| dt / h, because part of the scheme diffuses what the transport left at the wall apart from the
+                diffusion that balances it. Under 'crank_nicolson' that excess does not refine away along dt proportional
+                to h (#1855). Backward Euler has none, and a larger error away from the walls.
         """
         super().__init__(problem)
         require_uniform_grid(problem.geometry, "FPSLSolver")
@@ -202,11 +187,8 @@ class FPSLSolver(BaseFPSolver):
             if interpolation_method not in valid_methods_nd:
                 raise ValueError(f"For nD problems, only 'linear' splatting is supported. Got: {interpolation_method}.")
         self.interpolation_method = interpolation_method
-        check_substep_settings(cfl_target, max_substeps)
-        self.cfl_target = cfl_target
-        self.max_substeps = max_substeps
-        self.enable_adaptive_substepping = enable_adaptive_substepping
-        self.diffusion_theta = check_diffusion_theta(diffusion_theta)
+        self.step = step_named(step)
+        self._warned_of: set[str] = set()  # what this solver has warned of, each once
 
         # Precompute grid parameters (dimension-agnostic)
         self.dt = problem.dt
@@ -300,6 +282,7 @@ class FPSLSolver(BaseFPSolver):
         source_term: Callable | None = None,
         show_progress: bool | None = None,
         *,
+        drift_field: np.ndarray | None = None,
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """
@@ -308,13 +291,18 @@ class FPSLSolver(BaseFPSolver):
         The Forward SL discretization uses mass splatting instead of interpolation:
             1. Forward trace: x_dest = x + α*dt
             2. Scatter mass to destination cells with linear weights
-            3. Apply diffusion with an implicit theta-step
+            3. Apply diffusion, by the scheme of ``step.diffusion``
 
         Args:
             M_initial: Initial density m0(x). Shape: (Nx,)
             potential_field: Value function U from HJB (potential for drift).
                 - np.ndarray: Shape (Nt+1, Nx) - U values at each time step
-                  The drift velocity is computed as alpha = -grad(U) / control_cost
+                  The drift velocity is computed as alpha = -grad(U) / control_cost, which is the library's foot.
+                  Where ``step`` has a foot of the caller's own it is refused: that foot reads the density too, so its
+                  velocities are given.
+            drift_field: In place of ``potential_field``, the drift b of dX = b dt + σ dW at the nodes, an array of shape
+                (Nt+1, *grid_shape, d), in 1-D too. Row n moves the density from t_n to t_{n+1}, and the last row is not
+                read.
             volatility: Optional volatility coefficient σ (SDE noise) override; a scalar only.
             volatility_kind: "field" or "tensor" for an array; arrays are refused here.
             Note: Internally converted to diffusion D = σ²/2 for FP equation.
@@ -333,9 +321,15 @@ class FPSLSolver(BaseFPSolver):
         if M_initial is None:
             raise ValueError("M_initial is required")
 
-        if potential_field is None:
+        if (potential_field is None) == (drift_field is None):
             raise ValueError(
-                "potential_field (value function U) is required for Adjoint SL FP. Pass the U solution from HJB solver."
+                "FPSLSolver.solve_fp_system takes one of potential_field, the value function U, and drift_field, the "
+                "drift at the nodes."
+            )
+        if potential_field is not None and not self.step.takes_the_nodes_gradient:
+            raise ValueError(
+                "FPSLSolver was given potential_field, and its step has a foot of its own, which reads the density at the "
+                "later end of each step too. Give its velocities as drift_field. A coupled solve asks the foot for them."
             )
 
         # The volatility. None is the problem's own.
@@ -349,17 +343,19 @@ class FPSLSolver(BaseFPSolver):
                 f"{type(self).__name__} takes one number as the volatility, not an array or a function. FPFDMSolver takes both."
             )
 
-        refuse_another_number_of_levels(self, "potential_field", potential_field, self.problem.Nt)
+        if drift_field is not None:
+            if callable(drift_field):
+                raise NotImplementedError("FPSLSolver takes drift_field as an array, and was given a function.")
+            drift_field = drift_at_the_nodes(self, drift_field, self.grid_shape)
+            reader = f"{type(self).__name__}.solve_fp_system"
+            refuse_a_non_finite_read(reader, "its steps", {"drift_field": drift_field[:-1]})
+        else:
+            refuse_another_number_of_levels(self, "potential_field", potential_field, self.problem.Nt)
+            potential_field = self._on_grid("potential_field", potential_field, self.problem.Nt + 1)
         Nt_points = self.problem.Nt + 1
 
-        # Allocate solution array (dimension-agnostic)
-        if self.dimension == 1:
-            M_shape = (Nt_points, self.Nx)
-        else:
-            M_shape = (Nt_points, *self.grid_shape)
-
-        M = np.zeros(M_shape)
-        M[0] = M_initial.copy().reshape(self.grid_shape if self.dimension > 1 else -1)
+        M = np.zeros((Nt_points, *self.grid_shape))
+        M[0] = self._on_grid("M_initial", M_initial)
 
         # Progress bar
         from mfgarchon.utils.progress import create_progress_bar, should_show_progress
@@ -390,21 +386,27 @@ class FPSLSolver(BaseFPSolver):
         # half-periodic geometry too, but its message is about an axis and not about this solver.
         self._axis_operations()
 
-        # When the paired HJB half sub-steps, a step whose CFL number exceeds max(1, cfl_target) is cut into sub-steps here
-        # too, by the shared cfl_substeps, with the step's velocity held fixed. A pair that sub-steps on one side only can
-        # amplify an antisymmetric mode at every Picard sweep.
+        # A step that is long for its velocity is cut by the rule of the step's foot, which the paired HJB half has too,
+        # with the step's velocity held fixed.
         for n in timestep_range:
-            alpha = self._velocity(potential_field[n].reshape(self.grid_shape), time=n * self.dt)
-            cfl = max(float(np.max(np.abs(a))) / h for a, h in zip(alpha, self.spacing, strict=True)) * self.dt
-            n_sub, dt_sub = self._substeps(cfl)
+            if drift_field is not None:
+                alpha = tuple(np.moveaxis(drift_field[n], -1, 0))
+            else:
+                alpha = self._velocity(potential_field[n], time=n * self.dt)
+            n_sub = 1
+            if self.step.cuts:
+                cfl = max(float(np.max(np.abs(a))) / h for a, h in zip(alpha, self.spacing, strict=True)) * self.dt
+                n_sub = self.step.foot.substeps(cfl)
             m = M[n]
             for _ in range(n_sub):
-                m = self._adjoint_sl_step(m, alpha, dt_sub, sigma)
+                m = self._adjoint_sl_step(m, alpha, self.dt / n_sub, sigma)
             M[n + 1] = m
             source = None
             if source_term is not None:
                 source = _source_increment((n + 1) * self.dt).reshape(M[n + 1].shape)
-                M[n + 1] = self._clip_nonneg(M[n + 1] + self.dt * source)
+                M[n + 1] = self._clip_nonneg(
+                    M[n + 1] + self.dt * source, "source_term removes more mass than a node holds."
+                )
             refuse_a_non_finite_read(
                 f"{type(self).__name__}.solve_fp_system",
                 f"the end of time step {n + 1}",
@@ -413,12 +415,43 @@ class FPSLSolver(BaseFPSolver):
 
         return M
 
-    def _substeps(self, cfl: float) -> tuple[int, float]:
-        """Sub-steps for a step of CFL number ``cfl``, and the sub-step length."""
-        if not self.enable_adaptive_substepping:
-            return 1, self.dt
-        n_sub = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
-        return n_sub, self.dt / n_sub
+    def _on_grid(self, name: str, values: np.ndarray, *levels: int) -> np.ndarray:
+        """``values``, a row for each of the ``levels``, in the grid's shape. A flat row is taken too; an array of another
+        shape is refused, since a transposed one has as many entries."""
+        shape = (*levels, *self.grid_shape)
+        if np.shape(values) not in (shape, (*levels, math.prod(self.grid_shape))):
+            raise ValueError(
+                f"{type(self).__name__}.solve_fp_system: {name} has shape {np.shape(values)}, and on this grid it is {shape}."
+            )
+        return np.reshape(values, shape)
+
+    def _velocities_of_its_foot(self, U: np.ndarray, M: np.ndarray) -> np.ndarray:
+        """The velocities that the step's own foot gives for a value function and a density, as ``drift_field`` takes them.
+
+        Step n asks the foot at u^{n+1} and the density that the HJB step reads, as the HJB solver does. ``at.value`` reads u
+        by this solver's ``interpolation_method``.
+
+        Args:
+            U, M: Of shape (Nt+1, *grid_shape)
+        """
+        geometry, H = self.problem.geometry, self.problem.hamiltonian_class
+        nodes = np.stack([x.ravel() for x in np.meshgrid(*self.grid_coordinates, indexing="ij")], axis=1)
+        method = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
+        velocities = np.zeros((self.problem.Nt + 1, *self.grid_shape, self.dimension))
+        for n in range(self.problem.Nt):
+            u, m, t = U[n + 1].reshape(self.grid_shape), np.ravel(density_the_hjb_step_reads(M, n)), n * self.dt
+
+            at = CarriedField(
+                points=nodes,
+                density=m,
+                time=t,
+                dt=self.dt,
+                hamiltonian=H,
+                value=carried_value(self.grid_coordinates, u, method, self._axis_operations()),
+                gradient=partial(node_gradient, geometry, H, nodes, u, m, t),
+            )
+            velocities[n] = self.step.moved(at)[0].reshape(*self.grid_shape, self.dimension)
+        return velocities
 
     def _velocity(self, U: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
         """The optimal control's drift ``alpha* = -grad(U) / control_cost``, one array per axis.
@@ -482,51 +515,30 @@ class FPSLSolver(BaseFPSolver):
             if bc_type == "periodic":
                 enforce_periodic_value_nd(m_star, axis=axis)
 
-        # A cubic or a quintic splat can go below 0, and so can the density that was handed in
-        m_star = self._clip_nonneg(m_star)
-
-        m_new = adi_diffusion_step(m_star, dt, volatility, self.spacing, bc_types, self.diffusion_theta)
-        return self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, min(self.spacing)))
-
-    @staticmethod
-    def _diffusion_number(volatility: float, dt: float, dx: float) -> float:
-        """D dt / dx^2 of a diffusion step, D = sigma^2 / 2 from the single owner."""
-        return float(diffusion_from_volatility(float(volatility))) * dt / dx**2
-
-    def _clip_nonneg(self, m: np.ndarray, diffusion_number: float | None = None) -> np.ndarray:
-        """Clip negative density to zero, and stop the solve where the clip would add mass beyond the shared gate's
-        threshold.
-
-        Cubic/quintic splatting is not monotone, a ``source_term`` can remove more mass than a node holds, ``M_initial``
-        can have negative values, and a theta-step keeps a density non-negative only up to ``positivity_edge(theta)`` --
-        3/2 for Crank-Nicolson, every step for backward Euler. ``diffusion_number`` is the step's own, given after a
-        diffusion step. The message names the diffusion step only past that edge, so a negative from another cause is
-        not blamed on theta.
-
-        Both masses are measured by the grid's own weights, in which a wall node owns half a cell.
-        """
-        causes = []
-        theta = self.diffusion_theta
-        edge = positivity_edge(theta)
-        if diffusion_number is not None and diffusion_number > edge:
-            causes.append(
-                f"the diffusion step ran at diffusion number D dt / dx^2 = {diffusion_number:.3g}, past "
-                f"{edge:.3g}, beyond which a theta-step at diffusion_theta={theta} can turn a non-negative "
-                "density negative. diffusion_theta=1.0 (backward Euler) keeps it at every step but is first "
-                "order in time; a smaller dt keeps this theta's order (#2463). Set it with "
-                "HJBSemiLagrangianSolver(diffusion_theta=...), or with create_paired_solvers(..., "
-                "hjb_config={'diffusion_theta': ...}); the pair factory hands it to this half"
-            )
-        causes.append(
-            "cubic/quintic splatting is not monotone: use linear interpolation, reduce dt, or coarsen the "
-            "grid -- on this scheme refining can make the departure point span more cells and worsen it"
+        m_star = self._clip_nonneg(
+            m_star,
+            "Either M_initial has negative values, or a cubic or quintic splat went below 0, which is not monotone. Against "
+            "the second use linear interpolation, reduce dt, or coarsen the grid: on this scheme refining can make the foot "
+            "cross more cells and worsen it.",
         )
-        causes.append("a source_term can remove more mass than a node holds")
-        causes.append("M_initial has negative values")
+
+        scheme = self.step.diffusion
+        m_new = adi_diffusion_step(m_star, dt, volatility, self.spacing, bc_types, scheme, self._warned_of)
+        number = float(diffusion_from_volatility(volatility)) * dt / min(self.spacing) ** 2
+        return self._clip_nonneg(
+            m_new,
+            f"The diffusion step ran at D dt / dx^2 = {number:.3g} under {scheme!r}. Backward Euler, the default, keeps a "
+            f"density non-negative at every step. A scheme of second order does so up to a number only, Crank-Nicolson up to "
+            f"3/2 (#2463). Take a larger Nt, or diffusion='backward_euler' in the SemiLagrangianStep of both halves.",
+        )
+
+    def _clip_nonneg(self, m: np.ndarray, remedy: str) -> np.ndarray:
+        """Clip negative density to zero, and stop the solve, naming ``remedy``, where the clip would add mass beyond the
+        shared gate's threshold. Both masses are measured by the grid's own weights, in which a wall node owns half a cell."""
         return clip_nonnegative_or_raise(
             m,
             context="FP-SL positivity clip",
-            remedy="Possible causes: " + "; ".join(causes) + ".",
+            remedy=remedy,
             weights=quadrature_weights_nd(self.grid_coordinates),
         )
 

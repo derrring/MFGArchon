@@ -117,25 +117,32 @@ stays first order.
 They follow the characteristics back for the value function and spread the density forward along them. They are the only
 schemes that take a box with walls on one axis and periodicity on another.
 
-- **Their diffusion step is Crank–Nicolson unless told otherwise, and it fails when the time step is large for the
-  grid**, that is when $\sigma^2 \Delta t/(2h^2)$ is well above 1. The density is then wrong at the walls, the sweeps may not
-  converge, or the solve stops because the density went negative (#1855). Take a smaller time step, or backward Euler:
+- **Their diffusion step is backward Euler.** `step=` takes another, by its name or as an `ImplicitDiffusion` of your
+  own numbers. Give both solvers the same step:
 
 ```python
 from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver, SemiLagrangianStep
 
+step = SemiLagrangianStep(diffusion="sdirk2")
 result = problem.solve(
-    hjb_solver=HJBSemiLagrangianSolver(problem, diffusion_theta=1.0),
-    fp_solver=FPSLSolver(problem, diffusion_theta=1.0),
+    hjb_solver=HJBSemiLagrangianSolver(problem, step=step),
+    fp_solver=FPSLSolver(problem, step=step),
     verbose=False,
 )
 assert result.converged
 ```
 
+- **A diffusion of second order, `"sdirk2"` or `"crank_nicolson"`, leaves the whole step of first order,** and adds an
+  error at walls that mass reaches (#1855). Where $\sigma^2 \Delta t/(2h^2)$ is well above 1 the density can go negative
+  under either, which stops the solve, and under Crank–Nicolson the sweeps may not converge.
+- **A step past a scheme's limit of stability is taken, and the solver warns, at most once.** The three named schemes have none,
+  except that Crank–Nicolson has one beside a full volatility tensor. `ImplicitDiffusion.theta(0.3)` has one.
+- **A step whose foot crosses more than one cell is cut into sub-steps.** `NodeGradientFoot(cfl_target=, max_substeps=)`,
+  the `foot=` of the step, says into how many. With `cfl_target=None` none is cut.
 - **`SL_CUBIC` interpolates the value function to a higher order and the density as `SL_LINEAR` does.** It pays only
   where the volatility is small.
-- `L1ControlCost` is refused.
+- `L1ControlCost` is refused, unless the step has a foot of your own.
 
 ## A pair built by hand
 

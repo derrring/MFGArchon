@@ -1379,8 +1379,7 @@ _SL_TERM = 0.2 * np.sin(np.pi * np.linspace(0.0, 1.0, 6))[:, None] * np.ones((6,
 
 
 def test_hjb_sl_names_a_density_where_it_enters():
-    """HJB-SL's CFL number tests the handed density before H's dp read from it. Without that test it names H's dp
-    (review 2's MI); at 4ca7c9e0 it raised "cfl_substeps got a non-finite CFL number"."""
+    """HJB-SL's CFL number tests the handed density before H's dp read from it. Without that test it names H's dp."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
 
     M = _nan_at(np.ones((6, 6, 6)), (slice(None), 2, 3))
@@ -1767,19 +1766,17 @@ def test_fp_fdm_door_refuses_an_initial_density_entry_at_a_dirichlet_wall():
         FPFDMSolver(problem).solve_fp_system(_nan_at(m0, 0), potential_field=_U_FIELD, show_progress=False)
 
 
-def test_cfl_substeps_names_a_non_finite_cfl_number():
-    """`cfl_substeps` reads its CFL number through the owner before `math.ceil`, which raised "cannot convert float NaN to
-    integer". It is reached through HJB-SL's stage-2 paths, so it is pinned where it is read (review 2's mutant
-    CFL_SUBSTEPS_UNREAD)."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_characteristics import cfl_substeps
+def test_the_foots_cfl_number_is_named_where_it_is_not_finite():
+    """The count of the sub-steps rounds it up, which for a NaN is a ValueError that names nothing."""
+    from mfgarchon.alg.numerical.hjb_solvers import NodeGradientFoot
 
     with pytest.raises(
         NonFiniteReadError,
-        match=r"cfl_substeps: the CFL number of the foot's velocity "
+        match=r"NodeGradientFoot: the CFL number of the foot's velocity "
         + OWN
         + r": 1 of 1 values, the first nan, at its sub-step count",
     ):
-        cfl_substeps(NAN)
+        NodeGradientFoot().substeps(NAN)
 
 
 def test_the_particle_fps_door_refuses_non_finite_initial_particles_by_name():

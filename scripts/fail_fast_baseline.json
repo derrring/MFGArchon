@@ -1,6 +1,6 @@
 {
   "bare_except": 0,
-  "broad_except": 48,
+  "broad_except": 45,
   "hasattr": 55,
   "silent_pass": 29
 }

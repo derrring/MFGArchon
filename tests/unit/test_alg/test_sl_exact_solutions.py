@@ -10,7 +10,9 @@ and diffusion the error falls at first order. Diffusion alone and a shift along 
 
 from __future__ import annotations
 
+import warnings
 from functools import partial
+from itertools import product
 
 import pytest
 
@@ -19,7 +21,12 @@ from scipy.interpolate import PchipInterpolator, RegularGridInterpolator
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
+from mfgarchon.alg.numerical.hjb_solvers import (
+    HJBSemiLagrangianSolver,
+    ImplicitDiffusion,
+    NodeGradientFoot,
+    SemiLagrangianStep,
+)
 from mfgarchon.core.hamiltonian import (
     BoundedControlCost,
     CongestionHamiltonian,
@@ -41,11 +48,24 @@ from mfgarchon.geometry.boundary import (
     robin_bc,
 )
 from mfgarchon.types import NumericalScheme
+from mfgarchon.types.callable_protocols import CallableRefusedError
 from mfgarchon.utils.adjoint_validation import DualityStatus, check_solver_duality
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
 HJB, FP = HJBSemiLagrangianSolver, FPSLSolver
+
+
+def _diffused(scheme):
+    return {"step": SemiLagrangianStep(diffusion=scheme)}
+
+
+def _cut(**settings):
+    return {"step": SemiLagrangianStep(foot=NodeGradientFoot(**settings))}
+
+
+#: No step is cut; and the scheme that is not the default's.
+WHOLE, CRANK_NICOLSON = _cut(cfl_target=None), _diffused("crank_nicolson")
 LAM = 2.0
 #: No axis starts at 0 or has length 1.
 BOX = ((0.3, 1.4), (-0.2, 0.7), (0.5, 1.7))
@@ -60,6 +80,9 @@ def _name(value):
     """A case's id."""
     if isinstance(value, type):
         return {HJB: "HJB", FP: "FP"}[value]
+    for known, name in ((CRANK_NICOLSON, "Crank-Nicolson"), (OWN_FOOT, "own foot"), (OWN_SEARCH, "own search")):
+        if value is known:
+            return name
     if isinstance(value, dict):
         return " ".join(v if isinstance(v, str) else k for k, v in value.items()) or "default"
     if isinstance(value, np.ndarray):
@@ -102,6 +125,13 @@ class _Quartic(ControlCostBase):
         return 0.75 * (4 * np.sum(alpha**2, axis=-1) ** 2) ** (1 / 3)
 
 
+class _Fare(L1ControlCost):
+    """A cost with a kink that the caller wrote: the library knows no Lagrangian of it."""
+
+    def evaluate(self, p):
+        return super().evaluate(p)
+
+
 #: On each component of the control; less than |p_i| / lambda of the linear solution.
 BOUND = 0.2
 
@@ -127,6 +157,10 @@ CONTROLS = {
         partial(SeparableHamiltonian, L1ControlCost(control_cost=0.5)),
         lambda p, m: np.sum(np.maximum(np.abs(p) - 0.5, 0.0), axis=0),
     ),
+    "a fare": (
+        partial(SeparableHamiltonian, _Fare(control_cost=0.5)),
+        lambda p, m: np.sum(np.maximum(np.abs(p) - 0.5, 0.0), axis=0),
+    ),
     "congestion": (
         partial(CongestionHamiltonian, QuadraticControlCost(control_cost=LAM), lambda m: 1.0 + m),
         lambda p, m: _quadratic(p, m) / (1.0 + m),
@@ -135,7 +169,28 @@ CONTROLS = {
 
 
 #: Their H is not smooth, so the solver searches the control's box at each node.
-KINKED = ("bounded", "L1")
+KINKED = ("bounded", "L1", "a fare")
+
+
+def _quartics_foot(at):
+    """The control of ``|p|^4 / 16`` and its Lagrangian, by hand."""
+    p = at.gradient()
+    size = np.sum(p**2, axis=1)
+    return -size[:, None] * p / 4, 3 / 16 * size**2
+
+
+def _best_of_three(at):
+    """The least value over the actions -1, 0 and 1 of each axis, at the cost 0.5 of the L1 control."""
+    d = at.points.shape[1]
+    actions = np.array(list(product((-1.0, 0.0, 1.0), repeat=d)))
+    costs = 0.5 * np.abs(actions).sum(axis=1)
+    values = [at.value(at.points + at.dt * a) + at.dt * c for a, c in zip(actions, costs, strict=True)]
+    best = np.argmin(values, axis=0)
+    return actions[best], costs[best]
+
+
+#: A foot of a caller's own, by the gradient and by the value.
+OWN_FOOT, OWN_SEARCH = ({"step": SemiLagrangianStep(foot=foot)} for foot in (_quartics_foot, _best_of_three))
 
 
 def _turn(x):
@@ -197,11 +252,12 @@ CUBIC = {"interpolation_method": "cubic"}
 WHOLE_1D, CUT_1D, WHOLE_2D, CUT_2D = ((21,), 3), ((41,), 2), ((11, 11), 3), ((21, 21), 1)
 LINEAR = [(WHOLE_1D, control, {}) for control in ("quadratic", "quartic", "congestion", "bounded", "L1")]
 LINEAR += [(WHOLE_1D, "quartic", CUBIC), (WHOLE_1D, "quartic", STOCHASTIC), (WHOLE_1D, "quadratic", CANONICAL)]
-LINEAR += [(CUT_1D, control, {"use_jax": False}) for control in ("quartic", "congestion")]
+LINEAR += [(CUT_1D, control, {}) for control in ("quartic", "congestion")]
 LINEAR += [(CUT_1D, "quartic", CUBIC), (CUT_1D, "congestion", STOCHASTIC)]
 LINEAR += [(WHOLE_2D, control, {}) for control in ("quartic", "congestion", "bounded", "L1")]
 LINEAR += [(WHOLE_2D, "quartic", CUBIC), (WHOLE_2D, "congestion", STOCHASTIC), (WHOLE_2D, "quadratic", CANONICAL)]
 LINEAR += [(CUT_2D, control, {}) for control in ("quartic", "congestion")]
+LINEAR += [(grid, *own) for grid in (WHOLE_1D, WHOLE_2D) for own in (("quartic", OWN_FOOT), ("a fare", OWN_SEARCH))]
 LINEAR += [(CUT_2D, "quartic", CUBIC), (CUT_2D, "quartic", STOCHASTIC)]
 
 
@@ -301,7 +357,7 @@ def test_the_error_falls_at_first_order(d, periodic, how, sigma, control, option
         for axis in periodic:
             np.testing.assert_allclose(solved.take(0, axis), solved.take(-1, axis), rtol=0, atol=1e-6)
     # In 2-D the search for a bounded control stops above the least cost at some nodes (#2501).
-    least = 0.4 if (d, control, periodic) == (2, "bounded", X) else 0.7
+    least = 0.4 if (d, control) == (2, "bounded") else 0.7
     assert np.log2(errors[0] / errors[1]) > least, errors
 
 
@@ -415,9 +471,9 @@ def _carry(value, density, source, *, final, shape, steps, periodic, sigma, **op
 #: T, the coarse grid's nodes per axis and its steps; the fine one halves both.
 CARRIED = {(1, "whole"): (0.5, (41,), 20), (1, "cut"): (0.4, (41,), 4)}
 CARRIED |= {(2, "whole"): (0.5, (21, 17), 10), (2, "cut"): (0.4, (21, 17), 4)}
-SIGMA, IMPLICIT = 0.6, {"diffusion_theta": 1.0}
+SIGMA = 0.6
 DENSITIES = [(d, axes, "whole", SIGMA, {}) for d in (1, 2) for axes in (WALLS, X)]
-DENSITIES += [(d, axes, "cut", SIGMA, IMPLICIT) for d in (1, 2) for axes in (WALLS, X)]
+DENSITIES += [(d, axes, "cut", SIGMA, {}) for d in (1, 2) for axes in (WALLS, X)]
 DENSITIES += [(1, axes, "whole", SIGMA, CUBIC) for axes in (WALLS, X)]
 DENSITIES += [(1, axes, "whole", SIGMA, {"interpolation_method": "quintic"}) for axes in (WALLS, X)]
 DENSITIES += [(2, BOTH, "whole", SIGMA, {})]
@@ -500,7 +556,7 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
     m, phi = _drawn(draws, shape, periodic, 0.5, 1.5), _drawn(draws, shape, periodic, -1.0, 1.0)
     speed = alpha(x)
     cells = dt * np.sqrt(sum(a**2 for a in speed)).max() / min(h)
-    whole = {"enable_adaptive_substepping": False} if dt > 1 else {}
+    whole = WHOLE if dt > 1 else {}
     cuts = 1 if cells <= 1 or whole else int(np.ceil(cells / 0.9))
     assert (cuts > 1) == (dt == 0.1), cells
     for i, (y, a) in enumerate(zip(x, speed, strict=True)):
@@ -543,10 +599,15 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
 
         setting = {"final": dt, "shape": shape, "steps": 1, "periodic": periodic, "sigma": 0.0}
         carried, _ = _carry(value, lambda t, x: m, lambda t, x: t / dt * (1 + np.cos(_turn(x))), **setting, **whole)
+        speed = [a.copy() for a in speed]
         for i, a in enumerate(speed):
             if i not in periodic:
                 ends = np.moveaxis(a, i, 0)
                 ends[0], ends[-1] = np.maximum(ends[0], 0.0), np.minimum(ends[-1], 0.0)
+        # Given the drift itself it moves the density with it, at a wall too
+        given = np.stack([np.stack(alpha(x), axis=-1)] * 2)
+        moved = np.asarray(FPSLSolver(problem, **whole).solve_fp_system(m, drift_field=given))[1]
+        np.testing.assert_allclose(_mass(moved * phi), _mass(m * at_the_feet(alpha(x))), rtol=0, atol=1e-12)
         expected = _mass(m * at_the_feet(speed)) + dt * _mass((1 + np.cos(_turn(x))) * phi)
         np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-12)
 
@@ -571,13 +632,32 @@ def test_a_moved_density_keeps_the_moments_that_its_splat_reproduces(method, deg
         np.testing.assert_allclose(np.sum((both - one) * x**k), np.sum(middle * (x + dt * alpha) ** k), rtol=1e-12)
 
 
-@pytest.mark.parametrize("theta", [0.5, 0.7, 1.0])
+_G = 1 - 1 / np.sqrt(2)
+#: A scheme, the factor R(z) of a wave by hand, and the largest D dt / h^2 at which no wave grows. Here it is 0.66 on
+#: axis 0, and for the density 0.76 on axis 1.
+SCHEMES = {
+    "backward_euler": ("backward_euler", lambda z: 1 / (1 - z), np.inf),
+    "crank_nicolson": ("crank_nicolson", lambda z: (1 + z / 2) / (1 - z / 2), np.inf),
+    "sdirk2": ("sdirk2", lambda z: (1 + (1 - 2 * _G) * z) / (1 - _G * z) ** 2, np.inf),
+    "two solves": (
+        ImplicitDiffusion(solves=(1, 0.5), weights=(0.25, 0.25, 0.5)),
+        lambda z: 0.25 + 0.25 / (1 - z) + 0.5 / ((1 - z) * (1 - z / 2)),
+        np.inf,
+    ),
+    "theta 1/7": (ImplicitDiffusion.theta(1 / 7), lambda z: (1 + 6 * z / 7) / (1 - z / 7), 0.7),
+    "theta 0.1": (ImplicitDiffusion.theta(0.1), lambda z: (1 + 0.9 * z) / (1 - 0.1 * z), 0.625),
+}
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
 @pytest.mark.parametrize("periodic", [WALLS, X, BOTH], ids=_name)
 @pytest.mark.parametrize("d", [1, 2, 3])
 @pytest.mark.parametrize("half", [HJB, FP], ids=_name)
-def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, theta):
-    """A cosine between walls, and a sine of the period, are eigenvectors of the three-point Laplacian on the grid. In 3-D
-    the last axis is two walls and no node between them."""
+def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, scheme):
+    """A cosine between walls, and a sine of the period, are eigenvectors of the three-point Laplacian on the grid, and so is
+    the sign that changes from node to node along an axis. In 3-D the last axis is two walls and no node between them. Where
+    a wave grows the step is the scheme's too, and said once."""
+    (scheme, R, largest), numbers = SCHEMES[scheme], []
     periodic, shape, steps, dt = periodic[:d], (9, 8, 2)[:d], 3, 0.1
     sigma = np.diag([0.5, 0.3, 0.4][:d]) if half is HJB and d > 1 else 0.5
     problem = MFGProblem(
@@ -595,32 +675,60 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
         angle = (4 if i in periodic else 1) * np.pi / LENGTH[i]
         mode = mode * np.sin(angle * (x - START[i]) + (0.4 if i in periodic else np.pi / 2))
         h = LENGTH[i] / (shape[i] - 1)
-        alpha = (sigma[i, i] if np.ndim(sigma) else sigma) ** 2 / 2 * dt / h**2 * (2 - 2 * np.cos(angle * h))
-        factor *= (1 - (1 - theta) * alpha) / (1 + theta * alpha)
-    solver, still = half(problem, diffusion_theta=theta), np.zeros((steps + 1, *shape))
-    if half is HJB:
-        solved = np.asarray(solver.solve_hjb_system(np.ones_like(still), 2 + mode, still))[0]
-    else:
-        solved = np.asarray(solver.solve_fp_system(2 + mode, potential_field=still))[-1]
-    np.testing.assert_allclose(solved, 2 + factor**steps * mode, rtol=0, atol=1e-10)
+        numbers.append((sigma[i, i] if np.ndim(sigma) else sigma) ** 2 / 2 * dt / h**2)
+        factor *= R(-numbers[i] * (2 - 2 * np.cos(angle * h)))
+    shortest = (-1.0) ** np.indices(shape)[0]
+    solver, still = half(problem, **_diffused(scheme)), np.zeros((steps + 1, *shape))
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        if half is HJB:
+            solved = np.asarray(solver.solve_hjb_system(np.ones_like(still), 3 + mode + shortest, still))[0]
+        else:
+            solved = np.asarray(solver.solve_fp_system(3 + mode + shortest, potential_field=still))[-1]
+    expected = 3 + factor**steps * mode + R(-4 * numbers[0]) ** steps * shortest
+    np.testing.assert_allclose(solved, expected, rtol=0, atol=1e-10)
+    assert [(w.category, w.filename) for w in said] == [(RuntimeWarning, __file__)] * int(max(numbers) > largest)
 
 
-@pytest.mark.parametrize(("method", "read", "cells"), [("stochastic", "cubic", 1), ("none", "linear", 0)])
-@pytest.mark.parametrize("d", [1, 2, 3])
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_a_wave_that_grows_beside_the_explicit_cross_terms_is_said(scheme):
+    """Implicit along the axes alone is stable beside them for the one scheme and not for the other (#3276)."""
+    strong = {"volatility": np.array([[0.6, 0.55], [0.55, 0.6]]), "kind": "tensor"}
+    solver = _solver(HJB, shape=(17, 17), cost=QuadraticControlCost(control_cost=1e12), **strong, **_diffused(scheme))
+    still, rough = np.zeros((3, 17, 17)), np.random.default_rng(3).uniform(-1.0, 1.0, (17, 17))
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        for _ in range(20):
+            rough = np.asarray(solver.solve_hjb_system(still + 1, rough, still))[0]
+    grows = np.abs(rough).max() > 1
+    assert grows == (scheme == "crank_nicolson")
+    assert [w.category for w in said] == [RuntimeWarning] * int(grows)
+
+
+RISES = [(d, *row) for d in (1, 2, 3) for row in (("stochastic", "cubic", 1), ("none", "linear", 0))]
+RISES += [(2, "canonical_cs", "quintic", 0.5)]
+
+
+@pytest.mark.parametrize(("d", "method", "read", "cells"), RISES)
 def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, read, cells):
     """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes and
-    on the walls, past which the cubic interpolant in 1-D has no value. The length of this box rounds up."""
+    on the walls, past which the cubic interpolant in 1-D has no value. The length of this box rounds up. Half a cell from a
+    node a spline has the parabola, and linear interpolation does not."""
     shape, dt, low, high = (9,) * d, 0.05, -0.3, 0.1
     h = (high - low) / 8
     grid = TensorProductGrid(
         bounds=[(low, high)] * d, Nx_points=list(shape), boundary_conditions=no_flux_bc(dimension=d)
     )
-    given = {"cost": QuadraticControlCost(control_cost=1e12), "volatility": h / np.sqrt(d * dt), "grid": grid}
+    given = {
+        "cost": QuadraticControlCost(control_cost=1e12),
+        "volatility": (cells or 1) * h / np.sqrt(d * dt),
+        "grid": grid,
+    }
     solver = _solver(HJB, shape=shape, diffusion_method=method, interpolation_method=read, **given)
     parabola = sum(x**2 for x in np.meshgrid(*[np.linspace(low, high, 9)] * d, indexing="ij"))
     stepped = np.asarray(solver.solve_hjb_system(np.ones((3, *shape)), parabola, np.zeros((3, *shape))))[-2]
     middle = (slice(2, -2),) * d
-    np.testing.assert_allclose(stepped[middle], parabola[middle] + cells * h**2, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(stepped[middle], parabola[middle] + (cells * h) ** 2, rtol=0, atol=1e-10)
 
 
 PLANE = {"volatility": TENSOR, "kind": "tensor"}
@@ -692,10 +800,10 @@ def _pair(problem, **hjb_config):
 
 
 @pytest.mark.parametrize(("d", "periodic"), [(1, WALLS), (1, X), (2, WALLS), (2, X)], ids=_name)
-def test_backward_euler_asked_of_a_pair_keeps_the_sign_on_both_halves(d, periodic):
+def test_the_default_step_keeps_the_sign_on_both_halves(d, periodic):
     """The costs are not negative, so neither is u, nor a density; Crank-Nicolson makes a spike negative in a long step."""
     shape = (9, 9)[:d]
-    hjb, fp = _pair(_solver(HJB, grid=_grid(shape, periodic), volatility=3.0).problem, diffusion_theta=1.0)
+    hjb, fp = _pair(_solver(HJB, grid=_grid(shape, periodic), volatility=3.0).problem)
     spike, still = np.zeros(shape), np.zeros((3, *shape))
     spike[(4,) * d] = 1.0
     assert np.min(hjb.solve_hjb_system(np.ones_like(still), 1e-3 * spike, still)) >= 0
@@ -727,17 +835,17 @@ def test_a_seeded_asymmetry_decays_over_the_iterations_of_a_pair():
     assert 0 < asymmetry(8) < asymmetry(4)
 
 
-def test_a_pair_of_which_one_half_cuts_the_step_is_not_dual():
+def test_a_pair_whose_halves_take_different_steps_is_not_dual():
     problem = _solver(HJB).problem
-    whole = {"enable_adaptive_substepping": False}
-    assert check_solver_duality(HJB(problem, **whole), FP(problem)).status == DualityStatus.NOT_DUAL
-    assert check_solver_duality(HJB(problem), FP(problem, **whole)).status == DualityStatus.NOT_DUAL
-    assert check_solver_duality(*_pair(problem, **whole)).status == DualityStatus.DISCRETE_DUAL
+    for one, other in (({}, WHOLE), ({}, CRANK_NICOLSON), (WHOLE, OWN_FOOT)):
+        assert check_solver_duality(HJB(problem, **other), FP(problem, **one)).status == DualityStatus.NOT_DUAL
+        assert check_solver_duality(HJB(problem, **one), FP(problem, **other)).status == DualityStatus.NOT_DUAL
+        assert check_solver_duality(*_pair(problem, **other)).status == DualityStatus.DISCRETE_DUAL
 
 
 def test_both_halves_of_a_pair_take_the_steps_that_the_pair_was_asked_to_take():
     """The speed grows along the foot, so that the foot of a whole step is not that of a step cut in parts."""
-    problem, asked = _solver(HJB).problem, {"cfl_target": 0.25}
+    problem, asked = _solver(HJB).problem, _cut(cfl_target=0.25)
     spike, value, one = np.eye(9)[2], np.tile(-5.0 * np.linspace(0.0, 1.0, 9) ** 2, (3, 1)), np.ones((3, 9))
     hjb, fp = _pair(problem, **asked)
 
@@ -752,6 +860,40 @@ def test_both_halves_of_a_pair_take_the_steps_that_the_pair_was_asked_to_take():
     ):
         np.testing.assert_array_equal(solved(of_the_pair), solved(alone))
         assert np.abs(solved(alone) - solved(by_default)).max() > 0.01
+
+
+def test_a_coupled_solve_moves_both_halves_with_the_foot_it_was_given():
+    """Where a foot moves by whole cells both fields shift by them, and the value grows by the foot's cost. This one moves by
+    one cell, by one more past t = 0, and by one more where the value that it reads is the terminal one. In the last sweep
+    the density half asks it for what the value half did."""
+    final, shape, steps, cells = 0.1, (9, 7), 2, (1, 3)
+
+    def profile(x):
+        return 1 + 0.5 * np.sin(_turn(x)) * np.cos(np.pi * (x[1] - START[1]) / LENGTH[1])
+
+    problem = MFGProblem(
+        model=Model(hamiltonian=CONTROLS["L1"][0](), volatility=0.0),
+        domain=_grid(shape, X),
+        conditions=Conditions(m_initial=profile, u_terminal=profile, T=final),
+        Nt=steps,
+    )
+
+    asked = []
+
+    def foot(at):
+        asked.append(np.column_stack([at.value(at.points), at.density, at.gradient()]))
+        moves = 1 + (at.time > 0) + np.isclose(asked[-1][:, 0].max(), 1.5)
+        velocity = np.array([moves * LENGTH[0] / 8 / at.dt, 0.0])
+        return np.tile(velocity, (len(at.points), 1)), np.full(len(at.points), 0.7)
+
+    hjb, fp = _pair(problem, step=SemiLagrangianStep(foot=foot))
+    solved, start = problem.solve(hjb_solver=hjb, fp_solver=fp, verbose=False), profile(_nodes(shape))[:-1]
+    assert solved.converged
+    for n in range(steps + 1):
+        np.testing.assert_allclose(solved.M[n], _closed(np.roll(start, sum(cells[:n]), 0), 0), rtol=0, atol=1e-10)
+        later = _closed(np.roll(start, -sum(cells[n:]), 0), 0) + 0.7 * (steps - n) * final / steps
+        np.testing.assert_allclose(solved.U[n], later, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(asked[-2:], asked[-3:-5:-1], rtol=0, atol=1e-10)
 
 
 def _solver(half, *, shape=(9,), walls=None, cost=None, volatility=0.3, kind=None, rate=0.0, grid=None, **options):
@@ -788,18 +930,22 @@ REFUSED = {
     "HJB, a method of 2-D in 1-D": (HJB, {"interpolation_method": "quintic"}, "quintic"),
     "HJB, too few nodes for the method": (HJB, {"shape": (9, 3), "interpolation_method": "cubic"}, "cubic"),
     "HJB, an unknown diffusion": (HJB, {"diffusion_method": "ADI"}, "diffusion_method"),
-    "HJB, a search with cubic interpolation": (HJB, CANONICAL | CUBIC, "linear"),
+    "HJB, a scheme beside feet that carry the diffusion": (HJB, STOCHASTIC | CRANK_NICOLSON, "diffusion"),
+    "HJB, a foot beside a search": (HJB, CANONICAL | OWN_FOOT, "foot"),
     "HJB, a search with a bounded cost": (HJB, CANONICAL | {"cost": BoundedControlCost()}, "canonical_cs"),
-    "HJB, a CFL target below 0": (HJB, {"cfl_target": -1.0}, "cfl_target"),
-    "FP, a CFL target below 0": (FP, {"cfl_target": -1.0}, "cfl_target"),
-    "HJB, theta below 1/2": (HJB, {"diffusion_theta": 0.4}, "diffusion_theta"),
+    "a step of no name": (HJB, {"step": "strang"}, "step"),
+    "a diffusion of no name": (HJB, lambda: _diffused("implicit"), "diffusion"),
+    "a CFL target below 0": (HJB, lambda: _cut(cfl_target=-1.0), "cfl_target"),
+    "no sub-step": (HJB, lambda: _cut(max_substeps=0), "max_substeps"),
+    "weights that move a constant": (HJB, lambda: _diffused(ImplicitDiffusion((1.0,), (0.0, 0.9))), "0.9"),
+    "numbers of another diffusion": (HJB, lambda: _diffused(ImplicitDiffusion((0.8,), (0.0, 1.0))), "0.8"),
+    "a weight too few": (HJB, lambda: _diffused(ImplicitDiffusion((0.5, 0.5), (0.0, 1.0))), "weight"),
     "FP, Dirichlet": (FP, {"walls": dirichlet_bc(dimension=1, value=0.0)}, "DIRICHLET"),
     "FP, Robin": (FP, {"walls": robin_bc(0.0, alpha=1.0, beta=1.0, dimension=1)}, "ROBIN"),
     "FP, a slope in 2-D": (FP, {"walls": neumann_bc(dimension=2, value=0.5), "shape": (9, 7)}, "NEUMANN"),
     "FP, a slope of its own in 2-D": (FP, {"boundary_conditions": neumann_bc(dimension=2), "shape": (9, 7)}, "NEUMANN"),
     "FP, a graded grid": (FP, {"grid": GRADED}, "uniform"),
     "FP, a cubic method in 2-D": (FP, {"shape": (9, 7), "interpolation_method": "cubic"}, "cubic"),
-    "FP, theta below 1/2": (FP, {"diffusion_theta": 0.4}, "diffusion_theta"),
 }
 
 
@@ -807,7 +953,7 @@ REFUSED = {
 def test_a_solver_that_would_solve_another_problem_is_refused(case):
     half, options, named = REFUSED[case]
     with pytest.raises((NotImplementedError, ValueError, TypeError), match=named):
-        _solver(half, **options)
+        _solver(half, **(options() if callable(options) else options))
 
 
 def _solve_hjb(solver, slope=0.0, shape=None, **given):
@@ -817,10 +963,29 @@ def _solve_hjb(solver, slope=0.0, shape=None, **given):
 
 def _solve_fp(solver, slope=0.0, m=None, **given):
     shape = (3, *solver.problem.geometry.get_grid_shape())
-    x = np.linspace(0.0, 1.0, shape[1])
-    return solver.solve_fp_system(np.ones(shape[1:]) if m is None else m, np.tile(slope * x, (3, 1)), **given)
+    u = np.broadcast_to(slope * np.linspace(0.0, 1.0, shape[1]).reshape(-1, *(1,) * (len(shape) - 2)), shape)
+    value = {} if "drift_field" in given else {"potential_field": u}
+    return solver.solve_fp_system(np.ones(shape[1:]) if m is None else m, **value, **given)
 
 
+def _writes_into(read, at):
+    there = read(at)
+    there *= 2
+    return at.points, at.density
+
+
+#: The first one's velocity is a row short of an axis.
+FLAT_FOOT, FLAT_READ, *WRITERS = (
+    {"step": SemiLagrangianStep(foot=foot)}
+    for foot in (
+        lambda at: (at.points[:, 0], at.density),
+        lambda at: (at.points, at.value(at.points[:, 0]) + at.density),
+        *(
+            partial(_writes_into, read)
+            for read in (lambda at: at.points, lambda at: at.density, lambda at: at.gradient())
+        ),
+    )
+)
 SOURCE = {"source_term": lambda t, x: 0.0 * x[0]}
 SKEWED = {"shape": (9, 7), "volatility": np.array([[0.3, 0.1], [0.0, 0.25]]), "kind": "tensor"}
 REFUSED_BY_THE_SOLVE = {
@@ -843,17 +1008,31 @@ REFUSED_BY_THE_SOLVE = {
     "HJB, a source with a bounded control": (HJB, {"cost": BoundedControlCost()}, SOURCE, "source_term"),
     "FP, sigma a field": (FP, {}, {"volatility": np.full(9, 0.3), "volatility_kind": "field"}, "volatility"),
     "FP, sigma a function": (FP, {}, {"volatility": lambda x: 0.3 + 0.0 * x[0]}, "volatility"),
-    "HJB, fields that are transposed": (HJB, {"shape": (9, 7)}, {"shape": (7, 9)}, "shape"),
+    "HJB, fields that are transposed": (HJB, {"shape": (9, 7)}, {"shape": (7, 9)}, "9 points"),
+    "FP, a density that is transposed": (FP, {"shape": (9, 7)}, {"m": np.ones((7, 9))}, "M_initial"),
     "FP, a density that is negative at a node": (FP, {}, {"m": 1 - 1.1 * np.eye(9)[4]}, "M_initial"),
-    "HJB, more cuts than allowed": (HJB, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
-    "FP, more cuts than allowed": (FP, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
-    "FP, a density that a long step turns negative": (FP, {"volatility": 3.0}, {"m": np.eye(9)[4]}, "diffusion_theta"),
+    "HJB, more cuts than allowed": (HJB, _cut(max_substeps=3), {"slope": 40.0}, "max_substeps"),
+    "FP, more cuts than allowed": (FP, _cut(max_substeps=3), {"slope": 40.0}, "max_substeps"),
+    "FP, a density that a long step turns negative": (
+        FP,
+        {"volatility": 3.0} | CRANK_NICOLSON,
+        {"m": np.eye(9)[4]},
+        "backward_euler",
+    ),
     "FP, the same on a periodic axis": (
         FP,
-        {"grid": _grid((9,), X), "volatility": 3.0},
+        {"grid": _grid((9,), X), "volatility": 3.0} | CRANK_NICOLSON,
         {"m": np.eye(9)[4]},
-        "diffusion_theta",
+        "backward_euler",
     ),
+    "HJB, a foot of another shape": (HJB, FLAT_FOOT, {}, "shape"),
+    "HJB, a foot that reads u at points of another shape": (HJB, FLAT_READ, {}, "shape"),
+    **{
+        f"HJB, a foot that writes into its {what}": (HJB, foot, {}, "read-only")
+        for what, foot in zip(("points", "density", "gradient"), WRITERS, strict=True)
+    },
+    "FP, a value function for a foot of one's own": (FP, OWN_FOOT, {}, "drift_field"),
+    "FP, a value function as a drift": (FP, {}, {"drift_field": np.zeros((3, 9))}, "potential_field"),
 }
 
 
@@ -861,5 +1040,5 @@ REFUSED_BY_THE_SOLVE = {
 def test_a_solve_of_another_problem_is_refused(case):
     half, options, given, named = REFUSED_BY_THE_SOLVE[case]
     solver = _solver(half, **options)
-    with pytest.raises((NotImplementedError, ValueError), match=named):
+    with pytest.raises((NotImplementedError, ValueError, CallableRefusedError), match=named):
         (_solve_hjb if half is HJB else _solve_fp)(solver, **given)

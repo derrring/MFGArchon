@@ -828,8 +828,8 @@ def refuse_a_drift_the_solver_does_not_take(fp_solver: Any, fp_sig_params: Any) 
     if "drift_field" not in fp_sig_params:
         raise ValueError(
             f"drift_field= was given, and {name}.solve_fp_system takes none: it forms its drift from the value function. "
-            "On a grid, FPFDMSolver and FPParticleSolver take its values or a function of (t, x, m), and FPFVMSolver its "
-            "values."
+            "On a grid, FPFDMSolver and FPParticleSolver take its values or a function of (t, x, m), and FPFVMSolver and "
+            "FPSLSolver its values."
         )
 
 
@@ -850,6 +850,7 @@ def resolve_fp_drift_kwargs(
 
     - **An explicit ``drift_field``** is handed over as it is. `refuse_a_drift_the_solver_does_not_take` says
       which solver does not take it.
+    - **An `FPSLSolver` whose step has a foot of the caller's own**: that foot's velocities, for any H.
     - **A smooth separable H**: U as ``potential_field``. The solver forms $\\alpha = -c\\,\\nabla U$, or reads
       ``optimal_control`` itself (FVM, particle and the weak-form solvers).
     - **A smooth separable H whose drift is not its control cost's** (``drift_is_the_control_costs``), with a
@@ -885,12 +886,16 @@ def resolve_fp_drift_kwargs(
     Raises:
         ValueError: The solver cannot take this drift, or the caller's ``drift_field``; the message says why.
     """
+    from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
+
     params = fp_sig_params
     drift_kwargs: dict = {}
 
     if drift_field_override is not None:
         refuse_a_drift_the_solver_does_not_take(fp_solver, params)
         drift_kwargs["drift_field"] = drift_field_override
+    elif isinstance(fp_solver, FPSLSolver) and not fp_solver.step.takes_the_nodes_gradient:
+        drift_kwargs["drift_field"] = fp_solver._velocities_of_its_foot(U, M)
     else:
         from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
         from mfgarchon.core.hamiltonian import SeparableHamiltonian
