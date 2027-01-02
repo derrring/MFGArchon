@@ -169,7 +169,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
         # This solver wraps every axis or none, so a grid periodic on some axes only is refused here, and by every
         # assembly entry.
         _refuse_partial_periodic(self.problem.geometry, self.dimension)
-        self._warned_of_a_falling_flux: list[float] = []  # the time, once this solver has said that sigma^2 m falls
+        self._warned_of: set[str] = set()  # what this solver has warned of, each once
 
     @property
     def iterates_in_a_step(self) -> bool:
@@ -360,13 +360,13 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             - array, volatility_kind="field": one σ per point, spatial or (Nt+1, *grid)
             - array, volatility_kind="tensor": a (d, k) Σ → D = ΣΣᵀ/2, constant or (*grid, d, k). A constant
               diagonal one is stepped implicitly as a float is, unless the drift is a callable. Any other is stepped by
-              forward Euler, which refuses a time step past its stability limit.
+              forward Euler, and the solver warns at most once of a time step past the limit of its stability.
             - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m). A σ that names m is read at
               the density the step solves for, or with a callable drift_field at the density after the step's diffusion
               half. That takes an iteration in each step (`on_inner_failure` says what a step that does not end does),
               which also reads σ a little above and below the densities it passes. A Σ is read at the density its
               explicit step starts from, and its step limit counts that it reads m. Where σ² m falls as m grows, the
-              equation is a backward diffusion, and the solver warns once.
+              equation is a backward diffusion, and the solver warns at most once.
             An array without a kind is refused; a per-axis (σ₀, σ₁) is np.diag of it, as a tensor.
             Default: None
         volatility_kind : str, optional
@@ -508,7 +508,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
                     outflow=self._fresh_outflow_record(),
                     on_inner_failure=self.on_inner_failure,
                     inner_failures=self._inner_solve_failures,
-                    warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+                    warned_of=self._warned_of,
                     linear_solve=self.linear_solve,
                 )
             else:
@@ -564,7 +564,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
                 outflow=self._fresh_outflow_record(),
                 on_inner_failure=self.on_inner_failure,
                 inner_failures=self._inner_solve_failures,
-                warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+                warned_of=self._warned_of,
                 linear_solve=self.linear_solve,
             )
 
@@ -585,7 +585,7 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             outflow=self._fresh_outflow_record(),
             on_inner_failure=self.on_inner_failure,
             inner_failures=self._inner_solve_failures,
-            warned_of_a_falling_flux=self._warned_of_a_falling_flux,
+            warned_of=self._warned_of,
             linear_solve=self.linear_solve,
         )
 

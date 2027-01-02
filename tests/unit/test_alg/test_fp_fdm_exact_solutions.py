@@ -918,61 +918,6 @@ REFUSED_BY_THE_SOLVE = {
         ValueError,
         "semi-?definite|eigenvalue",
     ),
-    # Each is 2 to 5% longer than the longest step, and inside a limit that lacks one of its terms.
-    "a step past the tensor's limit": (
-        lambda: _run(_shared(no_flux_bc(dimension=2), 2, final=0.21), d=2, **COUPLED),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the tensor's limit in 3-D": (
-        lambda: _run(
-            _shared(no_flux_bc(dimension=3), 3, final=0.046),
-            d=3,
-            volatility=0.05 * np.eye(3) + 0.3,
-            volatility_kind="tensor",
-        ),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the limit of a weakly correlated tensor in 3-D": (
-        lambda: _run(
-            _shared(no_flux_bc(dimension=3), 3, final=0.189),
-            d=3,
-            volatility=0.25 * np.eye(3) + 0.05,
-            volatility_kind="tensor",
-        ),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the limit of a 3-D tensor with negative entries that grow with m": (
-        lambda: _run(
-            _shared(no_flux_bc(dimension=3), 3, final=0.0156),
-            d=3,
-            volatility=_growing_tensor_in_3d,
-            volatility_kind="tensor",
-        ),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the limit of the drift beside a tensor": (
-        lambda: _run(
-            _shared(no_flux_bc(dimension=2), 2, final=0.01), d=2, potential_field=_steep(13.4, (9, 7)), **COUPLED
-        ),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the limit of a tensor that grows with m": (
-        lambda: _run(
-            _shared(no_flux_bc(dimension=2), 2, final=0.106), d=2, volatility=_growing_tensor, volatility_kind="tensor"
-        ),
-        ValueError,
-        "past the step's limit",
-    ),
-    "a step past the limit of a tensor that grows with m on a periodic grid": (
-        lambda: _run(_shared(None, 2, final=0.106), d=2, volatility=_growing_tensor, volatility_kind="tensor"),
-        ValueError,
-        "past the step's limit",
-    ),
     "the centered scheme beside a drift that is a function": (
         lambda: _run(_own(None, advection_scheme="divergence_centered"), drift_field=_wind),
         NotImplementedError,
@@ -1060,6 +1005,45 @@ def test_a_solve_of_another_problem_is_refused(case):
     solve, error, name = REFUSED_BY_THE_SOLVE[case]
     with pytest.raises(error, match=name):
         solve()
+
+
+# Each is 2 to 5% longer than the longest step, and inside a limit that lacks one of its terms.
+PAST_THE_EXPLICIT_LIMIT = {
+    "a tensor": (no_flux_bc(dimension=2), 2, 0.21, COUPLED),
+    "a tensor in 3-D": (no_flux_bc(dimension=3), 3, 0.046, {"volatility": 0.05 * np.eye(3) + 0.3}),
+    "a weakly correlated tensor in 3-D": (no_flux_bc(dimension=3), 3, 0.189, {"volatility": 0.25 * np.eye(3) + 0.05}),
+    "a 3-D tensor with negative entries that grow with m": (
+        no_flux_bc(dimension=3),
+        3,
+        0.0156,
+        {"volatility": _growing_tensor_in_3d},
+    ),
+    "the drift beside a tensor": (
+        no_flux_bc(dimension=2),
+        2,
+        0.01,
+        {"potential_field": _steep(13.4, (9, 7)), **COUPLED},
+    ),
+    "a tensor that grows with m": (no_flux_bc(dimension=2), 2, 0.106, {"volatility": _growing_tensor}),
+    "a tensor that grows with m on a periodic grid": (None, 2, 0.106, {"volatility": _growing_tensor}),
+}
+
+
+@pytest.mark.parametrize("case", PAST_THE_EXPLICIT_LIMIT)
+def test_a_tensor_step_past_its_limit_is_taken_with_one_warning(case):
+    """A step 6% shorter is inside the limit and is taken without one. What the first step adds is dt times a rate that
+    does not depend on dt."""
+    conditions, d, final, given = PAST_THE_EXPLICIT_LIMIT[case]
+    start = np.ones(SHAPE[:d])
+    start[tuple(n // 2 for n in start.shape)] += 0.001
+    given = {"volatility_kind": "tensor", "start": start, **given}
+    with pytest.warns(RuntimeWarning) as said:
+        past = _run(_shared(conditions, d, final=final), d=d, **given)
+    assert sum("past the step's limit" in str(each.message) for each in said) == 1
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*past the step's limit")
+        inside = _run(_shared(conditions, d, final=0.94 * final), d=d, **given)
+    np.testing.assert_allclose(past[1] - past[0], (inside[1] - inside[0]) / 0.94, rtol=1e-9, atol=1e-12)
 
 
 def _pairs(k, solve):

@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
+from mfgarchon.utils.validation.functions import LIBRARY
 
 from .fp_fdm_advection import _velocity_field, compute_advection_from_drift_nd, drift_from_value_function
 from .fp_fdm_alg_divergence_centered import (
@@ -782,12 +783,12 @@ def _secant(ends: list[np.ndarray], gaps: list[np.ndarray]) -> np.ndarray:
 
 
 def _warn_where_the_flux_falls(
-    slope: np.ndarray, d: np.ndarray, m: np.ndarray, t: float, grid: Any, warned: list[float]
+    slope: np.ndarray, d: np.ndarray, m: np.ndarray, t: float, grid: Any, warned_of: set[str]
 ) -> None:
-    """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `slope_of_the_flux` at
+    """Warn, unless ``warned_of`` has it already, where D(m) m falls as m grows: ``slope`` is `slope_of_the_flux` at
     ``m``, and more than a hundredth of the diffusion ``d`` below 0. Of a tensor that is any entry of the diagonal
     against its own of ``d``, or any direction against the trace of ``d``."""
-    if warned:
+    if "a falling flux" in warned_of:
         return
     somewhere = " in some direction" if d.ndim > m.ndim else ""
     if d.ndim > m.ndim:
@@ -799,16 +800,16 @@ def _warn_where_the_flux_falls(
         falls = slope < -0.01 * d
     if not np.any(falls):
         return
-    warned.append(t)
+    warned_of.add("a falling flux")
     at = np.unravel_index(int(np.argmax(falls)), falls.shape)
     where = tuple(float(axis[i]) for axis, i in zip(_grid_axes(grid), at, strict=True))
     warnings.warn(
         f"FPFDMSolver: sigma(m)^2 m falls{somewhere} as m grows, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "
         "density's equation is a backward diffusion there, so its answer moves with the grid and the time step, and a "
-        "finer one does not settle it. Said once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
+        "finer one does not settle it. Said at most once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
         "reads).",
         RuntimeWarning,
-        stacklevel=2,
+        skip_file_prefixes=(LIBRARY,),
     )
 
 
@@ -1054,7 +1055,7 @@ def solve_fp_nd_full_system(
     drift_free: bool = False,
     on_inner_failure: str = "raise",
     inner_failures: list[InnerSolveFailure] | None = None,
-    warned_of_a_falling_flux: list[float] | None = None,
+    warned_of: set[str] | None = None,
     linear_solve: LinearSolve | None = None,
 ) -> np.ndarray:
     """
@@ -1115,9 +1116,9 @@ def solve_fp_nd_full_system(
         What a step does that does not reach the density its volatility reads (`_at_its_own_density`), or whose
         ``linear_solve`` is not exact enough (`_judged`): "raise", or "record" into ``inner_failures``, by
         `mfgarchon.utils.exceptions.report_inner_failure`.
-    warned_of_a_falling_flux : list, optional
-        The time at which `_warn_where_the_flux_falls` has warned. A caller that hands its own list is warned once for
-        that list; None warns once for this call.
+    warned_of : set, optional
+        What `_warn_where_the_flux_falls` and `_warn_of_a_step_past_the_explicit_limit` have warned of. A caller that
+        hands its own set is warned at most once of each for that set; None is an empty one for this call.
     linear_solve : callable, optional
         ``linear_solve(A, b, x0) -> x`` for each linear system of the steps, judged by `_judged`. None is a direct solve.
 
@@ -1377,7 +1378,7 @@ def solve_fp_nd_full_system(
     # A volatility per node that reads the density is read at the density its step ends at; a tensor's step is explicit.
     solves_for_its_density = not use_tensor_diffusion and reads_the_density(sigma_base)
     measure = problem.spatial_measure() if solves_for_its_density else None
-    warned = [] if warned_of_a_falling_flux is None else warned_of_a_falling_flux
+    warned_of = set() if warned_of is None else warned_of
     judged = None
     if linear_solve is not None:
         judged = partial(
@@ -1424,7 +1425,7 @@ def solve_fp_nd_full_system(
                 diffusion_at = _DiffusionOfTheDensity(tensor_at, grid, "tensor")
                 d = diffusion_at.of(reads["the volatility tensor"])
                 flux_slope = diffusion_at.slope_of_the_flux(M_current, d)
-                _warn_where_the_flux_falls(flux_slope, d, M_current, k * dt, grid, warned)
+                _warn_where_the_flux_falls(flux_slope, d, M_current, k * dt, grid, warned_of)
         elif is_per_axis:
             reads["volatility"] = sigma_base
         else:
@@ -1488,6 +1489,7 @@ def solve_fp_nd_full_system(
                     source_term=read.get("source_term"),
                     judge=judge,
                     flux_slope=flux_slope,
+                    warned_of=warned_of,
                 )
             if own_density is not None:
                 own_density = partial(own_density, volatility=read["volatility"], missed=missed)
@@ -1561,12 +1563,12 @@ def solve_fp_nd_full_system(
                 "Check CFL condition: dt * sigma^2 / dx^2 should be < 0.5 for explicit schemes."
             )
 
-        if solves_for_its_density and not warned:
+        if solves_for_its_density and "a falling flux" not in warned_of:
             # The density at the step's end, which with a callable drift is not the one its diffusion half read.
             read_at = np.maximum(M_next, 0.0)
             d = diffusion_at(read_at)
             slope = np.where(diffusion_at.read, diffusion_at.slope_of_the_flux(read_at, d), d)
-            _warn_where_the_flux_falls(slope, d, read_at, (k + 1) * dt, grid, warned)
+            _warn_where_the_flux_falls(slope, d, read_at, (k + 1) * dt, grid, warned_of)
 
         for failure in missed:
             report_inner_failure(
@@ -1591,14 +1593,17 @@ def solve_fp_nd_full_system(
         if min_val < 0:
             fabricated = mass_fabricated_by_clip(M_next)
             remedy = (
-                "'divergence_centered' is not positivity-preserving: it oscillates at "
+                "This tensor volatility is stepped explicitly, and the density keeps its sign only below the step's "
+                "limit. Reduce dt (increase Nt). The cross terms can go negative at any dt: "
+                "for a smooth density a finer grid helps then."
+                if use_tensor_diffusion
+                else "'divergence_centered' is not positivity-preserving: it oscillates at "
                 "cell-Peclet > 2. Switch to 'divergence_upwind', add diffusion (sigma > 0), "
                 "or refine the grid."
                 if advection_scheme == "divergence_centered"
                 else "'divergence_upwind' preserves positivity only under a CFL-type "
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
-                "diffusion (sigma > 0). The cross terms of a tensor can go negative at any dt: where a smaller step "
-                "does not help, a finer grid does."
+                "diffusion (sigma > 0)."
             )
             # The gate and its threshold are the shared owner's. The clip stays inline because this loop needs `min_val`
             # for its own sub-threshold warning.
@@ -1701,13 +1706,20 @@ def _spreading_rate(A: np.ndarray, h: np.ndarray, *, walls: bool) -> np.ndarray:
     return 2 * largest
 
 
-def _refuse_a_step_past_the_explicit_limit(
-    tensors: list[np.ndarray], drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
+def _warn_of_a_step_past_the_explicit_limit(
+    tensors: list[np.ndarray],
+    drift: np.ndarray,
+    dt: float,
+    t: float,
+    grid: Any,
+    shape: tuple[int, ...],
+    n_steps: int,
+    warned_of: set[str],
 ) -> None:
-    """Refuse a forward Euler step longer than ``1 / max(spread + outflow)``: each node's upwind outflow over its own
-    control volume (`advective_outflow_rate`), and what bounds half the largest eigenvalue of the diffusion with the
-    node's tensor everywhere (`_spreading_rate`). Of two ``tensors``, as ``A`` and the ``A + m dA/dm`` of one that reads
-    the density, the one that spreads faster at the node counts.
+    """Warn, unless ``warned_of`` has it already, of a forward Euler step longer than ``1 / max(spread + outflow)``:
+    each node's upwind outflow over its own control volume (`advective_outflow_rate`), and what bounds half the largest
+    eigenvalue of the diffusion with the node's tensor everywhere (`_spreading_rate`). Of two ``tensors``, as ``A`` and
+    the ``A + m dA/dm`` of one that reads the density, the one that spreads faster at the node counts.
 
     For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
     operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
@@ -1719,6 +1731,8 @@ def _refuse_a_step_past_the_explicit_limit(
 
     A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
     """
+    if "a long step" in warned_of:
+        return
     h, spans = np.asarray(grid.get_grid_spacing(), dtype=float), periodic_axis_spans(grid)
     faces, seams = [], []
     for axis, component in enumerate(_velocity_field(drift, shape)):
@@ -1731,16 +1745,18 @@ def _refuse_a_step_past_the_explicit_limit(
     worst = float(np.max(rate))
     if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
         return
+    warned_of.add("a long step")
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
-    raise ValueError(
+    warnings.warn(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
-        f"{1.0 / worst:.15g} at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
-        f"positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half "
-        f"a spacing wide at a wall), with "
-        f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that spreads faster and Sigma reads the density m. Past it the "
-        f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
-        f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
-        f"implicitly and has no such limit."
+        f"{1.0 / worst:.15g}, first at t = {t:.6g}, at node {node}: 1 / (the rate at which the tensor spreads, "
+        "2 sum_i A_ii / h_i^2 where it is positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over "
+        "the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T, or A + m dA/dm where that "
+        "spreads faster and Sigma reads the density m. Past it the density can oscillate from node to node with a growing "
+        f"amplitude, and a coupled solve can still converge. Nt >= {math.ceil(n_steps * dt * worst)} meets it at that t "
+        "and drift. A constant diagonal tensor whose drift is no callable is stepped implicitly and has no such limit.",
+        RuntimeWarning,
+        skip_file_prefixes=(LIBRARY,),
     )
 
 
@@ -1761,6 +1777,7 @@ def solve_timestep_tensor_explicit(
     source_term: np.ndarray | None = None,
     judge: bool = True,
     flux_slope: np.ndarray | None = None,
+    warned_of: set[str] | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep with tensor diffusion using explicit Forward Euler.
@@ -1803,7 +1820,9 @@ def solve_timestep_tensor_explicit(
 
     flux_slope : np.ndarray, optional
         A + m dA/dm, by which a perturbation of m spreads, for a tensor A = 1/2 Sigma Sigma^T that reads the density. The
-        step is held to its limit too.
+        step's limit counts it too.
+    warned_of : set, optional
+        What the caller was warned of already; None warns of a step past its limit.
 
     Returns
     -------
@@ -1845,7 +1864,10 @@ def solve_timestep_tensor_explicit(
         drift = drift_from_value_function(U_current, coupling_coefficient, grid)
     if judge:
         tensors = [D_tensor] if flux_slope is None else [D_tensor, flux_slope]
-        _refuse_a_step_past_the_explicit_limit(tensors, drift, dt, grid, shape, problem.Nt)
+        warned_of = set() if warned_of is None else warned_of
+        _warn_of_a_step_past_the_explicit_limit(
+            tensors, drift, dt, timestep_idx * dt, grid, shape, problem.Nt, warned_of
+        )
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)

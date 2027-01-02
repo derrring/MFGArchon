@@ -205,10 +205,10 @@ written outside the library calls it to be paired with the library's FP solvers.
   callable `drift_field`, whose step is split, that is the density after the diffusion half, before the advection and the
   source. The step has one solution where the advection is upwind, $\sigma$ is continuous and reads $m$ at its own node, and
   $\sigma^2 m$ does not fall as $m$ grows. Where it falls, the density's equation is a backward diffusion: the answer moves
-  with the grid and the time step, and the solver warns once. A step for which no solution is found raises, and in a coupled
-  solve the result is not converged.
+  with the grid and the time step, and a solver warns of it at most once. A step for which no solution is found raises, and
+  in a coupled solve the result is not converged.
 - **A tensor $\Sigma(t, x, m)$** in FP-FDM is stepped by forward Euler, whose every term reads $m^n$. Its step limit counts that
-  $\Sigma$ reads $m$.
+  $\Sigma$ reads $m$. A step past the limit is taken, and a solver warns of it at most once.
 
 *Not yet met (#3224): the FP half's own reads.* An FP solver that evaluates a coefficient with a density reads the one it
 holds when its step starts, $m^n$: a volatility that reads $m$, in the particle solver; a `drift_field(t, x, m)` that reads
@@ -709,7 +709,7 @@ field with $\sigma = 0.3, 0.1, 0.1, 0.2$ at four points.
 
 | solver | accepts |
 |---|---|
-| FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift. A tensor that is not a constant diagonal is stepped explicitly, which limits $\Delta t$: a larger one is refused |
+| FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift. A tensor that is not a constant diagonal is stepped explicitly: past the limit on $\Delta t$ the solver warns |
 | FP-particle | a scalar on the grid-drift path; on the callable-drift path also a field, a constant or per-point tensor and a per-point callable, but not a callable tensor |
 | HJB-FDM | a scalar, a field, a scalar-valued callable, or a tensor only as a constant diagonal $\Sigma$ (none in 1-D) |
 | HJB semi-Lagrangian | a scalar, or a constant $(d, d)$ tensor; a per-solve override only if it equals the problem's |
