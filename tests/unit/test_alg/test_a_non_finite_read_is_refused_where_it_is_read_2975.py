@@ -792,7 +792,7 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
-    """HJB-SL's n-D door, V = 0.1 (x + 1) y on [0, 1)^2 and periodic, `bad` at `node` (by default NaN at the wall node (0, 0.6)) at t = `t_hit`.
+    """HJB-SL's n-D door, V = 0.1 (x + 1) y on [0, 1)^2 and periodic, `bad` at `node` (by default NaN at (0, 0.6)) at t = `t_hit`.
     U at T is A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes whole steps."""
 
     def solve(nan):

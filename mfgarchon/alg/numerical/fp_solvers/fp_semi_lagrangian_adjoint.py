@@ -482,9 +482,8 @@ class FPSLSolver(BaseFPSolver):
             if bc_type == "periodic":
                 enforce_periodic_value_nd(m_star, axis=axis)
 
-        # Cubic and quintic splatting can oscillate below 0
-        if self.interpolation_method != "linear":
-            m_star = self._clip_nonneg(m_star)
+        # A cubic or a quintic splat can go below 0, and so can the density that was handed in
+        m_star = self._clip_nonneg(m_star)
 
         m_new = adi_diffusion_step(m_star, dt, volatility, self.spacing, bc_types, self.diffusion_theta)
         return self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, min(self.spacing)))
@@ -523,6 +522,7 @@ class FPSLSolver(BaseFPSolver):
             "grid -- on this scheme refining can make the departure point span more cells and worsen it"
         )
         causes.append("a source_term can remove more mass than a node holds")
+        causes.append("the density that was handed in has negative values")
         return clip_nonnegative_or_raise(
             m,
             context="FP-SL positivity clip",

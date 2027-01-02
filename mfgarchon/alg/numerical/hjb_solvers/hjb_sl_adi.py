@@ -84,6 +84,13 @@ def adi_diffusion_step(
     Returns:
         The field at the other end of the step, of the same shape
     """
+    if "periodic" in bc_types:
+        # The two ends of a periodic axis are one value, which a caller may have computed twice
+        u = u.copy()
+        for axis, bc_type in enumerate(bc_types):
+            if bc_type == "periodic":
+                enforce_periodic_value_nd(u, axis=axis)
+
     if np.ndim(volatility) == 2:
         validate_symmetric_psd(volatility, name="adi_diffusion_step sigma tensor")
         covariance = 2.0 * diffusion_from_volatility(volatility, kind="tensor")  # C = S S^T = 2D
@@ -97,9 +104,6 @@ def adi_diffusion_step(
         columns = lines.reshape(len(lines), -1)
         # A theta-step is a backward Euler step w of length theta dt, and u + (w - u) / theta
         if bc_type == "periodic":
-            # The two ends are one value, which a caller may have computed twice
-            columns = columns.copy()
-            enforce_periodic_value_nd(columns, axis=0)
             solved = _periodic_backward_euler(columns[:-1], cn_alpha(theta * dt, sigma[axis], spacing[axis]))
             solved = np.concatenate([solved, solved[:1]])
         else:

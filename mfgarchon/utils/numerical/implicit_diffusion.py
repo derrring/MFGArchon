@@ -141,8 +141,8 @@ def neumann_cn_step(
     """
     values = np.asarray(u, dtype=float)
     n = len(values)
-    if n < 3:
-        raise ValueError(f"neumann_cn_step: need at least 3 nodes for a wall and an interior; got {n}.")
+    if n < 2:
+        raise ValueError(f"neumann_cn_step: need at least 2 nodes, a wall at each end; got {n}.")
 
     st = neumann_cn_stencil(cn_alpha(dt, volatility, dx), treatment=treatment, theta=theta)
 

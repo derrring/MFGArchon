@@ -21,7 +21,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
+from scipy.interpolate import PchipInterpolator, RegularGridInterpolator
 from scipy.optimize import minimize, minimize_scalar
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
@@ -467,50 +467,46 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
     def _log_gradient_clipping_summary(self):
         """Log what was clipped in a solve."""
-        from mfgarchon.utils.mfg_logging import get_logger
-
-        logger_local = get_logger(__name__)
-
         if self.gradient_stats["count"] == 0:
             if self.gradient_clip_threshold is not None:
-                logger_local.info(
+                logger.info(
                     f"No gradient clipping required - all gradients remained below threshold "
                     f"({self.gradient_clip_threshold:.2e}). Max gradient: {self.gradient_stats['max_gradient']:.2e}"
                 )
             return
 
-        logger_local.warning("=" * 60)
-        logger_local.warning("GRADIENT CLIPPING SUMMARY (Issue #583)")
-        logger_local.warning("=" * 60)
-        logger_local.warning(f"Total clipped points: {self.gradient_stats['count']}")
-        logger_local.warning(f"Max gradient encountered: {self.gradient_stats['max_gradient']:.2e}")
-        logger_local.warning(f"Clip threshold: {self.gradient_clip_threshold:.2e}")
+        logger.warning("=" * 60)
+        logger.warning("GRADIENT CLIPPING SUMMARY (Issue #583)")
+        logger.warning("=" * 60)
+        logger.warning(f"Total clipped points: {self.gradient_stats['count']}")
+        logger.warning(f"Max gradient encountered: {self.gradient_stats['max_gradient']:.2e}")
+        logger.warning(f"Clip threshold: {self.gradient_clip_threshold:.2e}")
 
         if self.gradient_stats["by_timestep"]:
-            logger_local.warning("\nClipping by timestep (first 10):")
+            logger.warning("\nClipping by timestep (first 10):")
             sorted_timesteps = sorted(self.gradient_stats["by_timestep"].keys())[:10]
             for t_idx in sorted_timesteps:
                 count = self.gradient_stats["by_timestep"][t_idx]
-                logger_local.warning(f"  t={t_idx}: {count} points clipped")
+                logger.warning(f"  t={t_idx}: {count} points clipped")
 
             if len(self.gradient_stats["by_timestep"]) > 10:
-                logger_local.warning(f"  ... and {len(self.gradient_stats['by_timestep']) - 10} more timesteps")
+                logger.warning(f"  ... and {len(self.gradient_stats['by_timestep']) - 10} more timesteps")
 
         if self.gradient_stats["locations"] and self.enable_gradient_monitoring:
-            logger_local.warning("\nFirst few clipping locations:")
+            logger.warning("\nFirst few clipping locations:")
             for loc in self.gradient_stats["locations"][:5]:
                 density_str = f"{loc['density_value']:.2e}" if loc["density_value"] is not None else "N/A"
-                logger_local.warning(
+                logger.warning(
                     f"  t={loc['t_idx']}, x_idx={loc['spatial_idx']}, "
                     f"||∇U||={loc['gradient_value']:.2e}, "
                     f"m={density_str}"
                 )
 
             if len(self.gradient_stats["locations"]) > 5:
-                logger_local.warning(f"  ... and {len(self.gradient_stats['locations']) - 5} more locations")
+                logger.warning(f"  ... and {len(self.gradient_stats['locations']) - 5} more locations")
 
-        logger_local.warning("=" * 60)
-        logger_local.warning("Gradient clipping is a SAFETY NET, not a solution.")
+        logger.warning("=" * 60)
+        logger.warning("Gradient clipping is a SAFETY NET, not a solution.")
 
     def _clip_gradient_with_monitoring(
         self, grad_u: np.ndarray, t_idx: int | None, m_density: np.ndarray
@@ -519,8 +515,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         recorded, by time step where ``t_idx`` is given."""
         if self.gradient_clip_threshold is None:
             return grad_u
-
-        from mfgarchon.utils.mfg_logging import get_logger
 
         size = np.sqrt(np.sum(grad_u**2, axis=1))
         stats = self.gradient_stats
@@ -593,8 +587,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return grad_u
 
     def _on_grid(self, values: np.ndarray) -> np.ndarray:
-        """``values`` in the grid's shape. The steps take a flat array of the grid's nodes too."""
-        return values.reshape(self._grid_shape)
+        """``values`` in the grid's shape. The steps take a flat array of the grid's nodes too. No other shape is made to fit:
+        a transposed field would."""
+        return values.reshape(self._grid_shape) if values.ndim == 1 else values
 
     def solve_hjb_system(
         self,
@@ -758,7 +753,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     error_msg = (
                         f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2}{part} with NaN/Inf values. "
                         "Possible causes:\n"
-                        "  1. CFL condition violated (try smaller dt or enable adaptive_substepping=True)\n"
+                        f"  1. The foot crosses too many cells: take a larger Nt (a step of dt={dt:.3g} was tried)\n"
                         "  2. Grid too coarse for solution features\n"
                         "  3. Hamiltonian evaluation issues\n"
                         "  4. Interpolation errors near boundaries"
@@ -830,13 +825,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             feet = feet + np.concatenate([offsets, -offsets])[:, None]
         # Under the feet that carry the diffusion the interpolant has to be monotone: a cubic spline can overshoot, and the
         # solve blow up on it.
-        interpolant = RegularGridInterpolator(
-            self._axes,
-            U,
-            method=sl_backend(self.interpolation_method, self.dimension, monotone_required=stochastic),
-            bounds_error=False,
-            fill_value=None,
-        )
+        method = sl_backend(self.interpolation_method, self.dimension, monotone_required=stochastic)
+        if self.dimension == 1 and method == "pchip":
+            # RegularGridInterpolator's own "pchip" needs four nodes, where three are enough
+            interpolant = PchipInterpolator(self.x_grid, U)
+        else:
+            interpolant = RegularGridInterpolator(self._axes, U, method=method, bounds_error=False, fill_value=None)
         at_feet = interpolant(self._folded(feet.reshape(-1, self.dimension))).reshape(len(feet), -1).mean(axis=0)
         running = np.sum(p * velocity, axis=1) - np.ravel(
             eval_H_batch(self.problem.hamiltonian_class, self._nodes, m, p, t)
@@ -923,7 +917,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """The search of ``_solve_timestep_canonical_cs``: 1D a golden section on every node at once, nD L-BFGS-B node
         by node.
         """
-        from scipy.interpolate import RegularGridInterpolator, interp1d
+        from scipy.interpolate import interp1d
 
         d = self.dimension
         sqrt_dt = float(np.sqrt(dt))

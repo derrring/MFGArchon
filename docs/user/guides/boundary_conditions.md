@@ -449,7 +449,7 @@ Particles are reflected at boundaries:
 
 The two ends of a periodic axis are one point. So a potential, a source, an initial density or a terminal value must have
 one value there, and `V(x) = C*x` on `[0, L]` has two. The library refuses such a function by name where it compares the
-two values, which it does not do everywhere: HJB-SL above 1-D solves with this potential and gives no warning.
+two values, which it does not do everywhere.
 `docs/user/CONVENTIONS.md`, § *Counts: intervals versus points*, says what is compared.
 
 A function whose slope jumps across the seam is accepted. The quadratic potential $V(x) = C(x - L/2)^2$ has the value
