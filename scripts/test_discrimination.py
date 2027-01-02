@@ -129,8 +129,8 @@ MUTATIONS: list[Mutation] = [
         name="particle_mass_counting_measure",
         fact="the particle FP measures a density's mass with the geometry's weights (#2145)",
         path="mfgarchon/alg/numerical/fp_solvers/fp_particle.py",
-        old="        mass = float(integrate_on_weights(arr, w))",
-        new="        mass = float(arr.sum())  # MUTATED: weights dropped, mass measured with the counting measure",
+        old="        mass = float(integrate_on_weights(density, w))",
+        new="        mass = float(density.sum())  # MUTATED: weights dropped, mass measured with the counting measure",
     ),
     Mutation(
         name="picard_criterion_reads_as_or",

@@ -17,14 +17,13 @@ solver refuses:
 
 **The orders**, along dt ~ h with N ~ h^{-(d+4)/2} at Scott's bandwidth b ~ N^{-1/(d+4)}:
 - no flux and periodic, 1: the L1 error is O(N^{-2/(d+4)}) = O(h);
-- exit, 1/2: a path that crosses x_max and comes back within a step survives, which costs O(dt^{1/2}) (#2786);
-- the GPU path, 1/2: its estimate adds no image across a wall or a seam, so it is O(1) wrong over a width O(b).
+- exit, 1/2: a path that crosses x_max and comes back within a step survives, which costs O(dt^{1/2}) (#2786).
 
-**The accuracy** asked of the method at the finest level is an L1 error of at most 5% of the mass in 1-D and 15% in 2-D,
-and 15% of the GPU path, which runs in 1-D.
+**The accuracy** asked of the method at the finest level is an L1 error of at most 5% of the mass in 1-D and 15% in 2-D.
 
-**Not met, and not asserted here:** the slope at an exit (#1557), the periodic seam (#2804), the mass of a slice on the
-problem's measure (#3074) and the start in a wall cell (#2760).
+**Exact at every level:** the mass where no particle leaves, and, on a periodic axis, one value at its two ends. At an
+exit the slope of the density along the normal does not vanish, as an estimate that mirrors its kernel there would have it
+(#1557); it is read over the cell at the wall, averaged over the face in 2-D.
 """
 
 from __future__ import annotations
@@ -150,6 +149,10 @@ def shared_bc(name: str, route: str | None) -> BoundaryConditions | None:
     }[kind if route in (None, "gpu") else route]()
 
 
+def _axes(d: int, n: int) -> list[np.ndarray]:
+    return np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")
+
+
 def ladder(d: int, n: int) -> tuple[int, int]:
     """(Nt, N) at n nodes per axis: Nt ~ 1/h, N ~ h^-(d+4)/2."""
     refinement = (n - 1) / COARSEST_INTERVALS[d]
@@ -170,7 +173,7 @@ def solve(name: str, n: int, seed: int, route: str | None = None) -> tuple[np.nd
         Nt=nt,
     )
     own = {"boundary_conditions": _exit(d, 0.0)} if route == "own_dirichlet_zero" else {}
-    axes = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")
+    axes = _axes(d, n)
     U = potential(name, axes)
     solver = FPParticleSolver(problem, num_particles=N, seed=seed, **own)
     if route == "gpu":
@@ -197,17 +200,58 @@ def test_the_density_converges_to_the_exact_one_at_its_order(name: str):
     assert order > ORDER[kind] - 0.3, f"{name}: the order over n = {levels} is {order:.2f}; errors {errors}"
     assert errors[-1] < ACCURACY[d], f"{name}: the error at n = {levels[-1]} is {errors[-1]:.3f} of the mass"
 
+    n = levels[-1]
+    at_n = [solve(name, n, seed)[0] for seed in SEEDS]
+    if kind == "exit":
+        slopes = [
+            float(np.mean((m[-1] - m[-2])[1:-1] if d == 2 else m[-1] - m[-2]))
+            for m in (np.mean([M[-1] for M in at_n], axis=0), exact(name, T, _axes(d, n)))
+        ]
+        assert slopes[0] / slopes[1] == pytest.approx(1.0, abs=0.3), f"{name}: the slopes at the exit are {slopes}"
+        return
+    measure = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=no_flux_bc(dimension=d))
+    for M in at_n:
+        mass = measure.integrate(M)
+        np.testing.assert_allclose(mass, mass[0], rtol=1e-12)
+        for axis in range(d if kind == "periodic" else 0):
+            np.testing.assert_allclose(M.take(0, axis + 1), M.take(-1, axis + 1), rtol=1e-12)
+
+
+@pytest.mark.parametrize("kde_method", ["reflection", "renormalization"])
+def test_the_density_falls_towards_a_door_and_not_towards_the_wall_beside_it(kde_method: str):
+    """The exit is 0.4 <= y <= 0.6 on x_max, and the reading is the density on that face over the one two cells inside.
+    The level holds the mass of the particles still inside."""
+    door = BCSegment(name="door", bc_type=BCType.DIRICHLET, value=0.0, region={"x": (1.0, 1.0), "y": (0.4, 0.6)})
+    box = np.array([[0.0, 1.0], [0.0, 1.0]])
+    bc = BoundaryConditions(dimension=2, segments=[door], default_bc=BCType.NO_FLUX, domain_bounds=box)
+    nt, shape = 6, (13, 15)
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA),
+        domain=TensorProductGrid(bounds=box.tolist(), Nx_points=list(shape), boundary_conditions=bc),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
+        Nt=nt,
+    )
+    at_the_end = []
+    for seed in SEEDS:
+        solver = FPParticleSolver(problem, num_particles=8000, seed=seed, kde_method=kde_method)
+        M = solver.solve_fp_system(np.ones(shape), potential_field=np.zeros((nt + 1, *shape)), show_progress=False)
+        inside = np.isfinite(solver.M_particles_trajectory[-1]).all(axis=1).sum() / 8000
+        assert 0.0 < inside < 1.0
+        assert problem.geometry.integrate(M[-1]) == pytest.approx(inside, rel=1e-12)
+        at_the_end.append(M[-1])
+    last = np.mean(at_the_end, axis=0)
+    from_the_door = np.abs(np.linspace(0.0, 1.0, shape[1]) - 0.5)
+    ratio = last[-1] / last[-3]
+    assert ratio[from_the_door < 0.1].max() < 0.6
+    np.testing.assert_allclose(ratio[from_the_door > 0.25], 1.0, atol=0.15)
+
 
 @pytest.mark.parametrize("name", ["no_flux_1d_plus", "periodic_1d"])
-def test_the_gpu_path_converges_to_the_exact_density(name: str):
-    """Its step, its walls and its estimate are code of their own, for these two conditions in 1-D. The accuracy asked is
-    15% of the mass, not the CPU's 5%: its estimate adds no image across a wall or a seam."""
+def test_the_gpu_path_gives_the_same_density(name: str):
+    """Its step, its walls and its sum of the kernels are code of their own, for these two conditions in 1-D."""
     pytest.importorskip("torch")
-    levels = LEVELS[1][:2]
-    errors = [float(np.mean([solve(name, n, seed, "gpu")[1] for seed in SEEDS])) for n in levels]
-    order = float(np.log(errors[0] / errors[1]) / np.log((levels[1] - 1) / (levels[0] - 1)))
-    assert order > 0.5 - 0.3, f"{name}: the order over n = {levels} is {order:.2f}; errors {errors}"
-    assert errors[-1] < 0.15, f"{name}: the error at n = {levels[-1]} is {errors[-1]:.3f} of the mass"
+    n = LEVELS[1][0]
+    np.testing.assert_allclose(solve(name, n, SEEDS[0], "gpu")[0], solve(name, n, SEEDS[0])[0], rtol=1e-9)
 
 
 @pytest.mark.parametrize("d", [1, 2])

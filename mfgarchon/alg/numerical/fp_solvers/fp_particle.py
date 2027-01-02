@@ -4,7 +4,6 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from scipy.stats import gaussian_kde
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -12,9 +11,15 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry import BoundaryConditions
     from mfgarchon.geometry.implicit import ImplicitDomain
+    from mfgarchon.utils.numerical.particle.kde_boundary import KernelSum
 
 from mfgarchon.geometry.base import CartesianGrid
-from mfgarchon.geometry.boundary.applicator_particle import CONTACT_EPS, ParticleApplicator
+from mfgarchon.geometry.boundary.applicator_particle import (
+    CONTACT_EPS,
+    ParticleApplicator,
+    on_the_box,
+    segment_particle_action,
+)
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.geometry.protocols.topology import periodic_axes
@@ -32,7 +37,7 @@ from mfgarchon.utils.numerical.particle import (
     interpolate_grid_to_particles,
     sample_from_density,
 )
-from mfgarchon.utils.numerical.quadrature import integrate_on_weights
+from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_nd
 from mfgarchon.utils.pde_coefficients import (
     resolve_volatility_override,
     scalar_volatility,
@@ -53,10 +58,12 @@ class KDENormalization(StrEnum):
     """Whether the reconstruction's own mass drift is corrected.
 
     A particle method carries no mass -- positions have no scale -- so the caller's mass is put back at every
-    reconstruction, always. This chooses only whether the reconstruction's per-step drift is corrected as well:
+    reconstruction, always. This chooses only whether the reconstruction's per-step drift is corrected as well. It
+    makes a difference to ``kde_method`` 'standard' and 'beta' alone: every other estimate integrates to 1 on the
+    problem's measure.
 
-    - ``NONE`` -- multiply every kernel slice by one factor, calibrated on the solve's first kernel slice. The
-      reconstruction's own drift stays visible. A deposited slice has no drift and is pinned, as under ``ALL``.
+    - ``NONE`` -- multiply every kernel slice by one factor, calibrated on the solve's first kernel slice, so a drift
+      of the reconstruction's own stays visible. A deposited slice has none and is pinned, as under ``ALL``.
       **The default.**
     - ``ALL`` -- pin every slice to the caller's mass times the surviving fraction N_t/N_0. On a closed domain the
       mass is then constant by construction, and says nothing about the reconstruction.
@@ -69,12 +76,16 @@ class KDENormalization(StrEnum):
 class KDEMethod(StrEnum):
     """Density estimation method from particles.
 
-    Different methods handle boundary bias differently:
-    - STANDARD: No boundary correction (at a wall it reads about half the density)
-    - REFLECTION: Ghost particles via reflection (has boundary/adjacent redistribution)
+    They differ in what they put back of the kernel lost beyond a wall that reflects the particles:
+    - STANDARD: Nothing (at a wall it reads about half the density)
+    - REFLECTION: Its mirror image (has boundary/adjacent redistribution)
     - RENORMALIZATION: Truncated kernel normalization (has boundary spikes)
-    - BETA: Beta kernel (Chen 1999) - smooth, optimal MSE, recommended
+    - BETA: Beta kernel (Chen 1999). It does not read the boundary condition, so it is too high beside an exit
     - CIC: Cloud-in-Cell deposition - exact mass conservation, O(h^2) accuracy
+
+    At a wall where particles leave, REFLECTION and RENORMALIZATION put nothing back there, and the slice is scaled to the
+    mass of the particles still inside. On a periodic axis every method wraps but BETA, whose kernel is cut at both ends and
+    which is refused there.
 
     Reference:
         Chen, S. X. (1999). "Beta kernel estimators for density functions."
@@ -85,7 +96,7 @@ class KDEMethod(StrEnum):
     STANDARD = "standard"  # Standard KDE, no boundary correction
     REFLECTION = "reflection"  # Reflection/ghost particle method (Schuster 1985)
     RENORMALIZATION = "renormalization"  # Kernel renormalization method
-    BETA = "beta"  # Beta kernel (Chen 1999) - recommended for bounded domains
+    BETA = "beta"  # Beta kernel (Chen 1999)
     CIC = "cic"  # Cloud-in-Cell: exact mass conservation
 
 
@@ -216,6 +227,11 @@ class FPParticleSolver(BaseFPSolver):
         # Convert string to enum if needed
         if isinstance(kde_method, str):
             kde_method = KDEMethod(kde_method)
+        if kde_method == KDEMethod.BETA and periodic_axes(problem.geometry):
+            raise ValueError(
+                "FPParticleSolver: kde_method='beta' on a periodic axis. Its kernel is cut at the axis's two ends, so the "
+                "density there would have two values for one point. Every other kde_method wraps."
+            )
         self.kde_method = kde_method
 
         # Convert string to enum if needed
@@ -228,6 +244,8 @@ class FPParticleSolver(BaseFPSolver):
         self._mass_weights: np.ndarray | None = None
         self._mass_factor: float | None = None
         self._n_particles_initial: int | None = None
+        self._raw_masses: list[float] = []  # of the slices whose estimator does not scale them (`_kernel_estimate`)
+        self._reflecting: np.ndarray | None = None  # `_walls_that_reflect`, built at the first slice that reads it
         self.M_particles_trajectory: np.ndarray | list | None = None
         # The time levels of the last solve whose sample's kernel the grid could not read, which were deposited on the
         # grid's nodes instead (`_kernel_unresolved`). Reset and logged by `solve_fp_system`.
@@ -552,152 +570,118 @@ class FPParticleSolver(BaseFPSolver):
         `solve_fp_system` logs once. The lattice is the spacing the grid parameters carry, whatever its nodes'
         rounding: the one a `TensorProductGrid` declares, or the one made up from a geometry's bounds (#2757)."""
         from mfgarchon.utils.numerical.particle.interpolation import kde_resolves_on_grid
+        from mfgarchon.utils.numerical.particle.kde_boundary import centred_on_periodic_axes
 
-        if kde_resolves_on_grid(particles, self.kde_bandwidth, self._get_grid_params()["spacings"]):
+        params = self._get_grid_params()
+        points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
+        sample, _ = centred_on_periodic_axes(points, params["bounds"], tuple(periodic_axes(self.problem.geometry)))
+        if kde_resolves_on_grid(sample, self.kde_bandwidth, params["spacings"]):
             return False
         self.deposited_levels.append(level)
         return True
 
+    def _node_weights(self, axes: list[np.ndarray]) -> np.ndarray:
+        """The weights a reconstructed slice integrates to 1 on: the problem's measure when the geometry has a grid
+        (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes made up from its bounds (#2757),
+        which no measure owns, so there they are those axes' own tensor quadrature (`quadrature_weights_nd`, which
+        `TensorProductGrid.measure_weights` reads)."""
+        if geometry_grid_axes(self.problem.geometry) is not None:
+            return self.problem.spatial_measure().weights
+        return quadrature_weights_nd(tuple(axes))
+
     def _deposit(self, particles: np.ndarray, axes: list[np.ndarray], dtype: Any = np.float64) -> np.ndarray:
-        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`), on the problem's measure when
-        the geometry has a grid (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes made
-        up from its bounds (#2757), which no measure owns, so there the weights are those axes' own tensor quadrature
-        (`quadrature_weights_nd`, which `TensorProductGrid.measure_weights` reads). ``dtype`` is the one the
-        positions were computed in: a position past a wall by its spacing there lies on the wall, and one past it by
-        more is refused by name."""
+        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`), on `_node_weights`. ``dtype`` is
+        the one the positions were computed in: a position past a wall by its spacing there lies on the wall, and one
+        past it by more is refused by name."""
         from mfgarchon.utils.numerical.particle.interpolation import deposit_on_nodes
-        from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 
-        on_the_grid = geometry_grid_axes(self.problem.geometry) is not None
-        weights = self.problem.spatial_measure().weights if on_the_grid else quadrature_weights_nd(tuple(axes))
-        return deposit_on_nodes(particles, list(axes), weights, dtype=dtype)
+        wraps = tuple(periodic_axes(self.problem.geometry))
+        return deposit_on_nodes(particles, list(axes), self._node_weights(axes), dtype=dtype, periodic_axes=wraps)
 
-    def _apply_kde_method_1d(
+    def _walls_that_reflect(self, axes: list[np.ndarray], bounds: list[tuple[float, float]]) -> np.ndarray | None:
+        """Whether the boundary returns a particle to the domain where a node's normal to a face of the box meets it, per
+        axis, side and node, of shape (d, 2, nodes), read from the boundary's owner as the contact loop reads it. None
+        where every wall reflects."""
+        if not self._needs_segment_aware_bc():
+            return None
+        box = np.asarray(bounds, dtype=float)
+        owner = on_the_box(self.boundary_conditions, box)
+        tolerance = CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0]))
+        geometry = self._owner_query_geometry()
+        wraps = periodic_axes(self.problem.geometry)
+        reflects = np.ones((len(axes), 2, *(len(a) for a in axes)), dtype=bool)
+        for axis in range(len(axes)):
+            if axis in wraps:
+                continue
+            for side, name in enumerate(("min", "max")):
+                wall = [np.array([box[axis, side]]) if i == axis else a for i, a in enumerate(axes)]
+                feet = np.stack(np.meshgrid(*wall, indexing="ij"), axis=-1)
+                on_the_face = np.ones(feet.shape[:-1], dtype=bool)
+                for index in np.ndindex(on_the_face.shape):
+                    for face, segment, _ in owner.face_segments_at_point(feet[index], geometry, tolerance):
+                        if (face.axis, face.side) == (axis, name):
+                            on_the_face[index] = segment_particle_action(segment, type(self).__name__) != "absorbing"
+                reflects[axis, side] = on_the_face
+        return reflects.reshape(len(axes), 2, -1)
+
+    def _kernel_estimate(
         self,
         particles: np.ndarray,
-        eval_points: np.ndarray,
-        xmin: float,
-        xmax: float,
-    ) -> np.ndarray:
-        """
-        Apply selected KDE method for 1D density estimation.
-
-        Args:
-            particles: Particle positions, shape (N,)
-            eval_points: Grid points for density evaluation, shape (M,)
-            xmin: Left domain boundary
-            xmax: Right domain boundary
-
-        Returns:
-            Density estimates at eval_points, shape (M,)
-        """
-        from mfgarchon.utils.numerical.particle.kde_boundary import (
-            beta_kde,
-            reflection_kde,
-            renormalization_kde,
-        )
-
-        bounds_1d = [(xmin, xmax)]
-        bounds_tuple = (xmin, xmax)
-
-        if self.kde_method == KDEMethod.BETA:
-            # beta_kde reads its smoothing parameter as an absolute width: hand it the Gaussian kernel's. The beta
-            # kernel's spread is not that width (Chen's b).
-            return beta_kde(
-                particles,
-                eval_points,
-                bandwidth=float(self._kernel_widths(particles)[0]),
-                bounds=bounds_tuple,
-            )
-        elif self.kde_method == KDEMethod.REFLECTION:
-            density = reflection_kde(
-                particles,
-                eval_points,
-                bandwidth=self.kde_bandwidth,
-                bounds=bounds_1d,
-            )
-            # Boundary smoothing: average boundary and adjacent points, which reflection KDE redistributes
-            if self.kde_boundary_smoothing and len(density) >= 2:
-                # Left boundary: average density[0] and density[1]
-                avg_left = 0.5 * (density[0] + density[1])
-                density[0] = avg_left
-                density[1] = avg_left
-                # Right boundary: average density[-1] and density[-2]
-                avg_right = 0.5 * (density[-1] + density[-2])
-                density[-1] = avg_right
-                density[-2] = avg_right
-            return density
-        elif self.kde_method == KDEMethod.RENORMALIZATION:
-            return renormalization_kde(
-                particles,
-                eval_points,
-                bandwidth=self.kde_bandwidth,
-                bounds=bounds_1d,
-            )
-        else:  # KDEMethod.STANDARD; CIC is deposited before this is reached (`_reads_by_deposit`)
-            kde = gaussian_kde(particles, bw_method=self.kde_bandwidth)
-            density = kde(eval_points)
-            density[eval_points < xmin] = 0
-            density[eval_points > xmax] = 0
-            return density
-
-    def _apply_kde_method_nd(
-        self,
-        particles: np.ndarray,
-        grid_points: np.ndarray,
+        axes: list[np.ndarray],
         bounds: list[tuple[float, float]],
+        *,
+        level: int,
+        kernel_sum: KernelSum | None,
     ) -> np.ndarray:
-        """
-        Apply selected KDE method for nD density estimation.
+        """The ``kde_method`` estimate at the grid's nodes, scaled to integrate to 1 on `_node_weights` by the methods that
+        correct a wall; 'standard' and 'beta' are left as they come."""
+        from mfgarchon.utils.numerical.particle.kde_boundary import beta_kde, reflection_kde, renormalization_kde
 
-        Args:
-            particles: Particle positions, shape (N, d)
-            grid_points: Grid points for density evaluation, shape (M, d)
-            bounds: Domain bounds [(xmin, xmax), (ymin, ymax), ...]
+        shape = tuple(len(a) for a in axes)
+        weights = self._node_weights(axes)
+        nodes = np.column_stack([m.ravel() for m in np.meshgrid(*axes, indexing="ij")])
+        if self.kde_method in (KDEMethod.BETA, KDEMethod.STANDARD):
+            if self.kde_method == KDEMethod.BETA:
+                # beta_kde reads its smoothing parameter as an absolute width per axis: hand it the Gaussian kernel's. The
+                # beta kernel's spread is not that width (Chen's b).
+                density = beta_kde(particles, nodes, bandwidth=self._kernel_widths(particles), bounds=bounds)
+            else:
+                density = reflection_kde(
+                    particles,
+                    nodes,
+                    bandwidth=self.kde_bandwidth,
+                    bounds=bounds,
+                    normalize=False,
+                    periodic_axes=tuple(periodic_axes(self.problem.geometry)),
+                    reflects=np.zeros((len(axes), 2, len(nodes)), dtype=bool),
+                    kernel_sum=kernel_sum,
+                )
+            self._raw_masses.append(float(integrate_on_weights(density.reshape(shape), weights)))
+            return density.reshape(shape)
 
-        Returns:
-            Density estimates at grid_points, shape (M,)
-        """
-        from mfgarchon.utils.numerical.particle.kde_boundary import (
-            beta_kde,
-            reflection_kde,
-            renormalization_kde,
+        # At the first level the density is the caller's own, which need not vanish at an exit, and no particle has
+        # left; after it the kernel's part beyond an exit is not put back there.
+        if level > 0 and self._reflecting is None:
+            self._reflecting = self._walls_that_reflect(axes, bounds)
+        reflects = self._reflecting if level > 0 else None
+        wraps = tuple(periodic_axes(self.problem.geometry))
+        corrected = renormalization_kde if self.kde_method == KDEMethod.RENORMALIZATION else reflection_kde
+        density = corrected(
+            particles,
+            nodes,
+            bandwidth=self.kde_bandwidth,
+            bounds=bounds,
+            periodic_axes=wraps,
+            reflects=reflects,
+            kernel_sum=kernel_sum,
         )
-
-        if self.kde_method == KDEMethod.BETA:
-            # beta_kde reads absolute per-axis smoothing parameters: hand it the Gaussian kernel's widths. The beta
-            # kernel's spread is not that width (Chen's b).
-            return beta_kde(
-                particles,
-                grid_points,
-                bandwidth=self._kernel_widths(particles),
-                bounds=bounds,
-            )
-        elif self.kde_method == KDEMethod.REFLECTION:
-            density = reflection_kde(
-                particles,
-                grid_points,
-                bandwidth=self.kde_bandwidth,
-                bounds=bounds,
-            )
-            # No boundary smoothing in nD: only _apply_kde_method_1d has it.
-            return density
-        elif self.kde_method == KDEMethod.RENORMALIZATION:
-            return renormalization_kde(
-                particles,
-                grid_points,
-                bandwidth=self.kde_bandwidth,
-                bounds=bounds,
-            )
-        else:  # KDEMethod.STANDARD; CIC is deposited before this is reached (`_reads_by_deposit`)
-            kde = gaussian_kde(particles.T, bw_method=self.kde_bandwidth)
-            density = kde(grid_points.T)
-            # Clip outside domain to zero
-            for d in range(len(bounds)):
-                xmin, xmax = bounds[d]
-                outside_mask = (grid_points[:, d] < xmin) | (grid_points[:, d] > xmax)
-                density[outside_mask] = 0
-            return density
+        if self.kde_method == KDEMethod.REFLECTION and self.kde_boundary_smoothing and shape[1:] == () and not wraps:
+            # In 1-D, a reflecting wall's node and its neighbour take their mean, which reflection KDE redistributes
+            for side, (wall, neighbour) in enumerate(((0, 1), (-1, -2))):
+                if reflects is None or reflects[0, side, wall]:
+                    density[wall] = density[neighbour] = 0.5 * (density[wall] + density[neighbour])
+        density = density.reshape(shape)
+        return density / integrate_on_weights(density, weights)
 
     def _finalize_particle_solve(
         self,
@@ -829,27 +813,6 @@ class FPParticleSolver(BaseFPSolver):
             verbose=should_show_progress(self._show_progress),
             desc=desc,
         )
-
-    def _normalize_density(self, M_array, Dx: float, use_backend: bool = False, deposited: bool = False):
-        """
-        Put the caller's mass on one reconstructed slice; see `_to_caller_mass`. It does not normalise to 1.
-
-        Serves the CPU and GPU pipelines. Respects the kde_normalization strategy: NONE or ALL.
-
-        Parameters
-        ----------
-        M_array : np.ndarray or backend tensor
-            Density array
-        Dx : float
-            Unused; the measure is the geometry's.
-        use_backend : bool
-            If True, use backend array module; if False, use NumPy
-
-        Returns
-        -------
-        Normalized density array (same type as input)
-        """
-        return self._to_caller_mass(M_array, use_backend=use_backend, deposited=deposited)
 
     # =========================================================================
     # nD Helper Methods
@@ -1202,108 +1165,32 @@ class FPParticleSolver(BaseFPSolver):
             grid_axes=coordinates,
         )
 
-    def _estimate_density_from_particles_nd(
-        self,
-        particles: np.ndarray,
-        coordinates: list[np.ndarray],
-        bounds: list[tuple[float, float]],
-        *,
-        level: int,
+    def _density_of(
+        self, particles: np.ndarray, *, level: int, kernel_sum: KernelSum | None = None, dtype: Any = np.float64
     ) -> np.ndarray:
+        """One time level's density on the grid's nodes, at the caller's mass (`_to_caller_mass`): the one
+        reconstruction, for every path. It is the sample deposited on the nodes (`_reads_by_deposit`) or the
+        ``kde_method`` estimate there (`_kernel_estimate`).
+
+        ``particles`` has shape (N,) or (N, d). ``level`` is what `deposited_levels` records. ``kernel_sum`` sums the
+        kernels on the GPU path's device, and ``dtype`` is the one its positions were computed in.
         """
-        The density of one time level's particles on the nD grid: the ``kde_method`` estimate at the grid's nodes, or
-        the sample deposited on them (`_reads_by_deposit`).
-
-        Parameters
-        ----------
-        particles : np.ndarray
-            Particle positions, shape (num_particles, dimension)
-        coordinates : list[np.ndarray]
-            List of 1D coordinate arrays per dimension
-        bounds : list[tuple[float, float]]
-            Bounds per dimension
-        level : int
-            The time level, which `deposited_levels` records if the level is deposited.
-
-        Returns
-        -------
-        density : np.ndarray
-            Density on grid, shape (N1, N2, ..., Nd)
-        """
-        dimension = len(coordinates)
-        grid_shape = tuple(len(c) for c in coordinates)
-
-        # Edge case: no particles
-        if self.num_particles == 0 or len(particles) == 0:
-            return np.zeros(grid_shape)
-
-        if self._reads_by_deposit(particles, level):
-            return self._deposit(particles, coordinates)
-
-        try:
-            # Select KDE method for boundary correction
-            meshes = np.meshgrid(*coordinates, indexing="ij")
-            grid_points = np.column_stack([m.ravel() for m in meshes])
-
-            density_flat = self._apply_kde_method_nd(particles, grid_points, list(bounds))
-
-            density_reshaped = density_flat.reshape(grid_shape)
-
-            # Mass conservation diagnostic
-            spacings = [(bounds[d][1] - bounds[d][0]) / max(len(coordinates[d]) - 1, 1) for d in range(dimension)]
-            dV = float(np.prod(spacings))
-            raw_mass = float(np.sum(density_reshaped) * dV)
-            if abs(raw_mass - 1.0) > 0.05:
-                logger.warning(
-                    "KDE mass deviation: %.1f%% (method=%s, raw_mass=%.4f). "
-                    "Consider kde_method='cic' for exact mass conservation.",
-                    (raw_mass - 1.0) * 100,
-                    self.kde_method.value,
-                    raw_mass,
-                )
-
-            return density_reshaped
-
-        except Exception as e:
-            # Raised, as the 1D path raises for the same failure: no other estimator is taken in its place.
-            raise RuntimeError(
-                f"KDE density estimation failed in FPParticleSolver (nD): {e}\n"
-                f"Number of particles: {len(particles)}\n"
-                f"Bandwidth: {self.kde_bandwidth}\n"
-                "Possible causes:\n"
-                "  1. Too few particles for reliable KDE (need at least 10-20)\n"
-                "  2. Bandwidth selection failed (try fixed bandwidth like 0.1)\n"
-                "  3. Particles outside domain bounds\n"
-                "Suggestions:\n"
-                "  - Increase number of particles (Np > 100 recommended)\n"
-                "  - Use fixed bandwidth: kde_bandwidth=0.1"
-            ) from e
-
-    def _estimate_density_from_particles(self, particles_at_time_t: np.ndarray, *, level: int) -> np.ndarray:
-        """The density of one time level's particles on the 1D grid: the ``kde_method`` estimate at the grid's nodes, or
-        the sample deposited on them (`_reads_by_deposit`); ``level`` is what `deposited_levels` records."""
-        # Use geometry-aware parameter extraction
         params = self._get_grid_params()
-        Nx = params["Nx"]
-        xSpace = params["xSpace"]
-        xmin = params["xmin"]
-        xmax = params["xmax"]
+        axes, bounds = list(params["coordinates"]), list(params["bounds"])
+        if self.num_particles == 0 or len(particles) == 0:
+            return np.zeros(tuple(len(a) for a in axes))
+        points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
 
-        if self.num_particles == 0 or len(particles_at_time_t) == 0:
-            return np.zeros(Nx)
-
-        if self._reads_by_deposit(particles_at_time_t, level):
-            m_density_estimated = self._deposit(particles_at_time_t, [xSpace])
+        if self._reads_by_deposit(points, level):
+            density = self._deposit(points, axes, dtype)
         else:
             try:
-                # The GPU KDE has no boundary correction, so 1D takes the CPU path
-                m_density_estimated = self._apply_kde_method_1d(particles_at_time_t, xSpace, xmin, xmax)
-
+                density = self._kernel_estimate(points, axes, bounds, level=level, kernel_sum=kernel_sum)
             except Exception as e:
-                error_msg = (
+                raise RuntimeError(
                     f"KDE density estimation failed in FPParticleSolver: {e}\n"
-                    f"Number of particles: {len(particles_at_time_t)}\n"
-                    f"Grid size: {Nx}\n"
+                    f"Number of particles: {len(points)}\n"
+                    f"Grid: {tuple(len(a) for a in axes)}\n"
                     f"Bandwidth: {self.kde_bandwidth}\n"
                     "Possible causes:\n"
                     "  1. Too few particles for reliable KDE (need at least 10-20)\n"
@@ -1313,34 +1200,21 @@ class FPParticleSolver(BaseFPSolver):
                     "  - Increase number of particles (Np > 100 recommended)\n"
                     "  - Use fixed bandwidth: kde_bandwidth=0.1\n"
                     "  - Check particle initialization and drift/diffusion"
-                )
-                raise RuntimeError(error_msg) from e
+                ) from e
 
-        # This slice is handed to the drift callable, so its mass has to be right HERE and not on
-        # the returned history -- see `_to_caller_mass`.
-        return self._to_caller_mass(
-            m_density_estimated, particles=particles_at_time_t, deposited=level in self.deposited_levels
-        )
+        # This slice is handed to the drift callable, so its mass has to be right HERE and not on the returned history.
+        return self._to_caller_mass(density, particles=points, deposited=level in self.deposited_levels)
 
-    def _measure(self, density, use_backend: bool = False) -> float | None:
-        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). Measured on the host, a backend
-        tensor's too: the weights are a numpy array, and torch multiplies no CPU tensor by a device tensor.
-
-        `None` means "cannot measure", and the caller then leaves the slice alone.
-        """
+    def _measure(self, density: np.ndarray) -> float | None:
+        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). `None` means "cannot measure", and
+        the caller then leaves the slice alone."""
         w = self._mass_weights
-        if w is None:
+        if w is None or density.shape != w.shape:
             return None
-        raw = self.backend.to_numpy(density) if (use_backend and self.backend is not None) else density
-        arr = np.asarray(raw, dtype=float)
-        if arr.shape != w.shape:
-            return None
-        mass = float(integrate_on_weights(arr, w))
+        mass = float(integrate_on_weights(density, w))
         return mass if np.isfinite(mass) and mass > 0.0 else None
 
-    def _to_caller_mass(
-        self, density: Any, use_backend: bool = False, particles: Any = None, deposited: bool = False
-    ) -> Any:
+    def _to_caller_mass(self, density: np.ndarray, particles: np.ndarray, deposited: bool) -> np.ndarray:
         """Put the caller's mass on one reconstructed slice. The survivor scaling N_t/N_0 goes on top
         (`_scale_by_survivors`).
 
@@ -1352,23 +1226,21 @@ class FPParticleSolver(BaseFPSolver):
         - **pinned** -- divide by this slice's own mass and multiply by the target, so the slice
           carries the target exactly and the reconstruction's drift is corrected;
         - **carried** -- multiply by ONE factor, calibrated on the first kernel slice of this solve
-          and reused, so the reconstruction's drift stays visible at the caller's scale.
+          and reused, so a drift of the reconstruction's stays visible at the caller's scale.
 
         One history can hold pinned and carried slices, so both use the same measure and the same target. The measure
         is the problem's, on which `problem.initial_mass` is read: `sum(m) * dx`, the rectangle rule, is not the mass
-        on an endpoint-inclusive grid. A deposit (`kde_method='cic'`, or a level `_kernel_unresolved`) is divided by
-        this measure's weights, so its raw reconstruction integrates to 1 on it exactly.
+        on an endpoint-inclusive grid. A deposit, and an estimate that corrects the walls, integrate to 1 on it, so the
+        two modes differ for kde_method 'standard' and 'beta' alone.
         """
-        return self._scale_by_survivors(self._restore_mass(density, use_backend, deposited), particles)
+        return self._scale_by_survivors(self._restore_mass(density, deposited), particles)
 
-    def _scale_by_survivors(self, density: Any, particles: Any) -> Any:
+    def _scale_by_survivors(self, density: np.ndarray, particles: np.ndarray) -> np.ndarray:
         """Multiply by N_t / N_0, the fraction of this solve's particles still alive.
 
         The reconstruction integrates to about 1 whatever particle count built it. Each particle carries mass/N_0;
         the slice's mass is the survivors' share. N_0 is the count behind the first slice of the solve, deposited or
         not. A row with any NaN coordinate is absorbed (the `preserve_indices` representation)."""
-        if particles is None:
-            return density
         alive = self._count_alive(particles)
         if self._n_particles_initial is None:
             self._n_particles_initial = alive
@@ -1383,7 +1255,7 @@ class FPParticleSolver(BaseFPSolver):
             return 0
         return int(np.isfinite(arr.reshape(arr.shape[0], -1)).all(axis=1).sum())
 
-    def _restore_mass(self, density: Any, use_backend: bool = False, deposited: bool = False) -> Any:
+    def _restore_mass(self, density: np.ndarray, deposited: bool) -> np.ndarray:
         """The target's mass on one slice: pinned under ALL, carried by one factor under NONE. A deposited level
         (`_kernel_unresolved`) is put on the target through its own mass, which is 1 on the measure, and calibrates
         nothing: the carried factor corrects a kernel reconstruction's drift, which a deposit does not have, so the
@@ -1391,7 +1263,7 @@ class FPParticleSolver(BaseFPSolver):
         if self._mass_target is None:
             return density
         if deposited or self._should_normalize_density():
-            mass = self._measure(density, use_backend)
+            mass = self._measure(density)
             if mass is None:
                 return density
             # The first kernel slice of the solve sets the factor.
@@ -1399,7 +1271,7 @@ class FPParticleSolver(BaseFPSolver):
                 self._mass_factor = self._mass_target / mass
             return density * (self._mass_target / mass)
         if self._mass_factor is None:
-            mass = self._measure(density, use_backend)
+            mass = self._measure(density)
             if mass is None:
                 return density
             self._mass_factor = self._mass_target / mass
@@ -1469,10 +1341,7 @@ class FPParticleSolver(BaseFPSolver):
         the density reaches the drift: a drift callable may depend on the density, and scaling the returned history
         instead would solve another problem.
 
-        `kde_normalization` chooses how a kernel slice is put back (`KDENormalization`). It makes no difference to
-        `kde_method='cic'`, or to a level that a kernel method deposits. The GPU path calls
-        `gaussian_kde_gpu_internal` on every level it does not deposit (`_gpu_density`) and never reads
-        `kde_method`.
+        `kde_normalization` chooses how a kernel slice is put back (`KDENormalization`).
 
         On a geometry with no grid of nodes, such as a `Hyperrectangle`, only ``initial_particles`` with a callable
         drift or none is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`).
@@ -1514,6 +1383,8 @@ class FPParticleSolver(BaseFPSolver):
         # Per solve, and reset here: every path goes through this method.
         self.obstacle_placement_history = []
         self.deposited_levels = []
+        self._raw_masses = []
+        self._reflecting = None
         if self._implicit_domain is not None:
             params = self._get_grid_params()
             self._refuse_what_the_obstacle_placement_cannot_do(params["dimension"], params["bounds"])
@@ -1537,6 +1408,14 @@ class FPParticleSolver(BaseFPSolver):
                 "dt reduces it. Counts per step: obstacle_placement_history.",
                 fallbacks,
                 MAX_REFLECTIONS,
+            )
+        furthest = max(self._raw_masses, key=lambda mass: abs(mass - 1.0), default=1.0)
+        if abs(furthest - 1.0) > 0.05:
+            logger.warning(
+                "FPParticleSolver: the density that kde_method=%r reconstructs integrated to %.4f and not to 1 at a level "
+                "of this solve, before the caller's mass was put back. kde_method='cic' conserves it.",
+                self.kde_method.value,
+                furthest,
             )
         if self.deposited_levels:
             from mfgarchon.utils.numerical.particle.interpolation import KDE_LATTICE_ALIASING_TOL
@@ -1832,7 +1711,7 @@ class FPParticleSolver(BaseFPSolver):
             current_M_particles_t[0, :] = initial_particle_positions
             init_particles = current_M_particles_t[0, :]
 
-        M_density_on_grid[0, :] = self._estimate_density_from_particles(init_particles, level=0)
+        M_density_on_grid[0, :] = self._density_of(init_particles, level=0)
         # preserve_indices under a segment-aware BC; otherwise nothing is absorbed, and the trajectory already keeps
         # every row
         preserved = (
@@ -1909,9 +1788,7 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 current_M_particles_t[n_time_idx + 1, :] = new_particles
 
-            M_density_on_grid[n_time_idx + 1, :] = self._estimate_density_from_particles(
-                new_particles, level=n_time_idx + 1
-            )
+            M_density_on_grid[n_time_idx + 1, :] = self._density_of(new_particles, level=n_time_idx + 1)
 
         # Finalize: store trajectory, build history, return result
         trajectory: list[np.ndarray] | np.ndarray
@@ -1933,7 +1810,7 @@ class FPParticleSolver(BaseFPSolver):
         - _interpolate_grid_to_particles_nd() for drift interpolation
         - _generate_brownian_increment_nd() for vector Brownian motion
         - _finish_step() for the end of each step at its first contacts with the particles' boundary
-        - _estimate_density_from_particles_nd() for KDE
+        - _density_of() for each level's density
 
         Args:
             m_initial_condition: Initial density on nD grid, shape (N1, N2, ..., Nd)
@@ -1946,7 +1823,6 @@ class FPParticleSolver(BaseFPSolver):
         params = self._get_grid_params()
         dimension = params["dimension"]
         grid_shape = params["grid_shape"]
-        spacings = params["spacings"]
         bounds = params["bounds"]
         coordinates = params["coordinates"]
         Nt = params["Nt"]
@@ -1986,13 +1862,7 @@ class FPParticleSolver(BaseFPSolver):
         # Get initial particles for density estimation
         init_particles = particles_list[0] if use_segment_aware_bc else current_particles[0]
 
-        # Estimate initial density using KDE
-        M_density_on_grid[0] = self._estimate_density_from_particles_nd(init_particles, coordinates, bounds, level=0)
-
-        # Restore the caller's mass ALWAYS; the KDE-drift correction stays conditional.
-        M_density_on_grid[0] = self._normalize_density_nd(
-            M_density_on_grid[0], spacings, particles=init_particles, deposited=0 in self.deposited_levels
-        )
+        M_density_on_grid[0] = self._density_of(init_particles, level=0)
         # preserve_indices under a segment-aware BC; otherwise nothing is absorbed, and the trajectory already keeps
         # every row
         preserved = (
@@ -2080,18 +1950,7 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 current_particles[t_idx + 1] = new_particles
 
-            # Estimate density from particles
-            M_density_on_grid[t_idx + 1] = self._estimate_density_from_particles_nd(
-                new_particles, coordinates, bounds, level=t_idx + 1
-            )
-
-            # Restore the caller's mass ALWAYS; correct the KDE's own drift only if asked.
-            M_density_on_grid[t_idx + 1] = self._normalize_density_nd(
-                M_density_on_grid[t_idx + 1],
-                spacings,
-                particles=new_particles,
-                deposited=t_idx + 1 in self.deposited_levels,
-            )
+            M_density_on_grid[t_idx + 1] = self._density_of(new_particles, level=t_idx + 1)
 
         # Finalize: store trajectory, build history, return result
         trajectory: list[np.ndarray] | np.ndarray
@@ -2103,45 +1962,33 @@ class FPParticleSolver(BaseFPSolver):
             M_density_on_grid, trajectory, Nt, dimension=dimension, use_segment_aware_bc=use_segment_aware_bc
         )
 
-    def _normalize_density_nd(
-        self, density: np.ndarray, spacings: list[float], particles: Any = None, deposited: bool = False
-    ) -> np.ndarray:
-        """
-        Put the caller's mass on one reconstructed nD slice; see `_to_caller_mass`. It does not normalise to 1.
-
-        Args:
-            density: Density array, shape (N1, N2, ..., Nd)
-            spacings: Unused; the measure is the problem's.
-
-        Returns:
-            Normalized density array
-        """
-        return self._to_caller_mass(density, particles=particles, deposited=deposited)
-
-    def _gpu_density(self, positions_gpu: Any, x_grid: np.ndarray, x_grid_gpu: Any, *, level: int) -> Any:
-        """One level's density on the GPU path: the internal GPU KDE at the grid's nodes with the 1-D kernel width scipy
-        builds for ``kde_bandwidth`` (`kde_kernel_covariance`, CONVENTIONS.md § 9), or, for a sample whose kernel the
-        grid cannot read (`_kernel_unresolved`), its deposit on the nodes, moved to the device. Both are decided on
-        the step's positions on the host, one transfer per step. The width is recomputed every step, since the
-        sample's spread changes."""
+    def _density_on_the_device(self, positions: Any, *, level: int) -> Any:
+        """`_density_of` for positions on the backend's device, which also sums the kernels there
+        (`gaussian_kde_gpu_internal`); the walls, the seam and the mass are decided on the host."""
         from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu_internal
-        from mfgarchon.utils.numerical.particle.interpolation import kde_kernel_covariance
 
         backend = self.backend
         assert backend is not None, "the GPU path is selected only with a backend (strategy_selector)"
-        on_device = np.asarray(backend.to_numpy(positions_gpu))
-        positions = on_device.astype(float)
-        if self._kernel_unresolved(positions, level):
-            return backend.from_numpy(self._deposit(positions, [x_grid], dtype=on_device.dtype))
-        width = float(np.sqrt(kde_kernel_covariance(positions, self.kde_bandwidth)[0, 0]))
-        return gaussian_kde_gpu_internal(positions_gpu, x_grid_gpu, width, backend)
+
+        def kernel_sum(sample: np.ndarray, widths: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+            there = backend.from_numpy(sample[:, 0])
+
+            def at(points: np.ndarray) -> np.ndarray:
+                summed = gaussian_kde_gpu_internal(there, backend.from_numpy(points[:, 0]), float(widths[0]), backend)
+                return np.asarray(backend.to_numpy(summed), dtype=float)
+
+            return at
+
+        on_host = np.asarray(backend.to_numpy(positions))
+        density = self._density_of(on_host, level=level, kernel_sum=kernel_sum, dtype=on_host.dtype)
+        return backend.from_numpy(density)
 
     def _solve_fp_system_gpu(self, m_initial_condition: np.ndarray, U_solution_for_drift: np.ndarray) -> np.ndarray:
         """
         GPU pipeline - full particle evolution on GPU.
 
-        Keeps the evolution on the device; one transfer per step takes the positions to the host for the KDE kernel's
-        width.
+        Keeps the evolution and the sum of the kernels on the device; the rest of the density's reconstruction is on the
+        host, as for the CPU paths (`_density_on_the_device`).
 
         The GPU solver runs a BC that takes the fast path -- one reflecting or periodic condition everywhere, or
         reflecting conditions on face labels alone -- and refuses one that routes per point, an absorbing wall
@@ -2178,7 +2025,6 @@ class FPParticleSolver(BaseFPSolver):
         params = self._get_grid_params()
         Nx = params["Nx"]
         Nt = params["Nt"]
-        Dx = params["Dx"]
         Dt = params["Dt"]
         sigma_sde = params["volatility"]
         x_grid = params["xSpace"]
@@ -2196,13 +2042,7 @@ class FPParticleSolver(BaseFPSolver):
 
         X_particles_gpu[0, :] = self.backend.from_numpy(self._sample_initial_particles(m_initial_condition)[:, 0])
 
-        # Initial density: the internal GPU KDE, or the deposit (`_gpu_density`)
-        M_density_gpu[0, :] = self._gpu_density(X_particles_gpu[0, :], x_grid, x_grid_gpu, level=0)
-
-        # Unconditional: the caller's mass is put back under NONE too.
-        M_density_gpu[0, :] = self._normalize_density(
-            M_density_gpu[0, :], Dx, use_backend=True, deposited=0 in self.deposited_levels
-        )
+        M_density_gpu[0, :] = self._density_on_the_device(X_particles_gpu[0, :], level=0)
 
         # Main evolution loop - ALL GPU
         for t in range(Nt - 1):
@@ -2253,14 +2093,7 @@ class FPParticleSolver(BaseFPSolver):
                     X_particles_gpu[t + 1, :], xmin, xmax, gpu_bc_type, self.backend
                 )
 
-            # Estimate density using internal GPU KDE, or the deposit. One transfer per step: the step's positions go to
-            # the host for the kernel's width and the gate (`_gpu_density`).
-            M_density_gpu[t + 1, :] = self._gpu_density(X_particles_gpu[t + 1, :], x_grid, x_grid_gpu, level=t + 1)
-
-            # Unconditional, as at t=0 above.
-            M_density_gpu[t + 1, :] = self._normalize_density(
-                M_density_gpu[t + 1, :], Dx, use_backend=True, deposited=t + 1 in self.deposited_levels
-            )
+            M_density_gpu[t + 1, :] = self._density_on_the_device(X_particles_gpu[t + 1, :], level=t + 1)
 
         # Store trajectory and convert to NumPy ONCE at end
         X_particles_np = self.backend.to_numpy(X_particles_gpu)
@@ -2333,7 +2166,6 @@ class FPParticleSolver(BaseFPSolver):
         dimension = params["dimension"]
         grid_shape = params["grid_shape"]
         bounds = params["bounds"]
-        spacings = params["spacings"]
         coordinates = params["coordinates"]
 
         # Initialize the particle history here: this path returns before solve_fp_system's own. preserve_indices keeps
@@ -2467,12 +2299,7 @@ class FPParticleSolver(BaseFPSolver):
             M_density_on_grid[0] = M_initial.copy()
         elif on_the_grid:
             # From the particles, as every later level
-            M_density_on_grid[0] = self._normalize_density_nd(
-                self._estimate_density_from_particles_nd(init_p, coordinates, bounds, level=0),
-                spacings,
-                particles=init_p,
-                deposited=0 in self.deposited_levels,
-            )
+            M_density_on_grid[0] = self._density_of(init_p, level=0)
 
         # Progress bar
         from mfgarchon.utils.progress import create_progress_bar, should_show_progress
@@ -2579,17 +2406,7 @@ class FPParticleSolver(BaseFPSolver):
                 current_particles[t_idx + 1] = new_particles
 
             if on_the_grid:
-                M_density_on_grid[t_idx + 1] = self._estimate_density_from_particles_nd(
-                    new_particles, coordinates, bounds, level=t_idx + 1
-                )
-
-                # Restore the caller's mass ALWAYS; correct the KDE's own drift only if asked.
-                M_density_on_grid[t_idx + 1] = self._normalize_density_nd(
-                    M_density_on_grid[t_idx + 1],
-                    spacings,
-                    particles=new_particles,
-                    deposited=t_idx + 1 in self.deposited_levels,
-                )
+                M_density_on_grid[t_idx + 1] = self._density_of(new_particles, level=t_idx + 1)
 
         # Finalize: store trajectory, build history, return result
         # Note: callable drift uses Nt+1 time points (0 to Nt inclusive)

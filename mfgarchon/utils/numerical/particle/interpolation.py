@@ -755,6 +755,7 @@ def deposit_on_nodes(
     *,
     dtype: DTypeLike = np.float64,
     outside: Literal["refuse", "drop"] = "refuse",
+    periodic_axes: Sequence[int] = (),
 ) -> NDArray[np.floating]:
     """
     The sample deposited on a grid's own nodes.
@@ -784,6 +785,9 @@ def deposit_on_nodes(
         The dtype the positions were computed in, which decides how far past a wall a position on it can lie.
     outside : {"refuse", "drop"}
         What a position outside the box gets.
+    periodic_axes : sequence of int
+        The axes that wrap, whose first and last node are one point: it gets the mass and the weight of both, and the
+        two ends hold one value.
 
     Returns
     -------
@@ -836,7 +840,17 @@ def deposit_on_nodes(
         c = np.array(corner)
         share = np.prod(np.where(c == 1, frac, 1.0 - frac), axis=1)
         np.add.at(acc, (lower + c) @ strides, share)
-    return acc.reshape(shape) / (n * w)
+    acc = acc.reshape(shape)
+    for axis in periodic_axes:
+        acc, w = (_one_value_at_both_ends(values, axis) for values in (acc, w))
+    return acc / (n * w)
+
+
+def _one_value_at_both_ends(values: NDArray[np.floating], axis: int) -> NDArray[np.floating]:
+    """``values`` with the sum of its first and last entry along ``axis`` in both."""
+    joined = np.moveaxis(values.copy(), axis, 0)
+    joined[0] = joined[-1] = joined[0] + joined[-1]
+    return np.moveaxis(joined, 0, axis)
 
 
 def kde_kernel_widths(particle_positions: NDArray[np.floating], bandwidth: float | str) -> NDArray[np.floating]:

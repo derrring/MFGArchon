@@ -26,6 +26,7 @@ from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
 from mfgarchon.operators.interpolation.projection import GeometryProjector
 from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu, gaussian_kde_gpu_nd
 from mfgarchon.utils.numerical.particle.interpolation import (
+    deposit_on_nodes,
     interpolate_grid_to_particles,
     interpolate_particles_to_grid,
     kde_factor,
@@ -34,6 +35,7 @@ from mfgarchon.utils.numerical.particle.interpolation import (
     kde_resolves_on_grid,
 )
 from mfgarchon.utils.numerical.particle.kde_boundary import reflection_kde, renormalization_kde
+from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 _RNG = np.random.default_rng(2556)
 _CORRELATED = np.clip(_RNG.multivariate_normal([0.5, 0.5], [[0.01, 0.0094], [0.0094, 0.0144]], size=800), 0.0, 1.0)
@@ -131,6 +133,21 @@ def test_reflection_has_no_slope_across_a_wall(centre, along):
         points = np.array([[0.0, y], [eps, y], [2 * eps, y]])
         f0, f1, f2 = reflection_kde(sample, points, "scott", _SQUARE, normalize=False)
         assert abs(-3 * f0 + 4 * f1 - f2) / (2 * eps) < 1e-3 * f0 / width
+
+
+def _deposit(sample, x, bandwidth, bounds, periodic_axes):
+    return deposit_on_nodes(sample, [x], quadrature_weights_1d(x, bounds[0]), periodic_axes=periodic_axes)
+
+
+@pytest.mark.parametrize("estimate", [functools.partial(reflection_kde, normalize=False), _deposit])
+def test_a_periodic_density_does_not_depend_on_where_the_axis_is_cut(estimate):
+    """A bump on the cut is the bump in the middle, moved. Its width is that of one bump, and not that of two halves a
+    period apart."""
+    x = np.linspace(0.0, 1.0, 41)
+    middle, cut = (
+        estimate(sample, x, "scott", [(0.0, 1.0)], periodic_axes=(0,)) for sample in (_ONE_D, (_ONE_D + 0.5) % 1.0)
+    )
+    np.testing.assert_allclose(cut[:-1], np.roll(middle[:-1], 20), rtol=1e-9, atol=1e-12)
 
 
 def test_renormalization_reads_each_axis_width_near_a_wall():

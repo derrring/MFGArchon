@@ -469,64 +469,32 @@ oracle hjb_gfdm_positive_laplacian_with_advection_fans/neumann_2d    tests/unit/
 # source, which this solver refuses. An exit that the FP is given as its own DIRICHLET(0) solves as the shared one, and a
 # value that is not 0 is refused. Neumann and reflecting solve as no flux.
 oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[dirichlet_exit_1d]
-# the slope at the exit (#1557)
-oracle fp_particle/dirichlet_exit_1d    -
 oracle fp_particle/dirichlet_exit_2d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[dirichlet_exit_2d]
-# the slope at the exit (#1557)
-oracle fp_particle/dirichlet_exit_2d    -
 oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[dirichlet_exit_1d]
 oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_fps_own_dirichlet_zero_solves_as_the_shared_exit[1]
 oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_absorbing_mass_2519.py::test_an_explicit_nonzero_dirichlet_value_is_refused
-# awaits dirichlet_exit_1d
-oracle fp_particle/dirichlet_density_1d -
 oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[dirichlet_exit_2d]
 oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_fps_own_dirichlet_zero_solves_as_the_shared_exit[2]
-# awaits dirichlet_exit_2d
-oracle fp_particle/dirichlet_density_2d -
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_minus]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_plus]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[neumann_zero-1]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[Particle]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[Particle]
-# awaits no_flux_1d
-oracle fp_particle/neumann_1d           -
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_minus]
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_plus]
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[neumann_zero-2]
-# awaits no_flux_2d
-oracle fp_particle/neumann_2d           -
 oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_minus]
 oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_plus]
-# the mass (#3074, #1557)
-oracle fp_particle/no_flux_1d           -
 oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_minus]
 oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_plus]
-# the mass (#3074)
-oracle fp_particle/no_flux_2d           -
-# the start in the cells at the walls and corners (#2760)
-oracle fp_particle/no_flux_2d           -
-# the walls that the drift points into, where the error does not fall at order 1/2 (#3074, #2760)
-oracle fp_particle/no_flux_2d           -
 oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[periodic_1d]
-# the seam (#2804, #1557)
-oracle fp_particle/periodic_1d          -
-# the mass (#3074, #1557)
-oracle fp_particle/periodic_1d          -
 oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[periodic_2d]
-# the seam (#2804, #1557)
-oracle fp_particle/periodic_2d          -
-# the mass (#3074)
-oracle fp_particle/periodic_2d          -
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_minus]
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_1d_plus]
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[reflecting-1]
-# awaits no_flux_1d
-oracle fp_particle/reflecting_1d        -
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_minus]
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_density_converges_to_the_exact_one_at_its_order[no_flux_2d_plus]
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[reflecting-2]
-# awaits no_flux_2d
-oracle fp_particle/reflecting_2d        -
 
 # The measure. The integral of W(x, y) m(y) dy at m = 1 against the exact one on the box: second order on the problem's measure,
 # first order on GraphonCouplingOperator's automatic path (#2724).

@@ -34,10 +34,12 @@ Reference:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from itertools import product
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.special import ndtr
 from scipy.stats import beta as beta_dist
 from scipy.stats import gaussian_kde
 
@@ -137,6 +139,139 @@ def create_ghost_particles(
         return np.array([], dtype=particles.dtype) if is_1d else np.empty((0, ndim), dtype=particles.dtype)
 
 
+#: What builds a kernel's sum: it is handed the sample, of shape (N, d), and the kernel's width on each axis, and returns
+#: the function that reads the estimate at points of shape (M, d).
+KernelSum = Callable[[np.ndarray, np.ndarray], Callable[[np.ndarray], np.ndarray]]
+
+
+def centred_on_periodic_axes(
+    particles: NDArray[np.floating], bounds: Sequence[tuple[float, float]], periodic_axes: Sequence[int]
+) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+    """The sample, of shape (N, d), moved along each periodic axis so that its circular mean lies in the middle of the
+    bounds, and the move that was subtracted on each axis.
+
+    The place where a periodic axis is cut is a convention, and a sample's standard deviation depends on it: a sample
+    near the cut is read as two groups a period apart. Cut opposite its circular mean, the sample has the same spread,
+    and its kernel the same width, wherever it lies.
+    """
+    sample = np.array(particles, dtype=float)
+    move = np.zeros(sample.shape[1])
+    for axis in periodic_axes:
+        low, high = bounds[axis]
+        angle = 2.0 * np.pi * (sample[:, axis] - low) / (high - low)
+        mean = np.arctan2(np.sin(angle).mean(), np.cos(angle).mean()) / (2.0 * np.pi)
+        move[axis] = (mean - 0.5) * (high - low)
+        sample[:, axis] = low + (sample[:, axis] - low - move[axis]) % (high - low)
+    return sample, move
+
+
+def _kde_in_a_box(
+    particles: NDArray[np.floating],
+    eval_points: NDArray[np.floating],
+    bandwidth: float | str,
+    bounds: Sequence[tuple[float, float]],
+    *,
+    images_at_walls: bool,
+    n_bandwidths: float,
+    periodic_axes: Sequence[int],
+    reflects: NDArray[np.bool_] | None,
+    kernel_sum: KernelSum | None,
+) -> NDArray[np.floating]:
+    """`reflection_kde` with ``images_at_walls`` and `renormalization_kde` without: a Gaussian KDE that wraps the
+    periodic axes and puts back, at each wall that reflects, what the kernel loses beyond it."""
+    from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
+
+    ndim = len(bounds)
+
+    def rows(name: str, given: NDArray[np.floating]) -> np.ndarray:
+        # Float, so that an integer evaluation point's image across a wall is not truncated
+        read = np.array(np.atleast_1d(given), dtype=float)
+        if ndim == 1 and read.ndim == 1:
+            read = read[:, None]
+        if read.ndim != 2 or read.shape[1] != ndim:
+            raise ValueError(
+                f"{name} holds one row of {ndim} coordinate(s) per point, as bounds; got {np.shape(given)}."
+            )
+        return read
+
+    sample, points = rows("particles", particles), rows("eval_points", eval_points)
+    periodic_axes = tuple(dict.fromkeys(periodic_axes))
+    if any(axis not in range(ndim) for axis in periodic_axes):
+        raise ValueError(f"periodic_axes names axes from 0 to {ndim - 1}; got {periodic_axes}.")
+    if reflects is None:
+        reflects = np.ones((ndim, 2, len(points)), dtype=bool)
+    if np.shape(reflects) != (ndim, 2, len(points)):
+        raise ValueError(
+            f"reflects holds one entry per axis, side and evaluation point, of shape {(ndim, 2, len(points))}; got "
+            f"{np.shape(reflects)}."
+        )
+
+    sample, move = centred_on_periodic_axes(sample, bounds, periodic_axes)
+    for axis in periodic_axes:
+        low, high = bounds[axis]
+        # Folded first, so that the two ends of the axis are the same number
+        points[:, axis] = low + ((points[:, axis] - low) % (high - low) - move[axis]) % (high - low)
+
+    # The sample's own kernel (refusing a sample with no spread by name), and its width on each axis
+    widths = np.sqrt(np.diag(kde_kernel_covariance(sample, bandwidth)))
+    if kernel_sum is None:
+        kde = gaussian_kde(sample.T, bw_method=kde_factor(bandwidth, sample))
+        estimate = lambda at: kde(at.T)  # noqa: E731
+    else:
+        estimate = kernel_sum(sample, widths)
+
+    # On each axis, the coordinate itself and its images, each with the points that take it. An image across a wall is
+    # 2 wall - x, and one across the cut of a periodic axis is x shifted by whole periods; both only within
+    # ``n_bandwidths`` widths of the box, beyond which the kernel is not felt.
+    everywhere = np.ones(len(points), dtype=bool)
+    images: list[list[tuple[np.ndarray, np.ndarray]]] = []
+    for axis, (low, high) in enumerate(bounds):
+        x, zone = points[:, axis], n_bandwidths * widths[axis]
+        on_this_axis = [(everywhere, x)]
+        if axis in periodic_axes:
+            for periods in range(1, int(np.ceil(zone / (high - low))) + 1):
+                above, below = x + periods * (high - low), x - periods * (high - low)
+                on_this_axis += [(above - high < zone, above), (low - below < zone, below)]
+        elif images_at_walls:
+            on_this_axis += [
+                (reflects[axis, side] & (np.abs(x - wall) < zone), 2.0 * wall - x)
+                for side, wall in enumerate((low, high))
+            ]
+        images.append(on_this_axis)
+    density = np.zeros(len(points))
+    for combination in product(*images):
+        near = np.logical_and.reduce([taken for taken, _ in combination])
+        if near.any():
+            density[near] += estimate(np.column_stack([image[near] for _, image in combination]))
+
+    for axis, (low, high) in enumerate(bounds):
+        if axis in periodic_axes:
+            continue
+        x = points[:, axis]
+        if not images_at_walls:
+            # The share of the kernel inside the walls that reflect; one that does not keeps what it lost
+            above = np.where(reflects[axis, 1], ndtr((high - x) / widths[axis]), 1.0)
+            below = np.where(reflects[axis, 0], ndtr((low - x) / widths[axis]), 0.0)
+            density /= np.maximum(above - below, 1e-10)
+        density[(x < low) | (x > high)] = 0.0
+
+    return density
+
+
+def _scaled_to_one(density: NDArray[np.floating], eval_points: NDArray[np.floating]) -> NDArray[np.floating]:
+    """``density`` scaled so that its sum times the cell of a regular grid on ``eval_points`` is 1. That sum is the integral
+    where the points are the centres of the box's cells. One point, and a density without mass, are left as they are."""
+    if len(density) < 2:
+        return density
+    dV = 1.0
+    for x in np.asarray(eval_points, dtype=float).reshape(len(density), -1).T:
+        unique_coords = np.unique(x)
+        if len(unique_coords) > 1:
+            dV *= (unique_coords[-1] - unique_coords[0]) / (len(unique_coords) - 1)
+    total_mass = np.sum(density) * dV
+    return density / total_mass if total_mass > 1e-10 else density
+
+
 def reflection_kde(
     particles: NDArray[np.floating],
     eval_points: NDArray[np.floating],
@@ -144,6 +279,10 @@ def reflection_kde(
     bounds: list[tuple[float, float]],
     n_bandwidths: float = 3.0,
     normalize: bool = True,
+    *,
+    periodic_axes: Sequence[int] = (),
+    reflects: NDArray[np.bool_] | None = None,
+    kernel_sum: KernelSum | None = None,
 ) -> NDArray[np.floating]:
     """
     Boundary-corrected KDE using the reflection method (dimension-agnostic).
@@ -156,7 +295,10 @@ def reflection_kde(
     kernel that reaches the far wall would need the images' images. The kernel is the real sample's, as
     `scipy.stats.gaussian_kde` builds it for ``bandwidth`` (`kde_kernel_covariance`, CONVENTIONS.md § 9).
 
-    A standard KDE at a wall loses the half of the kernel that lies outside; the image puts it back.
+    A standard KDE at a wall loses the half of the kernel that lies outside; the image puts it back. At a wall where
+    particles leave, nothing is to be put back: ``reflects`` says which walls take an image. On a periodic axis the
+    image is the point one period away, so the kernel's part past one end comes in at the other, and the two ends read
+    the same value.
 
     Args:
         particles: Particle positions, shape (N,) for 1D or (N, d) for nD
@@ -164,20 +306,26 @@ def reflection_kde(
             - 1D: shape (M,)
             - nD: shape (M, d)
         bandwidth: KDE bandwidth: a positive factor of the sample's standard deviation, or 'scott' or 'silverman'
-            (`kde_factor`)
+            (`kde_factor`). On a periodic axis the deviation is the one about the sample's circular mean
+            (`centred_on_periodic_axes`)
         bounds: Domain bounds [(xmin, xmax), ...] - length determines dimension
         n_bandwidths: Kernel widths from a wall within which a point's image across it is added (default: 3.0)
         normalize: If True (default), normalize density to integrate to 1 using
             grid-based quadrature (assumes eval_points form a regular grid).
             Set to False for scattered/meshfree points and normalize externally
             using appropriate integration weights (e.g., Voronoi volumes).
+        periodic_axes: The axes that wrap
+        reflects: Whether the wall puts back what the kernel loses, per axis, side (0 the lower wall) and evaluation
+            point, of shape (d, 2, M). Default: every wall does
+        kernel_sum: What sums the kernels, by default `scipy.stats.gaussian_kde`
 
     Returns:
         Density estimates at eval_points, shape (M,)
 
     Raises:
-        ValueError: for a bandwidth that is not a positive factor or a rule, and for a sample with no spread
-            (`kde_kernel_covariance`).
+        ValueError: for a bandwidth that is not a positive factor or a rule, for a sample with no spread
+            (`kde_kernel_covariance`), for a sample or points without one coordinate per axis of ``bounds``, and for
+            ``periodic_axes`` that ``bounds`` does not have.
 
     Example (1D):
         >>> particles = np.random.uniform(-0.5, 0.5, 5000)
@@ -195,59 +343,19 @@ def reflection_kde(
         >>> raw_kde = reflection_kde(particles, scattered_pts, bandwidth="scott",
         ...                          bounds=[(0, 1), (0, 1)], normalize=False)
         >>> density = raw_kde / np.sum(raw_kde * voronoi_volumes)
-
-    Note:
-        For periodic BC, use standard KDE (no boundary bias).
-        For Dirichlet/absorbing BC, this method may not be appropriate.
     """
-    from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
-
-    # Float, so that an integer evaluation point's image across a wall is not truncated
-    particles = np.atleast_1d(np.asarray(particles, dtype=float))
-    eval_points = np.atleast_1d(np.asarray(eval_points, dtype=float))
-    is_1d = particles.ndim == 1
-    ndim = len(bounds)
-    if is_1d:
-        particles = particles.reshape(-1, 1)
-        eval_points = eval_points.reshape(-1, 1)
-
-    # The real sample's kernel (refusing a sample with no spread by name), and its per-axis widths for the zone.
-    widths = np.sqrt(np.diag(kde_kernel_covariance(particles, bandwidth)))
-    kde = gaussian_kde(particles.T, bw_method=kde_factor(bandwidth, particles))
-    zone = n_bandwidths * widths
-
-    density = kde(eval_points.T)
-    # Each image of a point across the walls it is near: on each axis none, the lower wall, or the upper wall.
-    for pattern in product((None, 0, 1), repeat=ndim):
-        if all(side is None for side in pattern):
-            continue
-        image = eval_points.copy()
-        near = np.ones(len(eval_points), dtype=bool)
-        for d, side in enumerate(pattern):
-            if side is None:
-                continue
-            wall = bounds[d][side]
-            near &= np.abs(eval_points[:, d] - wall) < zone[d]
-            image[:, d] = 2.0 * wall - eval_points[:, d]
-        if np.any(near):
-            density[near] += kde(image[near].T)
-
-    for d in range(ndim):
-        xmin, xmax = bounds[d]
-        outside_mask = (eval_points[:, d] < xmin) | (eval_points[:, d] > xmax)
-        density[outside_mask] = 0
-
-    if normalize and eval_points.shape[0] > 1:
-        dV = 1.0
-        for d in range(ndim):
-            unique_coords = np.unique(eval_points[:, d])
-            if len(unique_coords) > 1:
-                dV *= (unique_coords[-1] - unique_coords[0]) / (len(unique_coords) - 1)
-        total_mass = np.sum(density) * dV
-        if total_mass > 1e-10:
-            density = density / total_mass
-
-    return density
+    density = _kde_in_a_box(
+        particles,
+        eval_points,
+        bandwidth,
+        bounds,
+        images_at_walls=True,
+        n_bandwidths=n_bandwidths,
+        periodic_axes=periodic_axes,
+        reflects=reflects,
+        kernel_sum=kernel_sum,
+    )
+    return _scaled_to_one(density, eval_points) if normalize else density
 
 
 def beta_kde(
@@ -404,13 +512,18 @@ def renormalization_kde(
     eval_points: NDArray[np.floating],
     bandwidth: float | str,
     bounds: list[tuple[float, float]],
+    *,
+    periodic_axes: Sequence[int] = (),
+    reflects: NDArray[np.bool_] | None = None,
+    kernel_sum: KernelSum | None = None,
 ) -> NDArray[np.floating]:
     """
     Boundary-corrected KDE using kernel renormalization (dimension-agnostic).
 
     At each evaluation point, the truncated kernel is renormalized so that
     it integrates to 1 over the valid domain. This eliminates boundary bias
-    without creating ghost particles.
+    without creating ghost particles. The estimate need not integrate to 1, and is scaled as `reflection_kde` with
+    ``normalize=True``.
 
     Args:
         particles: Particle positions, shape (N,) for 1D or (N, d) for nD
@@ -418,6 +531,8 @@ def renormalization_kde(
         bandwidth: KDE bandwidth: a positive factor of the sample's standard deviation, or 'scott' or
             'silverman' (`kde_factor`); the renormalization reads the same kernel's per-axis widths
         bounds: Domain bounds [(xmin, xmax), ...] - length determines dimension
+        periodic_axes, reflects, kernel_sum: as `reflection_kde` reads them. The kernel is not renormalized
+            at a wall that does not reflect, nor on a periodic axis, where it wraps
 
     Returns:
         Density estimates at eval_points, shape (M,)
@@ -427,68 +542,16 @@ def renormalization_kde(
 
         The normalization factor at x is computed using the Gaussian CDF:
         Z(x) = prod_d [Phi((x_d - L_d)/h) - Phi((x_d - U_d)/h)]
-
-    Note:
-        More computationally expensive than reflection KDE due to
-        per-point normalization, but provides more uniform estimates.
     """
-    from scipy.stats import norm
-
-    # Normalize arrays
-    particles = np.atleast_1d(particles)
-    eval_points = np.atleast_1d(eval_points)
-    is_1d = particles.ndim == 1
-    ndim = len(bounds)
-
-    if is_1d:
-        particles = particles.reshape(-1, 1)
-        eval_points = eval_points.reshape(-1, 1)
-
-    m = len(eval_points)
-
-    # The real sample's kernel, as scipy builds it for `bandwidth` (CONVENTIONS.md § 9).
-    from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
-
-    widths = np.sqrt(np.diag(kde_kernel_covariance(particles, bandwidth)))
-    kde = gaussian_kde(particles.T, bw_method=kde_factor(bandwidth, particles))
-
-    # Get raw density values
-    density_raw = kde(eval_points.T)
-
-    # Compute normalization factors for each eval point
-    # Z(x) = product over dimensions of [Phi((U-x)/h_d) - Phi((L-x)/h_d)], h_d the kernel's width on axis d
-    normalization = np.ones(m)
-
-    for d in range(ndim):
-        xmin, xmax = bounds[d]
-        # For each eval point, compute the integral of Gaussian kernel over [xmin, xmax]
-        # Integral = Phi((xmax - x)/h_d) - Phi((xmin - x)/h_d)
-        z_right = norm.cdf((xmax - eval_points[:, d]) / widths[d])
-        z_left = norm.cdf((xmin - eval_points[:, d]) / widths[d])
-        normalization *= z_right - z_left
-
-    # Avoid division by zero at boundaries
-    normalization = np.maximum(normalization, 1e-10)
-
-    # Renormalized density
-    density = density_raw / normalization
-
-    # Clip points outside domain to zero
-    for d in range(ndim):
-        xmin, xmax = bounds[d]
-        outside_mask = (eval_points[:, d] < xmin) | (eval_points[:, d] > xmax)
-        density[outside_mask] = 0
-
-    # Domain normalization: ensure density integrates to 1 over the domain. Kernel renormalization corrects boundary
-    # bias but may not perfectly preserve total mass. Explicit normalization fixes the residual error.
-    if eval_points.shape[0] > 1:
-        dV = 1.0
-        for d in range(ndim):
-            unique_coords = np.unique(eval_points[:, d])
-            if len(unique_coords) > 1:
-                dV *= (unique_coords[-1] - unique_coords[0]) / (len(unique_coords) - 1)
-        total_mass = np.sum(density) * dV
-        if total_mass > 1e-10:
-            density = density / total_mass
-
-    return density
+    density = _kde_in_a_box(
+        particles,
+        eval_points,
+        bandwidth,
+        bounds,
+        images_at_walls=False,
+        n_bandwidths=3.0,
+        periodic_axes=periodic_axes,
+        reflects=reflects,
+        kernel_sum=kernel_sum,
+    )
+    return _scaled_to_one(density, eval_points)

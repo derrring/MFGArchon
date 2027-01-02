@@ -7,8 +7,6 @@ The oracles of the approved plan (#2910, issuecomment-6724735013), stage 1:
   (endpoint-inclusive), and n where it is distinct (endpoint-exclusive);
 - twin nodes equal: on an endpoint-inclusive grid every FP solver returns node 0 and its repeat equal, from a value
   field whose repeat differs from node 0 (#2909 review 3, SF5).
-FP-Particle's row is ``xfail(strict=True)``: its density does not close at the seam, which is #2804 and not a matter of
-who decides the layout. When it turns green its strict XPASS fails the run and prints the reason, which says what to do.
 """
 
 import warnings
@@ -126,34 +124,18 @@ class _Problem:
         return self._bc
 
 
-@pytest.mark.parametrize(
-    "solver",
-    [
-        "FP-FDM",
-        "FP-FVM",
-        "FP-SL",
-        pytest.param(
-            "FP-Particle",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="remove this xfail: #2804 is fixed, and the particle density now closes at the seam",
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("solver", ["FP-FDM", "FP-FVM", "FP-SL", "reflection", "renormalization", "standard", "cic"])
 def test_every_fp_solver_returns_twin_nodes_equal(solver):
     problem, n = _problem_1d(), 21
     x = np.linspace(0.0, 1.0, n)
     m0 = 1.0 + 0.5 * np.cos(2 * np.pi * x)
     U = np.stack([0.3 * np.sin(2 * np.pi * x) + 0.2 * x] * (problem.Nt + 1))
-    make = {
-        "FP-FDM": lambda: FPFDMSolver(problem),
-        "FP-FVM": lambda: FPFVMSolver(problem),
-        "FP-SL": lambda: FPSLSolver(problem),
-        "FP-Particle": lambda: FPParticleSolver(problem, num_particles=4000, seed=0),
-    }[solver]
-    M = np.asarray(make().solve_fp_system(m0, potential_field=U, show_progress=False))
+    on_the_grid = {"FP-FDM": FPFDMSolver, "FP-FVM": FPFVMSolver, "FP-SL": FPSLSolver}
+    if solver in on_the_grid:
+        fp = on_the_grid[solver](problem)
+    else:
+        fp = FPParticleSolver(problem, num_particles=4000, seed=0, kde_method=solver)
+    M = np.asarray(fp.solve_fp_system(m0, potential_field=U, show_progress=False))
     np.testing.assert_allclose(M[:, 0], M[:, -1], atol=1e-12 * np.abs(M).max())
 
 

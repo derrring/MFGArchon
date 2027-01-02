@@ -226,7 +226,8 @@ Galerkin pair is experimental*.
 
 **Particles**, `FPParticleSolver` for the density beside `HJBFDMSolver`. Each sweep draws new samples, so the solve ends
 with `converged=False` at the default tolerance: run it for a fixed number of sweeps, and give `seed=` to repeat it. The
-density is biased at walls and wrong at a Dirichlet exit and across a periodic seam (#2760, #2786, #2804).
+density is too large near a Dirichlet exit, by an error of order $\sqrt{\Delta t}$: a particle that crosses it and comes back
+within a step stays (#2786).
 
 ## The nonlinear step of the default
 
