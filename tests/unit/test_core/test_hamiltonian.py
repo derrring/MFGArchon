@@ -295,6 +295,7 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
     p = momenta(d)[3:]  # l1 has a kink on the edge of its dead zone
     rng = np.random.default_rng(d)
     points, m = rng.uniform(-1.0, 1.0, p.shape), rng.uniform(0.2, 1.5, len(p))
+    m[-1] = 1e-14  # a step in proportion to it is lost in the rounding of H
     x = tuple(points.T)
     c, slope = (crowding(m), crowding_dm(m)) if divided else (np.ones_like(m), np.zeros_like(m))
     value = cost.evaluate(p) / c - holds * (potential(t, x) + coupling(m))

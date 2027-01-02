@@ -87,11 +87,12 @@ def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: 
 
 
 def _density_derivative(value: Callable[[Any], Any], m: float | NDArray, eps: float) -> NDArray:
-    """The derivative of ``value`` at the density ``m``, by central differences. The step is ``eps``, and at most a thousandth
-    of the density, so none below 0 is read. Where the density is 0 the difference is the forward one."""
+    """The derivative of ``value`` at the density ``m``, by central differences. Their step is ``eps``, or a hundredth of the
+    density where that is less. Below ``eps`` it is ``eps`` again, since a smaller one is lost in the rounding of ``value``:
+    a negative density is then read, where a term like log m is NaN and not wrong in silence."""
     m = np.asarray(m, dtype=float)
-    step = np.where(m > 0, np.minimum(eps, 1e-3 * m), eps)
-    low, high = np.where(m > 0, m - step, m)[()], (m + step)[()]
+    step = np.where(m < eps, eps, np.minimum(eps, 1e-2 * m))
+    low, high = (m - step)[()], (m + step)[()]
     return (value(high) - value(low)) / (high - low)
 
 
@@ -1423,8 +1424,9 @@ class HamiltonianBase(MFGOperatorBase):
         The derivative ∂H/∂m: a float at one point, where p has shape (d,), and shape (N,) on a batch. No solver reads
         it.
 
-        This default takes central differences of ``__call__``, a batch as in ``dp``. Their step is ``finite_diff_eps``,
-        and at most a thousandth of the density.
+        This default takes central differences of ``__call__``, a batch as in ``dp``. Their step is ``finite_diff_eps``, or a
+        hundredth of the density where that is less. Below a density of ``finite_diff_eps`` they read a negative one, where a
+        term like log m gives NaN.
 
         Parameters
         ----------
