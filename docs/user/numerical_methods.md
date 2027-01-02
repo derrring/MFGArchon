@@ -465,7 +465,7 @@ result = game.solve(stop=the_crowd_at_the_end_has_settled)
 **What an agent can still gain** is `SweepExploitability`: how much the crowd gains on average if each agent leaves the
 control that the density comes from for the best response to it, in the units of $u$. Where the Hamiltonian has a kink, as
 with `L1ControlCost`, the best response jumps between controls that cost the same, and the change of a sweep need not fall.
-Under `FictitiousPlayIterator` what an agent can gain falls all the same:
+Under `FictitiousPlayIterator` what an agent can gain falls all the same where the coupling is monotone or has a potential:
 
 ```python
 from mfgarchon.alg.numerical.coupling import FictitiousPlayIterator, SweepExploitability
@@ -480,7 +480,7 @@ result = iterator.solve(stop=lambda sweep: gain(sweep) <= 1e-2)
 - **With a control cost that is not quadratic the number has an error of discretization**, to either side, so on a coarse grid
   it can be near 0 far from an equilibrium. The tolerance has to lie above that error, and a finer grid shows how large it is.
 - **It is NaN until the density is an average of best responses alone.** So a sweep has to be taken whole, as
-  `FictitiousPlayIterator` takes the first one.
+  `FictitiousPlayIterator` takes the first one by default. Write the test as above: `NaN <= 1e-2` is False.
 
 It is known for this pair of solvers, as each is by default. Another game is refused with the reason; the docstring has the
 formula and the conditions.
