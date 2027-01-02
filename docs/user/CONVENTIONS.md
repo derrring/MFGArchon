@@ -205,10 +205,10 @@ written outside the library calls it to be paired with the library's FP solvers.
   callable `drift_field`, whose step is split, that is the density after the diffusion half, before the advection and the
   source. The step has one solution where the advection is upwind, $\sigma$ is continuous and reads $m$ at its own node, and
   $\sigma^2 m$ does not fall as $m$ grows. Where it falls, the density's equation is a backward diffusion: the answer moves
-  with the grid and the time step, and the solver warns once. A step for which no solution is found raises, and in a coupled
-  solve the result is not converged.
+  with the grid and the time step, and a solver warns of it at most once. A step for which no solution is found raises, and
+  in a coupled solve the result is not converged.
 - **A tensor $\Sigma(t, x, m)$** in FP-FDM is stepped by forward Euler, whose every term reads $m^n$. Its step limit counts that
-  $\Sigma$ reads $m$. A step past the limit is taken, and the solver warns.
+  $\Sigma$ reads $m$. A step past the limit is taken, and a solver warns of it at most once.
 
 *Not yet met (#3224): the FP half's own reads.* An FP solver that evaluates a coefficient with a density reads the one it
 holds when its step starts, $m^n$: a volatility that reads $m$, in the particle solver; a `drift_field(t, x, m)` that reads

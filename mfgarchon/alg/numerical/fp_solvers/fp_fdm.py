@@ -360,13 +360,13 @@ class FPFDMSolver(InnerSolveRecord, BaseFPSolver):
             - array, volatility_kind="field": one σ per point, spatial or (Nt+1, *grid)
             - array, volatility_kind="tensor": a (d, k) Σ → D = ΣΣᵀ/2, constant or (*grid, d, k). A constant
               diagonal one is stepped implicitly as a float is, unless the drift is a callable. Any other is stepped by
-              forward Euler, and the solver warns once of a time step past the limit of its stability.
+              forward Euler, and the solver warns at most once of a time step past the limit of its stability.
             - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m). A σ that names m is read at
               the density the step solves for, or with a callable drift_field at the density after the step's diffusion
               half. That takes an iteration in each step (`on_inner_failure` says what a step that does not end does),
               which also reads σ a little above and below the densities it passes. A Σ is read at the density its
               explicit step starts from, and its step limit counts that it reads m. Where σ² m falls as m grows, the
-              equation is a backward diffusion, and the solver warns once.
+              equation is a backward diffusion, and the solver warns at most once.
             An array without a kind is refused; a per-axis (σ₀, σ₁) is np.diag of it, as a tensor.
             Default: None
         volatility_kind : str, optional

@@ -218,7 +218,8 @@ def _reinitialize_pde(
     if not 0 < dtau < np.inf:
         raise ValueError(f"reinitialize: dtau must be positive and finite, got {dtau!r}")
     # Up to this size the explicit step is monotone, since the upwind slope at a node takes one difference on each axis,
-    # between two values of phi. The ghost value of a Dirichlet, Robin or extrapolated wall is not one of them.
+    # between two values of phi, up to a constant. The ghost value of a Dirichlet, Robin or extrapolated wall is not one
+    # of them.
     largest = 1.0 / np.sqrt(sum(h**-2.0 for h in geometry.spacing))
     if dtau > largest:
         warnings.warn(

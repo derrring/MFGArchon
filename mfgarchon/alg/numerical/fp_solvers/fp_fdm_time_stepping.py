@@ -806,7 +806,7 @@ def _warn_where_the_flux_falls(
     warnings.warn(
         f"FPFDMSolver: sigma(m)^2 m falls{somewhere} as m grows, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "
         "density's equation is a backward diffusion there, so its answer moves with the grid and the time step, and a "
-        "finer one does not settle it. Said once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
+        "finer one does not settle it. Said at most once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
         "reads).",
         RuntimeWarning,
         skip_file_prefixes=(LIBRARY,),
@@ -1118,7 +1118,7 @@ def solve_fp_nd_full_system(
         `mfgarchon.utils.exceptions.report_inner_failure`.
     warned_of : set, optional
         What `_warn_where_the_flux_falls` and `_warn_of_a_step_past_the_explicit_limit` have warned of. A caller that
-        hands its own set is warned once of each for that set; None warns once for this call.
+        hands its own set is warned at most once of each for that set; None is an empty one for this call.
     linear_solve : callable, optional
         ``linear_solve(A, b, x0) -> x`` for each linear system of the steps, judged by `_judged`. None is a direct solve.
 
@@ -1594,7 +1594,7 @@ def solve_fp_nd_full_system(
             fabricated = mass_fabricated_by_clip(M_next)
             remedy = (
                 "This tensor volatility is stepped explicitly, and the density keeps its sign only below the step's "
-                "limit, of which the solver warns. Reduce dt (increase Nt). The cross terms can go negative at any dt: "
+                "limit. Reduce dt (increase Nt). The cross terms can go negative at any dt: "
                 "for a smooth density a finer grid helps then."
                 if use_tensor_diffusion
                 else "'divergence_centered' is not positivity-preserving: it oscillates at "
