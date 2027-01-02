@@ -1221,8 +1221,8 @@ in every dimension.
 **$L = D - A$, positive semidefinite, with $D_{ii} = \sum_j w_{ij}$ the weighted degree.** It enters diffusion with a minus
 sign, $\partial_t m = -\tfrac{\sigma^2}{2} L m + \dots$, so the graph Laplace operator is $\Delta_G = -L$.
 
-A node's **degree** counts its edges, whatever they weigh: `get_node_degree` of a network's data, `average_degree` and
-`max_degree` in its metadata, and `node_degrees` of a network backend. The weighted degree $D_{ii}$ is the sum of its row of the adjacency
+A node's **degree** is how many neighbours it has, whatever the edges weigh: `get_node_degree` of a network's data, and
+`average_degree` and `max_degree` in its metadata. The weighted degree $D_{ii}$ is the sum of its row of the adjacency
 matrix.
 
 *Not yet met (#2429):* the one function that would form $L$ from an adjacency matrix does not exist, and several places form it

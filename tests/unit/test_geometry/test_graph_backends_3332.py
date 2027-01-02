@@ -6,6 +6,7 @@ import sys
 import pytest
 
 import numpy as np
+from scipy.sparse import csr_array
 
 from mfgarchon.geometry.graph import network_backend
 from mfgarchon.geometry.graph.network_backend import (
@@ -67,8 +68,8 @@ def test_a_degree_is_the_number_of_neighbours_whatever_the_edges_weigh(backend):
     graph = library.create_graph(4, weighted=True)
     graph = library.add_edges(graph, [(0, 1), (1, 2), (2, 3)], [0.5, 0.5, 0.5]) or graph
     np.testing.assert_array_equal(library.node_degrees(graph), [1, 2, 2, 1])
-    network = CustomNetwork(library.get_adjacency_matrix(graph), backend_preference=backend)
-    network.create_network()
-    data = network.network_data
-    assert [data.get_node_degree(node) for node in range(4)] == [1, 2, 2, 1]
-    assert (data.metadata["average_degree"], data.metadata["max_degree"]) == (1.5, 2)
+    matrix = library.get_adjacency_matrix(graph)
+    for form in (matrix, matrix.toarray(), csr_array(matrix)):  # the last is what networkx gives
+        data = CustomNetwork(form, backend_preference=backend).network_data
+        assert [data.get_node_degree(node) for node in range(4)] == [1, 2, 2, 1]
+        assert (data.metadata["average_degree"], data.metadata["max_degree"]) == (1.5, 2)

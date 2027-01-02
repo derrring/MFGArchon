@@ -20,9 +20,6 @@ Supported BC Types:
 - **Dirichlet**: Direct value assignment: U[boundary] = g
 - **Robin**: the value with which alpha*u + beta*du/dn = g holds; it needs `spacing=`
 
-A wall is written from the nodes beside it as they stand, so on an axis of 2 or 3 nodes the first wall reads the other before
-that one is written.
-
 Example:
     >>> from mfgarchon.geometry.boundary import InterpolationApplicator, neumann_bc
     >>>

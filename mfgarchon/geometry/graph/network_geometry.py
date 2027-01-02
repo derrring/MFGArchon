@@ -872,9 +872,7 @@ class CustomNetwork(NetworkGeometry):
             node_positions: (N, d) node positions, or None
             backend_preference: Kept with the network, which builds no graph with it
         """
-        if isinstance(adjacency_matrix, np.ndarray):
-            adjacency_matrix = csr_matrix(adjacency_matrix)
-
+        adjacency_matrix = csr_matrix(adjacency_matrix)
         num_nodes = adjacency_matrix.shape[0]
         super().__init__(num_nodes, NetworkType.CUSTOM, backend_preference)
 

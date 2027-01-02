@@ -116,7 +116,7 @@ class AbstractNetworkBackend(_RefusesWritesOnceBuilt, ABC):
 
     @abstractmethod
     def node_degrees(self, graph: Any) -> np.ndarray:
-        """How many edges meet at each node, whatever they weigh. A self-loop counts twice, and a directed edge at both ends."""
+        """How many edges each node has, whatever they weigh, as the graph's own library counts them."""
 
     @abstractmethod
     def clustering_coefficient(self, graph: Any) -> float:
