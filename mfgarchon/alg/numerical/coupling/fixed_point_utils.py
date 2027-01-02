@@ -955,15 +955,10 @@ def resolve_fp_drift_kwargs(
             # Without a declared convention that is not known, and U is handed over.
             if drift_convention is not None and not h_is_smooth_separable:
                 raise ValueError(
-                    "Cannot route the value function as FP drift: this FP solver takes "
-                    "`potential_field=U` (DriftConvention.VALUE_FUNCTION) and forms its drift as "
-                    "alpha = -c*grad(U) internally, but the problem's Hamiltonian is non-smooth / "
-                    "non-separable, whose optimal control alpha* is the (set-valued) Clarke control, "
-                    "not -c*grad(U). U cannot represent this drift, so passing it would silently solve "
-                    "the wrong problem. Use a VELOCITY-channel FP solver that accepts a precomputed "
-                    "alpha* (e.g. FPFVMSolver / FPFDMSolver) with an explicit "
-                    "`drift_field=alpha*`, or use a smooth separable Hamiltonian. Issue #1489 (S1); "
-                    "see also #1420."
+                    "Cannot route the value function as FP drift: this FP solver is handed U and forms the drift "
+                    "-c*grad(U) from it, and the problem's Hamiltonian is not smooth and separable, so that is not its "
+                    "drift. FPFDMSolver is handed the drift itself, computed from U, and so is FPFVMSolver in 1-D "
+                    "(#1489)."
                 )
             drift_kwargs["potential_field"] = U
         elif "drift_field" in params:

@@ -1545,7 +1545,7 @@ class HamiltonianBase(MFGOperatorBase):
         Returns
         -------
         NDArray
-            Optimal control α*, same shape as p
+            -∂H/∂p, same shape as p
 
         Notes
         -----

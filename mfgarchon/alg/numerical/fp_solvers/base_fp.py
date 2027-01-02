@@ -38,7 +38,9 @@ def drift_at_the_nodes(solver: BaseFPSolver, drift_field: np.ndarray, grid_shape
     field = np.asarray(drift_field, dtype=float)
     expected = (solver.problem.Nt + 1, *grid_shape, len(grid_shape))
     if field.shape != expected:
-        in_1d = " A drift b of this shape is b[..., None]." if len(grid_shape) == 1 and field.ndim == 2 else ""
+        in_1d = (
+            " A drift b of this shape is b[..., None]." if field.shape == expected[:-1] and len(grid_shape) == 1 else ""
+        )
         raise ValueError(
             f"{type(solver).__name__}.solve_fp_system: drift_field has shape {field.shape}, and a drift at the nodes has "
             f"{expected}, its components on the last axis. A value function is potential_field=.{in_1d}"
@@ -326,8 +328,7 @@ class BaseFPSolver(BaseNumericalSolver):
         Drift Specification:
             drift_field can be:
             - None: Zero drift α = 0 (pure diffusion)
-            - np.ndarray: Precomputed drift field α(t,x)
-              Shape: (Nt+1, Nx) in 1-D; in n-D the solver's own (CONVENTIONS § 8)
+            - np.ndarray: the drift's values, in the solver's own shape (CONVENTIONS § 8)
             - Callable: Function α(t, x, m) -> drift
 
         Volatility Specification (the problem's own rule):
@@ -349,7 +350,7 @@ class BaseFPSolver(BaseNumericalSolver):
 
             drift_field: Drift field specification (optional):
                 - None: Zero drift
-                - np.ndarray: Precomputed drift α(t,x)
+                - np.ndarray: the drift's values
                 - Callable: Function α(t, x, m) -> drift
                 Default: None
 

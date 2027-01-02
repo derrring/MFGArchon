@@ -236,10 +236,10 @@ and the library computes the feedback from this identity throughout. `legendre_t
 **The control and the drift.** In this formula the control is the drift itself, $b = \alpha$. For dynamics
 $b(t, x, \alpha, m)$, a wind beside the agent's own speed or a control with fewer components than $x$, write your own
 Hamiltonian $H = \sup_\alpha\{-p\cdot b - L\}$. Then $-D_p H$ is the drift at the optimal control and not the control, and
-so is what `optimal_control` returns. The Fokker–Planck equation needs the drift alone. Where such an $H$ is not even in $p$,
-as with a wind, `HJBFDMSolver`'s default scheme refuses it and its error names other ways to solve it.
+so is what `optimal_control` returns. The Fokker–Planck equation needs the drift alone. With a wind $H$ is not even in each
+component of $p$, which `HJBFDMSolver`'s default scheme needs (§ *The control set*).
 
-`optimal_control` returns the maximiser $\alpha^*$; `LagrangianBase.conjugate_argmax` returns $\partial H/\partial p$, the
+With $b = \alpha$, `optimal_control` returns the maximiser $\alpha^*$; `LagrangianBase.conjugate_argmax` returns $\partial H/\partial p$, the
 **negated** maximiser.
 
 The plain convex conjugate $L^{*}(p) = \sup_\alpha\{p\cdot\alpha - L(\alpha)\}$ is another function:
@@ -563,8 +563,8 @@ $\partial_t m + \nabla\cdot(b\,m) = \dots$ A solver takes it as `drift_field`, o
   particle solver and the weak-form family.
 - **`drift_field` carries the drift**, in every solver that has it. For a non-smooth or non-separable $H$ the coupling
   computes it from `optimal_control` and passes it to FP-FDM, or to FVM in one dimension. In $d \geq 2$ FVM reads
-  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). A solver of the library that
-  takes only $u$ is not handed such an $H$: the coupling refuses.
+  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). Beside the library's other
+  solvers, which are handed $u$, the coupling refuses such an $H$.
 
 **The velocity is at faces.** Its shape is `(Nt + 1, N - 1)` on a 1-D grid of `N` nodes between walls, and
 `(Nt + 1, d, *grid_shape)` in $d \geq 2$, component $i$ at the face between a node and the next along axis $i$, and 0 at the
@@ -983,7 +983,8 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   time, index 0 being $t = 0$.
 - **A spatial field has no time axis.** A volatility tensor per point is `(*grid_shape, d, d)`, grid axes first.
 
-*Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`.
+*Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`, both
+without the axis of length `d` in 1-D. `FPParticleSolver`'s is `(Nt + 1, *grid_shape, d)`, in 1-D too.
 
 ### Counts: intervals versus points
 

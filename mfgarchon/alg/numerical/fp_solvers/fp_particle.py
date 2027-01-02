@@ -40,6 +40,8 @@ from mfgarchon.utils.numerical.particle import (
 )
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_nd
 from mfgarchon.utils.pde_coefficients import (
+    assert_quadratic_drift,
+    resolve_diffusion_source,
     resolve_volatility_override,
     scalar_volatility,
 )
@@ -476,23 +478,12 @@ class FPParticleSolver(BaseFPSolver):
         # The volatility solve_fp_system installed for this solve. Without one, a scalar problem volatility is used as
         # is, and a field or a callable gives None: params["volatility"] is read by the solves that form
         # the drift from U alone, which run after a scalar is installed.
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian
-        from mfgarchon.utils.pde_coefficients import (
-            assert_quadratic_drift,
-            resolve_diffusion_source,
-        )
-
         if self._effective_sigma_override is not None:
             sigma = resolve_diffusion_source(self._effective_sigma_override)
         elif isinstance(self.problem.volatility, (int, float)):
             sigma = float(self.problem.volatility)
         else:
             sigma = None
-        # A SeparableHamiltonian's particle drift is its own optimal_control (`_advective_drift`), so its quadratic
-        # guard runs here. Any other Hamiltonian is refused where a drift is formed from U, and only there: a callable
-        # or precomputed velocity, and pure diffusion, read no drift coefficient.
-        if isinstance(getattr(self.problem, "hamiltonian_class", None), SeparableHamiltonian):
-            assert_quadratic_drift(self.problem, context="FPParticleSolver")
 
         result = {
             # nD parameters
@@ -1513,6 +1504,7 @@ class FPParticleSolver(BaseFPSolver):
             )
         else:
             refuse_another_number_of_levels(self, "potential_field", potential_field, self.problem.Nt)
+            assert_quadratic_drift(self.problem, context="FPParticleSolver")
             U = potential_field
 
         # The volatility (SDE noise coefficient σ or Σ) and its kind. None is the problem's own, taken through the same

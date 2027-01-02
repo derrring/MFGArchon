@@ -8,7 +8,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import L1ControlCost, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
@@ -139,6 +139,35 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     m0[0] = value
     with pytest.raises(error, match="M_initial"):
         _solver(31).solve_fp_system(m0, potential_field=np.zeros((6, 31)))
+
+
+@pytest.mark.parametrize("d", [1, 2])
+def test_the_values_of_a_drift_move_a_particle_that_is_between_the_nodes(d):
+    """With no noise a step is Euler's, and an affine drift read linearly between the nodes is itself. The control cost is
+    one that no drift is formed from."""
+    turn, push = np.array([[0.5, -1.0], [2.0, 0.3]])[:d, :d], np.array([0.4, -0.7])[:d]
+
+    def drift(t, x):
+        return (1.0 + 9.0 * t) * (x @ turn.T) + push
+
+    domain = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 2.0)][:d], Nx_points=[5, 7][:d], boundary_conditions=no_flux_bc(dimension=d)
+    )
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(L1ControlCost(0.5)), volatility=0.0),
+        domain=domain,
+        conditions=Conditions(m_initial=lambda x: 0.5 ** (d - 1), u_terminal=lambda x: 0.0, T=0.1),
+        Nt=2,
+    )
+    nodes = np.stack(np.meshgrid(*domain.coordinates, indexing="ij"), axis=-1)
+    given = np.stack([drift(t, nodes) for t in (0.0, 0.05, 0.1)])
+    kept, moved = given.copy(), [np.array([[0.31, 1.13], [0.62, 0.48]])[:, :d]]
+    for t in (0.0, 0.05):
+        moved.append(moved[-1] + 0.05 * drift(t, moved[-1]))
+    solver = FPParticleSolver(problem, num_particles=2)
+    solver.solve_fp_system(initial_particles=moved[0], drift_field=given, show_progress=False)
+    np.testing.assert_allclose(np.reshape(solver.M_particles_trajectory, (3, 2, d)), moved, rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(given, kept)
 
 
 @pytest.mark.parametrize(

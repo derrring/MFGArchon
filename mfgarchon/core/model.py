@@ -25,12 +25,11 @@ if TYPE_CHECKING:
 
 # What Model(drift_field=) and MFGProblem(drift=) are told, one text for both.
 UNREAD_DRIFT = (
-    "No solver reads a problem-level drift (#2678). To prescribe one, pass a callable to solve_fp_system(drift_field=) "
+    "No solver reads a problem-level drift (#2678). To prescribe one, pass a function to solve_fp_system(drift_field=) "
     "on FPFDMSolver or FPParticleSolver, or to FixedPointIterator(drift_field=) over either. It replaces the drift "
     "the Hamiltonian gives, and names its parameters t, x and m, with x in the form that solver hands it (#2864). On "
-    "FPFDMSolver its density at a no-flux wall does not converge at fixed velocity * dt / dx (#2878). An array "
-    "means different things by solver: a velocity on "
-    "FPFDMSolver, and a value function on FPParticleSolver. A number has no route."
+    "FPFDMSolver its density at a no-flux wall does not converge at fixed velocity * dt / dx (#2878). An array of the "
+    "drift's values is taken too, in the shape that the solver reads. A number has no route."
 )
 
 
