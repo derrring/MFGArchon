@@ -22,13 +22,19 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.geometry.boundary import BCType
 from mfgarchon.geometry.protocol import how_points_differ
 from mfgarchon.utils.solver_result import SolverResult
+
+from .base_mfg import fp_boundary_conditions
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from mfgarchon.config.damping import DampingPolicy
+
+#: The walls that mass crosses in the FP equation
+_OPEN_WALLS = frozenset({BCType.DIRICHLET, BCType.ROBIN, BCType.FLUX})
 
 _KEYS = ("l2distu_abs", "l2distm_abs", "l2distu_rel", "l2distm_rel")
 
@@ -119,11 +125,13 @@ def _mass_history(M: Any, problem: Any) -> np.ndarray | None:
     return np.asarray(measure.integrate(M), dtype=float)
 
 
-def _override(fp_solver: Any) -> float | None:
-    """The FP solver's own number, `BaseFPSolver.mass_conservation_error_override`, or None: the coupling layer
-    duck-types its solvers, and one without the seam reports nothing solver-specific, as the base class's does."""
-    method = getattr(fp_solver, "mass_conservation_error_override", None)
-    return method() if callable(method) else None
+def _mass_changes_by_design(problem: Any, fp_solver: Any) -> bool:
+    """Whether the FP equation itself changes the total mass: the problem has a ``source_term_fp``, or the walls the
+    solver solves with let mass through somewhere, as an exit (DIRICHLET), a ROBIN or a FLUX wall."""
+    if problem.source_term_fp is not None:
+        return True
+    bc = fp_boundary_conditions(fp_solver, problem)
+    return bc is not None and not _OPEN_WALLS.isdisjoint([*(s.bc_type for s in bc.segments), bc.default_bc])
 
 
 def _drift(mass: np.ndarray) -> float | None:
@@ -144,28 +152,22 @@ def mass_conservation_error(
     None means not measured, which is not 0.0:
     - ``measured`` is False when the density is not one this solve produced (`DensityRecord.measured`): M is then the
       cold start or a warm start;
+    - a component whose equation itself changes the mass has a drift that is no error (`_mass_changes_by_design`);
     - a component whose density is not finite has no drift to measure: a solve the FP-output rule or the post-update
       rule stopped publishes it with its bad values kept. That component's figure is None and the other components'
       stand; the top level is then None, since the worst drift, or the total's, is not known;
     - a published density of that kind can start from a level of no positive, finite mass, and there is no drift from it;
     - a problem whose measure is an average has no total mass (`_mass_history`).
-
-    An FP solver whose state holds what the grid density discards, the particles still alive, reports its own number
-    (`mass_conservation_error_override`). A total over components cannot combine such a number with the others, so
-    under `MassInvariant.TOTAL` it leaves the top level None, and each component's number stands.
     """
     if not measured:
         return None, [None] * len(Ms)
-    finite = [bool(np.all(np.isfinite(np.asarray(M, dtype=float)))) for M in Ms]
-    overrides = [_override(solver) if ok else None for solver, ok in zip(fp_solvers, finite, strict=True)]
     histories = [
-        None if override is not None or not ok else _mass_history(M, problem)
-        for M, problem, override, ok in zip(Ms, problems, overrides, finite, strict=True)
+        None
+        if _mass_changes_by_design(problem, solver) or not np.all(np.isfinite(np.asarray(M, dtype=float)))
+        else _mass_history(M, problem)
+        for M, problem, solver in zip(Ms, problems, fp_solvers, strict=True)
     ]
-    per_component = [
-        None if not ok else override if override is not None else (None if mass is None else _drift(mass))
-        for override, mass, ok in zip(overrides, histories, finite, strict=True)
-    ]
+    per_component = [None if mass is None else _drift(mass) for mass in histories]
     if invariant is MassInvariant.EACH:
         if any(drift is None for drift in per_component):
             return None, per_component

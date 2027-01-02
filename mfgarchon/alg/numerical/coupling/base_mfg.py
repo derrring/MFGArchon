@@ -54,6 +54,25 @@ def refuse_a_capped_exit_in_a_coupled_solve(fp_solvers: Any, where: str) -> None
             )
 
 
+def fp_boundary_conditions(fp_solver: Any, problem: MFGProblem) -> Any:
+    """The BC the FP solve will impose, which is not always the problem's.
+
+    A BC handed to the FP solver (``boundary_conditions=``) outranks the problem's shared one
+    (`MFGProblem.get_boundary_conditions`), and the FP translates either, so the solver's own attribute is the
+    answer.
+
+    A solver that exposes no ``boundary_conditions`` attribute, as the weak-form family, which keeps its BC in
+    ``_bc``, is asked through ``get_boundary_conditions()``, which ends in the FP's reading of the shared BC
+    (``BaseFPSolver._fp_view_of_shared``). That reading is not the shared value: a shared Dirichlet exit is
+    absorbing at the FP, its value dropped. A solver of the caller's own that has neither gets the problem's.
+    """
+    resolved = getattr(fp_solver, "boundary_conditions", None)
+    if resolved is not None:
+        return resolved
+    ask = getattr(fp_solver, "get_boundary_conditions", problem.get_boundary_conditions)
+    return ask()
+
+
 def _declared_points(solver: Any) -> Any:
     """``solver.dof_points``, or None for a solver that declares none. An AttributeError raised while a declared
     ``dof_points`` is read propagates, where ``getattr`` with a default would read it as no declaration."""

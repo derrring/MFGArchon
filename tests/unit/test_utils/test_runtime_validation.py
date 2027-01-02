@@ -38,14 +38,14 @@ _NX = 11
 
 def _stand_ins(problem):
     """An HJB and an FP solver whose solves a test gives. A `Mock` answers a question that it was given no answer for
-    with another `Mock`, so what a coupled solve asks its solvers is answered here: nothing to report, and FP-FDM's
-    parameters."""
+    with another `Mock`, so what a coupled solve asks its solvers is answered here: nothing to report, the problem's
+    walls, and FP-FDM's parameters."""
     hjb_solver, fp_solver = Mock(spec=HJBFDMSolver), Mock(spec=FPFDMSolver)
     for solver in (hjb_solver, fp_solver):
         solver.problem = problem
         solver.inner_solve_failures.return_value = None
     fp_solver.prescribed_density.return_value = None
-    fp_solver.mass_conservation_error_override.return_value = None
+    fp_solver.get_boundary_conditions.return_value = problem.get_boundary_conditions()
     signature = inspect.signature(FPFDMSolver.solve_fp_system)
     fp_solver.solve_fp_system.__signature__ = signature.replace(parameters=list(signature.parameters.values())[1:])
     return hjb_solver, fp_solver

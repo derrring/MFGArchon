@@ -21,6 +21,7 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     assert_paired_solver_sigma,
     call_handed,
     discount_kwarg,
+    fp_boundary_conditions,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
@@ -69,24 +70,6 @@ _REGIME_SOURCE_ORIGIN = (
     "RegimeSwitchingIterator hands every regime's solve a source: its {term}, plus any source the regime's "
     "problem declares"
 )
-
-
-def _fp_boundary_conditions(fp_solver: Any) -> Any:
-    """The BC object the FP solve will impose, which is not always ``problem.geometry.boundary_conditions``.
-
-    A BC handed to the FP solver (``boundary_conditions=``) outranks the problem's shared one
-    (`MFGProblem.get_boundary_conditions`), and the FP translates either, so the solver's own attribute is the
-    answer.
-
-    A solver that exposes no ``boundary_conditions`` attribute, as the weak-form family, which keeps its BC in
-    ``_bc``, is asked through ``get_boundary_conditions()``, which ends in the FP's reading of the shared BC
-    (``BaseFPSolver._fp_view_of_shared``). That reading is not the shared value: a shared Dirichlet exit is
-    absorbing at the FP, its value dropped.
-    """
-    resolved = getattr(fp_solver, "boundary_conditions", None)
-    if resolved is not None:
-        return resolved
-    return fp_solver.get_boundary_conditions()
 
 
 class RegimeSwitchingIterator(BaseCouplingIterator):
@@ -215,14 +198,14 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
 
         Zero data of any type is accepted: no-flux, homogeneous Neumann and homogeneous Dirichlet.
         ``bc_types=None`` because data of every type breaks the transform. The BC judged is the one the FP solver
-        imposes (`_fp_boundary_conditions`), its fall-through default included.
+        imposes (`fp_boundary_conditions`), its fall-through default included.
         """
         from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
         for k in range(K):
             if self._outflow_rate(k, K, Q) == 0.0:
                 continue  # No factor is applied to this regime
-            bc = _fp_boundary_conditions(self._fp[k])
+            bc = fp_boundary_conditions(self._fp[k], self._problems[k])
             offences = describe_inhomogeneous_bc_data(bc, bc_types=None)
             if offences:
                 msg = (

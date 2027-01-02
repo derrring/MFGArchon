@@ -271,6 +271,7 @@ class TestWhatTheRefusalDoesToCallers:
                 conditions=Conditions(m_initial=lambda x: 2.0, u_terminal=lambda x: 0.0, T=0.1),
                 Nt=2,
             )
+        scattered.components.boundary_conditions = no_flux_bc(dimension=1)
         assert mass_conservation_error(
             [np.ones((3, 4))], [scattered], [None], invariant=MassInvariant.EACH, measured=True
         ) == (None, [None])

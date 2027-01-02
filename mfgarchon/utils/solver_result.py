@@ -40,21 +40,12 @@ class SolverResult:
         execution_time: Total solve time in seconds, measured around the coupled solve
         metadata: Additional solver-specific information
         policy: Optimal control policy alpha*(t, x) as callable
-        mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the initial mass, not the
-            deviation from 1.0, or None when no solver on this path measured it, when the density's first level has no
-            positive mass, or when the problem has no measure its solver conserves, a point average or scattered 1-D
-            points. ``None`` and ``0.0`` are different statements: the second says the solve conserved mass exactly. For
-            boundary conditions that remove mass -- Dirichlet or absorbing walls -- the deviation is physical outflow
-            rather than an error, so read it against the boundary condition in use.
-
-            The FUNCTIONAL this measures is solver-family-dependent, not one fixed formula. For a grid-based FP solver
-            ``mass(t)`` is the density's integral over the domain, via the geometry's own measure. For
-            ``FPParticleSolver`` it is instead the FRACTION OF PARTICLES ABSORBED: the grid density it hands back is a
-            kernel-density reconstruction that integrates to ~1 whatever particle count it is built from, and is then
-            scaled by the fraction of particles left, so its integral sees the absorption only up to the kernel
-            estimate's bias at the wall. ``FPParticleSolver.mass_conservation_error_override`` reads the count itself,
-            and is exact; see ``BaseFPSolver.mass_conservation_error_override`` for the general seam a solver uses to
-            report this.
+        mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps, the drift from the initial mass on the
+            problem's own measure, ``problem.spatial_measure()``. ``None`` means not measured, and 0.0 that the solve
+            conserved mass exactly. It is not measured where the FP equation itself changes the mass, by an exit, a wall
+            with a flux or a source: ``problem.spatial_measure().integrate(result.M)`` is then the mass at each time
+            level. Nor is it where the solve produced no density, where the density's first level has no positive mass,
+            and where the problem has no measure that its solver conserves, as on scattered points.
 
             With a component axis it is the drift of the mass the route's model conserves (#2997): the
             total over components where they exchange mass (RegimeSwitching's regimes; Graph's nodes), and
@@ -112,9 +103,8 @@ class SolverResult:
             execution_time: Total solve time in seconds
             metadata: Additional solver-specific information
             policy: Optimal control policy alpha*(t, x) as callable
-            mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the initial mass, not
-            the deviation from 1.0, or None. The functional is solver-family-dependent -- see the class docstring
-            above.
+            mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps, or None where it is not measured: see the
+            class docstring.
         """
         # Initialize dataclass fields
         self.U = U

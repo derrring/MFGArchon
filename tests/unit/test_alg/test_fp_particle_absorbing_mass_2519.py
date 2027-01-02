@@ -16,7 +16,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
+from mfgarchon.geometry.boundary import dirichlet_bc
 
 
 def _problem(d, n, nt, bc, u_terminal=0.0) -> MFGProblem:
@@ -45,25 +45,6 @@ def test_every_level_carries_the_survivors_share_of_the_first(path):
     assert share[1] < 0.9
     got = problem.geometry.integrate(M) / problem.geometry.integrate(m0)
     np.testing.assert_allclose(got[: len(share)], share, rtol=0, atol=0.1)
-
-
-@pytest.mark.parametrize(
-    ("d", "absorbing", "preserve_indices"),
-    [(1, False, False), (1, True, False), (1, True, True), (2, True, True)],
-    ids=["no flux", "absorbing", "absorbing, preserve_indices", "2-D, absorbing, preserve_indices"],
-)
-def test_a_coupled_solve_reports_the_absorbed_share_as_its_mass_error(d, absorbing, preserve_indices):
-    """`mass_conservation_error` is one less the survivors' share, whichever way the trajectory marks the absorbed:
-    dropped, or NaN rows under ``preserve_indices``."""
-    problem = _problem(d, 21, 15, dirichlet_bc(dimension=d, value=0.0) if absorbing else no_flux_bc(dimension=d))
-    fp = FPParticleSolver(problem, num_particles=800, seed=7, preserve_indices=preserve_indices)
-    result = FixedPointIterator(problem, hjb_solver=HJBFDMSolver(problem), fp_solver=fp).solve(
-        max_iterations=2, tolerance=1e-3
-    )
-    last = np.asarray(fp.M_particles_trajectory[-1], dtype=float)
-    survivors = int(np.isfinite(last.reshape(len(last), -1)).all(axis=1).sum())
-    assert (survivors < 800) is absorbing
-    assert result.mass_conservation_error == pytest.approx(1.0 - survivors / 800, abs=1e-12)
 
 
 def test_a_coupled_exit_cost_reaches_the_hjb_and_the_fp_absorbs():
