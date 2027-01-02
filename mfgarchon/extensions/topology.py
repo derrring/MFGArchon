@@ -277,7 +277,7 @@ class NetworkHamiltonian(HamiltonianBase):
         if self._node_interaction is None:
             return -float(self._extract_own_density(np.atleast_1d(m))[node])
         # A custom node_interaction_func: a central difference in one entry of the full density.
-        # HamiltonianBase._finite_diff_dm would hand the function the mean of m, which has no entry for a node.
+        # HamiltonianBase._finite_diff_dm reads one density, which has no entry for a node.
         m_arr = np.atleast_1d(np.asarray(m, dtype=float))
         eps = 1e-7
         m_plus = m_arr.copy()
