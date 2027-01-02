@@ -1101,8 +1101,8 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   With a caller's `linear_solve=`, FP-FDM conserves it to 1e-10 of the mass over the solve, beside an allowance for rounding
   that grows as $1/\Delta x^2$.
   With an exit, the mass lost equals the accumulated flux through it. Discrete adjointness is another property.
-- **`result.mass_conservation_error` is the drift of a mass that the FP equation conserves.** It is `None` where an exit, a wall
-  with a flux or a `source_term_fp` changes the mass. `problem.spatial_measure().integrate(result.M)` is then the mass at each
+- **`result.mass_conservation_error` is the drift of a mass that the FP equation conserves.** It is `None` where the
+  equation can change the mass: with a `source_term_fp`, or a `DIRICHLET`, `ROBIN` or `FLUX` wall. `problem.spatial_measure().integrate(result.M)` is then the mass at each
   time level.
 - **`FPParticleSolver` rescales its density estimate.** Every level holds the initial mass times the share of the particles
   still inside. With `kde_method="standard"` or `"beta"`, whose estimates do not integrate to 1, it does so under

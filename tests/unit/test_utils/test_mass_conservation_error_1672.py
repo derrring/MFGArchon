@@ -13,9 +13,17 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, flux_bc, no_flux_bc, robin_bc
-from mfgarchon.types import NumericalScheme
+from mfgarchon.geometry.boundary import BCSegment, BCType, flux_bc, mixed_bc, no_flux_bc, robin_bc
 from mfgarchon.utils.solver_result import SolverResult
+
+#: A wall at x = 0 and an exit at x = 1
+EXIT = mixed_bc(
+    [
+        BCSegment(name="wall", bc_type=BCType.NO_FLUX, boundary="x_min"),
+        BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max"),
+    ],
+    dimension=1,
+)
 
 
 def _problem(bc=None, **kwargs):
@@ -49,12 +57,13 @@ def test_an_unmeasured_field_is_none_not_zero():
     assert result.mass_conservation_error is None
 
 
-@pytest.mark.parametrize("scheme", [NumericalScheme.FDM_UPWIND, NumericalScheme.FDM_CENTERED])
-def test_the_coupled_solve_reports_the_quantity_it_documents(scheme):
+@pytest.mark.parametrize("fp", [FPFDMSolver, lambda problem: FPParticleSolver(problem, num_particles=500, seed=0)])
+def test_the_coupled_solve_reports_the_quantity_it_documents(fp):
     """Against the trapezoid weights written out here: an end node holds half a cell, and a plain sum of M is another
     functional. Both are roundings of 0, so the tolerance is absolute; what an order-one drift reads is
     `test_the_mass_error_is_the_drift_of_the_mass_the_model_conserves`'s."""
-    result = _problem().solve(scheme=scheme, max_iterations=5, verbose=False)
+    problem = _problem()
+    result = problem.solve(hjb_solver=HJBFDMSolver(problem), fp_solver=fp(problem), max_iterations=5, verbose=False)
     weights = np.full(21, 1 / 20)
     weights[[0, -1]] /= 2
     mass = np.asarray(result.M, dtype=float) @ weights
@@ -64,8 +73,8 @@ def test_the_coupled_solve_reports_the_quantity_it_documents(scheme):
 @pytest.mark.parametrize(
     ("fp", "shared", "problem", "solver"),
     [
-        (FPFDMSolver, dirichlet_bc(dimension=1, value=0.0), {}, {}),
-        (FPParticleSolver, dirichlet_bc(dimension=1, value=0.0), {}, {"num_particles": 500, "seed": 0}),
+        (FPFDMSolver, EXIT, {}, {}),
+        (FPParticleSolver, EXIT, {}, {"num_particles": 500, "seed": 0}),
         (FPFDMSolver, None, {}, {"boundary_conditions": flux_bc(dimension=1, value=0.1)}),
         (FPFDMSolver, None, {}, {"boundary_conditions": robin_bc(0.0, alpha=1.0, beta=1.0, dimension=1)}),
         (FPFDMSolver, None, {"source_term_fp": lambda t, x, v, m: -0.5 * m}, {}),

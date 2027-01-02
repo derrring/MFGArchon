@@ -11,12 +11,14 @@ weights pins nothing.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 from mfgarchon.geometry.boundary.invariants import mass_drift
 
 
@@ -204,6 +206,8 @@ class TestWhatTheRefusalDoesToCallers:
         - a grid whose own `integrate` disagrees with its weights is not asked. The build and every sweep read the
           weights, and a result that read `integrate` would report another mass than they do;
         - each component of a route is measured on its own problem's domain, which can differ at one iterate shape;
+        - a component with an exit is not measured, and the one beside it is, on the walls of each: an attribute that holds
+          no boundary condition leaves the problem's;
         - scattered 1-D points have equal weights that no solver conserves, so the drift is not measured.
         """
         from mfgarchon import Conditions, MFGProblem, Model
@@ -263,6 +267,22 @@ class TestWhatTheRefusalDoesToCallers:
         )
         assert total == pytest.approx(0.0, abs=1e-14)
         assert each == pytest.approx([0.5, 0.5])
+
+        leaving = MFGProblem(
+            model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+            domain=TensorProductGrid(
+                bounds=[(0.0, 1.0)], Nx_points=[9], boundary_conditions=dirichlet_bc(0.0, dimension=1)
+            ),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
+            Nt=2,
+        )
+        assert mass_conservation_error(
+            [1.0 - lost, 1.0 - lost],
+            [leaving, short],
+            [None, SimpleNamespace(boundary_conditions="no_flux")],
+            invariant=MassInvariant.EACH,
+            measured=True,
+        ) == (None, [None, pytest.approx(0.5)])
 
         with pytest.warns(UserWarning, match="on the uniform-cell measure"):
             scattered = MFGProblem(

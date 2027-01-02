@@ -42,9 +42,9 @@ class SolverResult:
         policy: Optimal control policy alpha*(t, x) as callable
         mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps, the drift from the initial mass on the
             problem's own measure, ``problem.spatial_measure()``. ``None`` means not measured, and 0.0 that the solve
-            conserved mass exactly. It is not measured where the FP equation itself changes the mass, by an exit, a wall
-            with a flux or a source: ``problem.spatial_measure().integrate(result.M)`` is then the mass at each time
-            level. Nor is it where the solve produced no density, where the density's first level has no positive mass,
+            conserved mass exactly. It is not measured where the FP equation can itself change the mass: where there is a
+            ``source_term_fp``, or a DIRICHLET, ROBIN or FLUX wall. ``problem.spatial_measure().integrate(result.M)`` is
+            then the mass at each time level. Nor is it where the solve produced no density or one that is not finite, where its first level has no positive mass,
             and where the problem has no measure that its solver conserves, as on scattered points.
 
             With a component axis it is the drift of the mass the route's model conserves (#2997): the
@@ -54,7 +54,7 @@ class SolverResult:
             its coupling's FP sources sum to zero over the nodes, as the default couplings' do on an
             adjacency whose weighted in-degree equals its out-degree at every node; an adjacency where the
             two differ changes it by design, as a custom ``coupling_fp`` can, and the drift is then the
-            coupling's net source, read against the coupling as a wall's loss is.
+            coupling's net source.
         components: The number of components on a route with a component axis (Graph's nodes,
             RegimeSwitching's regimes, MultiPopulation's populations), whose U and M are then of shape
             (K, Nt+1, *shape), component k at ``U[k]``; None on a single-pair route
