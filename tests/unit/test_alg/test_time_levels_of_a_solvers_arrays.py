@@ -1,5 +1,5 @@
-"""An array over time that a solver is handed has the problem's Nt + 1 levels. One with another number of levels was
-solved over another horizon, or read by its first rows. FP-FDM's are in `test_fp_fdm_exact_solutions.py`."""
+"""An array over time that a solver reads has the problem's Nt + 1 levels, and another number is refused: it is another
+horizon. FP-FDM's are in `test_fp_fdm_exact_solutions.py`."""
 
 from __future__ import annotations
 

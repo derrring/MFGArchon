@@ -237,7 +237,7 @@ def enforce_robin_value_nd(
     else:
         own, others = 1.0, field[line(1)]
     determines = alpha * spacing + beta * own
-    if determines == 0.0:
+    if abs(determines) <= 1e-12 * max(abs(alpha * spacing), abs(beta * own)):  # relative, as in `ghost_cell_robin`
         raise ValueError(
             f"enforce_robin_value_nd: alpha={alpha}, beta={beta} and spacing {spacing} leave the value at the wall "
             "undetermined, since its coefficient in alpha*u + beta*du/dn is 0"

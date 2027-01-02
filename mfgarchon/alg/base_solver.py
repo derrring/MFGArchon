@@ -114,8 +114,8 @@ class SchemeFamily(Enum):
 
 
 def refuse_another_number_of_levels(solver: object, name: str, field: Any, Nt: int) -> None:
-    """Refuse a trajectory whose first axis is not the problem's ``Nt + 1`` time levels: the one check of every array over
-    time that a solver is handed. Marched at the problem's step, another number of levels is another horizon."""
+    """Refuse a trajectory whose first axis is not the problem's ``Nt + 1`` time levels. Marched at the problem's step,
+    another number of levels is another horizon."""
     levels = np.shape(field)[0]
     if levels != Nt + 1:
         raise ValueError(

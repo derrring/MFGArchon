@@ -60,7 +60,7 @@ class RegimeSwitchingConfig:
         ------
         ValueError
             If Q is not square, has an entry that is not finite, a negative one off the diagonal, or a row that does not
-            sum to zero, the last two to round-off.
+            sum to zero, the last two to round-off of the largest rate.
         """
         Q = self.transition_matrix
         K = Q.shape[0]
@@ -73,13 +73,14 @@ class RegimeSwitchingConfig:
             msg = "transition_matrix has an entry that is not finite"
             raise ValueError(msg)
 
+        largest = np.abs(Q).max()
         off_diag = Q - np.diag(np.diag(Q))
-        if np.any(off_diag < -1e-12):
+        if np.any(off_diag < -1e-12 * largest):
             msg = f"Off-diagonal entries must be non-negative, min={off_diag.min():.2e}"
             raise ValueError(msg)
 
         row_sums = Q.sum(axis=1)
-        if np.any(np.abs(row_sums) > 1e-10 * np.maximum(1.0, np.abs(Q).max(axis=1))):
+        if np.any(np.abs(row_sums) > 1e-10 * largest):
             msg = f"Rows must sum to zero, got row sums: {row_sums}"
             raise ValueError(msg)
 

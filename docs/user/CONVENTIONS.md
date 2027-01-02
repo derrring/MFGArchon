@@ -954,7 +954,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   `.get_spacing(axis)`. There is no `problem.Nx`, `problem.xSpace` or `problem.dx`.
 - **`problem.solve(Nt=...)` leaves `problem.Nt` as it is**, so a result's time axis has that solve's `Nt + 1` entries.
   Solvers handed beside it are built for a problem with that `Nt`.
-- **An array over time that a solver is handed has `Nt + 1` levels**, $t = 0$ and the end of each step: a density, a value
+- **An array over time that a solver reads has `Nt + 1` levels**, $t = 0$ and the end of each step: a density, a value
   function or a drift. Any other number is refused.
 - **There is no scalar spatial step.** `get_spacing(axis)` is a number on a uniform grid. With `spacing_type="custom"` it is
   the array of local spacings, `grid.spacing[axis]` is `None` and `get_grid_spacing()` raises.
@@ -1221,8 +1221,8 @@ in every dimension.
 **$L = D - A$, positive semidefinite, with $D_{ii} = \sum_j w_{ij}$ the weighted degree.** It enters diffusion with a minus
 sign, $\partial_t m = -\tfrac{\sigma^2}{2} L m + \dots$, so the graph Laplace operator is $\Delta_G = -L$.
 
-A node's **degree** is how many neighbours it has, whatever the weights: `node_degrees` of a network backend, and
-`average_degree` and `max_degree` in a network's metadata. The weighted degree $D_{ii}$ is the sum of its row of the adjacency
+A node's **degree** counts its edges, whatever they weigh: `get_node_degree` of a network's data, `average_degree` and
+`max_degree` in its metadata, and `node_degrees` of a network backend. The weighted degree $D_{ii}$ is the sum of its row of the adjacency
 matrix.
 
 *Not yet met (#2429):* the one function that would form $L$ from an adjacency matrix does not exist, and several places form it
@@ -1234,7 +1234,7 @@ Where each node of a graph, or each regime, has its own HJB and FP equation, the
 **right-hand side** of both, as `source_term_hjb` and `source_term_fp` are (§ 2): a positive $S^{\mathrm{hjb}}_i$ raises
 $u_i$, and a positive $S^{\mathrm{fp}}_i$ adds mass to $i$.
 
-**A positive strength brings joined nodes together, in both equations.**
+**In the first two rows a positive strength brings joined nodes together, in both equations.**
 
 | coupling | $S^{\mathrm{hjb}}_i$ | $S^{\mathrm{fp}}_i$ |
 |---|---|---|

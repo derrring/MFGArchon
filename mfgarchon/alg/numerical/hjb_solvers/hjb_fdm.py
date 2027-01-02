@@ -455,6 +455,8 @@ class HJBFDMSolver(BaseHJBSolver):
             raise ValueError(f"M_density shape {M_density.shape} != {expected_shape}")
         if U_final.shape != self.shape:
             raise ValueError(f"U_final shape {U_final.shape} != {self.shape}")
+        if self.dimension > 1:  # in 1-D no step reads it
+            refuse_another_number_of_levels(self, "U_coupling_prev", U_prev, self.problem.Nt)
 
         # By the declared kind and never by the shape, since a (d, d) field on a d x d grid and a (d, d) tensor have the
         # same one.

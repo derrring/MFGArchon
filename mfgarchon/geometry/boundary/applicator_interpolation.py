@@ -18,7 +18,10 @@ prescribed BC. This applicator corrects those values.
 Supported BC Types:
 - **Neumann/no_flux**: 2nd-order extrapolation: U[0] = (4*U[1] - U[2])/3
 - **Dirichlet**: Direct value assignment: U[boundary] = g
-- **Robin**: Linear combination (future extension)
+- **Robin**: the value with which alpha*u + beta*du/dn = g holds; it needs `spacing=`
+
+A wall is written from the nodes beside it as they stand, so on an axis of 2 or 3 nodes the first wall reads the other before
+that one is written.
 
 Example:
     >>> from mfgarchon.geometry.boundary import InterpolationApplicator, neumann_bc

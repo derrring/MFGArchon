@@ -43,19 +43,29 @@ def test_every_applicator_imposes_the_requested_derivative_at_both_walls(applica
 
 
 def test_a_robin_wall_reads_its_own_coefficients_and_value():
-    """u = 2 + x - 3 x^2, whose one-sided second-order difference is exact, so each wall's condition gives u back there."""
+    """u = 2 + y - 3 y^2, whose one-sided second-order difference is exact, so each wall's condition gives u back there, at
+    the spacing of its own axis and with its value at the time given."""
     u = 2.0 + _X - 3.0 * _X**2
-    walls = {"x_min": (1.5, 0.3, u[0], -1.0), "x_max": (0.4, 2.0, u[-1], 1.0 - 6.0)}  # alpha, beta, u, du/dn
-    segments = [
-        BCSegment(name=face, bc_type=BCType.ROBIN, alpha=a, beta=b, value=a * wall + b * slope, boundary=face)
-        for face, (a, b, wall, slope) in walls.items()
-    ]
-    given = np.r_[7.0, u[1:-1], 7.0]
-    applicator = InterpolationApplicator(dimension=1)
-    bc = BoundaryConditions(dimension=1, segments=segments)
-    np.testing.assert_allclose(applicator.enforce_values(given.copy(), bc, spacing=_SPACING), u, rtol=0, atol=1e-13)
+    walls = {"y_min": (1.5, 0.3, u[0], -1.0), "y_max": (0.4, 2.0, u[-1], 1.0 - 6.0)}  # alpha, beta, u, du/dn
+
+    def condition(walls):
+        segments = [
+            BCSegment(
+                name=face, bc_type=BCType.ROBIN, alpha=a, beta=b, value=lambda t, g=a * u + b * s: t * g, boundary=face
+            )
+            for face, (a, b, u, s) in walls.items()
+        ]
+        return BoundaryConditions(dimension=2, segments=segments, default_bc=BCType.NO_FLUX)
+
+    given = np.tile(np.r_[7.0, u[1:-1], 7.0], (5, 1))
+    applicator, spacing = InterpolationApplicator(dimension=2), np.array([0.5, _DX])
+    written = applicator.enforce_values(given.copy(), condition(walls), spacing=spacing, time=1.0)
+    np.testing.assert_allclose(written, np.tile(u, (5, 1)), rtol=0, atol=1e-12)
     with pytest.raises(TypeError, match="spacing"):
-        applicator.enforce_values(given.copy(), bc)
+        applicator.enforce_values(given.copy(), condition(walls), time=1.0)
+    undetermined = condition({"y_min": (-5.0, 0.1, 1.0, 0.0)})  # alpha h + 3 beta / 2 is 0 to rounding at h = 0.03
+    with pytest.raises(ValueError, match="undetermined"):
+        applicator.enforce_values(given.copy(), undetermined, spacing=np.array([0.5, 0.03]), time=1.0)
 
 
 def test_each_axis_imposes_the_value_at_its_own_spacing():

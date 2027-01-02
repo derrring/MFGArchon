@@ -181,7 +181,7 @@ class NetworkData(_RefusesWritesOnceBuilt):
 
         self.is_connected = self._check_connectivity()
 
-        degrees = np.asarray((A != 0).sum(axis=1)).ravel()  # neighbours, not weights
+        degrees = [self.get_node_degree(node) for node in range(self.num_nodes)]
         metadata = getattr(self, "metadata", {})
         metadata.update(
             {
@@ -217,8 +217,8 @@ class NetworkData(_RefusesWritesOnceBuilt):
         return self.adjacency_matrix[node_i, node_j]
 
     def get_node_degree(self, node_id: int) -> int:
-        """Row sum of the adjacency matrix, cut to an integer. It counts the neighbours only where every weight is 1."""
-        return int(self.adjacency_matrix.getrow(node_id).sum())
+        """How many neighbours the node has, whatever the edges weigh."""
+        return len(self.get_neighbors(node_id))
 
 
 class NetworkGeometry(GraphGeometry):
