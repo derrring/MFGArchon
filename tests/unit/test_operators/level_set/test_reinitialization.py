@@ -269,6 +269,8 @@ class TestReinitializationEdgeCases:
 
         np.testing.assert_allclose(above, phi - 1.01 * limit * np.sign(phi), atol=1e-12)
         np.testing.assert_allclose(below, phi - 0.99 * limit * np.sign(phi), atol=1e-12)
+        with pytest.raises(ValueError, match="dtau"):
+            reinitialize(phi, grid, method="pde", dtau=np.inf)
 
     def test_handles_sign_zero(self):
         """Test that sign(0) = 0 is handled correctly."""

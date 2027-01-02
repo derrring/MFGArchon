@@ -103,7 +103,7 @@ A value the computation produced, or the caller supplied, is not moved to where 
 
 ### The method is the caller's choice (user ruling, 2027-01-02)
 
-A scheme, a step size or a parameter of a method that the caller sets is taken, also where no proof of stability or monotonicity covers it. The library says so in a warning, with the value and the limit, and reports a run that fails as failed. It refuses only what it would solve as another problem without a sign of it, and what it cannot compute with. A default of the library's that does not fit the problem is refused with the ways out, since the caller did not choose it.
+A scheme, a step size or a parameter of a method that the caller sets is taken, also where no proof of stability or monotonicity covers it, and a warning gives the value and the limit. The library refuses only what it would solve as another problem, and what it cannot compute with. One refusal stays beside this rule: `HJBFDMSolver`'s upwind scheme for a Hamiltonian that it does not fit, whose error names two other ways to solve it.
 
 ### Package management
 **Dependencies.** `[project].dependencies` in `pyproject.toml` is the one list of what an install guarantees: there is one base install, and an extra only adds to it. A package on the list is imported plainly: no code, test or document decides what happens without it, and a missing one is Python's own `ModuleNotFoundError`. A package outside the list may be guarded, whether an extra adds it or the project does not declare it. Support dev (`pip install -e .`) and user installs.

@@ -709,7 +709,7 @@ field with $\sigma = 0.3, 0.1, 0.1, 0.2$ at four points.
 
 | solver | accepts |
 |---|---|
-| FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift. A tensor that is not a constant diagonal is stepped explicitly, which limits $\Delta t$: a larger one is refused |
+| FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift. A tensor that is not a constant diagonal is stepped explicitly: past the limit on $\Delta t$ the solver warns |
 | FP-particle | a scalar on the grid-drift path; on the callable-drift path also a field, a constant or per-point tensor and a per-point callable, but not a callable tensor |
 | HJB-FDM | a scalar, a field, a scalar-valued callable, or a tensor only as a constant diagonal $\Sigma$ (none in 1-D) |
 | HJB semi-Lagrangian | a scalar, or a constant $(d, d)$ tensor; a per-solve override only if it equals the problem's |

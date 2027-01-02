@@ -81,7 +81,8 @@ def reinitialize(
         max_iterations: For PDE method: max pseudo-time iterations (default: 20)
                        For FSM method: max sweep cycles (default: 20)
         dtau: For PDE method: pseudo-time step (default: auto = 0.1·min(h)). Above (Σ 1/h_i²)^(-1/2), with h_i the
-            spacings, the step is not monotone, and a warning says so.
+            spacings, the step is not monotone, and a warning says so. Beside a wall whose ghost value reads φ, such as
+            a Dirichlet one, a smaller one is not monotone either.
         tolerance: For PDE method: stop once ||∇φ| - 1| is below it everywhere (default: 0.01)
                    For FSM method: stop once a cycle changes no distance by more (default: 1e-10)
         narrow_band_width: For PDE method: only reinitialize |φ| < width
@@ -91,7 +92,7 @@ def reinitialize(
         Reinitialized level set φ with |∇φ| = 1, same shape as input
 
     Raises:
-        ValueError: If method is unknown
+        ValueError: If method is unknown, or dtau is not positive and finite (PDE method)
         ConvergenceError: If max_iterations sweep cycles end before the tolerance is met (FSM method)
 
     Examples:
@@ -214,12 +215,15 @@ def _reinitialize_pde(
 
     if dtau is None:
         dtau = 0.1 * min(geometry.spacing)
-    # Up to this size the explicit step is monotone: the upwind slope at a node takes one difference on each axis.
+    if not 0 < dtau < np.inf:
+        raise ValueError(f"reinitialize: dtau must be positive and finite, got {dtau!r}")
+    # Up to this size the explicit step is monotone: the upwind slope at a node takes one difference on each axis. Beside a
+    # wall whose ghost value reads phi, as a Dirichlet one's does, that difference changes faster with the node's value.
     largest = 1.0 / np.sqrt(sum(h**-2.0 for h in geometry.spacing))
     if dtau > largest:
         warnings.warn(
             f"reinitialize(method='pde'): dtau={dtau:.3g} is above {largest:.3g}, up to which the explicit step is "
-            "monotone on this grid. Above it an error can grow from one iteration to the next.",
+            "monotone, away from walls whose ghost value reads phi. Above it an error can grow from one iteration to the next.",
             UserWarning,
             stacklevel=3,
         )

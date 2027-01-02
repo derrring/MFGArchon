@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
+from mfgarchon.utils.validation.functions import LIBRARY
 
 from .fp_fdm_advection import _velocity_field, compute_advection_from_drift_nd, drift_from_value_function
 from .fp_fdm_alg_divergence_centered import (
@@ -808,7 +809,7 @@ def _warn_where_the_flux_falls(
         "finer one does not settle it. Said once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
         "reads).",
         RuntimeWarning,
-        stacklevel=2,
+        skip_file_prefixes=(LIBRARY,),
     )
 
 
@@ -1596,10 +1597,13 @@ def solve_fp_nd_full_system(
                 "cell-Peclet > 2. Switch to 'divergence_upwind', add diffusion (sigma > 0), "
                 "or refine the grid."
                 if advection_scheme == "divergence_centered"
+                else "A tensor volatility that is not a constant diagonal one is stepped explicitly, and the density keeps "
+                "its sign only below the step's limit, of which the solver warns. Reduce dt (increase Nt). The cross terms "
+                "can go negative at any dt: where a smaller step does not help, a finer grid does."
+                if use_tensor_diffusion
                 else "'divergence_upwind' preserves positivity only under a CFL-type "
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
-                "diffusion (sigma > 0). The cross terms of a tensor can go negative at any dt: where a smaller step "
-                "does not help, a finer grid does."
+                "diffusion (sigma > 0)."
             )
             # The gate and its threshold are the shared owner's. The clip stays inline because this loop needs `min_val`
             # for its own sub-threshold warning.
@@ -1706,6 +1710,7 @@ def _warn_of_a_step_past_the_explicit_limit(
     tensors: list[np.ndarray],
     drift: np.ndarray,
     dt: float,
+    t: float,
     grid: Any,
     shape: tuple[int, ...],
     n_steps: int,
@@ -1744,15 +1749,15 @@ def _warn_of_a_step_past_the_explicit_limit(
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
     warnings.warn(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
-        f"{1.0 / worst:.15g} at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
+        f"{1.0 / worst:.15g}, first at t = {t:.6g}, at node {node}: 1 / (the rate at which the tensor spreads, 2 sum_i A_ii / h_i^2 where it is "
         f"positive semidefinite, and diagonal or in 2-D, + the drift's upwind outflow over the node's control volume, half "
         f"a spacing wide at a wall), with "
         f"A = 1/2 Sigma Sigma^T, or A + m dA/dm where that spreads faster and Sigma reads the density m. Past it the "
-        f"density can oscillate from node to node with a growing amplitude, and a coupled solve can still converge. At this "
-        f"drift Nt >= {math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is "
+        f"density can oscillate from node to node with a growing amplitude, and a coupled solve can still converge. Nt >= "
+        f"{math.ceil(n_steps * dt * worst)} meets it at that t and drift. A constant diagonal tensor whose drift is no callable is "
         f"stepped implicitly and has no such limit. Said once for each solver.",
         RuntimeWarning,
-        stacklevel=2,
+        skip_file_prefixes=(LIBRARY,),
     )
 
 
@@ -1861,7 +1866,9 @@ def solve_timestep_tensor_explicit(
     if judge:
         tensors = [D_tensor] if flux_slope is None else [D_tensor, flux_slope]
         warned_of = set() if warned_of is None else warned_of
-        _warn_of_a_step_past_the_explicit_limit(tensors, drift, dt, grid, shape, problem.Nt, warned_of)
+        _warn_of_a_step_past_the_explicit_limit(
+            tensors, drift, dt, timestep_idx * dt, grid, shape, problem.Nt, warned_of
+        )
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)
