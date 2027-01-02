@@ -13,7 +13,7 @@ reader calls it on its failure path, naming the read behind a non-finite result,
 `run_a_naming_read` runs each read an HJB-FDM failure-path naming makes that the step did not make on those inputs. A
 few reads are refused where they are read, because what they decide consumes every entry or because they enter by definition: the
 arrays a door is handed as the solution's own row, read as the solver will hold it, a boundary value, a volatility
-override, the iterator's initial mass.
+override.
 
 Construction's own reads have another owner, `utils.validation.functions._refuse_a_non_finite_source`.
 """

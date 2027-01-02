@@ -538,18 +538,20 @@ def test_one_hjb_solver_for_two_components_is_refused(route):
     [
         ("U holds a NaN", "diverged_nan"),
         ("M holds a NaN at t = 0", "diverged_nan"),
-        ("M alternates in sign, its integral kept", "diverged_mass_blowup"),
+        ("M alternates in sign, its integral kept, and is 0 at t = 0", "diverged_mass_blowup"),
     ],
 )
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])
 def test_an_output_the_solve_cannot_use_stops_it(route, what, reason):
     """From the second evaluation on. The sweep that stopped counts, and its change is NaN, so the last change is not
-    the one before it. At t = 0 the write-back of m(0) would hide the NaN. The signed integral would hide the third."""
+    the one before it. At t = 0 the write-back of m(0) would hide the NaN. The signed integral would hide the third, from
+    whose start no drift of the mass can be told (#3171)."""
 
     def bad(output, call):
         if call >= 2 and what.startswith("M alternates"):
             output[:, 2] += 1e6
             output[:, 3] -= 1e6
+            output[0] = 0.0
         elif call >= 2:
             output[0 if what.startswith("M") else 1, 4] = np.nan
         return output
@@ -564,6 +566,7 @@ def test_an_output_the_solve_cannot_use_stops_it(route, what, reason):
     assert result.iterations == (1 if route == NEWTON_PHASE else 2) == len(result.error_history_U)
     assert np.isnan(result.error_history_U[-1])
     assert np.isnan(result.error_history_M[-1])
+    assert what.startswith("U") or result.mass_conservation_error is None
 
 
 def test_a_blow_up_is_read_on_the_largest_level_of_the_mass_the_model_conserves():

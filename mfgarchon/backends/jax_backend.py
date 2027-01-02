@@ -204,8 +204,8 @@ class JAXBackend(BaseBackend):
         return device_get(array)
 
     def to_numpy(self, array) -> np.ndarray:
-        """Convert JAX array to numpy array."""
-        return np.asarray(device_get(array))
+        """A copy as a numpy array: a view would be read-only, and a write through it would change the JAX array."""
+        return np.array(device_get(array))
 
     def from_numpy(self, array: np.ndarray):
         """Convert numpy array to JAX array on device."""

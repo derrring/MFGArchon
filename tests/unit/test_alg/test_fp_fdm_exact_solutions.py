@@ -675,25 +675,39 @@ def test_a_step_that_does_not_reach_its_density_is_an_error_unless_it_is_asked_t
     assert [failure.t_idx for failure in solver.inner_solve_failures()] == [1, 2]
 
 
+BESIDE = np.array([[0.0, 0.1], [0.1, 0.0]])
+BACKWARD = {
+    # sigma(m) where sigma^2 m falls as m grows, and one that reads m and where it does not
+    "field": (lambda m: 0.1 / m, lambda m: 0.1 * m),
+    "tensor": (lambda m: 0.1 * np.eye(2) / _entries(m), lambda m: 0.1 * np.eye(2) * _entries(m)),
+    # in the direction (1, -1) alone, where neither diagonal entry falls
+    "tensor, beside its diagonal": (
+        lambda m: 0.3 * np.eye(2) + BESIDE * _entries(m) ** 3,
+        lambda m: 0.3 * np.eye(2) + BESIDE * np.sqrt(_entries(m)),
+    ),
+}
+
+
+def _entries(m):
+    return np.asarray(m, dtype=float)[..., None, None]
+
+
 @pytest.mark.filterwarnings("default")
-@pytest.mark.parametrize("kind", ["field", "tensor"])
-def test_a_backward_diffusion_is_said_once(kind):
-    """Where ``sigma^2 m`` falls as m grows."""
-
-    def falls(t, x, m):
-        sigma = 0.1 / m
-        return sigma if kind == "field" else np.eye(2) * np.asarray(sigma)[..., None, None]
-
-    def said(volatility):
+@pytest.mark.parametrize("name", BACKWARD)
+def test_a_backward_diffusion_is_said_once(name):
+    def said(sigma):
         solver = FPFDMSolver(_problem((9, 7), no_flux_bc(dimension=2), final=0.01, steps=2))
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             for _ in range(2):
-                solver.solve_fp_system(_bump((9, 7)), volatility=volatility, volatility_kind=kind)
+                solver.solve_fp_system(
+                    _bump((9, 7)), volatility=lambda t, x, m: sigma(m), volatility_kind=name.split(",")[0]
+                )
         return sum("backward diffusion" in str(w.message) for w in caught)
 
+    falls, does_not = BACKWARD[name]
     assert said(falls) == 1
-    assert said(lambda t, x, m: falls(t, x, 1 / m)) == 0
+    assert said(does_not) == 0
 
 
 def _segments(d, **faces):

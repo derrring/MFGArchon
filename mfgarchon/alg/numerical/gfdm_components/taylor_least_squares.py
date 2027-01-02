@@ -56,7 +56,8 @@ class TaylorLeastSquares:
         Give the obstacle's own ``signed_distance``, such as ``Hypersphere(...).signed_distance``, and not that of a
         ``DifferenceDomain``, which is negative in the region that is left. Default None: every neighbour is kept.
     visibility_samples : int
-        Samples along each line of sight. An obstacle thinner than their spacing can be missed. Default 10.
+        Points each line of sight is read at first. Where ``obstacle_sdf`` is the distance to the obstacle, or less, the
+        line is then read more finely wherever it may cross one (`mfgarchon.geometry.visibility.segments_clear`). Default 10.
     visibility_margin : float
         A line with a sample at ``obstacle_sdf`` at or below this is blocked. Default 0.
     """

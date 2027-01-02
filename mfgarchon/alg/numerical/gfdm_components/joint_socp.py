@@ -624,8 +624,7 @@ class PrecomputedJointSocpStencils:
         (``geometry.visibility.filter_visible_neighbors``), so it couples no node across an obstacle. None (default):
         no filter. Read only when ``max_stencil_enlargements > 0``.
     visibility_samples : int
-        Interior samples per candidate edge for the obstacle line-of-sight test
-        during enlargement. Default 10.
+        Points each line of sight is read at first, during enlargement (`segments_clear`). Default 10.
     visibility_margin : float
         Safety margin for obstacle proximity during the enlargement visibility
         test. Default 0.0.
