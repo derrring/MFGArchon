@@ -567,9 +567,7 @@ class BaseCouplingIterator(ABC):
         self._fp_sig_params = solver_signature(fp_solver, "FP")
         self._fp_drift_convention = getattr(fp_solver, "_drift_convention", None)
         if drift_field is not None:
-            refuse_a_drift_the_solver_does_not_take(
-                fp_solver, self._fp_sig_params, self._fp_drift_convention, drift_field
-            )
+            refuse_a_drift_the_solver_does_not_take(fp_solver, self._fp_sig_params)
 
     def _build_hjb_kwargs(
         self,

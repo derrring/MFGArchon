@@ -27,13 +27,7 @@ from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
 
 
 def test_drift_convention_trait_values():
-    """The velocity-taking solvers keep the VELOCITY default; the U-taking solvers are
-    explicitly VALUE_FUNCTION (machine-readable contract for a future coupler dispatch).
-
-    FPParticleSolver is VALUE_FUNCTION by default: its 1D path always takes U via `drift_field`
-    and computes alpha = -coupling*grad(U), and the nD default does the same; only the per-call
-    `drift_is_precomputed=True` (nD) flips it to VELOCITY. The class trait records the default
-    (Issue #1043). Previously it silently inherited the base VELOCITY default and was untested."""
+    """What a coupling hands each solver: the drift, or the value function."""
     assert FPFDMSolver._drift_convention is DriftConvention.VELOCITY
     for cls in (
         WeakFormFPSolver,

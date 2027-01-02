@@ -44,7 +44,7 @@ from mfgarchon.utils.pde_coefficients import (
     scalar_volatility,
 )
 
-from .base_fp import BaseFPSolver, DriftConvention
+from .base_fp import BaseFPSolver, DriftConvention, drift_at_the_nodes
 from .fp_particle_bc import MAX_REFLECTIONS
 from .fp_particle_bc import get_topology_per_dimension as _get_topology
 from .fp_particle_bc import needs_segment_aware_bc as _needs_segment_bc
@@ -149,7 +149,7 @@ class FPParticleSolver(BaseFPSolver):
     Density Modes:
         - "grid_only" (default): Store only grid density M
         - "hybrid": Store both grid density M and particle positions for direct queries
-        - "query_only": Store only particles. With a drift given as a function, ``M_grid`` is estimated only if the drift
+        - "query_only": Store only particles. With a drift of the caller's, ``M_grid`` is estimated only if the drift
           or the volatility reads m, and otherwise holds ``M_initial`` at the first time and 0 after it
 
         hybrid and query_only answer density queries at arbitrary points.
@@ -170,14 +170,10 @@ class FPParticleSolver(BaseFPSolver):
 
     _scheme_family = SchemeFamily.GENERIC  # Particle methods don't fit standard families
 
-    # The default is VALUE_FUNCTION: the solver takes U via `drift_field` and forms the drift from grad(U) in
-    # `_advective_drift`. With `drift_is_precomputed=True` the nD path interpolates a velocity instead; the 1D CPU and
-    # GPU paths refuse it.
+    # A coupling hands over U, and the drift is formed from grad(U) in `_advective_drift`.
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
-    _with_data_of_its_own = (
-        "solve_fp_system(initial_particles=..., drift_field=...), the drift being a function or none"
-    )
+    _with_data_of_its_own = "solve_fp_system(initial_particles=..., drift_field=...)"
 
     # A particle wall reflects (no-flux, Neumann, reflecting: see reflective_types) or absorbs (Dirichlet: a particle
     # that crosses it is removed, or marked NaN under preserve_indices). Robin is refused. A periodic axis is the
@@ -478,8 +474,8 @@ class FPParticleSolver(BaseFPSolver):
         n_time_points = self.problem.Nt + 1
         Dt = self.problem.dt if self.problem.dt is not None else self.problem.T / self.problem.Nt
         # The volatility solve_fp_system installed for this solve. Without one, a scalar problem volatility is used as
-        # is, and a field or a callable gives None: params["volatility"] is read by the grid-drift solves alone, which
-        # run after a scalar is installed.
+        # is, and a field or a callable gives None: params["volatility"] is read by the solves that form
+        # the drift from U alone, which run after a scalar is installed.
         from mfgarchon.core.hamiltonian import SeparableHamiltonian
         from mfgarchon.utils.pde_coefficients import (
             assert_quadratic_drift,
@@ -1317,8 +1313,8 @@ class FPParticleSolver(BaseFPSolver):
         if handed:
             raise TypeError(
                 f"FPParticleSolver.solve_fp_system: {', '.join(handed)} given as an array on a grid's nodes, and a "
-                f"{type(geometry).__name__} has no such nodes. Pass initial_particles= with a callable drift_field, or none, "
-                f"and a scalar, constant (d, d) or callable volatility, or pose the problem on a TensorProductGrid."
+                f"{type(geometry).__name__} has no such nodes. Pass initial_particles= with a drift_field that is a "
+                f"function, or none, and a scalar, constant (d, d) or callable volatility, or pose the problem on a TensorProductGrid."
             )
 
     def solve_fp_system(
@@ -1327,7 +1323,6 @@ class FPParticleSolver(BaseFPSolver):
         drift_field: np.ndarray | Callable | None = None,
         volatility: float | np.ndarray | Callable | None = None,
         show_progress: bool | None = None,
-        drift_is_precomputed: bool = False,
         initial_particles: np.ndarray | None = None,
         drift_needs_density: bool = True,
         potential_field: np.ndarray | None = None,
@@ -1335,6 +1330,10 @@ class FPParticleSolver(BaseFPSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """Solve the FP system, and return it at the mass the caller handed in.
+
+        The particles move by dX = b dt + Σ dW. ``drift_field`` is the drift b: a function of (t, x, m), or its values at
+        the nodes, of shape (Nt + 1, *grid_shape, d), in 1-D too. ``potential_field`` is the value function U, of shape
+        (Nt + 1, *grid_shape), from which the drift is the Hamiltonian's optimal one. Without either there is no drift.
 
         A particle method does not carry mass. `sample_from_density` draws N particles from the density's shape,
         and the reconstruction returns a density integrating to about 1 whatever went in. So the caller's mass,
@@ -1395,7 +1394,6 @@ class FPParticleSolver(BaseFPSolver):
             volatility=volatility,
             volatility_kind=volatility_kind,
             show_progress=show_progress,
-            drift_is_precomputed=drift_is_precomputed,
             initial_particles=initial_particles,
             drift_needs_density=drift_needs_density,
             potential_field=potential_field,
@@ -1440,12 +1438,9 @@ class FPParticleSolver(BaseFPSolver):
         volatility: float | np.ndarray | Callable | None = None,
         volatility_kind: str | None = None,
         show_progress: bool | None = None,
-        drift_is_precomputed: bool = False,
         initial_particles: np.ndarray | None = None,
         drift_needs_density: bool = True,
-        # This solver consumes U (DriftConvention.VALUE_FUNCTION), so potential_field is the name and drift_field the
-        # alias.
-        potential_field: np.ndarray | None = None,  # value function U (VALUE_FUNCTION channel)
+        potential_field: np.ndarray | None = None,
     ) -> np.ndarray:
         """
         Solve FP system using particle method with unified API.
@@ -1455,15 +1450,9 @@ class FPParticleSolver(BaseFPSolver):
 
         Args:
             M_initial: Initial density m0(x) on grid. Required unless initial_particles provided.
-            drift_field: Drift field specification (optional):
-                - None: Zero drift (pure diffusion)
-                - np.ndarray: If drift_is_precomputed=False (default), this is U(t,x) and gradient will be computed.
-                             If drift_is_precomputed=True, this is α(t,x,d) vector field (Nt, *grid_shape, d).
-                - Callable: Function alpha(t, x, m) -> drift
-            drift_is_precomputed: If True, drift_field is treated as precomputed drift vector α(t,x).
-                                  If False (default), drift_field is treated as value function U(t,x) and
-                                  drift is the Hamiltonian's optimal control at ∇U.
-                                  Use True to preserve high-precision gradients from GFDM or other meshfree methods.
+            drift_field: The drift b, a function of (t, x, m) or its values at the nodes, (Nt+1, *grid_shape, d), read
+                linearly between them and row n over step n. None without a potential_field is no drift.
+            potential_field: The value function U, (Nt+1, *grid_shape). The drift is the Hamiltonian's optimal one at ∇U.
             volatility: Volatility specification for SDE noise (optional). The SDE is dX = v dt + Σ dW with dW ~ N(0,
                 dt·I_d), giving diffusion tensor D = (1/2) Σ Σ^T, the FDM tensor-diffusion convention; a scalar σ is Σ
                 = σ·I (isotropic D = σ²/2). Read by its declared kind:
@@ -1474,67 +1463,57 @@ class FPParticleSolver(BaseFPSolver):
                 - array, volatility_kind="tensor", (*grid_shape, d, d): anisotropic Σ(x)
                 - Callable: state-dependent scalar volatility σ(t,x,m) -> per-particle σ
             volatility_kind: "field" or "tensor" for an array volatility.
-                The (d, d) and (*grid_shape, d, d) anisotropic matrix forms are implemented on
-                the nD CPU path (drift_field None for pure diffusion, or a callable drift);
-                an anisotropic Σ with an ndarray (grid) drift_field is unsupported and raises.
+                A field or a matrix is taken beside a drift_field or no drift, and refused beside a potential_field.
                 Note: This is the SDE noise coefficient, NOT the PDE diffusion D = σ²/2.
             initial_particles: Pre-sampled initial particles, shape (num_particles, dimension).
                               If provided, M_initial is not required (meshfree initialization).
                               Useful with density_mode="query_only" for fully meshfree workflow.
             drift_needs_density: If False, skip density estimation at particle positions during time evolution. Use
-                                 when drift_callable doesn't depend on m. Default True.
+                                 when the drift doesn't depend on m. Default True.
             show_progress: Display progress bar
 
         Returns:
             M_solution: Density evolution on grid, shape (Nt+1, *grid_shape)
         """
-        # potential_field is the name here and drift_field the alias, as in solve_fp_system.
-        if potential_field is not None:
-            if drift_field is not None:
-                raise ValueError(
-                    "Cannot specify both drift_field and potential_field. This solver consumes "
-                    "the value function U, so potential_field is the name for it here; "
-                    "drift_field is accepted as an alias for the same slot. Pass one."
-                )
-            drift_field = potential_field
+        if potential_field is not None and drift_field is not None:
+            raise ValueError("Pass drift_field=, the drift, or potential_field=, the value function, and not both.")
 
         # Validate required parameter - either M_initial or initial_particles
         if M_initial is None and initial_particles is None:
             raise ValueError("Either M_initial or initial_particles is required")
 
-        if initial_particles is not None and isinstance(drift_field, np.ndarray):
-            raise NotImplementedError(
-                "FPParticleSolver starts from initial_particles= where the drift is a function of (t, x, m) or none. Beside "
-                "a value function or a drift given as an array it samples M_initial, and would start from other particles."
-            )
-
-        # Handle drift_field parameter. No drift handed forms none: its zero U reads no drift coefficient.
-        self._drift_free = drift_field is None
-        if drift_field is None:
-            # Zero drift (pure diffusion): create zero U field for internal use
-            params = self._get_grid_params()
-            Nt = params["Nt"]
-            grid_shape = params["grid_shape"]
-            effective_U = np.zeros((Nt, *grid_shape))
-        elif isinstance(drift_field, np.ndarray):
-            # The value function, or with drift_is_precomputed the drift
-            refuse_another_number_of_levels(
-                self, "drift_field" if potential_field is None else "potential_field", drift_field, self.problem.Nt
-            )
-            effective_U = drift_field
-        elif callable(drift_field):
-            # Custom drift function
-            return self._solve_fp_system_callable_drift(
+        if drift_field is not None:
+            if isinstance(drift_field, np.ndarray):
+                drift_field = drift_at_the_nodes(self, drift_field, tuple(self._get_grid_params()["grid_shape"]))
+            elif not callable(drift_field):
+                raise TypeError(f"drift_field must be None, np.ndarray, or Callable, got {type(drift_field)}")
+            return self._solve_fp_system_of_a_drift(
                 M_initial=M_initial,
-                drift_callable=drift_field,
+                drift_field=drift_field,
                 volatility=volatility,
                 volatility_kind=volatility_kind,
                 show_progress=show_progress,
                 initial_particles=initial_particles,
                 drift_needs_density=drift_needs_density,
             )
+        # No drift handed forms none: its zero U reads no drift coefficient.
+        self._drift_free = potential_field is None
+        if potential_field is None:
+            params = self._get_grid_params()
+            U = np.zeros((params["Nt"], *params["grid_shape"]))
+        elif not isinstance(potential_field, np.ndarray):
+            raise TypeError(
+                f"potential_field is the value function at the nodes, an array, got {type(potential_field)}. A drift given "
+                "as a function is drift_field=."
+            )
+        elif initial_particles is not None:
+            raise NotImplementedError(
+                "FPParticleSolver starts from initial_particles= beside a drift_field or no drift. Beside a potential_field "
+                "it samples M_initial, and would start from other particles."
+            )
         else:
-            raise TypeError(f"drift_field must be None, np.ndarray, or Callable, got {type(drift_field)}")
+            refuse_another_number_of_levels(self, "potential_field", potential_field, self.problem.Nt)
+            U = potential_field
 
         # The volatility (SDE noise coefficient σ or Σ) and its kind. None is the problem's own, taken through the same
         # dispatch as an override.
@@ -1545,28 +1524,28 @@ class FPParticleSolver(BaseFPSolver):
             # Constant isotropic volatility σ
             effective_sigma = float(volatility)
         elif isinstance(volatility, (int, float, np.ndarray)) or callable(volatility):
-            # The path of a drift given as a function takes these volatilities, and particles to start from.
-            if drift_field is None:
+            # The path of a given drift takes these volatilities, and particles to start from.
+            if potential_field is None:
 
                 def zero_drift(t, x, m):
                     return 0.0  # a constant holds at every particle
 
-                return self._solve_fp_system_callable_drift(
+                return self._solve_fp_system_of_a_drift(
                     M_initial=M_initial,
-                    drift_callable=zero_drift,
+                    drift_field=zero_drift,
                     volatility=volatility,
                     volatility_kind=volatility_kind,
                     show_progress=show_progress,
                     initial_particles=initial_particles,
                 )
             else:
-                # The ndarray-drift CPU and GPU paths consume one scalar sigma, installed below, so a field or a tensor
-                # is refused by name rather than averaged.
+                # The paths that form the drift from U consume one scalar sigma, installed below, so a field or a tensor is
+                # refused by name rather than averaged.
                 effective_sigma = scalar_volatility(
                     volatility,
                     consumer=(
-                        "FPParticleSolver's grid-drift path (an ndarray drift_field; a callable "
-                        "drift_field, or drift_field=None, reads the volatility per particle)"
+                        "FPParticleSolver beside a potential_field (beside a drift_field or no drift, it reads the "
+                        "volatility per particle)"
                     ),
                 )
         else:
@@ -1577,9 +1556,7 @@ class FPParticleSolver(BaseFPSolver):
 
         # Reset time step counter for normalization logic
 
-        # Store show_progress and drift_is_precomputed for use in methods
         self._show_progress = show_progress
-        self._drift_is_precomputed = drift_is_precomputed
 
         # Initialize particle history for direct query modes. preserve_indices does not force it here: a history makes
         # the solve return an FPParticleResult, and the coupling iterators read the grid paths' return as the density
@@ -1593,23 +1570,11 @@ class FPParticleSolver(BaseFPSolver):
             params = self._get_grid_params()
             Nt = params["Nt"]
             dimension = params["dimension"]
-            grid_shape = params["grid_shape"]
             total_points = params["total_points"]
             problem_size = (self.num_particles, total_points, Nt)
 
             # Route based on dimension
             if dimension == 1:
-                # The 1D paths differentiate drift_field as the value function U, so a precomputed velocity is refused.
-                if self._drift_is_precomputed:
-                    raise NotImplementedError(
-                        "drift_is_precomputed=True is not supported for dimension=1. "
-                        "The 1D CPU/GPU paths always differentiate drift_field as the "
-                        "value function U; a precomputed velocity array would be "
-                        "silently differentiated producing wrong drift. "
-                        "For precomputed drift with 1D problems use a callable: "
-                        "drift_field=lambda t, x, m: alpha_array[t_index] (callable-drift "
-                        "path). Refs #1256."
-                    )
                 # 1D: solvers with strategy selection
                 self.current_strategy = self.strategy_selector.select_strategy(
                     backend=self.backend if (self.backend is not None and self.backend.name != "numpy") else None,
@@ -1618,12 +1583,12 @@ class FPParticleSolver(BaseFPSolver):
                 )
 
                 if self.current_strategy.name == "cpu":
-                    return self._solve_fp_system_cpu(M_initial, effective_U)
+                    return self._solve_fp_system_cpu(M_initial, U)
                 else:
-                    return self._solve_fp_system_gpu(M_initial, effective_U)
+                    return self._solve_fp_system_gpu(M_initial, U)
             else:
                 # nD (d >= 2): CPU only
-                return self._solve_fp_system_cpu_nd(M_initial, effective_U)
+                return self._solve_fp_system_cpu_nd(M_initial, U)
         finally:
             # Clear this solve's volatility.
             self._effective_sigma_override = None
@@ -1878,9 +1843,6 @@ class FPParticleSolver(BaseFPSolver):
 
         # Main time evolution loop
         for t_idx in timestep_range:
-            # Get drift field at current time
-            drift_or_U_t = U_solution_for_drift[t_idx]
-
             # Get particles at current timestep
             if use_segment_aware_bc:
                 particles_t = particles_list[t_idx]
@@ -1898,44 +1860,20 @@ class FPParticleSolver(BaseFPSolver):
                 M_density_on_grid[t_idx + 1] = np.zeros(grid_shape)
                 continue
 
-            # Check if drift is precomputed or needs to be computed from U
-            if self._drift_is_precomputed:
-                # Drift is already computed (e.g., from GFDM: α = -D_p H(x,m,∇u))
-                # drift_or_U_t has shape (*grid_shape, dimension)
-                # Need to interpolate vector field to particle positions
-                drift_at_particles = np.zeros((n_particles_t, dimension))
-
-                for d in range(dimension):
-                    # Extract d-th component of drift vector field
-                    drift_d = drift_or_U_t[..., d]  # Shape: (*grid_shape,)
-                    drift_at_particles[:, d] = self._interpolate_grid_to_particles_nd(
-                        drift_d, coordinates, bounds, particles_t
-                    )
-
-                # Use precomputed drift directly
-                drift = drift_at_particles
-
-            else:
-                # drift_or_U_t is the value function U: compute its gradient
-                U_t = drift_or_U_t  # For clarity
-
-                # Compute gradient of U on the grid (list of d arrays, one per dimension)
-                gradients = self._compute_gradient_nd(U_t)
-
-                # Interpolate gradients to particle positions
-                grad_at_particles = np.zeros((n_particles_t, dimension))
-
-                for d in range(dimension):
-                    grad_at_particles[:, d] = self._interpolate_grid_to_particles_nd(
-                        gradients[d], coordinates, bounds, particles_t
-                    )
-
-                # Compute drift alpha* via H.optimal_control, at the step's time and the density this step holds, read
-                # at the particles.
-                m_at_particles = self._estimate_density_at_particles(
-                    particles_t, M_density_on_grid[t_idx], coordinates, bounds
+            # The gradient of U on the grid (list of d arrays, one per dimension), read at the particles
+            gradients = self._compute_gradient_nd(U_solution_for_drift[t_idx])
+            grad_at_particles = np.zeros((n_particles_t, dimension))
+            for d in range(dimension):
+                grad_at_particles[:, d] = self._interpolate_grid_to_particles_nd(
+                    gradients[d], coordinates, bounds, particles_t
                 )
-                drift = self._advective_drift(particles_t, grad_at_particles, t_idx * Dt, m_at_particles)
+
+            # Compute drift alpha* via H.optimal_control, at the step's time and the density this step holds, read at the
+            # particles.
+            m_at_particles = self._estimate_density_at_particles(
+                particles_t, M_density_on_grid[t_idx], coordinates, bounds
+            )
+            drift = self._advective_drift(particles_t, grad_at_particles, t_idx * Dt, m_at_particles)
 
             # Generate Brownian increments
             dW = self._generate_brownian_increment_nd(n_particles_t, dimension, Dt, sigma_sde)
@@ -2107,10 +2045,10 @@ class FPParticleSolver(BaseFPSolver):
         # GPU solver is 1D only, uses Nt time points
         return self._finalize_particle_solve(M_density_np, X_particles_np, Nt, dimension=1)
 
-    def _solve_fp_system_callable_drift(
+    def _solve_fp_system_of_a_drift(
         self,
         M_initial: np.ndarray | None,
-        drift_callable: Callable,
+        drift_field: Callable | np.ndarray,
         volatility: float | np.ndarray | Callable | None = None,
         show_progress: bool | None = None,
         initial_particles: np.ndarray | None = None,
@@ -2118,21 +2056,21 @@ class FPParticleSolver(BaseFPSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """
-        Solve FP equation with callable (state-dependent) drift using particles.
+        Solve the FP equation with the caller's drift using particles.
 
-        Evaluates drift at particle positions at each timestep, enabling
-        nonlinear PDEs with state-dependent advection.
+        Evaluates the drift at the particles at each time step, a function at their positions and the density there, an
+        array linearly between the nodes.
 
         Parameters
         ----------
         M_initial : np.ndarray or None
             Initial density on grid. Not required if initial_particles provided.
-        drift_callable : callable
-            Function α(t, x, m) -> drift velocity
+        drift_field : callable or np.ndarray
+            The drift at the nodes, shape (Nt+1, *grid_shape, d), or a function b(t, x, m):
             - t: time (scalar)
             - x: particle positions, shape (N_particles, d)
             - m: density at particle positions, shape (N_particles,)
-            Returns: drift velocity, shape (N_particles, d) for nD or (N_particles,) for 1D
+            Returns: the drift, shape (N_particles, d) for nD or (N_particles,) for 1D
         volatility : float, np.ndarray, Callable, or None
             Volatility (SDE noise coefficient). SDE: dX = v dt + Σ dW, dW ~ N(0, dt·I_d), so D = (1/2) Σ Σ^T; a scalar
             σ is Σ = σ·I. Uses problem.volatility, with its kind, if None. Read by the declared kind:
@@ -2156,8 +2094,7 @@ class FPParticleSolver(BaseFPSolver):
         """
         from mfgarchon.types.pde_coefficients import DriftCallable
 
-        # Validate callable
-        if not isinstance(drift_callable, DriftCallable):
+        if callable(drift_field) and not isinstance(drift_field, DriftCallable):
             raise TypeError(
                 "drift_field callable does not match DriftCallable protocol. A drift is a function read by "
                 "the names it declares, of t, x and m, with x a coordinate tuple."
@@ -2165,7 +2102,7 @@ class FPParticleSolver(BaseFPSolver):
 
         # Get parameters
         params = self._get_grid_params()
-        Nt = params["n_time_points"] - 1  # the steps; the grid-drift solves call the number of levels Nt
+        Nt = params["n_time_points"] - 1  # the steps; the solves from U call the number of levels Nt
         Dt = params["Dt"]
         dimension = params["dimension"]
         grid_shape = params["grid_shape"]
@@ -2185,7 +2122,8 @@ class FPParticleSolver(BaseFPSolver):
             volatility, volatility_kind, problem=self.problem, consumer="FPParticleSolver.solve_fp_system"
         )
         volatility_is_callable = callable(volatility)
-        drift_bound = _remembered(drift_callable, COEFFICIENT_SLOTS, "drift_field")  # one state across solves
+        # One state across solves. None is a drift given at the nodes, which reads no density.
+        drift_bound: Any = _remembered(drift_field, COEFFICIENT_SLOTS, "drift_field") if callable(drift_field) else None
         volatility_bound = _remembered(volatility, VOLATILITY_SLOTS, "volatility") if volatility_is_callable else None
         volatility_is_array = isinstance(volatility, np.ndarray)
         if volatility_kind == "tensor" and volatility_is_callable:
@@ -2291,7 +2229,7 @@ class FPParticleSolver(BaseFPSolver):
 
         # The density on the grid, which the drift and the volatility read at the particles. Under
         # density_mode="query_only" it is made for them alone.
-        m_is_read = (drift_needs_density and "m" in drift_bound.passes) or (
+        m_is_read = (drift_needs_density and drift_bound is not None and "m" in drift_bound.passes) or (
             volatility_bound is not None and "m" in volatility_bound.passes
         )
         on_the_grid = m_is_read or self.density_mode != "query_only"
@@ -2311,10 +2249,9 @@ class FPParticleSolver(BaseFPSolver):
         timestep_range = create_progress_bar(
             range(Nt),
             verbose=should_show_progress(show_progress),
-            desc="FP Particle (callable drift)",
+            desc="FP Particle (given drift)",
         )
 
-        # Time evolution with callable drift
         for t_idx in timestep_range:
             t_current = t_idx * Dt
             # Fetch particles at this step (variable count under segment-aware BC)
@@ -2335,21 +2272,22 @@ class FPParticleSolver(BaseFPSolver):
                 else np.zeros(n_particles_t)
             )
 
-            # Evaluate drift callable
-            # For 1D: x is (N,) and returns (N,)
-            # For nD: x is (N, d) and returns (N, d)
             x_for_callable = moving_points(particles_t, dimension)
-            drift_values = np.asarray(drift_bound(t=t_current, x=x_for_callable, m=m_at_particles), dtype=float)
-            if dimension == 1:
-                # Ensure shape is (N, 1) for consistent processing
-                if drift_values.ndim == 1:
-                    drift = drift_values[:, np.newaxis]
-                else:
-                    drift = drift_values
+            if isinstance(drift_field, np.ndarray):
+                drift = np.stack(
+                    [
+                        self._interpolate_grid_to_particles_nd(
+                            drift_field[t_idx][..., i], coordinates, bounds, particles_t
+                        )
+                        for i in range(dimension)
+                    ],
+                    axis=-1,
+                )
             else:
-                drift = drift_values
+                # x is a tuple of d arrays (N,); the drift returns (N, d), or in 1-D (N,) too
+                drift = np.asarray(drift_bound(t=t_current, x=x_for_callable, m=m_at_particles), dtype=float)
                 if drift.ndim == 1:
-                    # Scalar drift applied to all dimensions
+                    # In 1-D its one component, and above it the same drift in every dimension
                     drift = np.tile(drift[:, np.newaxis], (1, dimension))
 
             # Generate Brownian increments with per-particle diffusion support
@@ -2413,7 +2351,6 @@ class FPParticleSolver(BaseFPSolver):
                 M_density_on_grid[t_idx + 1] = self._density_of(new_particles, level=t_idx + 1)
 
         # Finalize: store trajectory, build history, return result
-        # Note: callable drift uses Nt+1 time points (0 to Nt inclusive)
         # With preserve_indices=True under a segment-aware BC the trajectory is the NaN-marked full-size history, of
         # fixed shape (Nt+1, N, d).
         trajectory: list[np.ndarray] | np.ndarray

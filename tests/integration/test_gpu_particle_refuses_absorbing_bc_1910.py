@@ -40,4 +40,4 @@ def test_the_gpu_path_refuses_what_its_loop_cannot_do(bc, domain, named):
     solver = FPParticleSolver(problem, num_particles=2000, seed=0, backend="torch", implicit_domain=domain)
     x = np.linspace(0.0, 1.0, 41)
     with pytest.raises(NotImplementedError, match=named):
-        solver.solve_fp_system(np.exp(-200 * (x - 0.2) ** 2), np.zeros((16, 41)))
+        solver.solve_fp_system(np.exp(-200 * (x - 0.2) ** 2), potential_field=np.zeros((16, 41)))

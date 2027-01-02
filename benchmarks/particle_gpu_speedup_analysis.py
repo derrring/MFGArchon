@@ -58,7 +58,7 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     solver_cpu.backend = None
 
     start = time.time()
-    _M_cpu = solver_cpu.solve_fp_system(m_initial, U_drift)
+    _M_cpu = solver_cpu.solve_fp_system(m_initial, potential_field=U_drift)
     time_cpu = time.time() - start
 
     # GPU solver
@@ -73,7 +73,7 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     solver_gpu.backend = backend_gpu
 
     start = time.time()
-    _M_gpu = solver_gpu.solve_fp_system(m_initial, U_drift)
+    _M_gpu = solver_gpu.solve_fp_system(m_initial, potential_field=U_drift)
     time_gpu = time.time() - start
 
     speedup = time_cpu / time_gpu

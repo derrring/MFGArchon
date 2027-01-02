@@ -1,6 +1,6 @@
 """Every forward-step path of `FPParticleSolver` keeps its particles in the domain, from the sampled start on (#2688).
 
-Three CPU paths step particles: the 1-D grid drift, the n-D grid drift and the callable drift. What a solve cannot keep
+Three CPU paths step particles: from U in 1-D, from U in n-D, and by a given drift. What a solve cannot keep
 in the domain, mass or particles given inside an obstacle and an obstacle's box that is not the grid's, it refuses.
 """
 
@@ -69,10 +69,8 @@ def _drift(path):
         }
     if path == "1-D grid":
         return {"potential_field": np.tile(-2.0 * np.linspace(0.0, 1.0, _NODES[1]), (_NT + 1, 1))}
-    return {
-        "drift_field": np.broadcast_to([1.0, -0.6], (_NT + 1, *[_NODES[2]] * 2, 2)).copy(),
-        "drift_is_precomputed": True,
-    }
+    x, y = np.meshgrid(*[np.linspace(0.0, 1.0, _NODES[2])] * 2, indexing="ij")
+    return {"potential_field": np.broadcast_to(0.6 * y - x, (_NT + 1, *x.shape)).copy()}
 
 
 @pytest.mark.parametrize(

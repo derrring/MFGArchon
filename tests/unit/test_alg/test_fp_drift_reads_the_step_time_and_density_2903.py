@@ -249,7 +249,7 @@ def _particle_gpu_loop(kind, time_scaled=False):
     problem = _grid_problem(h, 41)
     h.reads.clear()  # the problem's construction reads the control at its probes (#2901); the solver's reads stay
     solver = FPParticleSolver(problem, num_particles=2000, kde_bandwidth=0.1, backend="torch")
-    M = np.asarray(_quiet(lambda: solver.solve_fp_system(_m0(x), _u_1d(x, time_scaled))))
+    M = np.asarray(_quiet(lambda: solver.solve_fp_system(_m0(x), potential_field=_u_1d(x, time_scaled))))
     assert solver.current_strategy.name != "cpu", (
         f"routed to the {solver.current_strategy.name!r} strategy, not the GPU loop, so this row tests the CPU loop"
     )

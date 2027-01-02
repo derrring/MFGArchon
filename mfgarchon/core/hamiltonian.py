@@ -1528,7 +1528,8 @@ class HamiltonianBase(MFGOperatorBase):
         m: float | NDArray,
     ) -> NDArray:
         """
-        The optimal control α* = -∂H/∂p, the velocity of an agent at x.
+        -∂H/∂p, the drift of an agent at x who plays optimally. It is the optimal control α* where the control is the
+        drift itself, and the drift b(t, x, α*, m) where a Hamiltonian of your own has other dynamics.
 
         Parameters
         ----------

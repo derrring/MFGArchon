@@ -1,0 +1,1 @@
+- `drift_is_precomputed=` of `FPParticleSolver.solve_fp_system`: `drift_field=` is the drift.

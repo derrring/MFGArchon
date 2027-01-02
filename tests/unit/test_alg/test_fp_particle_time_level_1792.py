@@ -18,7 +18,7 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 
-@pytest.mark.parametrize("path", ["1-D", "2-D", "2-D velocity", "GPU"])
+@pytest.mark.parametrize("path", ["1-D", "1-D drift", "2-D", "2-D drift", "GPU"])
 def test_the_density_follows_a_moving_well(path):
     """With U = (k/2)|x - c(t)|^2 the drift is k (c(t) - x), so a step of the scheme moves the mean x of the mass by
     dt k (c(t_n) - x): from x = c at t = 0 it trails the centre, which moves at speed v, by (v / k)(1 - (1 - k dt)^n).
@@ -35,9 +35,10 @@ def test_the_density_follows_a_moving_well(path):
     centre = 0.2 + 0.3 * t
     axes = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")
     rest = sum((a - 0.5) ** 2 for a in axes[1:])
-    if path == "2-D velocity":
-        velocity = np.stack([np.stack([k * (c - axes[0]), k * (0.5 - axes[1])], axis=-1) for c in centre])
-        drift = {"drift_field": velocity, "drift_is_precomputed": True}
+    if path.endswith("drift"):
+        middle = [0.5] * (d - 1)
+        b = [np.stack([k * (c - a) for c, a in zip([c0, *middle], axes, strict=True)], axis=-1) for c0 in centre]
+        drift = {"drift_field": np.stack(b)}
     else:
         drift = {"potential_field": np.stack([0.5 * k * ((axes[0] - c) ** 2 + rest) for c in centre])}
     solver = FPParticleSolver(problem, num_particles=5000, seed=0)

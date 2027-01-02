@@ -264,20 +264,16 @@ def _hjb(make, problem, U_T):
 _X = np.linspace(0.0, 1.0, N)
 
 
-def _fp(make, problem, kind):
+def _fp(make, problem):
     """m0 = 1 + x: data that tells periodic from no-flux, which uniform data does not."""
-    solver = make(problem)
-    m0 = 1.0 + _X
-    if kind == "sl":
-        return np.asarray(solver.solve_fp_system(m0, potential_field=np.zeros((NT + 1, N))))
-    return np.asarray(solver.solve_fp_system(m0, drift_field=np.zeros((NT + 1, N))))
+    return np.asarray(make(problem).solve_fp_system(1.0 + _X, potential_field=np.zeros((NT + 1, N))))
 
 
 _EXIT = dirichlet_bc(dimension=1, value=0.7)
 _SOLVERS = {
     "HJB-FDM": (lambda p: _hjb(HJBFDMSolver, p, _X.copy()), _EXIT),
-    "FP-FDM": (lambda p: _fp(FPFDMSolver, p, "fdm"), _EXIT),
-    "FP-particle": (lambda p: _fp(lambda q: FPParticleSolver(q, num_particles=2000, seed=2530), p, "particle"), _EXIT),
+    "FP-FDM": (lambda p: _fp(FPFDMSolver, p), _EXIT),
+    "FP-particle": (lambda p: _fp(lambda q: FPParticleSolver(q, num_particles=2000, seed=2530), p), _EXIT),
 }
 
 
