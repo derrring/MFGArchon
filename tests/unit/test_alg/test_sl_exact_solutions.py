@@ -241,7 +241,7 @@ def _wave(d, periodic, sigma):
     normal derivative is 0 on the walls, and it has the period of a periodic axis."""
     a, c = (0.4, 0.25)[:d], 0.15 if d == 2 else 0.0
     k = [(2 if i in periodic else 1) * np.pi / LENGTH[i] for i in range(d)]
-    b = [(0.7, 1.7)[i] if i in periodic else np.pi / 2 for i in range(d)]
+    b = [(1.6, 1.7)[i] if i in periodic else np.pi / 2 for i in range(d)]
     A = sigma @ sigma.T / 2 if np.ndim(sigma) else sigma**2 / 2 * np.eye(d)
 
     def s(i, x):
@@ -473,7 +473,7 @@ class _Transport(HamiltonianBase):
 
 
 #: The dimension, the periodic axes, the step and the interpolation. A step of 0.02 is whole, one of 0.1 is cut, and
-#: one of 20 goes past the walls by more than ten times the box.
+#: one of 20 goes past the upper walls by more than ten times the box.
 FEET = [(d, axes, 0.02, "linear") for d in (1, 2) for axes in (WALLS, X)] + [(1, X, 0.1, "linear")]
 FEET += [(d, WALLS, 20.0, "linear") for d in (1, 2)]
 FEET += [(1, WALLS, 0.02, "cubic"), (2, WALLS, 0.02, "cubic"), (1, WALLS, 0.1, "cubic")]
@@ -608,7 +608,7 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
 @pytest.mark.parametrize("d", [1, 2, 3])
 def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, read, cells):
     """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes and
-    on the walls, where the cubic interpolant has no value past the last node. The length of this box rounds up."""
+    on the walls, past which the cubic interpolant in 1-D has no value. The length of this box rounds up."""
     shape, dt, low, high = (9,) * d, 0.05, -0.3, 0.1
     h = (high - low) / 8
     grid = TensorProductGrid(

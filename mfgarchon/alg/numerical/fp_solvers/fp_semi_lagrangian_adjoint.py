@@ -511,10 +511,9 @@ class FPSLSolver(BaseFPSolver):
             method=self.interpolation_method,
         )
 
-        # `splat_1d` deposits into the first and the last node independently, but on a periodic axis they are one physical
-        # point. The mean is the fold that preserves this density's trapezoid mass: both nodes already carry a half
-        # weight, so summing would double-count them. The clip comes after it, since each node alone holds a part of that
-        # point's mass.
+        # `splat_1d` deposits into the first and the last node independently, but on a periodic axis they are one point.
+        # The mean is the fold that preserves this density's trapezoid mass: both nodes already carry a half weight, so
+        # summing would double-count them. The clip comes after it, since each node alone holds a part of that mass.
         diff_bc = self._get_diffusion_bc_types()[0]
         if diff_bc == "periodic":
             enforce_periodic_value_nd(m_star, axis=0)
@@ -598,22 +597,17 @@ class FPSLSolver(BaseFPSolver):
         )
         m_star = m_star.reshape(self.grid_shape)
 
-        # Ensure non-negativity
+        # The deposit goes into both coincident nodes of a periodic axis. They are joined before the clip, as in 1-D
+        diffusion_bcs = self._get_diffusion_bc_types()
+        for axis, bc_d in enumerate(diffusion_bcs):
+            if bc_d == "periodic":
+                enforce_periodic_value_nd(m_star, axis=axis)
         m_star = self._clip_nonneg(m_star)
 
         # Step 2: Diffusion via ADI
         # =========================
         # Reuse the ADI diffusion from HJB-SL module. bc_type is passed so that a periodic axis is diffused as one, as
         # the advection step above wraps it.
-        diffusion_bcs = self._get_diffusion_bc_types()
-        if "periodic" in diffusion_bcs:
-            # splat deposits into both coincident nodes on every periodic axis, so the field is not yet periodic when it
-            # reaches the sweep, which refuses that. The mean is the fold that preserves this density's trapezoid mass
-            # -- both nodes already carry a half weight, so summing would double-count them. Periodic axes only.
-            m_star = m_star.copy()
-            for axis, bc_d in enumerate(diffusion_bcs):
-                if bc_d == "periodic":
-                    enforce_periodic_value_nd(m_star, axis=axis)
         m_new = adi_diffusion_step(
             U_star=m_star,
             dt=dt,

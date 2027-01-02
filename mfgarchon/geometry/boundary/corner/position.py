@@ -33,7 +33,7 @@ def fold_axis(x: Any, lo: float, hi: float, xp: Any = np, dtype: Any = None) -> 
     """
     One axis of the fold: positions reflected into [lo, hi], with period 2 (hi - lo), on any array namespace with
     ``%``, ``where``, ``clip``, ``abs``, ``asarray`` and ``finfo`` (NumPy, or torch through a backend's
-    ``array_module``). It is the one fold: `reflect_positions`, the 1-D GPU helper and the semi-Lagrangian feet read it.
+    ``array_module``). It is the one fold.
 
     The second half of a period maps back as lo + (period - pos), which cannot land below lo where the remainder is
     nonnegative. Rounding can still leave a result past a wall: lo + pos, for pos <= L, lands past hi when

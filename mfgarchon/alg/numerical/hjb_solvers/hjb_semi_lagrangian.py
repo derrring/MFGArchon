@@ -1252,7 +1252,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         interp_method = sl_backend(self.interpolation_method, d, monotone_required=True)
 
         if d == 1:
-            # Every foot is in the domain after the fold, so a NaN here would be a fold that failed.
+            # Every foot that is a number is in the domain after the fold, so neither reads past the last node
             if interp_method == "linear":
                 all_u = np.interp(all_departures[:, 0], self.x_grid, U_next)
             else:
