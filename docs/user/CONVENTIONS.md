@@ -208,7 +208,7 @@ written outside the library calls it to be paired with the library's FP solvers.
   with the grid and the time step, and the solver warns once. A step for which no solution is found raises, and in a coupled
   solve the result is not converged.
 - **A tensor $\Sigma(t, x, m)$** in FP-FDM is stepped by forward Euler, whose every term reads $m^n$. Its step limit counts that
-  $\Sigma$ reads $m$.
+  $\Sigma$ reads $m$. A step past the limit is taken, and the solver warns once.
 
 *Not yet met (#3224): the FP half's own reads.* An FP solver that evaluates a coefficient with a density reads the one it
 holds when its step starts, $m^n$: a volatility that reads $m$, in the particle solver; a `drift_field(t, x, m)` that reads
