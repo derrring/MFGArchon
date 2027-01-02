@@ -49,13 +49,9 @@ from .hjb_sl_adi import (
 from .hjb_sl_characteristics import (
     DEFAULT_CFL_TARGET,
     DEFAULT_MAX_SUBSTEPS,
-    apply_boundary_conditions_1d,
-    apply_boundary_conditions_nd,
     cfl_substeps,
     check_substep_settings,
     fold_into_domain,
-    trace_characteristic_backward_1d,
-    trace_characteristic_backward_nd,
 )
 from .hjb_sl_interpolation import (
     interpolate_nearest_neighbor,
@@ -198,8 +194,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 nearest node's value
             rbf_kernel: Kernel of that RBF: one of scipy's that needs no shape parameter. 'multiquadric' and
                 'gaussian' need one, so they fail and the nearest node's value is taken (#1664)
-            use_jax: Whether the 1D node-by-node reads call JAX for the foot and the linear interpolant. None: where
-                JAX is installed
+            use_jax: Whether the 1D node-by-node reads call JAX for the linear interpolant. None: where JAX is installed
             tolerance: Stopping tolerance of the minimisation at each node, on the 'canonical_cs' and DPP paths; no
                 other path reads it
             check_cfl: Whether to log a warning when a step's foot crosses more than one cell (default: True), CFL =
@@ -450,7 +445,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         )
 
     def _setup_jax_functions(self):
-        """Bind the two JAX functions of the 1D node-by-node sweep."""
+        """Bind the JAX interpolant of the 1D node-by-node sweep."""
         if not self.use_jax:
             return
 
@@ -459,13 +454,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             """Linear interpolation."""
             return jnp.interp(x_query, x_points, y_values)
 
-        @jit
-        def jax_solve_characteristic_euler(x_current, p_optimal, dt):
-            """The foot of an explicit Euler step."""
-            return x_current - p_optimal * dt
-
         self._jax_interpolate = jax_interpolate_linear
-        self._jax_solve_characteristic = jax_solve_characteristic_euler
 
     def _reset_gradient_stats(self):
         """Clear the clipping record, for a new solve."""
@@ -966,13 +955,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         vel_all = self._characteristic_foot_velocity(
             self.x_grid.reshape(-1, 1), M_next, grad_u.reshape(-1, 1), t_val
         ).reshape(-1)
+        feet = self._folded((self.x_grid - vel_all * dt).reshape(-1, 1)).reshape(-1)
         U_star = np.zeros(Nx)
         for i in range(Nx):
             x_i = self.x_grid[i]
             try:
-                vel_i = vel_all[i]
-                x_departure = self._trace_characteristic_backward(x_i, vel_i, dt)
-                u_departure = self._interpolate_value(U_next, x_departure)
+                u_departure = self._interpolate_value(U_next, feet[i])
                 U_star[i] = self._sl_value_update(u_departure, x_i, M_next[i], np.array([grad_u[i]]), t_val, dt)
             except NotImplementedError:
                 # An unsupported configuration is not a failure of this node: its own type reaches the caller.
@@ -1032,13 +1020,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             x_batch = self.x_grid.reshape(-1, 1)
             p_batch = grad_u.reshape(-1, 1)
             vel = self._characteristic_foot_velocity(x_batch, M_next, p_batch, time_idx * self.dt).reshape(-1)
-            x_departures = self.x_grid - vel * self.dt
-
-            bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
-            bounds = self.problem.geometry.get_bounds()
-            xmin, xmax = bounds[0][0], bounds[1][0]
-            # A foot past a no-flux wall is reflected: a clamp would put every such foot on the wall node.
-            x_departures = fold_into_domain(x_departures, xmin, xmax, bc_op)
+            x_departures = self._folded((self.x_grid - vel * self.dt).reshape(-1, 1)).reshape(-1)
 
             # `sl_backend` names the interpolant here and in the node-by-node sweep: one solve can use both.
             from scipy.interpolate import PchipInterpolator, interp1d
@@ -1072,15 +1054,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
             t_val = time_idx * self.dt
             vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
+            feet = self._folded(self._nd_node_points().reshape(vel_grid.shape) - vel_grid * self.dt)
             for multi_idx in np.ndindex(grid_shape):
                 x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
                 m_current = M_next_shaped[multi_idx]
 
                 p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
 
-                vel = vel_grid[multi_idx]
-                x_departure = self._trace_characteristic_backward(x_current, vel, self.dt)
-                u_departure = self._interpolate_value(U_next_shaped, x_departure)
+                u_departure = self._interpolate_value(U_next_shaped, feet[multi_idx])
                 u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, self.dt)
 
                 U_star[multi_idx] = u_star_val
@@ -1141,14 +1122,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
             t_val = time_idx * self.dt
             vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
+            feet = self._folded(self._nd_node_points().reshape(vel_grid.shape) - vel_grid * dt)
             for multi_idx in np.ndindex(grid_shape):
                 x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
                 m_current = M_next_shaped[multi_idx]
                 p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
 
-                vel = vel_grid[multi_idx]
-                x_departure = self._trace_characteristic_backward(x_current, vel, dt)
-                u_departure = self._interpolate_value(U_next_shaped, x_departure)
+                u_departure = self._interpolate_value(U_next_shaped, feet[multi_idx])
                 u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, dt)
 
                 U_star[multi_idx] = u_star_val
@@ -1250,12 +1230,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         grad = self._compute_gradient(U_shaped, check_cfl=True, t_idx=time_idx, m_density=M_shaped, dt=dt, time=t_step)
         grad_components = (grad,) if d == 1 else grad
 
-        bc = self.get_boundary_conditions()
-        bc_op = _axis_operations(bc, d, self.problem.geometry)
-        bounds = self.problem.geometry.get_bounds()
-        x_min = np.asarray(bounds[0], dtype=float)
-        x_max = np.asarray(bounds[1], dtype=float)
-
         n_total = int(np.prod(grid_shape))
         mesh = np.meshgrid(*grid_coords, indexing="ij")
         # One row per node; the foot before the diffusion's offsets is x - dt * dH/dp
@@ -1272,7 +1246,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             all_departures[block_start : block_start + n_total] = x_drift_flat + offset[None, :]
             all_departures[block_start + n_total : block_start + 2 * n_total] = x_drift_flat - offset[None, :]
 
-        all_departures = fold_into_domain(all_departures, x_min, x_max, bc_op)
+        all_departures = self._folded(all_departures)
 
         # Monotone: a cubic spline can overshoot, and the solve blow up on it
         interp_method = sl_backend(self.interpolation_method, d, monotone_required=True)
@@ -1526,6 +1500,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         if self.dimension == 1:
             Nx = len(U_next)
             U_star = np.zeros(Nx)
+            _bnd_min, _bnd_max = self.problem.geometry.get_bounds()
+            axis_ops = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)
 
             for i in range(Nx):
                 x_i = self.x_grid[i]
@@ -1533,8 +1509,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 m_i = M_next[i]
 
                 def dpp_cost(alpha, _xi=x_i, _xa=x_arr, _mi=m_i):
-                    x_next = _xi + alpha * dt
-                    x_next = self._apply_boundary_to_point(x_next)
+                    x_next = fold_into_domain(_xi + alpha * dt, _bnd_min[0], _bnd_max[0], axis_ops[0])
                     u_next = self._interpolate_value(U_next, x_next)
                     L_val = float(L_class(x=point_tuple(_xa), alpha=np.array([alpha]), m=_mi, t=t_value))
                     return dt * L_val + u_next
@@ -1584,15 +1559,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             U_current_shaped = self._apply_diffusion(U_star, dt)
 
             return U_current_shaped.ravel() if U_next.ndim == 1 else U_current_shaped
-
-    def _apply_boundary_to_point(self, x: float) -> float:
-        """Fold one 1D foot into the domain."""
-        bounds = self.problem.geometry.get_bounds()
-        xmin, xmax = bounds[0][0], bounds[1][0]
-
-        bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
-
-        return apply_boundary_conditions_1d(x, xmin=xmin, xmax=xmax, bc_type=bc_op)
 
     @property
     def traces_characteristics(self) -> bool:
@@ -1724,63 +1690,18 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         vel_flat = self._characteristic_foot_velocity(x_flat, np.asarray(m_shaped).ravel(), p_flat, t)
         return vel_flat.reshape((*tuple(grid_shape), d))
 
+    def _folded(self, feet: np.ndarray) -> np.ndarray:
+        """Feet with one column per axis, each axis folded into the domain by its own operation."""
+        xmin, xmax = self.problem.geometry.get_bounds()
+        operations = _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
+        return fold_into_domain(feet, xmin, xmax, operations)
+
     def _nd_node_points(self) -> np.ndarray:
         """The nodes of an nD grid as ``(N, d)`` points."""
         d = self.dimension
         coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float) for ax in range(d)]
         mesh = np.meshgrid(*coord_axes, indexing="ij")
         return np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
-
-    def _trace_characteristic_backward(
-        self, x_current: np.ndarray | float, p_optimal: np.ndarray | float, dt: float
-    ) -> np.ndarray | float:
-        """
-        The foot of one node, folded into the domain.
-
-        Args:
-            x_current: The node: a float in 1D, shape (dimension,) in nD
-            p_optimal: The foot's velocity dH/dp, of the same shape
-            dt: Length of the step
-
-        Returns:
-            x_current - dt * p_optimal, folded by each axis's own operation
-        """
-        if self.dimension == 1:
-            jax_fn = self._jax_solve_characteristic if self.use_jax else None
-            x_departure = trace_characteristic_backward_1d(
-                x_current,
-                p_optimal,
-                dt,
-                use_jax=self.use_jax,
-                jax_solve_fn=jax_fn,
-            )
-
-            bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
-
-            bounds = self.problem.geometry.get_bounds()
-            xmin, xmax = bounds[0][0], bounds[1][0]
-            return apply_boundary_conditions_1d(
-                x_departure,
-                xmin=xmin,
-                xmax=xmax,
-                bc_type=bc_op,
-            )
-
-        else:
-            x_departure = trace_characteristic_backward_nd(
-                x_current,
-                p_optimal,
-                dt,
-                dimension=self.dimension,
-            )
-
-            bc_op = _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
-
-            return apply_boundary_conditions_nd(
-                x_departure,
-                bounds=np.column_stack(self.grid.get_bounds()),
-                bc_type=bc_op,
-            )
 
     def _interpolate_value(self, U_values: np.ndarray, x_query: np.ndarray | float) -> float:
         """

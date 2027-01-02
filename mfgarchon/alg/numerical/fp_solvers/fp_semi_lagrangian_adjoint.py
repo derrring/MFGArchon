@@ -36,7 +36,6 @@ from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import (
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_characteristics import (
     DEFAULT_CFL_TARGET,
     DEFAULT_MAX_SUBSTEPS,
-    apply_boundary_conditions_1d,
     cfl_substeps,
     check_substep_settings,
     fold_into_domain,
@@ -499,8 +498,7 @@ class FPSLSolver(BaseFPSolver):
 
         # Apply boundary conditions based on problem BC type
         bc_op = self._axis_operations()[0]
-        apply_bc = np.vectorize(lambda x: apply_boundary_conditions_1d(x, self.xmin, self.xmax, bc_op))
-        x_dest_bounded = apply_bc(x_dest)
+        x_dest_bounded = fold_into_domain(x_dest, self.xmin, self.xmax, bc_op)
 
         # Splatting is the transpose of interpolation: the HJB solver's method, for the exact adjoint
         m_star = splat_1d(
@@ -513,6 +511,14 @@ class FPSLSolver(BaseFPSolver):
             method=self.interpolation_method,
         )
 
+        # `splat_1d` deposits into the first and the last node independently, but on a periodic axis they are one physical
+        # point. The mean is the fold that preserves this density's trapezoid mass: both nodes already carry a half
+        # weight, so summing would double-count them. The clip comes after it, since each node alone holds a part of that
+        # point's mass.
+        diff_bc = self._get_diffusion_bc_types()[0]
+        if diff_bc == "periodic":
+            enforce_periodic_value_nd(m_star, axis=0)
+
         # Ensure non-negativity (only matters for cubic/quintic which may oscillate)
         if self.interpolation_method != "linear":
             m_star = self._clip_nonneg(m_star)
@@ -522,14 +528,7 @@ class FPSLSolver(BaseFPSolver):
         # The diffusion's BC matches the advection's: on a periodic domain the advection wraps mass across the seam, and
         # a zero-flux diffusion there would make an O(1) error at every step. solve_implicit_diffusion_1d from
         # hjb_sl_adi has both branches.
-        diff_bc = self._get_diffusion_bc_types()[0]
         if diff_bc == "periodic":
-            # Identify the two coincident endpoints before diffusing. `splat_1d` deposits into index 0 and index -1
-            # independently, but on an endpoint-inclusive grid they are one physical point. The mean is the fold that
-            # preserves this density's trapezoid mass: both nodes already carry a half weight, so summing would
-            # double-count them.
-            m_star = m_star.copy()
-            enforce_periodic_value_nd(m_star, axis=0)
             m_new = solve_implicit_diffusion_1d(
                 m_star, dt, volatility, self.x_grid, bc_type="periodic", theta=self.diffusion_theta
             )
