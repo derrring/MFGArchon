@@ -261,7 +261,7 @@ refuses the BC, since the one on `y_max` governs nothing.
 imposed by a face-level path, which refuses them (#2472). On a `TensorProductGrid` they are read per
 point, where the higher priority wins at a point both hold, by these solvers and for these conditions:
 
-| a region on part of a face, placed by | `HJBGFDMSolver` | `FPParticleSolver`, array drift (as in a coupled solve) | `FPParticleSolver`, callable drift |
+| a region on part of a face, placed by | `HJBGFDMSolver` | `FPParticleSolver`, `potential_field=` (as in a coupled solve) | `FPParticleSolver`, `drift_field=` |
 |---|---|---|---|
 | `region=` or `sdf_region` | when no condition of the BC is REFLECTING, or a ROBIN with nonzero `alpha` or with `beta` other than 1 | when no condition of the BC is ROBIN or a nonzero NEUMANN | when no condition of the BC is ROBIN or a nonzero NEUMANN |
 | `mark_region` | as for `region=`; a marked node at a box corner also holds the adjacent face's corner | as for `region=`; it reads the marked nodes' cells, which reach half a grid spacing past them, onto the adjacent face at a marked corner node | as for `region=`, with the same reach |
@@ -273,8 +273,7 @@ NEUMANN 0 and 0.5, REFLECTING, and ROBIN with `alpha` 1 and 0 (and `beta` 1 and 
 The table is measured, and holds, for the problem's own BC (not one passed to `FPParticleSolver` as
 `boundary_conditions=`, which refuses any NEUMANN and a nonzero DIRICHLET), on the grid's box (no
 `implicit_domain=`, which refuses an exit placed by `region=` alone or by `sdf_region`), with
-`corner_strategy="priority"`, constant condition values, no `flux_capacity`, the array drift given
-as an array of U (not as velocities with `drift_is_precomputed=True`), and a region that holds at
+`corner_strategy="priority"`, constant condition values, no `flux_capacity`, and a region that holds at
 least one grid node. Outside those the table is not measured; the refusals measured there are named
 above. On a mesh, the FEM solvers read a `region=` placement per facet
 (`BoundaryConditions.segments_for_facets`).

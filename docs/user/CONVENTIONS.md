@@ -232,7 +232,14 @@ $$
 $$
 
 and the library computes the feedback from this identity throughout. `legendre_transform` means this formula.
-`optimal_control` returns the maximiser $\alpha^*$; `LagrangianBase.conjugate_argmax` returns $\partial H/\partial p$, the
+
+**The control and the drift.** In this formula the control is the drift itself, $b = \alpha$. For dynamics
+$b(t, x, \alpha, m)$, a wind beside the agent's own speed or a control with fewer components than $x$, write your own
+Hamiltonian $H = \sup_\alpha\{-p\cdot b - L\}$. Then $-D_p H$ is the drift at the optimal control and not the control, and
+so is what `optimal_control` returns. The Fokker–Planck equation needs the drift alone. With a wind $H$ is not even in each
+component of $p$, which `HJBFDMSolver`'s default scheme needs (§ *The control set*).
+
+With $b = \alpha$, `optimal_control` returns the maximiser $\alpha^*$; `LagrangianBase.conjugate_argmax` returns $\partial H/\partial p$, the
 **negated** maximiser.
 
 The plain convex conjugate $L^{*}(p) = \sup_\alpha\{p\cdot\alpha - L(\alpha)\}$ is another function:
@@ -548,15 +555,16 @@ back in the solution, or the solve raises something else, such as a failed CFL c
 
 ### What the Fokker–Planck solver receives
 
-Two channels. Each FP solver declares the one it reads.
+**The drift is the $b$ of $\mathrm{d}X_t = b\,\mathrm{d}t + \Sigma\,\mathrm{d}W_t$**, the velocity in
+$\partial_t m + \nabla\cdot(b\,m) = \dots$ A solver takes it as `drift_field`, or forms it from the value function:
 
 - **`potential_field` carries the value function $u$.** For a smooth separable $H$ the coupling passes `potential_field=U`
   and the solver forms the drift: $-c\,\nabla u$ in FP-FDM and the semi-Lagrangian solver, `optimal_control` in FVM, the
   particle solver and the weak-form family.
-- **`drift_field` carries a velocity $\alpha^*$.** For a non-smooth or non-separable $H$ the coupling computes it from
-  `optimal_control` and passes it to a solver that takes one: FP-FDM, or FVM in one dimension. In $d \geq 2$ FVM reads
-  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). A solver of the library that
-  takes only $u$ is not handed such an $H$: the coupling refuses.
+- **`drift_field` carries the drift**, in every solver that has it. For a non-smooth or non-separable $H$ the coupling
+  computes it from `optimal_control` and passes it to FP-FDM, or to FVM in one dimension. In $d \geq 2$ FVM reads
+  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). Beside the library's other
+  solvers, which are handed $u$, the coupling refuses such an $H$.
 
 **The velocity is at faces.** Its shape is `(Nt + 1, N - 1)` on a 1-D grid of `N` nodes between walls, and
 `(Nt + 1, d, *grid_shape)` in $d \geq 2$, component $i$ at the face between a node and the next along axis $i$, and 0 at the
@@ -597,9 +605,10 @@ they hold there, in these shapes, with $d$ the dimension and $N$ the points:
 *Not yet met (#2429): one form for `x`, `p` and `m` across these solvers.* A control written for one solver's shapes can
 read wrong values on another's, and is refused only where its return has another shape than $p$.
 
-The semi-Lagrangian solver, the network solver and the weak-form family have no `drift_field=`. On the particle solver it is
-an alias of `potential_field=`, and also takes a callable drift, or, in $d \geq 2$, a velocity with
-`drift_is_precomputed=True`.
+**The particle solver** takes `drift_field` as a function or as its values at the nodes, `(Nt + 1, *grid_shape, d)`, in 1-D
+too: `(Nt + 1, N)` is the shape of a value function, and is refused under this name.
+
+The semi-Lagrangian solver, the network solver and the weak-form family have no `drift_field=`.
 
 **The two halves agree because both read one Hamiltonian object**, not because of where the drift is computed. The weak-form
 family differentiates $u$ on its own basis. A velocity computed on another basis would break the pairing of its HJB and FP
@@ -652,7 +661,7 @@ shape `(N,)`. Both are refused when a problem takes the Hamiltonian (§ *What co
 
 ### Two quantities, never conflated
 
-From the Itô dynamics $\mathrm{d}X_t = \alpha_t\,\mathrm{d}t + \Sigma\,\mathrm{d}W_t$:
+From the Itô dynamics $\mathrm{d}X_t = b\,\mathrm{d}t + \Sigma\,\mathrm{d}W_t$:
 
 - $\Sigma$ is the **volatility**, the noise matrix of the SDE, and what the user supplies.
 - $A = \tfrac12 \Sigma\Sigma^{\mathsf{T}}$ is the **diffusion**, the second-order coefficient of the PDE, in
@@ -710,7 +719,7 @@ field with $\sigma = 0.3, 0.1, 0.1, 0.2$ at four points.
 | solver | accepts |
 |---|---|
 | FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift. A tensor that is not a constant diagonal is stepped explicitly: past the limit on $\Delta t$ the solver warns |
-| FP-particle | a scalar on the grid-drift path; on the callable-drift path also a field, a constant or per-point tensor and a per-point callable, but not a callable tensor |
+| FP-particle | a scalar beside a `potential_field`; beside a `drift_field` or no drift also a field, a constant or per-point tensor and a per-point callable, but not a callable tensor |
 | HJB-FDM | a scalar, a field, a scalar-valued callable, or a tensor only as a constant diagonal $\Sigma$ (none in 1-D) |
 | HJB semi-Lagrangian | a scalar, or a constant $(d, d)$ tensor; a per-solve override only if it equals the problem's |
 | FVM | a scalar, or a constant field read as its scalar |
@@ -974,7 +983,8 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
   time, index 0 being $t = 0$.
 - **A spatial field has no time axis.** A volatility tensor per point is `(*grid_shape, d, d)`, grid axes first.
 
-*Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`.
+*Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`, both
+without the axis of length `d` in 1-D. `FPParticleSolver`'s is `(Nt + 1, *grid_shape, d)`, in 1-D too.
 
 ### Counts: intervals versus points
 
@@ -1523,6 +1533,8 @@ changes nothing.
 | `velocity_field=` on `FPFDMSolver.solve_fp_system` | `drift_field=` |
 | `m_initial_condition=`, `m_initial=` | `M_initial=` |
 | `drift_field=` on the semi-Lagrangian FP solver, `FPNetworkSolver` and the weak-form family | `potential_field=` |
+| `drift_field=` for the value function on `FPParticleSolver` | `potential_field=` |
+| `drift_is_precomputed=` of `FPParticleSolver.solve_fp_system` | nothing: `drift_field=` is the drift |
 | `ControlCostBase.control_cost` | `lambda_` |
 | `TensorProductGrid.num_points` | `Nx_points`; the `num_points=` argument stays |
 | `problem.spatial_discretization` | `problem.geometry.Nx` (intervals) or `problem.geometry.Nx_points` (points); the `spatial_discretization=` argument stays and counts intervals |

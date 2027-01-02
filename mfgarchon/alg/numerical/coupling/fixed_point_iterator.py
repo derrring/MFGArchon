@@ -69,10 +69,9 @@ class FixedPointIterator(BaseCouplingIterator):
         volatility_kind: 'field' or 'tensor' for an array override
         drift_field: The drift for the FP solver, instead of the one that U gives:
             - None: the one that U gives (default)
-            - ndarray: the drift's values, for an FP solver that reads ``drift_field`` as a velocity, as `FPFDMSolver`
-              does. `FPParticleSolver` takes a function only, and a solver without the parameter takes no drift: each
-              refuses what it cannot take
-            - Callable: α(t, x, m) -> ndarray
+            - ndarray: the drift's values, in the shape that the FP solver's ``drift_field`` takes
+            - Callable: b(t, x, m) -> ndarray
+            A solver without the parameter takes no drift, and is refused
     """
 
     def __init__(

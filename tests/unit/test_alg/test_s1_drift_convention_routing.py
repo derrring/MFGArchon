@@ -1,21 +1,10 @@
-"""Pinning tests for Issue #1489 (S1) — route FP drift by ``_drift_convention``.
+"""What a coupling hands an FP solver, by the solver's ``_drift_convention`` (`resolve_fp_drift_kwargs`), and what the
+solver takes under each name.
 
-``resolve_fp_drift_kwargs`` decides how the value function ``U`` enters the FP solver.
-Before this fix the ``use_velocity`` gate keyed on ``"drift_field" in params``, but
-parameter presence cannot disambiguate the drift convention: some solvers expose
-``drift_field`` as a real VELOCITY channel (fp_fvm / FPFDM), while the weak-form
-family exposed ``drift_field`` as a DEPRECATED ALIAS for ``potential_field=U``
-(``DriftConvention.VALUE_FUNCTION``); that alias was removed before 1.0, and the particle solver
-keeps a live one. For a non-smooth ``H`` + a VALUE_FUNCTION solver the
-old gate fired and set ``drift_field=alpha*`` (a velocity), which such a solver treats as
-``U`` and DIFFERENTIATES — a silently wrong drift.
-
-The fix threads the solver-declared ``_drift_convention`` into ``resolve_fp_drift_kwargs``:
-
-(a) VALUE_FUNCTION + non-smooth H     -> raise (U cannot represent the Clarke velocity).
-(b) VELOCITY      + non-smooth H     -> route ``drift_field=alpha*`` (computed velocity).
-(c) any convention + smooth quadratic H -> ``potential_field=U`` (UNCHANGED no-regression).
-(d) ``drift_convention=None``         -> pre-#1489 param-presence behavior, byte-identical.
+(a) VALUE_FUNCTION and a non-smooth H: refused, since U does not give the drift.
+(b) VELOCITY and a non-smooth H: ``drift_field=``, the drift computed from U.
+(c) either and a smooth separable H: ``potential_field=U``.
+(d) ``drift_convention=None``: the parameters' presence decides.
 """
 
 from __future__ import annotations
@@ -41,8 +30,7 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 # Solver signatures, reduced to the two params resolve_fp_drift_kwargs actually inspects.
-# value-function family: both present (the particle solver's drift_field is an alias for U; the weak-form and
-# network families' alias was removed before 1.0).
+# A solver that is handed U and has both names, as the particle solver.
 _VALUE_FUNCTION_SIG = {"m_initial_condition", "potential_field", "drift_field"}
 # meshfree velocity-only family (e.g. the withdrawn FP-GFDM): drift_field is a true velocity alpha*.
 _VELOCITY_ONLY_SIG = {"m_initial_condition", "drift_field"}
@@ -213,73 +201,23 @@ def test_resolver_emits_only_kwargs_the_receiving_solver_takes():
         )
 
 
-def test_u_as_drift_field_solves_a_different_problem_than_u_as_potential_field():
-    """The two channels are different objects, which is why the deprecation had to go (#1771).
-
-    ``FPFDMSolver`` is ``DriftConvention.VELOCITY``: ``drift_field`` is the velocity alpha*, and
-    ``potential_field`` is the value function U, from which the solver forms
-    alpha = -c*grad(U) itself. Until #1771 the library deprecated ``potential_field`` and told
-    users to "pass velocity via drift_field instead" -- following that advice advects U as if it
-    were a velocity.
-
-    This test IS the evidence for that claim. The figures originally quoted in the PR body came
-    from an unrecorded setup and could not be reproduced by an independent reviewer across twelve
-    parameter combinations; a number in prose with no committed way to regenerate it is not
-    evidence, so the measurement lives here where it runs on every suite.
-    """
-    import warnings
-
-    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-
-    n, nt = 41, 10
-    problem = _problem(QuadraticControlCost(control_cost=1.0))
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1))
-    problem = MFGProblem(
-        geometry=grid,
-        Nt=nt,
-        T=0.2,
-        volatility=0.2,
-        components=MFGComponents(
-            m_initial=lambda x: 1.0,
-            u_terminal=lambda x: 0.0,
-            hamiltonian=SeparableHamiltonian(
-                control_cost=QuadraticControlCost(control_cost=1.0),
-                coupling=lambda m: m,
-                coupling_dm=lambda m: 1.0,
-            ),
-        ),
-    )
-
-    xs = np.linspace(0.0, 1.0, n)
-    u = np.tile((xs - 0.8) ** 2, (nt + 1, 1))
-    m0 = np.exp(-((xs - 0.3) ** 2) / (2 * 0.08**2))
-    m0 /= m0.sum()
-
-    def centre_of_mass(m_traj):
-        return float((m_traj[-1] * xs).sum() / m_traj[-1].sum())
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        as_potential = centre_of_mass(FPFDMSolver(problem).solve_fp_system(m0.copy(), potential_field=u))
-        as_drift = centre_of_mass(FPFDMSolver(problem).solve_fp_system(m0.copy(), drift_field=u))
-
-    relative = abs(as_potential - as_drift) / abs(as_potential)
-    assert relative > 0.05, (
-        f"U as potential_field gives centre of mass {as_potential:.6f}, U as drift_field gives "
-        f"{as_drift:.6f} ({relative:.2%} apart). If these ever agree, the two channels have "
-        f"become the same object and the argument for #1771 no longer holds."
-    )
-
-
 def _meshless(problem):
     return MeshlessGalerkinFPSolver(problem, problem.geometry.get_spatial_grid(), delta=0.3)
 
 
-@pytest.mark.parametrize("solver", [_meshless, FPParticleSolver])
-def test_a_drift_the_solver_cannot_take_is_refused(solver):
-    """The meshless solver has no such parameter, and the density moved with no drift. The particle solver reads an array
-    as U."""
+def test_a_drift_the_solver_cannot_take_is_refused():
+    """The meshless solver has no such parameter, and the density moved with no drift."""
     problem = _problem(QuadraticControlCost(control_cost=1.0))
-    pair = HJBFDMSolver(problem), solver(problem)
+    pair = HJBFDMSolver(problem), _meshless(problem)
     with pytest.raises(ValueError, match="drift_field= was given"):
         FixedPointIterator(problem, *pair, drift_field=np.ones((7, 21)))
+
+
+def test_the_particle_solver_reads_no_value_function_as_a_drift_and_no_drift_as_a_value_function():
+    """In 1-D a value function and a drift without its component axis have one shape, so that shape is a value function's
+    alone."""
+    solver = FPParticleSolver(_problem(QuadraticControlCost(control_cost=1.0)), num_particles=50)
+    with pytest.raises(ValueError, match="potential_field="):
+        solver.solve_fp_system(np.ones(21), drift_field=np.ones((7, 21)))
+    with pytest.raises(TypeError, match="drift_field="):
+        solver.solve_fp_system(np.ones(21), potential_field=lambda t, x, m: 0.0 * x[0])

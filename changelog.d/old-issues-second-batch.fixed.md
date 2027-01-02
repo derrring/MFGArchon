@@ -1,8 +1,7 @@
 - **A `drift_field=` given to a coupling iterator is refused where its FP solver cannot take one** (#3082), when the iterator
   is built. Over `FPFEMSolver` and `MeshlessGalerkinFPSolver`, which form their drift from the value function, the density
-  was solved with no drift at all. A drift of zeros, for which that was right, is refused too. `FPParticleSolver` read an
-  array as the value function. It takes the drift as a function, which raised an error before. A subclass of it that reads an
-  array as a velocity says so with `_drift_convention = DriftConvention.VELOCITY`.
+  was solved with no drift at all. A drift of zeros, for which that was right, is refused too. Over
+  `FPParticleSolver` a drift given as a function raised an error, and is taken now.
 - **A maze follows its `seed`** (#1742), and leaves the random numbers of the program as they were. The seed given to
   `generate_maze` decides the maze, which it did not, and the call no longer runs forever with `algorithm="wilsons"`. A
   hybrid maze with a zone of the kind "perfect" is another one for a seed than before. `MazeGeometry.generate` builds a new

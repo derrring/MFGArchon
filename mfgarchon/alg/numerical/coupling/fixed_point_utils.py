@@ -822,24 +822,14 @@ def _what_the_router_read(problem: Any, fp_solver: Any, M: np.ndarray, cross_den
     return ", ".join(read)
 
 
-def refuse_a_drift_the_solver_does_not_take(
-    fp_solver: Any, fp_sig_params: Any, drift_convention: Any, drift_field: Any
-) -> None:
-    """Refuse the caller's ``drift_field`` over an FP solver whose signature does not have it, and an array over one that
-    reads an array of that name as U."""
-    from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
-
+def refuse_a_drift_the_solver_does_not_take(fp_solver: Any, fp_sig_params: Any) -> None:
+    """Refuse the caller's ``drift_field`` over an FP solver whose signature does not have it."""
     name = "this FP solver" if fp_solver is None else type(fp_solver).__name__
     if "drift_field" not in fp_sig_params:
         raise ValueError(
             f"drift_field= was given, and {name}.solve_fp_system takes none: it forms its drift from the value function. "
-            "On a grid, FPFDMSolver takes its values or a function of (t, x, m), FPFVMSolver its values, and "
-            "FPParticleSolver a function."
-        )
-    if drift_convention == DriftConvention.VALUE_FUNCTION and isinstance(drift_field, np.ndarray):
-        raise ValueError(
-            f"drift_field= was given as an array, which {name}.solve_fp_system would read as the value function. "
-            "Give the drift as a function of (t, x, m), or use an FP solver that takes its values, such as FPFDMSolver."
+            "On a grid, FPFDMSolver and FPParticleSolver take its values or a function of (t, x, m), and FPFVMSolver its "
+            "values."
         )
 
 
@@ -871,9 +861,8 @@ def resolve_fp_drift_kwargs(
     - **The same H** with a solver that takes only U: refused. Its FP drift is the Clarke optimal control
       $\\alpha^*$, which is not $-c\\,\\nabla U$.
 
-    What a solver takes is what it declares, ``drift_convention``, and not which parameters its signature has:
-    ``drift_field`` is a velocity on some solvers and another name for ``potential_field`` on the particle solver.
-    With ``drift_convention=None`` the parameters' presence decides.
+    What a coupling hands a solver is what it declares, ``drift_convention``, and not which parameters its signature
+    has. With ``drift_convention=None`` the parameters' presence decides.
 
     Args:
         problem: The problem, for its ``hamiltonian_class``, ``geometry`` and ``dt``
@@ -885,8 +874,8 @@ def resolve_fp_drift_kwargs(
             passes each population's own
         cross_density: A multi-population solve's stacked density trajectory, shape ``(Nt+1, K*Nx)``, for
             `compute_fp_velocity_field`. ``None`` is a single population
-        drift_convention: The solver's declared ``_drift_convention``. ``DriftConvention.VELOCITY``: its
-            ``drift_field`` is a velocity $\\alpha^*$. ``DriftConvention.VALUE_FUNCTION``: it takes only U
+        drift_convention: The solver's declared ``_drift_convention``. ``DriftConvention.VELOCITY``: it is handed a
+            velocity $\\alpha^*$ where U does not give the drift. ``DriftConvention.VALUE_FUNCTION``: U alone
         fp_solver: The solver the keywords are for. With ``None``, a Hamiltonian whose drift is not its control
             cost's keeps ``potential_field``
 
@@ -900,7 +889,7 @@ def resolve_fp_drift_kwargs(
     drift_kwargs: dict = {}
 
     if drift_field_override is not None:
-        refuse_a_drift_the_solver_does_not_take(fp_solver, params, drift_convention, drift_field_override)
+        refuse_a_drift_the_solver_does_not_take(fp_solver, params)
         drift_kwargs["drift_field"] = drift_field_override
     else:
         from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
@@ -966,15 +955,10 @@ def resolve_fp_drift_kwargs(
             # Without a declared convention that is not known, and U is handed over.
             if drift_convention is not None and not h_is_smooth_separable:
                 raise ValueError(
-                    "Cannot route the value function as FP drift: this FP solver takes "
-                    "`potential_field=U` (DriftConvention.VALUE_FUNCTION) and forms its drift as "
-                    "alpha = -c*grad(U) internally, but the problem's Hamiltonian is non-smooth / "
-                    "non-separable, whose optimal control alpha* is the (set-valued) Clarke control, "
-                    "not -c*grad(U). U cannot represent this drift, so passing it would silently solve "
-                    "the wrong problem. Use a VELOCITY-channel FP solver that accepts a precomputed "
-                    "alpha* (e.g. FPFVMSolver / FPFDMSolver) with an explicit "
-                    "`drift_field=alpha*`, or use a smooth separable Hamiltonian. Issue #1489 (S1); "
-                    "see also #1420."
+                    "Cannot route the value function as FP drift: this FP solver is handed U and forms the drift "
+                    "-c*grad(U) from it, and the problem's Hamiltonian is not smooth and separable, so that is not its "
+                    "drift. FPFDMSolver is handed the drift itself, computed from U, and so is FPFVMSolver in 1-D "
+                    "(#1489)."
                 )
             drift_kwargs["potential_field"] = U
         elif "drift_field" in params:

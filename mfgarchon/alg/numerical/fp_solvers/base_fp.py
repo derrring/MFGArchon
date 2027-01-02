@@ -4,6 +4,8 @@ from abc import abstractmethod
 from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
+import numpy as np
+
 from mfgarchon.alg.base_solver import BaseNumericalSolver, SchemeFamily
 from mfgarchon.utils.validation.functions import compares_the_ends_of_a_periodic_axis
 
@@ -12,24 +14,38 @@ _BC = TypeVar("_BC")
 
 
 class DriftConvention(Enum):
-    """What an FP solver's drift input means.
+    """What a coupling hands an FP solver.
 
-    The FP equation reads the velocity ``α`` in ``div(α m)``. Some solvers take that velocity; the others take the
-    value function ``U`` and form ``α`` from it on their own nodes or basis. The coupling routes read this to hand
-    each solver the one it takes.
+    The FP equation reads the drift ``b`` of ``dX = b dt + Σ dW``, in ``div(b m)``. Some solvers are handed that drift;
+    the others the value function ``U``, and form ``b`` from it on their own nodes or basis. It does not say what
+    ``drift_field`` means, which is the drift in every solver that has it.
     """
 
-    VELOCITY = "velocity"  # input is α* = -∂_p H (consumed as flux = m·α)
-    VALUE_FUNCTION = "value_function"  # input is U; the solver computes α = -coupling·∇U itself
+    VELOCITY = "velocity"  # the drift at the optimum, -∂_p H, as ``drift_field``
+    VALUE_FUNCTION = "value_function"  # U, as ``potential_field``; the solver forms the drift itself
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import numpy as np
-
     from mfgarchon.config import BaseConfig
     from mfgarchon.core.mfg_problem import MFGProblem
+
+
+def drift_at_the_nodes(solver: BaseFPSolver, drift_field: np.ndarray, grid_shape: tuple[int, ...]) -> np.ndarray:
+    """A ``drift_field`` of the caller's given as an array: a vector for each time level and node, its components on the
+    last axis, in 1-D too. So an array of a value function's shape is refused, and never read as a drift."""
+    field = np.asarray(drift_field, dtype=float)
+    expected = (solver.problem.Nt + 1, *grid_shape, len(grid_shape))
+    if field.shape != expected:
+        in_1d = (
+            " A drift b of this shape is b[..., None]." if field.shape == expected[:-1] and len(grid_shape) == 1 else ""
+        )
+        raise ValueError(
+            f"{type(solver).__name__}.solve_fp_system: drift_field has shape {field.shape}, and a drift at the nodes has "
+            f"{expected}, its components on the last axis. A value function is potential_field=.{in_1d}"
+        )
+    return field
 
 
 class BaseFPSolver(BaseNumericalSolver):
@@ -42,7 +58,7 @@ class BaseFPSolver(BaseNumericalSolver):
 
     where:
         m(t,x): probability density
-        α(t,x,m): drift field (from various sources)
+        α(t,x,m): the drift, b of dX = b dt + Σ dW (from various sources)
         D(t,x,m): diffusion tensor (isotropic, anisotropic, or state-dependent)
 
     Drift Sources (controlled by drift_field parameter):
@@ -93,8 +109,7 @@ class BaseFPSolver(BaseNumericalSolver):
     # Scheme family trait for duality validation
     _scheme_family = SchemeFamily.GENERIC
 
-    # VELOCITY: drift_field is the velocity α*. A solver that takes the value function U sets VALUE_FUNCTION. The
-    # coupling routes read it.
+    # A solver that a coupling is to hand the value function U sets VALUE_FUNCTION.
     _drift_convention: DriftConvention = DriftConvention.VELOCITY
 
     # What `solve` tells the caller to call where the problem's density is no use to it
@@ -313,8 +328,7 @@ class BaseFPSolver(BaseNumericalSolver):
         Drift Specification:
             drift_field can be:
             - None: Zero drift α = 0 (pure diffusion)
-            - np.ndarray: Precomputed drift field α(t,x)
-              Shape: (Nt+1, Nx) in 1-D; in n-D the solver's own (CONVENTIONS § 8)
+            - np.ndarray: the drift's values, in the solver's own shape (CONVENTIONS § 8)
             - Callable: Function α(t, x, m) -> drift
 
         Volatility Specification (the problem's own rule):
@@ -336,7 +350,7 @@ class BaseFPSolver(BaseNumericalSolver):
 
             drift_field: Drift field specification (optional):
                 - None: Zero drift
-                - np.ndarray: Precomputed drift α(t,x)
+                - np.ndarray: the drift's values
                 - Callable: Function α(t, x, m) -> drift
                 Default: None
 

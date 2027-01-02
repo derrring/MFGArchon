@@ -190,13 +190,13 @@ def test_the_particle_callable_drift_path_reads_a_declared_field_on_a_d_by_d_gri
     np.testing.assert_allclose(step.std(axis=0), 0.3 * np.sqrt(problem.dt), rtol=0.1)
 
 
-def test_the_particle_grid_drift_path_refuses_the_problems_field():
-    """With an ndarray drift, the path consumes one scalar, so a field cannot be read there."""
+def test_the_particle_path_from_a_value_function_refuses_the_problems_field():
+    """That path consumes one scalar, so a field cannot be read there."""
     from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 
     U = np.tile(0.3 * (np.linspace(0.0, 1.0, N) - 0.5) ** 2, (5, 1))
-    with pytest.raises(NotImplementedError, match="FPParticleSolver's grid-drift path"):
-        FPParticleSolver(_problem(**FIELD), num_particles=100).solve_fp_system(np.ones(N), drift_field=U)
+    with pytest.raises(NotImplementedError, match="FPParticleSolver beside a potential_field"):
+        FPParticleSolver(_problem(**FIELD), num_particles=100).solve_fp_system(np.ones(N), potential_field=U)
 
 
 def test_the_particle_callable_drift_path_refuses_a_callable_tensor():

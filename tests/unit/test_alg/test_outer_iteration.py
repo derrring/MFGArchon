@@ -27,7 +27,7 @@ from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
-from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.gfdm_components import TaylorLeastSquares
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, InnerNewton
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import InnerSolveFailure
@@ -341,18 +341,26 @@ def test_a_problems_sources_reach_its_equations(route):
         np.testing.assert_allclose(p.geometry.integrate(M_fp) - p.geometry.integrate(M), c * t, atol=1e-8)
 
 
+PARTICLES = functools.partial(FPParticleSolver, num_particles=300, seed=0)
+
+
 def _wind(t, x, m):
     return np.sin(3.0 * x[0]) + t
 
 
 @pytest.mark.parametrize("iterator", [FixedPointIterator, FictitiousPlayIterator])
-@pytest.mark.parametrize("drift", [_wind, np.full((6, 11), 0.5)], ids=["a function", "values"])
-def test_a_drift_that_is_given_moves_the_density_in_place_of_the_controls(iterator, drift):
+@pytest.mark.parametrize(
+    ("density", "drift"),
+    [(FPFDMSolver, _wind), (FPFDMSolver, np.full((6, 11), 0.5)), (PARTICLES, np.full((6, 11, 1), 0.5))],
+    ids=["a function", "values", "values for particles"],
+)
+def test_a_drift_that_is_given_moves_the_density_in_place_of_the_controls(iterator, density, drift):
     problem = _problem()
-    hjb, fp = HJBFDMSolver(problem), FPFDMSolver(problem)
+    hjb, fp = HJBFDMSolver(problem), density(problem)
     kw = {} if iterator is FictitiousPlayIterator else {"damping": DampingPolicy.constant(1.0)}
     result = iterator(problem, hjb, fp, drift_field=drift, **kw).solve(max_iterations=1, tolerance=1e-9, verbose=False)
-    np.testing.assert_allclose(result.M, fp.solve_fp_system(problem.m_initial, drift_field=drift), rtol=1e-12)
+    alone = density(problem).solve_fp_system(problem.m_initial, drift_field=drift)
+    np.testing.assert_allclose(result.M, alone, rtol=1e-12)
 
 
 def test_a_nonlocal_operator_reaches_the_hjb_equation():

@@ -8,7 +8,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import L1ControlCost, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
@@ -46,7 +46,7 @@ def test_a_particle_on_the_last_node_takes_the_drift_there():
     solver = FPParticleSolver(problem, num_particles=3000, seed=7)
     x = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).ravel()
     solver._sample_initial_particles = lambda m_initial: np.repeat(x, 200)[:, None]
-    solver.solve_fp_system(np.ones(15), np.tile(x / 2, (5, 1)), show_progress=False)
+    solver.solve_fp_system(np.ones(15), potential_field=np.tile(x / 2, (5, 1)), show_progress=False)
     first, second = (np.asarray(solver.M_particles_trajectory[k], dtype=float).ravel() for k in (0, 1))
     assert np.any(first == x[-1])
     away = first > 0.2 + 0.05 / 2
@@ -106,7 +106,7 @@ def test_a_uniform_density_starts_uniform_particles(path):
         from mfgarchon.backends.torch_backend import TorchBackend
 
         solver.backend = TorchBackend(device="cpu", precision="float64")
-    solver.solve_fp_system(np.ones((5,) * d), np.zeros((2,) + (5,) * d), show_progress=False)
+    solver.solve_fp_system(np.ones((5,) * d), potential_field=np.zeros((2,) + (5,) * d), show_progress=False)
     for column in np.asarray(solver.M_particles_trajectory[0], dtype=float).reshape(-1, d).T:
         assert _apart_from_uniform(column) < 0.02
 
@@ -138,7 +138,36 @@ def test_an_initial_density_with_no_sampling_law_is_refused(value, error):
     m0 = np.ones(31)
     m0[0] = value
     with pytest.raises(error, match="M_initial"):
-        _solver(31).solve_fp_system(m0, np.zeros((6, 31)))
+        _solver(31).solve_fp_system(m0, potential_field=np.zeros((6, 31)))
+
+
+@pytest.mark.parametrize("d", [1, 2])
+def test_the_values_of_a_drift_move_a_particle_that_is_between_the_nodes(d):
+    """With no noise a step is Euler's, and an affine drift read linearly between the nodes is itself. The control cost is
+    one that no drift is formed from."""
+    turn, push = np.array([[0.5, -1.0], [2.0, 0.3]])[:d, :d], np.array([0.4, -0.7])[:d]
+
+    def drift(t, x):
+        return (1.0 + 9.0 * t) * (x @ turn.T) + push
+
+    domain = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 2.0)][:d], Nx_points=[5, 7][:d], boundary_conditions=no_flux_bc(dimension=d)
+    )
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(L1ControlCost(0.5)), volatility=0.0),
+        domain=domain,
+        conditions=Conditions(m_initial=lambda x: 0.5 ** (d - 1), u_terminal=lambda x: 0.0, T=0.1),
+        Nt=2,
+    )
+    nodes = np.stack(np.meshgrid(*domain.coordinates, indexing="ij"), axis=-1)
+    given = np.stack([drift(t, nodes) for t in (0.0, 0.05, 0.1)])
+    kept, moved = given.copy(), [np.array([[0.31, 1.13], [0.62, 0.48]])[:, :d]]
+    for t in (0.0, 0.05):
+        moved.append(moved[-1] + 0.05 * drift(t, moved[-1]))
+    solver = FPParticleSolver(problem, num_particles=2)
+    solver.solve_fp_system(initial_particles=moved[0], drift_field=given, show_progress=False)
+    np.testing.assert_allclose(np.reshape(solver.M_particles_trajectory, (3, 2, d)), moved, rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(given, kept)
 
 
 @pytest.mark.parametrize(
@@ -162,4 +191,6 @@ def test_the_particles_it_is_given_move_from_0_to_T(drift, speed, volatility, mo
     means = solved @ np.linspace(0.0, 1.0, 21) / solved.sum(axis=1)
     np.testing.assert_allclose(means, 0.4 + speed * np.linspace(0.0, 0.2, 6), rtol=0, atol=5e-3)
     with pytest.raises(NotImplementedError, match="initial_particles"):  # this path would sample M_initial
-        solver.solve_fp_system(np.ones(21), np.zeros((6, 21)), initial_particles=start, show_progress=False)
+        solver.solve_fp_system(
+            np.ones(21), potential_field=np.zeros((6, 21)), initial_particles=start, show_progress=False
+        )

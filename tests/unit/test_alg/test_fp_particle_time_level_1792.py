@@ -1,8 +1,8 @@
-"""The forward sweep reads its drift at its own time: the step from t_n reads `U[t_n]`, or a velocity's level t_n (#1792).
+"""The forward sweep reads its drift at its own time: the step from t_n reads `U[t_n]` (#1792).
 
 A mirrored index, or one a level late, stays in range and raises nothing, and a drift constant in time cannot show it. So
 `U` is a quadratic well whose centre moves from 0.2 to 0.8 over [0, T], and the mass must follow it. The 1-D, the n-D and
-the GPU path each index `U`, and the n-D path a velocity handed in place of it.
+the GPU path each index it.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 
-@pytest.mark.parametrize("path", ["1-D", "2-D", "2-D velocity", "GPU"])
+@pytest.mark.parametrize("path", ["1-D", "2-D", "GPU"])
 def test_the_density_follows_a_moving_well(path):
     """With U = (k/2)|x - c(t)|^2 the drift is k (c(t) - x), so a step of the scheme moves the mean x of the mass by
     dt k (c(t_n) - x): from x = c at t = 0 it trails the centre, which moves at speed v, by (v / k)(1 - (1 - k dt)^n).
     Read a level late, U would leave it (1 - k dt) times as far behind. The other axis's well stands."""
-    d, n = (2, 21) if path.startswith("2-D") else (1, 41)
+    d, n = (2, 21) if path == "2-D" else (1, 41)
     k, nt, T = 5.0, 40, 2.0
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.02),
@@ -35,18 +35,14 @@ def test_the_density_follows_a_moving_well(path):
     centre = 0.2 + 0.3 * t
     axes = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * d, indexing="ij")
     rest = sum((a - 0.5) ** 2 for a in axes[1:])
-    if path == "2-D velocity":
-        velocity = np.stack([np.stack([k * (c - axes[0]), k * (0.5 - axes[1])], axis=-1) for c in centre])
-        drift = {"drift_field": velocity, "drift_is_precomputed": True}
-    else:
-        drift = {"potential_field": np.stack([0.5 * k * ((axes[0] - c) ** 2 + rest) for c in centre])}
+    U = np.stack([0.5 * k * ((axes[0] - c) ** 2 + rest) for c in centre])
     solver = FPParticleSolver(problem, num_particles=5000, seed=0)
     if path == "GPU":
         pytest.importorskip("torch")
         from mfgarchon.backends.torch_backend import TorchBackend
 
         solver.backend = TorchBackend(device="cpu")
-    solver.solve_fp_system(np.exp(-200.0 * ((axes[0] - 0.2) ** 2 + rest)), show_progress=False, **drift)
+    solver.solve_fp_system(np.exp(-200.0 * ((axes[0] - 0.2) ** 2 + rest)), potential_field=U, show_progress=False)
     mean = np.array([np.asarray(p, dtype=float).reshape(-1, d)[:, 0].mean() for p in solver.M_particles_trajectory])
     lag = 0.3 / k * (1.0 - (1.0 - k * T / nt) ** np.arange(nt + 1))
     np.testing.assert_allclose(mean, centre - lag, rtol=0, atol=0.005)

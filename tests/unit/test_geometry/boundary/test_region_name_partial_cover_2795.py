@@ -1,15 +1,11 @@
 """A marked region on part of a face is read as a ``region=`` placement on it (#2795).
 
-``BoundaryConditions._face_cover`` read a ``region_name`` through ``faces_covered_by_region``, which raised #2472's
-refusal on a partial cover of any face of the region, whichever face was asked, before a reader built to tolerate a
-partial cover could see one. So every box corner was refused, HJB-GFDM refused a cloud holding one, and the particle
-FP's array drift refused the BC, where the same window placed by ``boundary=`` + ``region=`` is read. A marked region's
-cover is now read on its grid mask, as a ``region``'s is.
+A marked region's cover of a face is read on its grid mask, as a ``region``'s is.
 
 **The oracle is the ``region=`` placement**, measured in the boundary-conditions guide's § Priority Resolution
 (#2796): a partial marked window must answer as ``boundary`` + ``region`` placing the same nodes does, at every entry
 point that reaches the face owner's cover -- the same segment, or the same refusal, whose message differs only in the
-word naming the placement. Under the old raise every partial-window case fails this. Held fixed: 2-D, a 21 x 21
+word naming the placement. Held fixed: 2-D, a 21 x 21
 ``TensorProductGrid`` of [0, 1]^2 the BC is bound to, one window at priority 1 beside ``default_bc=NO_FLUX``, constant
 values, ``corner_strategy="priority"``.
 """
@@ -116,16 +112,19 @@ def _exit_problem(form: str) -> tuple[TensorProductGrid, MFGProblem]:
 
 
 def test_a_marked_exit_window_absorbs_only_in_its_cells_on_both_drift_routes_and_in_a_coupled_solve():
-    """The particle FP's array drift -- what every coupled iterator passes -- reads a marked exit window as its callable
-    drift does: it absorbs only on x_min, within the marked nodes' cells, y in [0.3 - h/2, 0.7 + h/2]. Then the coupled
+    """The particle FP beside a value function -- what every coupled iterator passes -- reads a marked exit window as it
+    does beside a drift: it absorbs only on x_min, within the marked nodes' cells, y in [0.3 - h/2, 0.7 + h/2]. Then the coupled
     HJB-GFDM + particle solve runs, so HJB-GFDM's classification of the cloud's corners is reached too."""
     reach = (0.3 - H / 2 - 1e-9, 0.7 + H / 2 + 1e-9)
-    for drift in (np.zeros((5, N, N)), lambda t, x, m: np.zeros((*np.shape(x[0]), 2))):
+    for drift in (
+        {"potential_field": np.zeros((5, N, N))},
+        {"drift_field": lambda t, x, m: np.zeros((*np.shape(x[0]), 2))},
+    ):
         _, problem = _exit_problem("region_name")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             solver = FPParticleSolver(problem, num_particles=4000, seed=7)
-            solver.solve_fp_system(M_initial=np.ones((N, N)), drift_field=drift, show_progress=False)
+            solver.solve_fp_system(M_initial=np.ones((N, N)), **drift, show_progress=False)
         exits = np.concatenate(solver.exit_positions_history)
         assert solver.total_absorbed > 0
         assert np.all(exits[:, 0] < 1e-9), "an exit off x_min"
