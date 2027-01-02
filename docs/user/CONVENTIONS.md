@@ -1256,8 +1256,11 @@ in every dimension.
 **$L = D - A$, positive semidefinite, with $D_{ii} = \sum_j w_{ij}$ the weighted degree.** It enters diffusion with a minus
 sign, $\partial_t m = -\tfrac{\sigma^2}{2} L m + \dots$, so the graph Laplace operator is $\Delta_G = -L$.
 
-*Not yet met (#2429, #1951):* the one function that would form $L$ from an adjacency matrix does not exist, and several
-places form it themselves. `node_degrees` counts neighbours on the igraph and networkit backends and sums weights on networkx.
+A node's **degree** is how many neighbours it has, whatever the edges weigh: `get_node_degree` of a network's data, and
+`average_degree` and `max_degree` in its metadata. The weighted degrees $D_{ii}$ are in its `degree_matrix`.
+
+*Not yet met (#2429):* the one function that would form $L$ from an adjacency matrix does not exist, and several places form it
+themselves.
 
 ### Sources that join nodes or regimes
 

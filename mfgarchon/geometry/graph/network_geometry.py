@@ -181,11 +181,12 @@ class NetworkData(_RefusesWritesOnceBuilt):
 
         self.is_connected = self._check_connectivity()
 
+        degrees = [self.get_node_degree(node) for node in range(self.num_nodes)]
         metadata = getattr(self, "metadata", {})
         metadata.update(
             {
-                "average_degree": np.mean(np.array(A.sum(axis=1)).flatten()),
-                "max_degree": np.max(np.array(A.sum(axis=1)).flatten()),
+                "average_degree": np.mean(degrees),
+                "max_degree": np.max(degrees),
                 "density": self.num_edges / (self.num_nodes * (self.num_nodes - 1) / 2),
                 "clustering_coefficient": self._compute_clustering_coefficient(),
             }
@@ -209,15 +210,15 @@ class NetworkData(_RefusesWritesOnceBuilt):
 
     def get_neighbors(self, node_id: int) -> list[int]:
         """The nodes j with a nonzero entry [node_id, j]."""
-        return self.adjacency_matrix.getrow(node_id).nonzero()[1].tolist()
+        return self.adjacency_matrix[[node_id]].nonzero()[1].tolist()
 
     def get_edge_weight(self, node_i: int, node_j: int) -> float:
         """Entry [node_i, node_j] of the adjacency matrix."""
         return self.adjacency_matrix[node_i, node_j]
 
     def get_node_degree(self, node_id: int) -> int:
-        """Row sum of the adjacency matrix, cut to an integer. It counts the neighbours only where every weight is 1."""
-        return int(self.adjacency_matrix.getrow(node_id).sum())
+        """How many neighbours the node has, whatever the edges weigh. ``degree_matrix`` has the sums of the weights."""
+        return len(self.get_neighbors(node_id))
 
 
 class NetworkGeometry(GraphGeometry):
