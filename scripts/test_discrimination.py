@@ -122,7 +122,7 @@ MUTATIONS: list[Mutation] = [
         name="mass_drift_reported_as_deviation_from_one",
         fact="the reported mass error is |mass(t)/mass(0) - 1|, not |mass(t) - 1| (#1672)",
         path="mfgarchon/alg/numerical/coupling/coupled_result.py",
-        old="    return float(np.max(np.abs(mass / float(mass[0]) - 1.0)))",
+        old="    return float(np.max(np.abs(mass / initial - 1.0))) if 0.0 < initial < np.inf else None",
         new="    return float(np.max(np.abs(mass - 1.0)))  # MUTATED: deviation from 1, not drift from the initial mass",
     ),
     Mutation(

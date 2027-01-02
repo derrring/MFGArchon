@@ -787,6 +787,9 @@ def _warn_where_the_flux_falls(
     """Warn, unless ``warned`` holds a time already, where D(m) m falls as m grows: ``slope`` is `slope_of_the_flux` at
     ``m``, and more than a hundredth of the diffusion ``d`` below 0. Of a tensor that is any entry of the diagonal
     against its own of ``d``, or any direction against the trace of ``d``."""
+    if warned:
+        return
+    somewhere = " in some direction" if d.ndim > m.ndim else ""
     if d.ndim > m.ndim:
         known = np.all(np.isfinite(slope), axis=(-2, -1))
         least = np.linalg.eigvalsh(np.where(known[..., None, None], slope, 0.0))[..., 0]
@@ -794,13 +797,13 @@ def _warn_where_the_flux_falls(
         falls = np.any(slope < -0.01 * d, axis=-1) | (least < -0.01 * np.sum(d, axis=-1))
     else:
         falls = slope < -0.01 * d
-    if warned or not np.any(falls):
+    if not np.any(falls):
         return
     warned.append(t)
     at = np.unravel_index(int(np.argmax(falls)), falls.shape)
     where = tuple(float(axis[i]) for axis, i in zip(_grid_axes(grid), at, strict=True))
     warnings.warn(
-        f"FPFDMSolver: sigma(m)^2 m falls as m grows, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "
+        f"FPFDMSolver: sigma(m)^2 m falls as m grows{somewhere}, first at t = {t:.6g}, x = {where}, where m = {m[at]:.6g}. The "
         "density's equation is a backward diffusion there, so its answer moves with the grid and the time step, and a "
         "finer one does not settle it. Said once for each solver (docs/user/CONVENTIONS.md § The density the HJB step "
         "reads).",

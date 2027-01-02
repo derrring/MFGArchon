@@ -500,7 +500,7 @@ A NaN multiplied by 0 is a NaN and is judged.
 | FP-FDM's and FP-FVM's time step | the drift, the potential field, the volatility or the source, whichever made the result non-finite |
 | FP-FVM's sub-step count; the CFL number of HJB semi-Lagrangian in $d \geq 2$ | the face velocity; `dp` |
 | the network FP | the value field, or the rate read from it |
-| anywhere | a boundary value or a Robin coefficient; a per-solve `volatility=`; the initial mass |
+| anywhere | a boundary value or a Robin coefficient; a per-solve `volatility=` |
 
 **`dp` where $H$ has a kink or a power:** a formula that divides 0 by 0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for
 $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first node where a step's matrix reads it at $p = 0$. Return its value

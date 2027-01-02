@@ -89,7 +89,7 @@ def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: 
 def _density_derivative(value: Callable[[Any], Any], m: float | NDArray, eps: float) -> NDArray:
     """The derivative of ``value`` at the density ``m``, by central differences. Their step is ``eps``, or a hundredth of the
     density where that is less. Below ``eps`` it is ``eps`` again, since a smaller one is lost in the rounding of ``value``:
-    a negative density is then read, where a term like log m is NaN and not wrong in silence."""
+    a negative density is then read, where a term like log m is NaN."""
     m = np.asarray(m, dtype=float)
     step = np.where(m < eps, eps, np.minimum(eps, 1e-2 * m))
     low, high = (m - step)[()], (m + step)[()]
@@ -1239,7 +1239,8 @@ class HamiltonianBase(MFGOperatorBase):
     or their Lagrangian, so a subclass of those that redefines ``__call__`` redefines the others too.
 
     **Each method reads a batch as its points:** the value at a row is the value at that point alone. A class whose
-    methods read one point only declares ``reads_a_batch = False``, and the solvers that hand a batch raise on it.
+    methods read one point only declares ``reads_a_batch = False``: this class then differences it one point at a time,
+    and the solvers that hand a batch raise on it.
 
     A problem compares both when it is built, at the few probes that docs/user/CONVENTIONS.md § What construction
     compares lists: ``dm`` at one point only, and nothing on a network. So a class that passes is not shown to keep
@@ -1278,9 +1279,9 @@ class HamiltonianBase(MFGOperatorBase):
 
     # Whether this Hamiltonian's doors read a batch. No solver reads the flag: every batch path hands a batch whatever
     # it says, so a False Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It
-    # changes one thing, in `refuse_a_hamiltonian_whose_reads_disagree`: a door of a Hamiltonian that declares False and
-    # raises on a batch is not compared there rather than refused. A batch read that disagrees with the method is
-    # refused either way.
+    # changes two things. The differences of this class read ``__call__`` at one point at a time (`_values`). And in
+    # `refuse_a_hamiltonian_whose_reads_disagree` a door of a Hamiltonian that declares False and raises on a batch is
+    # not compared rather than refused. A batch read that disagrees with the method is refused either way.
     reads_a_batch = True
 
     # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
@@ -1381,8 +1382,9 @@ class HamiltonianBase(MFGOperatorBase):
         The gradient ∂H/∂p. The optimal control is its negative.
 
         This default takes central differences of ``__call__`` with step ``finite_diff_eps``; override it with the
-        closed form. It hands ``__call__`` a batch whole, as the solvers do. A problem refuses, when it is built, a body
-        that reads a batch otherwise than its points; here nothing does.
+        closed form. It hands ``__call__`` a batch whole, as the solvers do, or one point at a time where the class
+        declares ``reads_a_batch = False``. A problem refuses, when it is built, a body that reads a batch otherwise than
+        its points and does not say so; here nothing does.
 
         Parameters
         ----------
@@ -1409,7 +1411,16 @@ class HamiltonianBase(MFGOperatorBase):
         return np.stack(columns, axis=-1)
 
     def _values(self, t: float, x: tuple[Any, ...], p: NDArray, m: float | NDArray) -> NDArray:
-        """``__call__``'s value at each row of ``p``, or at its one point, refused in another shape."""
+        """``__call__``'s value at each row of ``p``, or at its one point, refused in another shape. A class that says it
+        reads one point is handed the rows one at a time."""
+        points = p.shape[:-1]
+        if points and not self.reads_a_batch:
+
+            def row(entry: Any, i: tuple[int, ...]) -> Any:
+                return np.asarray(entry)[i] if np.ndim(entry) else entry
+
+            values = [self._values(t, tuple(row(c, i) for c in x), p[i], row(m, i)) for i in np.ndindex(points)]
+            return np.reshape(values, points)
         value = call_handed(self, x=x, m=m, p=p, t=t)
         return checked_value(value, m, reader="a difference of H", source=self, p=p, points=p.shape[:-1])
 
@@ -1425,8 +1436,8 @@ class HamiltonianBase(MFGOperatorBase):
         it.
 
         This default takes central differences of ``__call__``, a batch as in ``dp``. Their step is ``finite_diff_eps``, or a
-        hundredth of the density where that is less. Below a density of ``finite_diff_eps`` they read a negative one, where a
-        term like log m gives NaN.
+        hundredth of the density where that is less. Below a density of ``finite_diff_eps`` they read a negative one, and the
+        answer is not to be trusted: a term like log m gives NaN, and one that is cut off at 0 a wrong number.
 
         Parameters
         ----------
@@ -1459,7 +1470,8 @@ class HamiltonianBase(MFGOperatorBase):
         p: NDArray,
         m: float | NDArray,
     ) -> NDArray:
-        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``. No solver reads it.
+        """The gradient ∂H/∂x, by central differences of ``__call__`` with step ``finite_diff_eps``, a batch as in ``dp``. No
+        solver reads it.
 
         It enters the characteristics of -∂u/∂t + H(t, x, ∇u, m) = 0, which are dx/dt = -∂H/∂p, dp/dt = ∂H/∂x.
 
@@ -2288,8 +2300,9 @@ class DualLagrangian(LagrangianBase):
         m: float | NDArray,
     ) -> float:
         """∂L/∂m at one point, by central differences as in `HamiltonianBase.dm`."""
+        density = np.reshape(m, ())
         return float(
-            _density_derivative(lambda m: call_handed(self, x=x, alpha=alpha, m=m, t=t), m, self.finite_diff_eps)
+            _density_derivative(lambda m: call_handed(self, x=x, alpha=alpha, m=m, t=t), density, self.finite_diff_eps)
         )
 
     def _as_a_search_reads_it(self) -> DualLagrangian:

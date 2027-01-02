@@ -766,7 +766,7 @@ def wrong_potential():
 
 @pytest.mark.parametrize("derivative", ["dp", "dm"])
 def test_a_refusal_is_not_answered_by_reading_point_by_point(derivative):
-    """The library's own derivative does that for a Hamiltonian that cannot read a batch."""
+    """The library's own derivative does that for a Hamiltonian that says it cannot read a batch."""
     x = np.linspace(0.1, 0.9, 5)
     with pytest.raises(ReadsDisagreeError, match="potential"):
         getattr(Holding(wrong_potential()), derivative)(t=0.25, x=(x,), p=2.0 * x[:, None], m=0.5 + x)

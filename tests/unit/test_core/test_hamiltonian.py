@@ -249,6 +249,15 @@ class Written(hm.HamiltonianBase):
         return 0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m)
 
 
+class OnePoint(hm.HamiltonianBase):
+    """Written for one point, and it says so: on a batch ``p[0]`` is the first row."""
+
+    reads_a_batch = False
+
+    def __call__(self, t, x, p, m):
+        return 0.5 * p[0] ** 2 + x[0] * p[0] * m
+
+
 def separable(cost, **terms):
     return hm.SeparableHamiltonian(cost, **terms)
 
@@ -315,6 +324,14 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
         assert h(**at) == pytest.approx(value[i], abs=1e-14)
         for method, answer in expected.items():
             np.testing.assert_allclose(getattr(h, method)(**at), answer[i], rtol=0, atol=2e-8, err_msg=method)
+
+
+def test_a_hamiltonian_that_reads_one_point_is_differenced_one_point_at_a_time():
+    x, p, m = np.array([0.1, 0.2, 0.3]), np.array([1.0, 2.0, 3.0]), np.array([0.5, 1.0, 1.5])
+    at = {"t": 0.0, "x": (x,), "p": p[:, None], "m": m}
+    for method, answer in {"dp": (p + x * m)[:, None], "dm": x * p, "dx": (p * m)[:, None]}.items():
+        read = getattr(OnePoint(), method)(**at)
+        np.testing.assert_allclose(read, answer, rtol=0, atol=2e-8, strict=True, err_msg=method)
 
 
 @pytest.mark.parametrize("make", [separable, congested])

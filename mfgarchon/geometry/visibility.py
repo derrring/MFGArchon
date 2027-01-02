@@ -87,7 +87,8 @@ def segments_clear(
         ValueError: ``n_samples`` is no integer, or less than 1, which samples nothing and finds every segment clear.
 
     Complexity:
-        O(N * n_samples * d) for the first samples, and for a segment close to an obstacle up to 2^7 times that.
+        O(N * n_samples * d) for the first samples, in time and memory, and up to 2^7 times that for a segment whose first
+        samples do not show it to be clear: one close to an obstacle, and any one where the function is far below the distance.
     """
     if not (isinstance(n_samples, Integral) and n_samples >= 1):
         raise ValueError(

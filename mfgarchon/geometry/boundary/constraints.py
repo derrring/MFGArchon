@@ -74,7 +74,8 @@ class ObstacleConstraint:
         """``u`` and the bound, turned so that the feasible side is the larger one. The one place that says which side it is."""
         if u.shape != self.obstacle.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match obstacle shape {self.obstacle.shape}")
-        sign = 1 if self.constraint_type == "lower" else -1
+        # An int8 and not a plain -1, which unsigned entries refuse
+        sign = np.int8(1 if self.constraint_type == "lower" else -1)
         return sign * u, sign * self.obstacle
 
     def project(self, u: NDArray) -> NDArray:
