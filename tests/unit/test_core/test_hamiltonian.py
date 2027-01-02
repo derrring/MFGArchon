@@ -256,6 +256,15 @@ class WrittenForOnePoint(hm.HamiltonianBase):
         return float(0.5 * sq(p) / LAM / crowding(m) - potential(t, x) - coupling(m))
 
 
+class SaysItReadsOnePoint(hm.HamiltonianBase):
+    """The same, by the components of p, which are the rows of a batch."""
+
+    reads_a_batch = False
+
+    def __call__(self, t, x, p, m):
+        return 0.5 * sum(component**2 for component in p) / LAM / crowding(m) - potential(t, x) - coupling(m)
+
+
 def separable(cost, **terms):
     return hm.SeparableHamiltonian(cost, **terms)
 
@@ -290,6 +299,7 @@ HAMILTONIANS = {
     "congestion, smoothed": (lambda: congested(L1, **BOTH).regularize(EPS), L1.regularize(EPS), True, True),
     "a user's": (Written, QUADRATIC, True, True),
     "a user's at one point": (WrittenForOnePoint, QUADRATIC, True, True),
+    "a user's at one point, as it says": (SaysItReadsOnePoint, QUADRATIC, True, True),
 }
 
 
@@ -312,7 +322,7 @@ def test_a_hamiltonian_is_its_cost_less_v_and_f(name, d):
         "dx": -holds * potential_slope(t, x),
         "optimal_control": -cost.dp(p) / c[:, None],
     }
-    if name != "a user's at one point":
+    if not name.startswith("a user's at one point"):
         np.testing.assert_allclose(h(t=t, x=x, p=p, m=m), value, rtol=0, atol=1e-14, strict=True)
     for method, answer in expected.items():
         read = getattr(h, method)
@@ -678,6 +688,11 @@ REFUSED = {
         "volatility",
     ),
     "no Lagrangian": (lambda: hm.DualHamiltonian(L1), TypeError, "L1ControlCost"),
+    "two densities at one point": (
+        lambda: Written().dm(0.0, (0.5,), np.array([1.0]), np.array([1.0, 3.0])),
+        ValueError,
+        "Written.dm",
+    ),
     **{
         f"a complex {name}": (
             lambda name=name, f=f: hm.SeparableHamiltonian(L1, **{name: f})(
