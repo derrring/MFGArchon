@@ -1,0 +1,2 @@
+- **The semi-Lagrangian solvers diffuse by backward Euler unless told otherwise** (#3370). Their default was Crank-Nicolson, under which `SL_LINEAR` was refused or did not converge on plain problems with a repelling coupling. The answers of a default solve move by an error of first order in the time step, which the step has already. `step=SemiLagrangianStep(diffusion="crank_nicolson")` on both solvers gives the old step back.
+- **`diffusion_method="canonical_cs"` takes cubic and quintic interpolation, with a warning** (#3199): its stability is proved for the linear one.

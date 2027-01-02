@@ -98,7 +98,7 @@ pin    hjb_sl/coverage        tests/unit/test_alg/test_sl_exact_solutions.py::te
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[1-walls-0.02-linear]
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_the_two_halves_step_along_the_same_feet[2-walls-0.02-linear]
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_seeded_asymmetry_decays_over_the_iterations_of_a_pair
-pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_pair_of_which_one_half_cuts_the_step_is_not_dual
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_sl_exact_solutions.py::test_a_pair_whose_halves_take_different_steps_is_not_dual
 
 # FP-FDM. Each oracle is an exact solution of the scheme's own equations at every node and level, with a drift that is not
 # zero at the walls.

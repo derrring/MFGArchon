@@ -9,6 +9,7 @@ The library solves a game with parts that can be yours. Which one to write depen
 | [a linear solve](#your-own-linear-solve) | `linear_solve=` of `InnerNewton`, `InnerPolicyIteration`, `FPFDMSolver` | the residual of each step |
 | [the next control of a policy iteration](#your-own-policy-iteration) | `improve=` of `InnerPolicyIteration` | the residual of each step |
 | [the numerical Hamiltonian](#your-own-numerical-hamiltonian) | `numerical_hamiltonian=` of `HJBFDMSolver` | that it is consistent, at a few momenta |
+| [where a semi-Lagrangian step goes, and how it diffuses](#your-own-semi-lagrangian-step) | `step=` of `HJBSemiLagrangianSolver`, `FPSLSolver` | the shapes of the one, and that the numbers of the other solve the diffusion equation |
 | [the derivatives on scattered points](#your-own-stencil) | `stencil=` of `HJBGFDMSolver` | that they are exact on polynomials |
 | [when a coupled solve stops](numerical_methods.md#when-the-coupling-stops) | `stop=` of `problem.solve()` and two iterators | that the steps of the last sweep were solved |
 | [a whole solver](#your-own-solver) | `hjb_solver=` and `fp_solver=` of `problem.solve()` | that both are built for the problem's grid, `T`, `Nt` and volatility, and the HJB one for its discount rate |
@@ -212,6 +213,54 @@ assert result.converged
   those rates, $\partial g/\partial a$ and $-\partial g/\partial b$. They must not be negative, so here `theta` is at least
   the largest $\lvert\partial H/\partial p\rvert$ itself. `L(velocity)` is the control cost's `lagrangian`, and a velocity is
   positive to the right, as `right - left` is.
+
+## Your own semi-Lagrangian step
+
+A semi-Lagrangian step moves each node along its control, reads the value function there, and then diffuses. `step=` takes a
+`SemiLagrangianStep`, whose `foot=` and `diffusion=` can be yours. This foot takes the slope halfway along the path, where
+the library's takes it at the node. The diffusion is two half steps of backward Euler:
+
+```python
+from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver, ImplicitDiffusion, SemiLagrangianStep
+
+def halfway(at):
+    h, v = 1e-4, -at.gradient()
+    for _ in range(3):
+        y = at.points + at.dt / 2 * v
+        v = -(at.value(y + h) - at.value(y - h))[:, None] / (2 * h)
+    return v, np.sum(v**2, axis=1) / 2  # the control cost of this game
+
+two_halves = ImplicitDiffusion(solves=(0.5, 0.5), weights=(0, 0, 1))
+step = SemiLagrangianStep(foot=halfway, diffusion=two_halves)
+hjb_solver, fp_solver = HJBSemiLagrangianSolver(problem, step=step), FPSLSolver(problem, step=step)
+result = problem.solve(hjb_solver=hjb_solver, fp_solver=fp_solver, verbose=False)
+assert result.converged
+```
+
+**The foot** is called once for a step and returns a velocity for each of the `N` nodes, of shape `(N, d)`, and its cost,
+`(N,)`. A node goes to `x + dt * velocity`, folded into the domain.
+
+- `at` has the nodes `points`, the `density` there, `time`, `dt` and the `hamiltonian`. `at.value(y)` is the value function at
+  any points, mirrored at a wall, and `at.gradient()` its gradient at the nodes. The docstring of `SemiLagrangianStep` gives the
+  shapes.
+- **That the velocity and the cost belong to your Hamiltonian is yours to ensure, and nothing checks it.** The cost is the
+  Lagrangian of $H(t, x, p, m) - H(t, x, 0, m)$, as a rate. The solver adds $-H(t, x, 0, m)$, which holds the potential and
+  the coupling.
+- **Give both solvers the same step.** A coupled solve asks the foot for the velocities that move the density. By hand, give
+  them to `FPSLSolver` as `drift_field=`.
+- A step with a foot of yours is not cut into sub-steps. The library's own, `NodeGradientFoot`, says at which length it is.
+- A foot that picks the best of a list of controls can jump between two that cost the same, and then the sweeps of a coupled
+  solve can stop getting closer above the tolerance.
+
+**The diffusion** is a name, such as `"sdirk2"`, or an `ImplicitDiffusion` of your own numbers. With $A$ the second difference
+along an axis times $\sigma^2/2$, a step is $w_0 = u$, $(1 - \gamma_i\,\Delta t\,A)\,w_i = w_{i-1}$ for each of `solves`, and
+$\sum_i c_i w_i$ with `weights`, which has one number more.
+
+- Numbers that do not solve the diffusion equation are refused. Printing a scheme shows its order, and up to which length of a
+  step no wave grows. A longer step is taken, and the solver warns, at most once.
+- A scheme under which the density goes negative stops the solve. Backward Euler, the default, and `two_halves` keep it
+  non-negative at every step.
 
 ## Your own stencil
 

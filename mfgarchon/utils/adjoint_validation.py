@@ -224,26 +224,22 @@ def check_solver_duality(
             recommendation="Use solvers from the same scheme family for proper duality",
         )
 
-    # Case 3b: an SL pair of instances of which one half sub-steps and the other does not. The pair is stable only when
-    # they cut a step alike, and a hand-built pair gets FPSLSolver's own default whatever the HJB half does.
+    # Case 3b: an SL pair of instances whose two halves take different steps. A hand-built pair gets FPSLSolver's own
+    # default step whatever the HJB half's is.
     if hjb_family == SchemeFamily.SL and not isinstance(hjb_solver, type) and not isinstance(fp_solver, type):
-        mismatch = _sl_substep_mismatch(hjb_solver, fp_solver)
+        mismatch = _sl_step_mismatch(hjb_solver, fp_solver)
         if mismatch is not None:
-            msg = f"SL pair does not sub-step alike on its two sides: {mismatch}"
+            msg = f"SL pair does not step alike on its two sides: {mismatch}"
             if warn_on_mismatch:
-                warnings.warn(
-                    f"{msg}. Picard on such a pair can diverge where the matched pair converges (#1880, #2440).",
-                    UserWarning,
-                    stacklevel=2,
-                )
+                warnings.warn(msg, UserWarning, stacklevel=2)
             return DualityValidationResult(
                 status=DualityStatus.NOT_DUAL,
                 hjb_family=hjb_family,
                 fp_family=fp_family,
                 message=msg,
                 recommendation=(
-                    "Give both halves the same enable_adaptive_substepping, or build the pair with "
-                    "create_paired_solvers(problem, NumericalScheme.SL_LINEAR), which does"
+                    "Give both halves the same step=, or build the pair with create_paired_solvers(problem, "
+                    "NumericalScheme.SL_LINEAR, hjb_config={'step': ...}), which does"
                 ),
             )
 
@@ -291,8 +287,8 @@ def check_solver_duality(
         # FDM: the default upwind pairing (gradient_upwind HJB + divergence_upwind FP) is structure-preserving (both
         # mass-conservative, consistent) but the FP operator is assembled independently: with the default schemes and a
         # quadratic control cost it is the transpose between interior nodes, and in general it is not. SL (splatting = transpose of interpolation)
-        # and MESHLESS_GALERKIN (Galerkin MLS) are exact transposes by construction. NOTE: apart from the SL sub-step
-        # switch (Case 3b) and the meshless Galerkin pair's built operators (Case 3c), this check matches only the
+        # and MESHLESS_GALERKIN (Galerkin MLS) are exact transposes by construction. NOTE: apart from the SL pair's steps
+        # (Case 3b) and the meshless Galerkin pair's built operators (Case 3c), this check matches only the
         # _scheme_family enum, not the actual scheme pairing, so it does not detect a mismatched same-family pair -- a
         # different interpolation_method, for one (#1812).
         if hjb_family == SchemeFamily.FDM:
@@ -332,33 +328,39 @@ def check_solver_duality(
     )
 
 
-def _sl_substep_mismatch(hjb_solver: Any, fp_solver: Any) -> str | None:
-    """How the two halves of an SL pair differ in whether they sub-step, or None when they agree.
+def _sl_step_mismatch(hjb_solver: Any, fp_solver: Any) -> str | None:
+    """How the steps of an SL pair's two halves differ, or None when they agree.
 
-    With sub-stepping on in one half only, an asymmetry of the density can grow from sweep to sweep. The number of
-    sub-steps is not compared: halves that both sub-step, at different ``cfl_target``, damp it as a matched pair does.
+    Compared are the foot, the scheme of the diffusion, and whether a long step is cut. The sub-steps are not counted: two
+    halves that both cut, at a different ``cfl_target``, damp an asymmetry as a matched pair does. A ``cfl_target`` far
+    above 1 cuts next to nothing, which is not seen here; the foot's constructor warns of it.
 
-    Not seen: a ``cfl_target`` far above 1. A half sub-stepped that coarsely behaves as if its sub-stepping were off,
-    while its declared switch says on. Such a target is accepted with a warning when the half is built, and not
-    compared here.
-
-    Not compared, returning None:
-    - an HJB half on the DPP or canonical-CS path, which never sub-steps. There is no oracle for which FP schedule
-      pairs with it: the factory's pair and a sub-stepping FP half each converge on some fixtures and not others;
-    - a half that declares no schedule.
+    Nothing is compared for an HJB half that searches for its control, on the DPP or canonical-CS path. It cuts no step,
+    and there is no oracle for which FP schedule pairs with it: the factory's pair and a cutting FP half each converge on
+    some problems and not on others.
     """
-    traces = getattr(hjb_solver, "traces_characteristics", None)
-    hjb_switch = getattr(hjb_solver, "enable_adaptive_substepping", None)
-    fp_substeps = getattr(fp_solver, "enable_adaptive_substepping", None)
-    if traces is not True or hjb_switch is None or fp_substeps is None:
+    from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
+    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
+
+    if not (isinstance(hjb_solver, HJBSemiLagrangianSolver) and isinstance(fp_solver, FPSLSolver)):
         return None
-    hjb_substeps = bool(hjb_switch)
-    if hjb_substeps == bool(fp_substeps):
+    if not hjb_solver.traces_characteristics:
         return None
-    return (
-        f"{type(hjb_solver).__name__} has adaptive sub-stepping {'on' if hjb_substeps else 'off'}, and "
-        f"{type(fp_solver).__name__} has it {'on' if fp_substeps else 'off'}"
-    )
+    hjb, fp = hjb_solver.step, fp_solver.step
+    if not (hjb.takes_the_nodes_gradient and fp.takes_the_nodes_gradient) and hjb.foot != fp.foot:
+        return f"the value function's foot is {hjb.foot!r} and the density's {fp.foot!r}, which are two controls"
+    if hjb.cuts != fp.cuts:
+        one, other = ("value function", "density") if hjb.cuts else ("density", "value function")
+        return (
+            f"a long step of the {one} is cut into sub-steps and one of the {other} is not. Picard on such a pair can "
+            "diverge where the matched pair converges (#1880, #2440)"
+        )
+    if hjb.diffusion != fp.diffusion:
+        return (
+            f"the value function diffuses by {hjb.diffusion!r} and the density by {fp.diffusion!r}, so the density's step is "
+            "not the transpose of the value function's"
+        )
+    return None
 
 
 def validate_scheme_config(

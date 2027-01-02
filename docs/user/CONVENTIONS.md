@@ -78,6 +78,7 @@ it: without a discount, a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in eve
 
 - **FDM, GFDM, the weak-form family and `NetworkHJBSolver`** add $H$ whole.
 - **HJB semi-Lagrangian** adds the running cost at the optimal control, $p \cdot \partial_p H - H$, from the same object.
+  A foot of your own (`step=`) gives the cost of its control, and the solver adds the rest, $-H(t, x, 0, m)$.
   `diffusion_method='canonical_cs'` has the quadratic cost written into its objective, so it takes only a
   `SeparableHamiltonian` with a `QuadraticControlCost`.
 - **HJB-GFDM on a stencil with fans,** such as `PositiveLaplacianWithAdvectionFans()`, adds $H$ at $p = 0$ and the
@@ -409,7 +410,7 @@ assert result.converged
   asymmetry that shows only at other momenta passes, however large.
 - **The other schemes take fewer costs.** The semi-Lagrangian pair and `FDM_CENTERED` take `QuadraticControlCost` only.
   So do finite volumes, except that in one dimension they also take a cost whose `is_smooth()` returns `False`, as the
-  two bounded ones do.
+  two bounded ones do. A semi-Lagrangian pair whose `step=` has a foot of your own takes every cost.
 - **A set that depends on $t$, $x$ or $m$** is a Hamiltonian of your own: a control cost is handed $p$ alone.
 
 ### A Lagrangian's numerical Legendre step
@@ -607,9 +608,11 @@ they hold there, in these shapes, with $d$ the dimension and $N$ the points:
 read wrong values on another's, and is refused only where its return has another shape than $p$.
 
 **The particle solver** takes `drift_field` as a function or as its values at the nodes, `(Nt + 1, *grid_shape, d)`, in 1-D
-too: `(Nt + 1, N)` is the shape of a value function, and is refused under this name.
+too: `(Nt + 1, N)` is the shape of a value function, and is refused under this name. **`FPSLSolver`** takes the values at the
+nodes in that shape, row $n$ for the step from $t_n$. Where the foot of its `step=` is yours, the coupling asks the foot for
+the drift at $u$ and hands that over.
 
-The semi-Lagrangian solver, the network solver and the weak-form family have no `drift_field=`.
+The network solver and the weak-form family have no `drift_field=`.
 
 **The two halves agree because both read one Hamiltonian object**, not because of where the drift is computed. The weak-form
 family differentiates $u$ on its own basis. A velocity computed on another basis would break the pairing of its HJB and FP
@@ -985,7 +988,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **A spatial field has no time axis.** A volatility tensor per point is `(*grid_shape, d, d)`, grid axes first.
 
 *Not yet met (#2333):* FP-FDM's `drift_field` is `(Nt + 1, d, *grid_shape)` and FP-FVM's is `(Nt + 1, *grid_shape, d)`, both
-without the axis of length `d` in 1-D. `FPParticleSolver`'s is `(Nt + 1, *grid_shape, d)`, in 1-D too.
+without the axis of length `d` in 1-D. That of `FPParticleSolver` and `FPSLSolver` is `(Nt + 1, *grid_shape, d)`, in 1-D too.
 
 ### Counts: intervals versus points
 
@@ -1107,9 +1110,9 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     Fokker-Planck-Kolmogorov equations and applications*, arXiv:1708.02042, Theorem 4.1, on $\mathbb{R}^d$ with
     $\Delta x^2 = o(\Delta t)$). It does not converge pointwise where a component of the drift changes sign along its own
     axis (#2468), nor in $L^1$ where mass collects at a wall;
-  - with $\sigma > 0$, pointwise away from walls. At a no-flux wall that mass reaches, the split step adds an excess of about
-    $K(1-\theta)\,|\alpha|\,\Delta t/h$, with $K$ of order 1. It does not vanish along $\Delta t \propto h$ at the default
-    `diffusion_theta` $\theta = 0.5$, and is absent at $\theta = 1$ (#1855).
+  - with $\sigma > 0$, pointwise away from walls. At a no-flux wall that mass reaches, a step whose diffusion is of second
+    order, such as `"crank_nicolson"`, adds an excess of the order of $|\alpha|\,\Delta t/h$, which does not vanish along
+    $\Delta t \propto h$. The default, backward Euler, has no such excess (#1855).
 
   A peak value or a plot of such a density is a pointwise reading.
 
@@ -1533,8 +1536,7 @@ changes nothing.
 | `MFGComponents(u_final=)` | `u_terminal=` |
 | `velocity_field=` on `FPFDMSolver.solve_fp_system` | `drift_field=` |
 | `m_initial_condition=`, `m_initial=` | `M_initial=` |
-| `drift_field=` on the semi-Lagrangian FP solver, `FPNetworkSolver` and the weak-form family | `potential_field=` |
-| `drift_field=` for the value function on `FPParticleSolver` | `potential_field=` |
+| `drift_field=` for the value function, on `FPParticleSolver`, the semi-Lagrangian FP solver, `FPNetworkSolver` and the weak-form family | `potential_field=` |
 | `drift_is_precomputed=` of `FPParticleSolver.solve_fp_system` | nothing: `drift_field=` is the drift |
 | `ControlCostBase.control_cost` | `lambda_` |
 | `TensorProductGrid.num_points` | `Nx_points`; the `num_points=` argument stays |

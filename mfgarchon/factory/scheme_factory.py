@@ -15,6 +15,7 @@ builder below says what its two halves share.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.types import NumericalScheme
@@ -217,12 +218,13 @@ def _create_sl_pair(
     Create Semi-Lagrangian HJB-FP solver pair.
 
     Forward splatting (FP) is the transpose, in the grid's trapezoid inner product, of backward interpolation (HJB)
-    along the same characteristics. On the HJB half's operator-splitting and stochastic paths both halves
+    along the same characteristics. On the HJB half's operator-splitting and stochastic paths both halves' default feet
     differentiate U through `reflected_value_gradient`: the geometry's central operator, with each non-periodic wall
     node taken from U's one-sided difference rather than from the ghost, or 0 where that would drive the control out;
     the canonical-CS and DPP HJB paths do not differentiate U. They do not trace the same characteristics: the FP half
     holds the velocity of U at the start of a step over its sub-steps, while the HJB half's sub-steps take theirs from
-    the evolving U. The FP half is built to sub-step exactly when the HJB half does.
+    the evolving U. The FP half is built with the HJB half's step, and cuts its steps
+    exactly when the HJB half does.
 
     Args:
         problem: MFG problem
@@ -234,7 +236,7 @@ def _create_sl_pair(
         (HJBSemiLagrangianSolver, FPSLSolver) tuple
     """
     from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
-    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
+    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver, NodeGradientFoot
 
     if scheme == NumericalScheme.SL_LINEAR:
         hjb_config.setdefault("interpolation_method", "linear")
@@ -246,13 +248,11 @@ def _create_sl_pair(
         # "cubic", whose splatting can make a density negative; in n-D `FPSLSolver` refuses it.
 
     hjb_solver = HJBSemiLagrangianSolver(problem, **hjb_config)
-    # The FP half sub-steps exactly when the HJB half does, with its settings: a pair structured differently on its two
-    # sides is unstable either way round.
-    fp_config.setdefault("enable_adaptive_substepping", hjb_solver.substeps_characteristics)
-    fp_config.setdefault("cfl_target", hjb_solver.cfl_target)
-    fp_config.setdefault("max_substeps", hjb_solver.max_substeps)
-    # And with its diffusion theta, so that the two halves' diffusion steps stay one scheme.
-    fp_config.setdefault("diffusion_theta", hjb_solver.diffusion_theta)
+    step = hjb_solver.step
+    if step.cuts and not hjb_solver.substeps_characteristics:
+        # An HJB half that searches for its control cuts no step, and a pair cut on one of its two sides only is unstable
+        step = replace(step, foot=NodeGradientFoot(cfl_target=None))  # type: ignore[arg-type]  # alg is read without None
+    fp_config.setdefault("step", step)
     fp_solver = FPSLSolver(problem, **fp_config)
 
     return hjb_solver, fp_solver
