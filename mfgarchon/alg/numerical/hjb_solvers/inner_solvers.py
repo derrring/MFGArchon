@@ -473,13 +473,13 @@ class InnerPolicyIteration:
 @dataclass(frozen=True, kw_only=True)
 class InnerFixedPoint:
     """
-    The damped fixed point u <- u - relaxation dt F(u), ``inner_solver="fixed_point"`` at its defaults. It needs no
-    matrix, and converges only where dt is small for the grid: at relaxation 1, about where 4 d D dt / dx^2 < 1. A step with
-    ``slope_rows`` is refused.
+    The fixed point u <- u - relaxation dt F(u), ``inner_solver="fixed_point"`` at its defaults: damped below relaxation 1,
+    and over-relaxed above it. It needs no matrix, and converges only where dt is small for the grid: at relaxation 1,
+    about where 4 d D dt / dx^2 < 1. A step with ``slope_rows`` is refused.
 
     Attributes:
         max_iterations: The largest number of steps
-        relaxation: The damping, in (0, 1]
+        relaxation: The factor of each step, positive
     """
 
     max_iterations: int = base_hjb.DEFAULT_NEWTON_MAX_ITERATIONS
@@ -487,8 +487,8 @@ class InnerFixedPoint:
 
     def __post_init__(self) -> None:
         base_hjb.checked_inner_budget(self.max_iterations, "max_iterations", "InnerFixedPoint")
-        if not 0 < self.relaxation <= 1.0:
-            raise ValueError(f"InnerFixedPoint: relaxation must be in (0, 1], got {self.relaxation!r}")
+        if not 0 < self.relaxation < np.inf:
+            raise ValueError(f"InnerFixedPoint: relaxation must be positive and finite, got {self.relaxation!r}")
 
     def __call__(self, step: HJBStep) -> NDArray:
         if np.any(step.slope_rows):

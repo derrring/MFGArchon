@@ -521,7 +521,7 @@ def test_a_solve_is_not_converged_over_an_inner_step_that_failed(route):
 
 @pytest.mark.parametrize(("failing", "converges"), [("the first sweep", True), ("every sweep", False)])
 def test_the_verdict_reads_the_inner_steps_of_the_sweep_it_judges(failing, converges):
-    """Mutant: the failures of all the sweeps, or of an earlier one."""
+    """In a list, as a solver of the caller's may give them. Mutant: the failures of all the sweeps, or of an earlier one."""
 
     class Reports(HJBFDMSolver):
         calls = 0
@@ -534,7 +534,7 @@ def test_the_verdict_reads_the_inner_steps_of_the_sweep_it_judges(failing, conve
 
         def inner_solve_failures(self):
             failure = InnerSolveFailure(t_idx=0, residual=1.0, tolerance=0.1, steps=1, reason="planted", measure="none")
-            return (failure,) if self.calls == 1 or failing == "every sweep" else ()
+            return [failure] if self.calls == 1 or failing == "every sweep" else []
 
     problem = _problem()
     result = _solve("FixedPoint", [problem], [Reports(problem)], sweeps=60, tolerance=1e-3)
@@ -786,8 +786,8 @@ class _Unreadable:
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_an_fp_solver_that_does_not_say_what_it_reads_is_refused(route):
-    """U handed to it by position would be read as the velocity (#2209)."""
+def test_an_fp_solver_is_handed_what_it_says_that_it_reads(route):
+    """One that does not say is refused: U handed to it by position would be read as the velocity (#2209)."""
     problems = _problems(route)
 
     def solvers(wrap):
@@ -800,6 +800,13 @@ def test_an_fp_solver_that_does_not_say_what_it_reads_is_refused(route):
         _solve(route, problems, fps=solvers(_Unreadable))
     with pytest.raises(ValueError, match="potential_field"):
         _solve(route, problems, fps=solvers(lambda solve: lambda *args, **kwargs: solve(*args, **kwargs)))
+
+    def names_two(solve):
+        return lambda m, potential_field, source_term=None: solve(
+            m, potential_field=potential_field, source_term=source_term
+        )
+
+    assert np.array_equal(_solve(route, problems, fps=solvers(names_two)).M, _solve(route, problems).M)
 
 
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])

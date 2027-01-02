@@ -14,6 +14,7 @@ Where L·T + b is the discrete Laplacian, b coming from the walls' values, f is 
 The step is unconditionally stable for θ >= 1/2; below that it has a CFL limit.
 """
 
+import warnings
 from collections.abc import Callable
 
 import numpy as np
@@ -26,6 +27,7 @@ from mfgarchon.geometry.boundary import BoundaryConditions
 from mfgarchon.operators.differential.constructors import laplacian_operator
 from mfgarchon.types.callable_protocols import SOLVER_SOURCE_SLOTS, bind_user_callable
 from mfgarchon.utils.pde_coefficients import points_of
+from mfgarchon.utils.validation.functions import LIBRARY
 
 
 class ImplicitHeatSolver:
@@ -73,7 +75,8 @@ class ImplicitHeatSolver:
             Theta-method parameter:
                 - 0.5: Crank-Nicolson (2nd-order, unconditionally stable)
                 - 1.0: Backward Euler (1st-order, more stable for rough data)
-                - 0.0: Forward Euler (explicit, not recommended)
+                - 0.0: Forward Euler (explicit)
+            Below 1/2 a step is stable up to a limit, past which the solver warns.
         forcing : callable, optional
             Source term f(x, t). If None, assumes f = 0. Every step evaluates it at t = 0, so a forcing that depends
             on time is not followed (#2615).
@@ -150,7 +153,7 @@ class ImplicitHeatSolver:
         T_prev : np.ndarray
             Temperature field at previous timestep, shape (Nx,) or (Nx, Ny, ...).
         dt : float
-            Timestep size. It may exceed the explicit scheme's limit where ``theta >= 1/2``.
+            Timestep size. Where ``theta < 1/2``, one past the limit of stability is taken with a warning.
 
         Returns
         -------
@@ -193,6 +196,17 @@ class ImplicitHeatSolver:
         """
         # Left-hand side: A = I - θ·α·dt·L
         A_lhs = self.identity_matrix - self.theta * dt * self.alpha_L
+
+        # The step multiplies a mode of -L's eigenvalue s by (1 - (1 - theta) alpha dt s) / (1 + theta alpha dt s), which stays
+        # above -1 up to alpha dt s (1 - 2 theta) = 2. No eigenvalue exceeds the largest row sum of |L| (Gershgorin).
+        growth = (1.0 - 2.0 * self.theta) * abs(self.alpha_L).sum(axis=1).max() / 2.0
+        if dt * growth > 1.0 + 1e-12:
+            warnings.warn(
+                f"ImplicitHeatSolver: dt={dt:.6g} is past {1.0 / growth:.6g}, up to which the step is sure to be stable at "
+                f"theta={self.theta:.6g}. Past it an error may grow from one step to the next.",
+                UserWarning,
+                skip_file_prefixes=(LIBRARY,),
+            )
 
         try:
             lu = spla.splu(A_lhs.tocsc())  # LU decomposition

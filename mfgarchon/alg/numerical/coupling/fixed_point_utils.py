@@ -121,13 +121,14 @@ def check_convergence_criteria(
     return False, ""
 
 
-def read_inner_solve_failures(solver: object) -> object:
+def read_inner_solve_failures(solver: object) -> tuple | None:
     """What a solver says about the inner solves of its latest solve, or ``None`` if it cannot say. An object with a
     ``solve_hjb_system`` or a ``solve_fp_system`` and no ``inner_solve_failures`` is a supported solver that does not
     track them.
     """
     method = getattr(solver, "inner_solve_failures", None)
-    return method() if callable(method) else None
+    failures = method() if callable(method) else None
+    return None if failures is None else tuple(failures)
 
 
 def refuse_a_shared_solver(solvers: Iterable[object], coupler: str, equation: str = "HJB") -> None:
@@ -157,7 +158,7 @@ def read_inner_solve_failures_of(solvers: Iterable[object]) -> tuple | None:
     that reached it. A sweep that a diverged HJB ends early leaves the later slots with the previous sweep's
     record; that result is not converged."""
     records = [read_inner_solve_failures(solver) for solver in solvers]
-    tracked = [record for record in records if isinstance(record, tuple)]
+    tracked = [record for record in records if record is not None]
     return None if not tracked else tuple(failure for record in tracked for failure in record)
 
 
