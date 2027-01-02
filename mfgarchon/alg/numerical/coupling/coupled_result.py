@@ -129,9 +129,9 @@ def _the_equation_can_change_the_mass(problem: Any, fp_solver: Any) -> bool:
     own reading of the problem's is not asked for, since it can refuse, and the solve is over."""
     if problem.source_term_fp is not None:
         return True
-    of_the_solver = (getattr(fp_solver, name, None) for name in ("boundary_conditions", "_boundary_conditions"))
-    handed = [bc for bc in of_the_solver if isinstance(bc, BoundaryConditions)]
-    bc = handed[0] if handed else problem.get_boundary_conditions()
+    handed = [getattr(fp_solver, name, None) for name in ("boundary_conditions", "_boundary_conditions")]
+    declared = [*handed, problem.get_boundary_conditions()]
+    bc = next((bc for bc in declared if isinstance(bc, BoundaryConditions)), None)
     return bc is not None and not _OPEN_WALLS.isdisjoint([*(s.bc_type for s in bc.segments), bc.default_bc])
 
 
