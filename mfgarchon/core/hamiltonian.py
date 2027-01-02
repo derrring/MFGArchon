@@ -1422,26 +1422,29 @@ class HamiltonianBase(MFGOperatorBase):
         """
         p_arr = np.asarray(p)
         if p_arr.ndim == 2:
-            # The whole batch first, in 2d reads; one point at a time where ``__call__`` does not read a batch
             eps = self.finite_diff_eps
             N, d = p_arr.shape
-            batch_error = None
-            if self.reads_a_batch:
-                try:
-                    grad = np.zeros((N, d))
-                    for i in range(d):
-                        p_plus = p_arr.copy()
-                        p_plus[:, i] += eps
-                        p_minus = p_arr.copy()
-                        p_minus[:, i] -= eps
-                        H_plus = np.asarray(call_handed(self, x=x, m=m, p=p_plus, t=t), dtype=float).ravel()
-                        H_minus = np.asarray(call_handed(self, x=x, m=m, p=p_minus, t=t), dtype=float).ravel()
-                        grad[:, i] = _central_difference(H_plus, H_minus, eps)
-                    return grad
-                except (TypeError, ValueError) as error:
-                    batch_error = error
-            m_points = _density_at_points(m, N, f"{type(self).__name__}.dp", after=batch_error)
-            return np.stack([self._finite_diff_dp(point_at(x, i), m_points[i], p_arr[i], t) for i in range(N)])
+
+            def at_each_point(after: Exception | None = None) -> NDArray:
+                m_points = _density_at_points(m, N, f"{type(self).__name__}.dp", after=after)
+                return np.stack([self._finite_diff_dp(point_at(x, i), m_points[i], p_arr[i], t) for i in range(N)])
+
+            if not self.reads_a_batch:
+                return at_each_point()
+            # The whole batch, in 2d reads; one point at a time where ``__call__`` does not read a batch
+            try:
+                grad = np.zeros((N, d))
+                for i in range(d):
+                    p_plus = p_arr.copy()
+                    p_plus[:, i] += eps
+                    p_minus = p_arr.copy()
+                    p_minus[:, i] -= eps
+                    H_plus = np.asarray(call_handed(self, x=x, m=m, p=p_plus, t=t), dtype=float).ravel()
+                    H_minus = np.asarray(call_handed(self, x=x, m=m, p=p_minus, t=t), dtype=float).ravel()
+                    grad[:, i] = _central_difference(H_plus, H_minus, eps)
+                return grad
+            except (TypeError, ValueError) as batch_error:
+                return at_each_point(batch_error)
         return self._finite_diff_dp(x, m, p, t)
 
     def dm(
@@ -1456,8 +1459,8 @@ class HamiltonianBase(MFGOperatorBase):
         it.
 
         This default takes central differences of ``__call__`` with step ``finite_diff_eps``, a batch as in ``dp``. At a
-        density below that step they read a negative one, where a term like log m is NaN: a smaller ``finite_diff_eps`` or
-        an exact ``dm`` answers there.
+        density below that step they read a negative one, where a term like log m is NaN. An exact ``dm`` answers there, and
+        so does ``coupling_dm`` in a class that has it.
 
         Parameters
         ----------
@@ -1477,21 +1480,22 @@ class HamiltonianBase(MFGOperatorBase):
         """
         p_arr = np.asarray(p)
         if p_arr.ndim == 2:
-            # The whole batch first, then one point at a time, as in ``dp``
-            m_arr = np.asarray(m)
+            m_arr, N = np.asarray(m), p_arr.shape[0]
             eps = self.finite_diff_eps
-            batch_error = None
-            if self.reads_a_batch:
-                try:
-                    H_plus = np.asarray(call_handed(self, x=x, m=m_arr + eps, p=p_arr, t=t), dtype=float).ravel()
-                    H_minus = np.asarray(call_handed(self, x=x, m=m_arr - eps, p=p_arr, t=t), dtype=float).ravel()
-                    return _central_difference(H_plus, H_minus, eps)
-                except (TypeError, ValueError) as error:
-                    batch_error = error
-            m_points = _density_at_points(m, p_arr.shape[0], f"{type(self).__name__}.dm", after=batch_error)
-            return np.array(
-                [self._finite_diff_dm(point_at(x, i), m_points[i], p_arr[i], t) for i in range(p_arr.shape[0])]
-            )
+
+            def at_each_point(after: Exception | None = None) -> NDArray:
+                m_points = _density_at_points(m, N, f"{type(self).__name__}.dm", after=after)
+                return np.array([self._finite_diff_dm(point_at(x, i), m_points[i], p_arr[i], t) for i in range(N)])
+
+            if not self.reads_a_batch:
+                return at_each_point()
+            # As in ``dp``
+            try:
+                H_plus = np.asarray(call_handed(self, x=x, m=m_arr + eps, p=p_arr, t=t), dtype=float).ravel()
+                H_minus = np.asarray(call_handed(self, x=x, m=m_arr - eps, p=p_arr, t=t), dtype=float).ravel()
+                return _central_difference(H_plus, H_minus, eps)
+            except (TypeError, ValueError) as batch_error:
+                return at_each_point(batch_error)
         return self._finite_diff_dm(x, m, p, t)
 
     def dx(
