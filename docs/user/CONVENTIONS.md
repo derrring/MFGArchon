@@ -1102,8 +1102,9 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   that grows as $1/\Delta x^2$.
   With an exit, the mass lost equals the accumulated flux through it. Discrete adjointness is another property.
 - **`result.mass_conservation_error` is the drift of a mass that the FP equation conserves.** It is `None` where the
-  equation can change the mass: with a `source_term_fp`, or a `DIRICHLET`, `ROBIN` or `FLUX` wall. `problem.spatial_measure().integrate(result.M)` is then the mass at each
-  time level.
+  equation can change the mass: with a `source_term_fp`, or a `DIRICHLET`, `ROBIN` or `FLUX` wall. The walls are the
+  density solver's own if it was given some, else the problem's. `problem.spatial_measure().integrate(result.M)` is then the
+  mass at each time level.
 - **`FPParticleSolver` rescales its density estimate.** Every level holds the initial mass times the share of the particles
   still inside. With `kde_method="standard"` or `"beta"`, whose estimates do not integrate to 1, it does so under
   `kde_normalization="all"`; by default a level is then multiplied by that share and by one factor, fixed at the first level.
