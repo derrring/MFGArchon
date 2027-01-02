@@ -15,6 +15,7 @@ from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import ObstacleConstraint
+from mfgarchon.types import NumericalScheme
 from mfgarchon.types.callable_protocols import TwoValuesAtOnePointError
 from mfgarchon.utils.validation import ValidationError
 
@@ -93,8 +94,8 @@ def test_an_array_with_two_values_at_a_repeated_node_is_refused_by_name():
 STILL, FLAT = np.zeros((NT + 1, N)), np.ones((NT + 1, N))
 
 
-def _solve(problem):
-    problem.solve(max_iterations=1)
+def _solve(problem, **given):
+    problem.solve(max_iterations=1, **given)
 
 
 def _with_a_potential(f):
@@ -119,6 +120,7 @@ class _OwnHamiltonian(HamiltonianBase):
 #: Each function that is read on the whole grid, as (the name it is refused under, a solve that reads f there).
 FUNCTIONS = [
     ("potential", lambda f: _solve(_build(d=2, hamiltonian=_with_a_potential(f)))),
+    ("potential", lambda f: _solve(_build(d=2, hamiltonian=_with_a_potential(f)), scheme=NumericalScheme.SL_LINEAR)),
     ("PotentialCost", lambda f: _solve(_build(cost=PotentialCost(lambda x: f(x[0]))))),
     ("state_penalty", lambda f: _solve(_build(state_penalty=lambda x: 2.0 + f(x[0])))),
     ("source_term_hjb", lambda f: _solve(_build(source_term_hjb=lambda t, x: f(x[0])))),

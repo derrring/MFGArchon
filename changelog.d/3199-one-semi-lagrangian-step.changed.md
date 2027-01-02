@@ -1,0 +1,1 @@
+- **The semi-Lagrangian step is written once, for every dimension and for a sub-step** (#3199). It computes all the nodes in one call, so a solve in 2-D or 3-D, or one that cuts its steps, takes a fraction of the time. Its answers are the same to rounding. A periodic axis of two nodes, which are one point, is taken instead of refused.

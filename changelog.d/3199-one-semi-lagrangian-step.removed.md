@@ -1,0 +1,1 @@
+- **`solve_implicit_diffusion_1d`, `solve_1d_diffusion_along_axis` and `thomas_solve_batched` of `mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi`** (#3199). Use `adi_diffusion_step(u, dt, volatility, spacing, bc_types, theta)` of the same module, which takes a field of any dimension. `NeumannCNStencil` has no `implicit_diag_term` and `implicit_wall_diag_term`.

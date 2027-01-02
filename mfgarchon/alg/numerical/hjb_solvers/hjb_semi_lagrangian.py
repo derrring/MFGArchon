@@ -21,12 +21,12 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.interpolate import RegularGridInterpolator
 from scipy.optimize import minimize, minimize_scalar
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
 from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_axis_operations
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
-from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
@@ -40,12 +40,7 @@ from mfgarchon.utils.pde_coefficients import (
 )
 
 from .base_hjb import BaseHJBSolver, density_the_hjb_step_reads
-from .hjb_sl_adi import (
-    DEFAULT_DIFFUSION_THETA,
-    adi_diffusion_step,
-    check_diffusion_theta,
-    solve_implicit_diffusion_1d,
-)
+from .hjb_sl_adi import DEFAULT_DIFFUSION_THETA, adi_diffusion_step, check_diffusion_theta
 from .hjb_sl_characteristics import (
     DEFAULT_CFL_TARGET,
     DEFAULT_MAX_SUBSTEPS,
@@ -62,7 +57,7 @@ from .hjb_sl_interpolation import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
@@ -192,10 +187,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                   and a SeparableHamiltonian with a QuadraticControlCost, and refuses any other when built
                 - 'none': no diffusion, whatever the problem's volatility
             use_rbf_fallback: In nD, where the interpolant raises, try an RBF through every node before taking the
-                nearest node's value
+                nearest node's value. This, ``rbf_kernel`` and ``use_jax`` are read by the search for the control of a
+                Hamiltonian that is not smooth, and nowhere else
             rbf_kernel: Kernel of that RBF: one of scipy's that needs no shape parameter. 'multiquadric' and
                 'gaussian' need one, so they fail and the nearest node's value is taken (#1664)
-            use_jax: Whether the 1D node-by-node reads call JAX for the linear interpolant. None: where JAX is installed
+            use_jax: Whether that search calls JAX for the linear interpolant in 1D. None: where JAX is installed
             tolerance: Stopping tolerance of the minimisation at each node, on the 'canonical_cs' and DPP paths; no
                 other path reads it
             check_cfl: Whether to log a warning when a step's foot crosses more than one cell (default: True), CFL =
@@ -328,7 +324,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.grid = grid
             self.dt = problem.dt
             self.dx = np.array(self.grid.get_grid_spacing())
-            self._grid_shape = tuple(self.grid.get_grid_shape())
             self.x_grid = None
 
             adi_ok, adi_msg = check_adi_compatibility(self._volatility)
@@ -340,6 +335,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 )
             else:
                 logger.info(f"ADI diffusion enabled for nD solve: {adi_msg}")
+
+        self._axes = (self.x_grid,) if self.dimension == 1 else tuple(self.grid.coordinates)
+        self._grid_shape = tuple(len(axis) for axis in self._axes)
+        self._nodes = np.stack([x.ravel() for x in np.meshgrid(*self._axes, indexing="ij")], axis=1)  # one row per node
 
         # After the branches above: the methods honoured and the fewest points per axis depend on the dimension and the
         # grid.
@@ -386,7 +385,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             )
 
         need = min_points_per_axis(method, self.dimension)
-        shape = tuple(self._grid_shape) if self.dimension > 1 else (len(self.x_grid),)
+        shape = self._grid_shape
         short = [(ax, n) for ax, n in enumerate(shape) if n < need]
         if short:
             ax, n = short[0]
@@ -446,7 +445,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         )
 
     def _setup_jax_functions(self):
-        """Bind the JAX interpolant of the 1D node-by-node sweep."""
+        """Bind the JAX interpolant of the search for a control in 1D."""
         if not self.use_jax:
             return
 
@@ -514,116 +513,44 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         logger_local.warning("Gradient clipping is a SAFETY NET, not a solution.")
 
     def _clip_gradient_with_monitoring(
-        self,
-        grad_u: np.ndarray | tuple[np.ndarray, ...],
-        t_idx: int | None = None,
-        m_density: np.ndarray | None = None,
-    ) -> np.ndarray | tuple[np.ndarray, ...]:
-        """
-        Clip ``grad_u`` at ``gradient_clip_threshold`` and record where it acted.
-
-        Args:
-            grad_u: The gradient, as ``_compute_gradient`` returns it
-            t_idx: The step's index, for the record
-            m_density: The density, for the record
-
-        Returns:
-            The gradient, clipped by value in 1D and by rescaling the vector in nD
-        """
+        self, grad_u: np.ndarray, t_idx: int | None, m_density: np.ndarray
+    ) -> np.ndarray:
+        """``grad_u``, one row per node, each rescaled to ``gradient_clip_threshold`` where it is longer. Where it acted is
+        recorded, by time step where ``t_idx`` is given."""
         if self.gradient_clip_threshold is None:
             return grad_u
 
         from mfgarchon.utils.mfg_logging import get_logger
 
-        logger_local = get_logger(__name__)
-
-        if self.dimension == 1:
-            grad_norm = np.abs(grad_u)
-            grad_max = np.max(grad_norm)
-
-            self.gradient_stats["max_gradient"] = max(self.gradient_stats["max_gradient"], float(grad_max))
-
-            clip_mask = grad_norm > self.gradient_clip_threshold
-
-            if np.any(clip_mask):
-                clip_indices = np.where(clip_mask)[0]
-                n_clipped = len(clip_indices)
-                self.gradient_stats["count"] += n_clipped
-
-                if t_idx is not None and self.enable_gradient_monitoring:
-                    if t_idx not in self.gradient_stats["by_timestep"]:
-                        self.gradient_stats["by_timestep"][t_idx] = 0
-                    self.gradient_stats["by_timestep"][t_idx] += n_clipped
-
-                    if len(self.gradient_stats["locations"]) < 100:
-                        for idx in clip_indices[:10]:
-                            self.gradient_stats["locations"].append(
-                                {
-                                    "t_idx": int(t_idx),
-                                    "spatial_idx": int(idx),
-                                    "gradient_value": float(grad_norm[idx]),
-                                    "density_value": float(m_density[idx]) if m_density is not None else None,
-                                }
-                            )
-
-                    x_values = self.x_grid[clip_indices]
-                    logger_local.warning(
-                        f"Gradient clipped at t={t_idx}: {n_clipped} points, "
-                        f"max ||∇U||={grad_max:.2e}, "
-                        f"locations: x={x_values[:5].tolist()}"
-                    )
-
-                grad_u_clipped = np.clip(grad_u, -self.gradient_clip_threshold, self.gradient_clip_threshold)
-                return grad_u_clipped
-
+        size = np.sqrt(np.sum(grad_u**2, axis=1))
+        stats = self.gradient_stats
+        stats["max_gradient"] = max(stats["max_gradient"], float(np.max(size)))
+        clipped = np.flatnonzero(size > self.gradient_clip_threshold)
+        if clipped.size == 0:
             return grad_u
+        stats["count"] += len(clipped)
 
-        else:
-            grad_components = list(grad_u)
-            grad = np.stack(grad_components, axis=0)
-            grad_norm = np.sqrt(np.sum(grad**2, axis=0))
-            grad_max = np.max(grad_norm)
-
-            self.gradient_stats["max_gradient"] = max(self.gradient_stats["max_gradient"], float(grad_max))
-
-            clip_mask = grad_norm > self.gradient_clip_threshold
-
-            if np.any(clip_mask):
-                clip_indices = np.argwhere(clip_mask)
-                n_clipped = len(clip_indices)
-                self.gradient_stats["count"] += n_clipped
-
-                if t_idx is not None and self.enable_gradient_monitoring:
-                    if t_idx not in self.gradient_stats["by_timestep"]:
-                        self.gradient_stats["by_timestep"][t_idx] = 0
-                    self.gradient_stats["by_timestep"][t_idx] += n_clipped
-
-                    if len(self.gradient_stats["locations"]) < 100:
-                        for idx_tuple in clip_indices[:10]:
-                            idx_tuple_int = tuple(int(i) for i in idx_tuple)
-                            self.gradient_stats["locations"].append(
-                                {
-                                    "t_idx": int(t_idx),
-                                    "spatial_idx": idx_tuple_int,
-                                    "gradient_value": float(grad_norm[idx_tuple_int]),
-                                    "density_value": float(m_density[idx_tuple_int]) if m_density is not None else None,
-                                }
-                            )
-
-                    logger_local.warning(
-                        f"Gradient clipped at t={t_idx}: {n_clipped} points, max ||∇U||={grad_max:.2e}"
+        if t_idx is not None and self.enable_gradient_monitoring:
+            stats["by_timestep"][t_idx] = stats["by_timestep"].get(t_idx, 0) + len(clipped)
+            if len(stats["locations"]) < 100:
+                for node in clipped[:10]:
+                    index = tuple(int(i) for i in np.unravel_index(node, self._grid_shape))
+                    stats["locations"].append(
+                        {
+                            "t_idx": int(t_idx),
+                            "spatial_idx": index[0] if self.dimension == 1 else index,
+                            "gradient_value": float(size[node]),
+                            "density_value": float(m_density[node]),
+                        }
                     )
+            get_logger(__name__).warning(
+                f"Gradient clipped at t={t_idx}: {len(clipped)} points, max |grad u| = {np.max(size):.2e}, "
+                f"first at x = {self._nodes[clipped[:5]].tolist()}"
+            )
 
-                for d in range(self.dimension):
-                    grad_components[d] = np.where(
-                        clip_mask,
-                        grad_components[d] * self.gradient_clip_threshold / (grad_norm + 1e-16),
-                        grad_components[d],
-                    )
-
-                return tuple(grad_components)
-
-            return grad_u
+        grad_u = grad_u.copy()
+        grad_u[clipped] *= self.gradient_clip_threshold / size[clipped, None]
+        return grad_u
 
     def _compute_gradient(
         self,
@@ -634,99 +561,40 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         dt: float | None = None,
         *,
         time: float,
-    ) -> np.ndarray | tuple[np.ndarray, ...]:
+    ) -> np.ndarray:
         """
-        The gradient ∇u that the foot's velocity and the value update read.
+        The gradient ∇u that the foot's velocity and the value update read, one row per node.
 
         ``reflected_value_gradient`` computes it, for the FP half's drift too: central differences, wrapped on a
         periodic axis, and at a wall node the second-order one-sided difference of U, or 0 where staying at the wall is
         better than the control it gives. It is clipped where ``gradient_clip_threshold`` is set.
 
         Args:
-            u_values: Value function, shape (Nx,) or (N1, N2, ..., Nd)
+            u_values: Value function, of the grid's shape
             check_cfl: Whether to warn when the step's foot crosses more than one cell (default: False)
-            dt: Length of the step the warning measures (default: ``self.dt``)
-            t_idx: The step's index, for the clipping record and the warning
-            m_density: The density that H is evaluated with, in the comparison at a wall and in the warning, and that the
-                clipping record holds
+            dt: Length of the step the warning measures
+            t_idx: The step's index, for the clipping record
+            m_density: The density at the nodes, a flat array. H is evaluated with it, in the comparison at a wall and in
+                the warning, and the clipping record holds it
             time: The step's time, at which H is evaluated and the operator's ghost cells read a time-dependent boundary
                 value. On a non-periodic axis the wall values that those reads give are discarded.
-
-        Returns:
-            Shape (Nx,) in 1D, a tuple of d arrays of shape (N1, ..., Nd) in nD
         """
-        points = self.x_grid.reshape(-1, 1) if self.dimension == 1 else self._nd_node_points()
-        density = np.ravel(m_density)
 
         def hamiltonian(p: np.ndarray, nodes: np.ndarray) -> np.ndarray:
-            return np.ravel(eval_H_batch(self.problem.hamiltonian_class, points[nodes], density[nodes], p, time))
+            return np.ravel(eval_H_batch(self.problem.hamiltonian_class, self._nodes[nodes], m_density[nodes], p, time))
 
         components = reflected_value_gradient(self.problem.geometry, u_values, time, hamiltonian)
+        grad_u = np.stack([np.ravel(component) for component in components], axis=1)
+        grad_u = self._clip_gradient_with_monitoring(grad_u, t_idx, m_density)
 
-        if self.dimension == 1:
-            grad_u = components[0]
-
-            grad_u_clipped = self._clip_gradient_with_monitoring(grad_u, t_idx=t_idx, m_density=m_density)
-
-            # After clipping: the foot moves at the clipped gradient's velocity
-            if check_cfl and self.check_cfl:
-                self._warn_if_step_exceeds_one_cell(grad_u_clipped, m_density, t_idx, dt)
-
-            return grad_u_clipped
-
-        else:
-            grad_components_clipped = self._clip_gradient_with_monitoring(components, t_idx=t_idx, m_density=m_density)
-
-            if check_cfl and self.check_cfl:
-                self._warn_if_step_exceeds_one_cell(grad_components_clipped, m_density, t_idx, dt)
-
-            return grad_components_clipped
-
-    def _compute_cfl_and_substeps(
-        self, u_values: np.ndarray, dt_target: float, m_values: np.ndarray, t: float
-    ) -> tuple[float, int, float]:
-        """
-        The CFL number of a step, and the sub-steps it is cut into. The CFL number is ``max|dH/dp| * dt / dx``, on the
-        velocity the foot moves at (``_foot_cfl``), not on the gradient, which is that velocity only at lambda = 1.
-        Above max(1, cfl_target) the step is cut so that the crossing planned at its start is at most cfl_target per
-        sub-step.
-
-        Args:
-            u_values: Current value function array
-            dt_target: Target time step (full time step to subdivide)
-            m_values: Density the step's characteristic velocity is evaluated with
-            t: Time the step's characteristic velocity is evaluated at
-
-        Returns:
-            Tuple of (cfl_number, n_substeps, dt_substep):
-                - cfl_number: The CFL number with the target dt
-                - n_substeps: Number of substeps (1 if CFL <= max(1, cfl_target), or with sub-stepping off)
-                - dt_substep: Time step to use for each substep
-        """
-        if self.dimension > 1:
-            u_values = self._on_grid(u_values)
-        grad_result = self._compute_gradient(u_values, check_cfl=False, m_density=m_values, time=t)
-        cfl = self._foot_cfl(grad_result, m_values, t, dt_target)
-
-        if cfl <= 1.0 or not self.enable_adaptive_substepping:
-            return cfl, 1, dt_target
-
-        # the rule the FP half shares
-        n_substeps = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
-
-        dt_substep = dt_target / n_substeps
-        actual_cfl = cfl / n_substeps
-
-        if logger.isEnabledFor(logging.DEBUG):
-            logger.debug(
-                f"Adaptive substepping: CFL={cfl:.2f} -> {actual_cfl:.2f} ({n_substeps} substeps, dt={dt_substep:.6f})"
-            )
-
-        return cfl, n_substeps, dt_substep
+        # After clipping: the foot moves at the clipped gradient's velocity
+        if check_cfl and self.check_cfl:
+            self._warn_if_step_exceeds_one_cell(grad_u, m_density, time, dt)
+        return grad_u
 
     def _on_grid(self, values: np.ndarray) -> np.ndarray:
-        """``values`` in the grid's shape. The nD steps take a flat array of the grid's nodes too."""
-        return values.reshape(self._grid_shape) if values.ndim == 1 else values
+        """``values`` in the grid's shape. The steps take a flat array of the grid's nodes too."""
+        return values.reshape(self._grid_shape)
 
     def solve_hjb_system(
         self,
@@ -864,67 +732,40 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         total_substeps_used = 0
         for n in range(Nt_points - 2, -1, -1):
-            if logger.isEnabledFor(logging.DEBUG):
-                logger.debug(f"Solving time step {n}/{Nt_points - 2}")
-
             m_step = density_the_hjb_step_reads(M_density, n)
 
-            # The DPP and canonical-CS steps trace no explicit characteristic, and are not cut.
-            if not self.substeps_characteristics:
-                cfl, n_substeps, dt_substep = 0.0, 1, self.dt
-            else:
-                cfl, n_substeps, dt_substep = self._compute_cfl_and_substeps(
-                    U_solution[n + 1], self.dt, m_step, n * self.dt
-                )
+            # The DPP and canonical-CS steps trace no explicit characteristic, and are not cut. The CFL number is measured
+            # on the velocity that the foot moves at and not on the gradient, which is that velocity only at lambda = 1.
+            n_substeps = 1
+            if self.substeps_characteristics:
+                grad_u = self._compute_gradient(self._on_grid(U_solution[n + 1]), np.ravel(m_step), time=n * self.dt)
+                cfl = self._foot_cfl(grad_u, np.ravel(m_step), n * self.dt, self.dt)
+                n_substeps = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
+                logger.debug(f"Time step {n}/{Nt_points - 2}: CFL={cfl:.2f}, {n_substeps} sub-steps")
             total_substeps_used += n_substeps
 
-            if n_substeps == 1:
-                U_solution[n] = self._solve_timestep_semi_lagrangian(
-                    U_solution[n + 1],
-                    m_step,
-                    n,
-                )
+            dt = self.dt / n_substeps
+            U_current = U_solution[n + 1]
+            for substep in range(n_substeps):
+                U_current = self._step(U_current, m_step, n, dt)
                 if source_term is not None:
-                    U_solution[n] = U_solution[n] + self.dt * self._source_increment(
-                        source_term, source_points, (n + 1) * self.dt, grid_shape, n
+                    # The time the sub-step starts from, decreasing from the later endpoint
+                    U_current = U_current + dt * self._source_increment(
+                        source_term, source_points, (n + 1) * self.dt - substep * dt, grid_shape, n
                     )
-            else:
-                U_current = U_solution[n + 1].copy()
-                for substep in range(n_substeps):
-                    U_current = self._solve_timestep_semi_lagrangian_with_dt(
-                        U_current,
-                        m_step,
-                        n,
-                        dt_substep,
+                if not np.all(np.isfinite(U_current)):
+                    part = f", substep {substep + 1}/{n_substeps}" if n_substeps > 1 else ""
+                    error_msg = (
+                        f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2}{part} with NaN/Inf values. "
+                        "Possible causes:\n"
+                        "  1. CFL condition violated (try smaller dt or enable adaptive_substepping=True)\n"
+                        "  2. Grid too coarse for solution features\n"
+                        "  3. Hamiltonian evaluation issues\n"
+                        "  4. Interpolation errors near boundaries"
                     )
-                    if source_term is not None:
-                        # The time the sub-step starts from, decreasing from the later endpoint
-                        U_current = U_current + dt_substep * self._source_increment(
-                            source_term, source_points, (n + 1) * self.dt - substep * dt_substep, grid_shape, n
-                        )
-                    if np.any(np.isnan(U_current) | np.isinf(U_current)):
-                        error_msg = (
-                            f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2}, "
-                            f"substep {substep + 1}/{n_substeps} with NaN/Inf values. "
-                            f"CFL was {cfl:.2f}, using {n_substeps} substeps with dt={dt_substep:.6f}"
-                        )
-                        logger.error(error_msg)
-                        raise ValueError(error_msg)
-                U_solution[n] = U_current
-                if logger.isEnabledFor(logging.DEBUG):
-                    logger.debug(f"Time step {n}: used {n_substeps} substeps (CFL={cfl:.2f})")
-
-            if np.any(np.isnan(U_solution[n]) | np.isinf(U_solution[n])):
-                error_msg = (
-                    f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2} with NaN/Inf values. "
-                    "Possible causes:\n"
-                    "  1. CFL condition violated (try smaller dt or enable adaptive_substepping=True)\n"
-                    "  2. Grid too coarse for solution features\n"
-                    "  3. Hamiltonian evaluation issues\n"
-                    "  4. Interpolation errors near boundaries"
-                )
-                logger.error(error_msg)
-                raise ValueError(error_msg)
+                    logger.error(error_msg)
+                    raise ValueError(error_msg)
+            U_solution[n] = U_current
 
         if logger.isEnabledFor(logging.INFO):
             final_residual = np.linalg.norm(U_solution[1] - U_solution[0])
@@ -939,208 +780,68 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         return U_solution
 
-    def _advect_pointwise(
-        self,
-        U_next: np.ndarray,
-        M_next: np.ndarray,
-        grad_u: np.ndarray,
-        t_val: float,
-        dt: float,
-    ) -> np.ndarray:
-        """One backward advection step in 1D, node by node: the foot x - dt*dH/dp, then ``_sl_value_update``.
+    def _step(self, U_next: np.ndarray, M_next: np.ndarray, time_idx: int, dt: float) -> np.ndarray:
+        """From u at the later end of a step of length ``dt`` to u at its earlier end.
 
-        The sub-steps take it; an unsplit step advects all nodes in one batch.
-
-        A failure at a node propagates. A non-finite update stays in the result, and solve_hjb_system refuses it.
-        """
-        Nx = len(U_next)
-        vel_all = self._characteristic_foot_velocity(
-            self.x_grid.reshape(-1, 1), M_next, grad_u.reshape(-1, 1), t_val
-        ).reshape(-1)
-        feet = self._folded((self.x_grid - vel_all * dt).reshape(-1, 1)).reshape(-1)
-        U_star = np.zeros(Nx)
-        for i in range(Nx):
-            x_i = self.x_grid[i]
-            try:
-                u_departure = self._interpolate_value(U_next, feet[i])
-                U_star[i] = self._sl_value_update(u_departure, x_i, M_next[i], np.array([grad_u[i]]), t_val, dt)
-            except NotImplementedError:
-                # An unsupported configuration is not a failure of this node: its own type reaches the caller.
-                raise
-            except Exception as e:
-                raise RuntimeError(
-                    f"Semi-Lagrangian update failed at grid point {i} (x={x_i:.6g}, t={t_val:.6g}, dt={dt:.6g}): {e}"
-                ) from e
-        return U_star
-
-    def _solve_timestep_semi_lagrangian(
-        self,
-        U_next: np.ndarray,
-        M_next: np.ndarray,
-        time_idx: int,
-    ) -> np.ndarray:
-        """
-        One whole step, from u^{n+1} to u^n, over ``self.dt``.
-
-        Args:
-            U_next: Value function at the later end of the step, shape (Nx,) or (N1, ..., Nd). A flat array is
-                accepted in nD.
-            M_next: Density the step reads, same shape
-            time_idx: The step's index n
-
-        Returns:
-            Value function at t_n, same shape as U_next
+        A sub-step takes the density ``M_next`` and the time of the whole step ``time_idx``.
         """
         # First, so that a request for canonical_cs is honoured where the DPP path would also apply
         if self.diffusion_method == "canonical_cs":
-            return self._solve_timestep_canonical_cs(U_next, M_next, time_idx, dt=self.dt)
-
+            return self._solve_timestep_canonical_cs(U_next, M_next, time_idx, dt)
         if self._use_dpp:
-            return self._solve_timestep_dpp(U_next, M_next, time_idx)
+            return self._solve_timestep_dpp(U_next, M_next, time_idx, dt)
+        U_star = self._advected(self._on_grid(U_next), np.ravel(M_next), time_idx, dt)
+        if self.diffusion_method != "stochastic":  # there the feet have carried the diffusion
+            U_star = self._apply_diffusion(U_star, dt)
+        return U_star.reshape(U_next.shape)
 
-        if self.diffusion_method == "stochastic":
-            return self._solve_timestep_stochastic_sl(U_next, M_next, time_idx, dt=self.dt)
+    def _advected(self, U: np.ndarray, m: np.ndarray, time_idx: int, dt: float) -> np.ndarray:
+        """u at the feet of the characteristics and the running cost at the optimal control, at every node at once.
 
-        if self.dimension == 1:
-            # A sub-stepping solver reaches this path only with a step whose CFL number is at most max(1, cfl_target),
-            # so it skips the per-step warning; above 1 the constructor warned.
-            grad_u = self._compute_gradient(
-                U_next,
-                check_cfl=not self.substeps_characteristics,
-                t_idx=time_idx,
-                m_density=M_next,
-                time=time_idx * self.dt,
-            )
+        For the backward HJB ``-∂_t u + H(x, ∇u, m) = 0``, the step along the characteristic is
 
-            # The foot reads H, so a missing Hamiltonian is refused before it.
-            H_class = self.problem.hamiltonian_class
-            if H_class is None:
-                raise ValueError(
-                    "HJBSemiLagrangianSolver: problem.hamiltonian_class is None in the batch "
-                    "Hamiltonian path. Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
-                )
-            x_batch = self.x_grid.reshape(-1, 1)
-            p_batch = grad_u.reshape(-1, 1)
-            vel = self._characteristic_foot_velocity(x_batch, M_next, p_batch, time_idx * self.dt).reshape(-1)
-            x_departures = self._folded((self.x_grid - vel * self.dt).reshape(-1, 1)).reshape(-1)
+            u^n(x) = u^{n+1}(x - dt·∂_pH) + dt·(p·∂_pH - H(p)),    p = ∇u^{n+1}(x).
 
-            # `sl_backend` names the interpolant here and in the node-by-node sweep: one solve can use both.
-            from scipy.interpolate import PchipInterpolator, interp1d
+        To first order the foot gives ``u^{n+1}(x) - dt·p·∂_pH``, so the step is ``u^{n+1}(x) - dt·H``: the equation, for
+        any ``H``. A form without ``∂_pH``, such as ``u_at_foot + dt·(H(p) - 2·H(0))``, holds only where H's control part is
+        2-homogeneous in ``p``, and elsewhere leaves an error that does not refine away.
 
-            backend = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
-            if backend == "pchip":
-                u_departures = PchipInterpolator(self.x_grid, U_next, extrapolate=True)(x_departures)
-            else:
-                u_departures = interp1d(
-                    self.x_grid, U_next, kind="linear", bounds_error=False, fill_value="extrapolate"
-                )(x_departures)
-
-            U_star = self._sl_value_update(u_departures, x_batch, M_next, p_batch, time_idx * self.dt, self.dt)
-
-            return self._apply_diffusion(U_star, self.dt)
-
-        else:
-            U_next_shaped = self._on_grid(U_next)
-            M_next_shaped = self._on_grid(M_next)
-            grid_shape = U_next_shaped.shape
-
-            U_star = np.zeros_like(U_next_shaped)
-
-            grad_components = self._compute_gradient(
-                U_next_shaped,
-                check_cfl=not self.substeps_characteristics,
-                t_idx=time_idx,
-                m_density=M_next_shaped,
-                time=time_idx * self.dt,
-            )
-
-            t_val = time_idx * self.dt
-            vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
-            feet = self._folded(self._nd_node_points().reshape(vel_grid.shape) - vel_grid * self.dt)
-            for multi_idx in np.ndindex(grid_shape):
-                x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
-                m_current = M_next_shaped[multi_idx]
-
-                p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
-
-                u_departure = self._interpolate_value(U_next_shaped, feet[multi_idx])
-                u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, self.dt)
-
-                U_star[multi_idx] = u_star_val
-
-            U_current_shaped = self._apply_diffusion(U_star, self.dt)
-
-            if U_next.ndim == 1:
-                return U_current_shaped.ravel()
-            else:
-                return U_current_shaped
-
-    def _solve_timestep_semi_lagrangian_with_dt(
-        self,
-        U_next: np.ndarray,
-        M_next: np.ndarray,
-        time_idx: int,
-        dt: float,
-    ) -> np.ndarray:
-        """
-        One sub-step, over ``dt``. It takes the density and the time of the whole step ``time_idx``.
+        Under ``diffusion_method="stochastic"`` the feet carry the diffusion: each node has 2d of them,
+        ``x - dt·∂_pH ± c_k e_k`` (``_brownian_foot_offset``), and reads their mean. The control is explicit there too. The
+        scheme of Carlini & Silva (2015) minimises over it instead (``_solve_timestep_canonical_cs``), so what they prove is
+        not about this step.
 
         Args:
-            U_next: Value function at the later end of the sub-step
-            M_next: Density the step reads
-            time_idx: Index of the whole step
-            dt: Length of the sub-step
-
-        Returns:
-            Value function at the earlier end of the sub-step, same shape as U_next
+            U: Value function at the later end of the step, of the grid's shape
+            m: Density the step reads, at the nodes
+            time_idx: The whole step's index; H is evaluated at its time
+            dt: Length of the step
         """
-        if self.diffusion_method == "canonical_cs":
-            return self._solve_timestep_canonical_cs(U_next, M_next, time_idx, dt=dt)
-
-        if self._use_dpp:
-            return self._solve_timestep_dpp(U_next, M_next, time_idx, dt=dt)
-
-        if self.diffusion_method == "stochastic":
-            return self._solve_timestep_stochastic_sl(U_next, M_next, time_idx, dt=dt)
-
-        if self.dimension == 1:
-            grad_u = self._compute_gradient(
-                U_next, check_cfl=False, t_idx=time_idx, m_density=M_next, time=time_idx * self.dt
-            )
-
-            U_star = self._advect_pointwise(U_next, M_next, grad_u, time_idx * self.dt, dt)
-
-            return self._apply_diffusion(U_star, dt)
-
-        else:
-            U_next_shaped = self._on_grid(U_next)
-            M_next_shaped = self._on_grid(M_next)
-            grid_shape = U_next_shaped.shape
-
-            U_star = np.zeros_like(U_next_shaped)
-            grad_components = self._compute_gradient(
-                U_next_shaped, check_cfl=False, t_idx=time_idx, m_density=M_next_shaped, time=time_idx * self.dt
-            )
-
-            t_val = time_idx * self.dt
-            vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
-            feet = self._folded(self._nd_node_points().reshape(vel_grid.shape) - vel_grid * dt)
-            for multi_idx in np.ndindex(grid_shape):
-                x_current = np.array([self.grid.coordinates[d][multi_idx[d]] for d in range(self.dimension)])
-                m_current = M_next_shaped[multi_idx]
-                p_optimal = np.array([grad_components[d][multi_idx] for d in range(self.dimension)])
-
-                u_departure = self._interpolate_value(U_next_shaped, feet[multi_idx])
-                u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, dt)
-
-                U_star[multi_idx] = u_star_val
-
-            U_current_shaped = self._apply_diffusion(U_star, dt)
-
-            if U_next.ndim == 1:
-                return U_current_shaped.ravel()
-            else:
-                return U_current_shaped
+        t = time_idx * self.dt
+        stochastic = self.diffusion_method == "stochastic"
+        # A sub-stepping solver takes a step whole only where its CFL number is at most max(1, cfl_target), so it skips the
+        # warning; above 1 the constructor warned.
+        warn = stochastic or not self.substeps_characteristics
+        p = self._compute_gradient(U, m, check_cfl=warn, t_idx=time_idx, dt=dt, time=t)
+        velocity = self._characteristic_foot_velocity(self._nodes, m, p, t)
+        feet = (self._nodes - dt * velocity)[None]
+        if stochastic:
+            offsets = np.diag(self._brownian_foot_offset(float(np.sqrt(dt))))
+            feet = feet + np.concatenate([offsets, -offsets])[:, None]
+        # Under the feet that carry the diffusion the interpolant has to be monotone: a cubic spline can overshoot, and the
+        # solve blow up on it.
+        interpolant = RegularGridInterpolator(
+            self._axes,
+            U,
+            method=sl_backend(self.interpolation_method, self.dimension, monotone_required=stochastic),
+            bounds_error=False,
+            fill_value=None,
+        )
+        at_feet = interpolant(self._folded(feet.reshape(-1, self.dimension))).reshape(len(feet), -1).mean(axis=0)
+        running = np.sum(p * velocity, axis=1) - np.ravel(
+            eval_H_batch(self.problem.hamiltonian_class, self._nodes, m, p, t)
+        )
+        return (at_feet + dt * running).reshape(U.shape)
 
     def _brownian_foot_offset(self, sqrt_dt: float) -> np.ndarray:
         """The offset ``c_ax = √d·σ_ax·√dt`` of the ``2d`` feet ``x ± c_ax·e_ax`` around a node's drift foot.
@@ -1164,119 +865,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         else:
             sigma_diag = np.full(d, float(sigma))
         return np.sqrt(d) * sigma_diag * sqrt_dt
-
-    def _solve_timestep_stochastic_sl(
-        self,
-        U_next: np.ndarray,
-        M_next: np.ndarray,
-        time_idx: int,
-        dt: float | None = None,
-    ) -> np.ndarray:
-        """One step whose diffusion is carried by the feet, 2d of them per node, with no diffusion step after it.
-
-            U^n_i = (1/(2d)) * sum_{k=1..d} [I[U^{n+1}](y_k^+) + I[U^{n+1}](y_k^-)]
-                    + dt * (p_i * (dH/dp)_i - H(x_i, p_i, m))
-
-        with p_i = grad U^{n+1}(x_i) and y_k^pm = x_i - (dH/dp)_i * dt +/- sqrt(d) * sigma * sqrt(dt) * e_k, folded
-        into the domain. The control is explicit, read from the gradient at the node. The scheme of Carlini & Silva
-        (2015) minimises over it instead (``_solve_timestep_canonical_cs``), so what they prove is not about this
-        step.
-
-        Args:
-            U_next: Value function at the later end of the step (shape (Nx,) for 1D, or grid shape / flattened for
-                nD)
-            M_next: Density the step reads (matching shape)
-            time_idx: Index of the whole step; H is evaluated at its time
-            dt: Length of the step. Defaults to self.dt.
-
-        Returns:
-            Value function at the earlier end of the step, same shape as U_next.
-        """
-        if dt is None:
-            dt = self.dt
-
-        return self._stochastic_sl_step(U_next, M_next, time_idx, dt)
-
-    def _stochastic_sl_step(
-        self,
-        U_next: np.ndarray,
-        M_next: np.ndarray,
-        time_idx: int,
-        dt: float,
-    ) -> np.ndarray:
-        """The step of ``_solve_timestep_stochastic_sl``, in any dimension.
-
-        The interpolant depends on it: ``numpy.interp`` or ``PchipInterpolator`` in 1D, ``RegularGridInterpolator`` in
-        nD. They differ outside the grid, where the first clamps, the second returns NaN and the third extrapolates, but
-        every foot has been folded into the domain first.
-        """
-        from scipy.interpolate import PchipInterpolator, RegularGridInterpolator
-
-        d = self.dimension
-        sqrt_dt = float(np.sqrt(dt))
-
-        if d == 1:
-            grid_coords = (self.x_grid,)
-            U_shaped = U_next
-            M_shaped = M_next
-        else:
-            U_shaped = self._on_grid(U_next)
-            M_shaped = self._on_grid(M_next)
-            grid_coords = tuple(self.grid.coordinates)
-        grid_shape = U_shaped.shape
-
-        foot_offset = self._brownian_foot_offset(sqrt_dt)
-
-        t_step = time_idx * self.dt  # the whole step's time, on a sub-step too
-
-        grad = self._compute_gradient(U_shaped, check_cfl=True, t_idx=time_idx, m_density=M_shaped, dt=dt, time=t_step)
-        grad_components = (grad,) if d == 1 else grad
-
-        n_total = int(np.prod(grid_shape))
-        mesh = np.meshgrid(*grid_coords, indexing="ij")
-        # One row per node; the foot before the diffusion's offsets is x - dt * dH/dp
-        x_positions_flat = np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
-        p_flat = np.stack([grad_components[ax].ravel() for ax in range(d)], axis=1)
-        vel_flat = self._characteristic_foot_velocity(x_positions_flat, M_shaped.ravel(), p_flat, t_step)
-        x_drift_flat = x_positions_flat - vel_flat * dt
-
-        all_departures = np.empty((2 * d * n_total, d), dtype=float)
-        for ax in range(d):
-            offset = np.zeros(d)
-            offset[ax] = foot_offset[ax]
-            block_start = 2 * ax * n_total
-            all_departures[block_start : block_start + n_total] = x_drift_flat + offset[None, :]
-            all_departures[block_start + n_total : block_start + 2 * n_total] = x_drift_flat - offset[None, :]
-
-        all_departures = self._folded(all_departures)
-
-        # Monotone: a cubic spline can overshoot, and the solve blow up on it
-        interp_method = sl_backend(self.interpolation_method, d, monotone_required=True)
-
-        if d == 1:
-            # Every foot that is a number is in the domain after the fold, so neither reads past the last node
-            if interp_method == "linear":
-                all_u = np.interp(all_departures[:, 0], self.x_grid, U_next)
-            else:
-                all_u = PchipInterpolator(self.x_grid, U_next, extrapolate=False)(all_departures[:, 0])
-        else:
-            interp_fn = RegularGridInterpolator(
-                grid_coords, U_shaped, method=interp_method, bounds_error=False, fill_value=None
-            )
-            all_u = interp_fn(all_departures)
-
-        u_avg = all_u.reshape(2 * d, n_total).mean(axis=0).reshape(grid_shape)
-
-        x_batch = x_positions_flat
-        p_batch = p_flat
-        H_class = self.problem.hamiltonian_class
-        if H_class is None:
-            raise ValueError(
-                "HJBSemiLagrangianSolver (stochastic CS): problem.hamiltonian_class is None. "
-                "Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
-            )
-        U_current = self._sl_value_update(u_avg.ravel(), x_batch, M_shaped.ravel(), p_batch, t_step, dt)
-        return U_current.reshape(U_next.shape)
 
     def _solve_timestep_canonical_cs(
         self,
@@ -1597,41 +1185,16 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         is_smooth = getattr(H_class, "is_smooth", lambda: True)
         return bool(callable(is_smooth) and not is_smooth())
 
-    def _foot_cfl(self, grad: np.ndarray | tuple[np.ndarray, ...], m_values: np.ndarray, t: float, dt: float) -> float:
-        """Cells a step of length ``dt`` moves its foot: ``max|dH/dp| * dt / dx``, the one CFL measure.
+    def _foot_cfl(self, p: np.ndarray, m: np.ndarray, t: float, dt: float) -> float:
+        """Cells a step of length ``dt`` moves its foot: ``max|dH/dp| * dt / dx``, the one CFL measure, with the Euclidean
+        length of the velocity and the smallest spacing. The sub-step schedule and the CFL warning both read it."""
+        velocity = self._characteristic_foot_velocity(self._nodes, m, p, t)
+        if not np.all(np.isfinite(velocity)):
+            self._name_a_non_finite_foot_velocity(self._nodes, m, p, velocity, t)
+        return float(np.max(np.linalg.norm(velocity, axis=1))) * dt / float(np.min(self.dx))
 
-        In nD it is the Euclidean length of the velocity over the smallest spacing. The sub-step schedule and the
-        CFL warning both read it.
-        """
-        if self.dimension == 1:
-            speed = self._characteristic_foot_velocity(
-                self.x_grid.reshape(-1, 1),
-                np.asarray(m_values).ravel(),
-                np.asarray(grad, dtype=float).reshape(-1, 1),
-                t,
-            )
-            return float(np.max(np.abs(speed))) * dt / self.dx
-        components = tuple(np.asarray(g, dtype=float) for g in grad)
-        shape = components[0].shape
-        vel = self._nd_foot_velocity_field(shape, components, np.asarray(m_values).reshape(shape), t)
-        if not np.all(np.isfinite(vel)):
-            self._name_a_non_finite_foot_velocity(
-                self._nd_node_points(),
-                np.asarray(m_values, dtype=float).reshape(shape).ravel(),
-                np.stack([c.ravel() for c in components], axis=1),
-                vel.reshape(-1, self.dimension),
-                t,
-            )
-        return float(np.max(np.sqrt(np.sum(vel**2, axis=-1)))) * dt / float(np.min(self.dx))
-
-    def _warn_if_step_exceeds_one_cell(
-        self,
-        grad: np.ndarray | tuple[np.ndarray, ...],
-        m_density: np.ndarray | None,
-        t_idx: int | None,
-        dt: float | None = None,
-    ) -> None:
-        """The CFL warning, on ``_foot_cfl`` for the step actually taken (``dt``, default ``self.dt``).
+    def _warn_if_step_exceeds_one_cell(self, p: np.ndarray, m: np.ndarray, t: float, dt: float) -> None:
+        """The CFL warning, on ``_foot_cfl`` for the step actually taken.
 
         Which steps ask for it, by path (all only with ``check_cfl`` on):
         - the operator-splitting paths (adi / none) on a whole step, only when the solver does not
@@ -1640,10 +1203,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         - the stochastic path on every (sub-)step, with its own ``dt``;
         - the canonical-CS and DPP paths never.
         """
-        if m_density is None or t_idx is None:
-            raise TypeError("_compute_gradient(check_cfl=True) needs m_density and t_idx to measure the foot's CFL")
-        step = self.dt if dt is None else dt
-        cfl = self._foot_cfl(grad, m_density, t_idx * self.dt, step)
+        cfl = self._foot_cfl(p, m, t, dt)
         if cfl > 1.0:
             logger.warning(
                 f"CFL condition violated: max|dH/dp|*dt/dx = {cfl:.3f} > 1.0 (the foot of one step crosses "
@@ -1678,32 +1238,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             method="evaluate_dp",
         )
 
-    def _nd_foot_velocity_field(
-        self,
-        grid_shape: tuple[int, ...],
-        grad_components: Sequence[np.ndarray],
-        m_shaped: np.ndarray,
-        t: float,
-    ) -> np.ndarray:
-        """``dH/dp`` on every node of an nD grid, shaped ``grid_shape + (d,)``, from one call of the Hamiltonian."""
-        d = self.dimension
-        x_flat = self._nd_node_points()
-        p_flat = np.stack([np.asarray(grad_components[ax]).ravel() for ax in range(d)], axis=1)
-        vel_flat = self._characteristic_foot_velocity(x_flat, np.asarray(m_shaped).ravel(), p_flat, t)
-        return vel_flat.reshape((*tuple(grid_shape), d))
-
     def _folded(self, feet: np.ndarray) -> np.ndarray:
         """Feet with one column per axis, each axis folded into the domain by its own operation."""
         xmin, xmax = self.problem.geometry.get_bounds()
         operations = _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
         return fold_into_domain(feet, xmin, xmax, operations)
-
-    def _nd_node_points(self) -> np.ndarray:
-        """The nodes of an nD grid as ``(N, d)`` points."""
-        d = self.dimension
-        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float) for ax in range(d)]
-        mesh = np.meshgrid(*coord_axes, indexing="ij")
-        return np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
 
     def _interpolate_value(self, U_values: np.ndarray, x_query: np.ndarray | float) -> float:
         """
@@ -1801,59 +1340,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 {name: values},
             )
 
-    def _sl_value_update(
-        self,
-        u_at_foot: np.ndarray | float,
-        x: np.ndarray,
-        m: np.ndarray | float,
-        p: np.ndarray,
-        t: float,
-        dt: float,
-    ) -> np.ndarray | float:
-        """The advection step's value: u at the foot plus the running cost at the optimal control.
-
-        For the backward HJB ``-∂_t u + H(x, ∇u, m) = 0``, the step along the characteristic is
-
-            u^n(x) = u^{n+1}(x - dt·∂_pH) + dt·(p·∂_pH - H(p)),
-
-        where the foot ``x - dt·∂_pH`` carries the advection and ``u_at_foot = u^{n+1}(foot)`` is already
-        interpolated. To first order the foot gives ``u^{n+1}(x) - dt·p·∂_pH``, so the step is
-        ``u^{n+1}(x) - dt·H``: the equation, for any ``H``. ``∂_pH`` is read from the owner the foot reads,
-        ``eval_dH_dp_batch``.
-
-        A form without ``∂_pH``, such as ``u_at_foot + dt·(H(p) - 2·H(0))``, holds only where H's control part is
-        2-homogeneous in ``p``, and elsewhere leaves an error that does not refine away.
-        """
-        H_class = self.problem.hamiltonian_class
-        p_arr = np.atleast_1d(np.asarray(p, dtype=float))
-        H_full = np.asarray(eval_H_batch(H_class, x, m, p_arr, t), dtype=float)
-        from mfgarchon.core.hamiltonian import checked_control
-
-        H_p = checked_control(
-            eval_dH_dp_batch(H_class, x, m, p_arr, t),
-            p_arr,
-            reader="HJBSemiLagrangianSolver._sl_value_update",
-            source=H_class,
-            m=m,
-            method="evaluate_dp",
-        )
-        return u_at_foot + dt * (np.sum(p_arr * H_p, axis=-1) - H_full)
-
-    def _solve_implicit_diffusion_1d(self, U_star: np.ndarray, dt: float, volatility: float) -> np.ndarray:
-        """
-        The implicit 1D diffusion step, at this solver's ``diffusion_theta``:
-        `hjb_sl_adi.solve_implicit_diffusion_1d`.
-        """
-        bc_op = self._get_diffusion_bc_types()[0]
-        if bc_op == "periodic":
-            # The advection step interpolates the two copies of a periodic node separately, and the solve refuses two
-            # that differ. They are one value computed twice, so their mean goes to both.
-            U_star = U_star.copy()
-            enforce_periodic_value_nd(U_star, axis=0)
-        return solve_implicit_diffusion_1d(
-            U_star, dt, volatility, self.x_grid, bc_type=bc_op, theta=self.diffusion_theta
-        )
-
     def _source_increment(self, source_term, points, t: float, grid_shape, step: int) -> np.ndarray:
         """The forcing ``S(t, x)`` on the grid, read in HJB step ``step``, in the shape of the value array.
 
@@ -1879,60 +1365,19 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
         )
 
-    def _adi_diffusion_step(self, U_star: np.ndarray, dt: float) -> np.ndarray:
-        """
-        The implicit diffusion step: in nD `hjb_sl_adi.adi_diffusion_step`, in 1D ``_solve_implicit_diffusion_1d``.
-        """
-        if self.dimension == 1:
-            return self._solve_implicit_diffusion_1d(U_star, dt, self._volatility)
-
-        bc_ops = self._get_diffusion_bc_types()
-        if "periodic" in bc_ops:
-            # As in 1D, on every periodic axis: the two copies of a node get their mean, since the sweep refuses two
-            # that differ.
-            U_star = U_star.copy()
-            for axis, op in enumerate(bc_ops):
-                if op == "periodic":
-                    enforce_periodic_value_nd(U_star, axis=axis)
-        return adi_diffusion_step(
-            U_star,
-            dt,
-            self._volatility,
-            self.dx,
-            tuple(self._grid_shape),
-            bc_type=bc_ops,
-            theta=self.diffusion_theta,
-        )
-
     def _apply_diffusion(self, U_star: np.ndarray, dt: float) -> np.ndarray:
-        """
-        The diffusion step after an advection step, by ``diffusion_method``. The two whose feet carry the diffusion have
-        none, so a DPP step with 'stochastic' is refused here.
-        """
+        """The diffusion step, by ``diffusion_method``, after an advection step or after a search for the control."""
         if self.diffusion_method == "none":
             return U_star
-
-        elif self.diffusion_method == "stochastic":
+        if self.diffusion_method != "adi":
             raise NotImplementedError(
-                "_apply_diffusion should not be called when diffusion_method='stochastic'. "
-                "The Carlini-Silva 2014 SL update incorporates diffusion via 2d "
-                "stochastic departure points, replacing the operator-splitting "
-                "diffusion step. Check dispatch in _solve_timestep_semi_lagrangian."
+                f"HJBSemiLagrangianSolver: diffusion_method={self.diffusion_method!r} carries the diffusion on the feet of "
+                "the characteristics, and a Hamiltonian that is not smooth is solved by a search for the control at each "
+                "node, which traces none. Use 'adi'."
             )
-
-        elif self.diffusion_method == "canonical_cs":
-            raise NotImplementedError(
-                "_apply_diffusion should not be called when diffusion_method='canonical_cs'. "
-                "The canonical Carlini-Silva 2014 SL update (implicit-alpha* DPP) incorporates "
-                "diffusion via 2d stochastic departure points, replacing the operator-splitting "
-                "diffusion step. Check dispatch in _solve_timestep_semi_lagrangian."
-            )
-
-        else:  # "adi" (default)
-            if self.dimension == 1:
-                return self._solve_implicit_diffusion_1d(U_star, dt, self._volatility)
-            else:
-                return self._adi_diffusion_step(U_star, dt)
+        return adi_diffusion_step(
+            U_star, dt, self._volatility, np.atleast_1d(self.dx), self._get_diffusion_bc_types(), self.diffusion_theta
+        )
 
     def get_boundary_indices(self) -> np.ndarray:
         """
@@ -1986,7 +1431,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         from mfgarchon.geometry.boundary.types import BoundaryFace
 
         bc = self.get_boundary_conditions()
-        shape = (len(self.x_grid),) if self.dimension == 1 else self._grid_shape
+        shape = self._grid_shape
         index = np.unravel_index(int(point_idx), shape)
         geometry = self.problem.geometry
         periodic = wrapped_axes(bc, geometry)

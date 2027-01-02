@@ -67,10 +67,6 @@ def wall_factor(treatment: WallTreatment) -> float:
 class NeumannCNStencil:
     """Every coefficient of the theta-scheme at a zero-flux wall, derived in one place.
 
-    They are exposed as numbers rather than as an assembled operator because the consumers want different products
-    from them -- a stepped field, the diagonals of a batched Thomas solve, a sparse matrix -- and forcing one product
-    on all three would replace a duplicated constant with a worse coupling.
-
     ``implicit`` names the operator on ``u^{n+1}``, ``explicit`` the one on ``u^n``:
 
         (implicit) u^{n+1} = (explicit) u^n
@@ -83,14 +79,6 @@ class NeumannCNStencil:
 
     implicit_main: float
     implicit_off: float
-    implicit_diag_term: float
-    """This axis's contribution to the diagonal, ``2*theta*alpha``. In 1D ``implicit_main`` is
-    ``1 + implicit_diag_term``; in nD the diagonal is ``1`` plus one such term per axis, and a wall
-    replaces only its own axis's term. Exposed because that is what an nD assembly consumes."""
-
-    implicit_wall_diag_term: float
-    """The same contribution at a wall on this axis, ``factor*theta*alpha``."""
-
     implicit_wall_main: float
     implicit_wall_off: float
     explicit_main: float
@@ -113,8 +101,7 @@ def neumann_cn_stencil(
     """Derive the stencil for one theta-step at the diffusion number ``alpha`` (see `cn_alpha`).
 
     ``treatment`` selects the wall row and nothing else; the interior is identical either way. It is required, since
-    neither wall is a safe default: the module docstring says what each one conserves. Callers holding ``alpha``
-    already -- the ADI sweep does -- pass it straight in; nothing here needs ``dt``, ``sigma`` or ``dx``.
+    neither wall is a safe default: the module docstring says what each one conserves.
     """
     factor = wall_factor(treatment)
     implicit_off = -theta * alpha
@@ -125,8 +112,6 @@ def neumann_cn_stencil(
         factor=factor,
         implicit_main=1.0 + 2.0 * theta * alpha,
         implicit_off=implicit_off,
-        implicit_diag_term=2.0 * theta * alpha,
-        implicit_wall_diag_term=factor * theta * alpha,
         implicit_wall_main=1.0 + factor * theta * alpha,
         implicit_wall_off=factor * implicit_off,
         explicit_main=1.0 - 2.0 * explicit_off,
@@ -145,7 +130,8 @@ def neumann_cn_step(
     treatment: WallTreatment,
     theta: float = 0.5,
 ) -> NDArray[np.floating]:
-    """One Crank-Nicolson diffusion step on ``[0, L]`` with a zero-flux wall at each end.
+    """One theta-step of diffusion on ``[0, L]`` with a zero-flux wall at each end, for ``u`` of shape (n,), or for each
+    column of (n, k).
 
     Solves ``(I - theta*alpha*L) u^{n+1} = (I + (1-theta)*alpha*L) u^n`` with
     ``alpha = D dt / dx^2`` and ``D = sigma^2 / 2`` taken from the single owner of that conversion.
@@ -154,9 +140,7 @@ def neumann_cn_step(
     -- see `neumann_cn_stencil`. What each conserves, and its order at the wall, is in the module docstring.
     """
     values = np.asarray(u, dtype=float)
-    if values.ndim != 1:
-        raise ValueError(f"neumann_cn_step: u must be 1-D; got shape {values.shape}.")
-    n = values.size
+    n = len(values)
     if n < 3:
         raise ValueError(f"neumann_cn_step: need at least 3 nodes for a wall and an interior; got {n}.")
 
@@ -167,7 +151,7 @@ def neumann_cn_step(
     ab[1, :] = st.implicit_main
     ab[2, :-1] = st.implicit_off
 
-    rhs = np.zeros(n)
+    rhs = np.zeros_like(values)
     rhs[1:-1] = st.explicit_main * values[1:-1] + st.explicit_off * (values[:-2] + values[2:])
 
     # The wall rows, and the only place `treatment` acts.
@@ -179,4 +163,5 @@ def neumann_cn_step(
     ab[1, -1] = st.implicit_wall_main
     ab[2, -2] = st.implicit_wall_off
 
-    return solve_banded((1, 1), ab, rhs)
+    # A value that is not finite goes through: the solver refuses it after the step, and names the step
+    return solve_banded((1, 1), ab, rhs, check_finite=False)

@@ -2973,20 +2973,20 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
         self._seal(QuadraticMFGHamiltonian)
 
 
-#: The doors the solvers read, each with the method it must agree with and a reader that hands it each form, at one
-#: point and on a batch. None means the door is not compared in that form. The control door has other readers than the
-#: one named: the FVM, particle, FEM and meshless Galerkin FP solvers. No solver reads ``evaluate``.
+#: The doors that the solvers and a problem read, each with the method it must agree with and a reader that hands it each
+#: form, at one point and on a batch. None means the door is not compared in that form. The control door has other readers
+#: than the one named: the FVM, particle, FEM and meshless Galerkin FP solvers. No solver reads ``evaluate``.
 _DOORS = (
     (
         "evaluate_H",
         "__call__",
-        "HJB-SL's `_sl_value_update` reads it at one point",
+        "`MFGProblem.H` reads it at one point",
         "The HJB batch paths read it on a batch",
     ),
     (
         "evaluate_dp",
         "dp",
-        "HJB-SL's `_sl_value_update` reads it at one point",
+        "`MFGProblem.dH_dp` reads it at one point",
         "The HJB batch paths read it on a batch",
     ),
     ("evaluate_optimal_control", "optimal_control", None, "`compute_fp_velocity_field` reads it on a batch"),
@@ -3005,7 +3005,7 @@ def refuse_a_hamiltonian_whose_reads_disagree(
 ) -> None:
     """Refuse a Hamiltonian whose doors read another Hamiltonian than its methods.
 
-    The solvers read the doors in the forms `_DOORS` names with their readers: HJB-SL's `_sl_value_update` hands
+    The doors are read in the forms `_DOORS` names with their readers: `MFGProblem.H` and `MFGProblem.dH_dp` hand
     ``evaluate_H`` and ``evaluate_dp`` one point, the HJB batch paths hand them a batch, and
     `compute_fp_velocity_field` hands ``evaluate_optimal_control`` a batch. A problem compares each door with its
     method, ``__call__``, ``dp`` and ``optimal_control``, read at each row alone as the consistency check reads it, at
@@ -3090,7 +3090,7 @@ def refuse_a_hamiltonian_whose_reads_disagree(
             return ValueError(f"{e} At {where}.")
         return ValueError(
             f"{name}.{door_name} could not be evaluated at {where}, where its method could be read: {e}. "
-            f"{reads}, so a solve through it would fail there. {guidance}"
+            f"{reads}, and would fail there. {guidance}"
         )
 
     for t in (float(s) for s in times):

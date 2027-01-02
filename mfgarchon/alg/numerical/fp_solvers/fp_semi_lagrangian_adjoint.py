@@ -32,7 +32,6 @@ from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import (
     adi_diffusion_step,
     check_diffusion_theta,
     positivity_edge,
-    solve_implicit_diffusion_1d,
 )
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_characteristics import (
     DEFAULT_CFL_TARGET,
@@ -54,7 +53,6 @@ from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
-from mfgarchon.utils.numerical.implicit_diffusion import neumann_cn_step
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
@@ -392,33 +390,26 @@ class FPSLSolver(BaseFPSolver):
         # half-periodic geometry too, but its message is about an axis and not about this solver.
         self._axis_operations()
 
-        # Forward time stepping (dimension-agnostic dispatch). When the paired HJB half sub-steps, a step whose CFL
-        # number exceeds max(1, cfl_target) is cut into sub-steps here too, by the shared cfl_substeps, with the step's
-        # velocity held fixed. A pair that sub-steps on one side only can amplify an antisymmetric mode at every Picard
-        # sweep.
+        # When the paired HJB half sub-steps, a step whose CFL number exceeds max(1, cfl_target) is cut into sub-steps here
+        # too, by the shared cfl_substeps, with the step's velocity held fixed. A pair that sub-steps on one side only can
+        # amplify an antisymmetric mode at every Picard sweep.
         for n in timestep_range:
-            if self.dimension == 1:
-                # 1D solve
-                U_n = potential_field[n, :]
-                alpha = self._compute_velocity_1d(U_n, time=n * self.dt)
-                n_sub, dt_sub = self._substeps(float(np.max(np.abs(alpha)) * self.dt / self.dx))
-                m = M[n, :]
-                for _ in range(n_sub):
-                    m = self._adjoint_sl_step_1d(m, alpha, dt_sub, sigma)
-                M[n + 1, :] = m
-            else:
-                # nD solve
-                U_n = potential_field[n].reshape(self.grid_shape)
-                alpha = self._compute_velocity_nd(U_n, time=n * self.dt)
-                cfl = max(float(np.max(np.abs(a))) / self.spacing[d] for d, a in enumerate(alpha)) * self.dt
-                n_sub, dt_sub = self._substeps(cfl)
-                m = M[n].reshape(self.grid_shape)
-                for _ in range(n_sub):
-                    m = self._adjoint_sl_step_nd(m, alpha, dt_sub, sigma)
-                M[n + 1] = m
+            alpha = self._velocity(potential_field[n].reshape(self.grid_shape), time=n * self.dt)
+            cfl = max(float(np.max(np.abs(a))) / h for a, h in zip(alpha, self.spacing, strict=True)) * self.dt
+            n_sub, dt_sub = self._substeps(cfl)
+            m = M[n]
+            for _ in range(n_sub):
+                m = self._adjoint_sl_step(m, alpha, dt_sub, sigma)
+            M[n + 1] = m
+            source = None
             if source_term is not None:
-                M[n + 1] += self.dt * _source_increment((n + 1) * self.dt).reshape(M[n + 1].shape)
-                M[n + 1] = self._clip_nonneg(M[n + 1])
+                source = _source_increment((n + 1) * self.dt).reshape(M[n + 1].shape)
+                M[n + 1] = self._clip_nonneg(M[n + 1] + self.dt * source)
+            refuse_a_non_finite_read(
+                f"{type(self).__name__}.solve_fp_system",
+                f"the end of time step {n + 1}",
+                {"source_term": source, "M": M[n + 1]},
+            )
 
         return M
 
@@ -429,23 +420,12 @@ class FPSLSolver(BaseFPSolver):
         n_sub = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
         return n_sub, self.dt / n_sub
 
-    def _compute_velocity_1d(self, U: np.ndarray, time: float) -> np.ndarray:
-        """Compute the optimal-control drift alpha* = -grad(U) / control_cost for 1D.
+    def _velocity(self, U: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
+        """The optimal control's drift ``alpha* = -grad(U) / control_cost``, one array per axis.
 
         ``grad(U)`` is the HJB half's: the geometry's central operator, and at a non-periodic wall the second-order
         one-sided difference of U, or 0 where that would drive the control out. The two halves must agree there or the
-        pair's feet differ at the wall.
-
-        The coefficient is ``fp_drift_coefficient``'s, 1/control_cost.
-        """
-        return -fp_drift_coefficient(self.problem, context="FPSLSolver") * self._gradient(U, time)[0]
-
-    def _compute_velocity_nd(self, U: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
-        """
-        Compute the optimal-control drift alpha* = -grad(U) / control_cost for nD, with the gradient the HJB half uses
-        (see ``_compute_velocity_1d``).
-
-        Returns a tuple, one array per dimension.
+        pair's feet differ at the wall. The coefficient is ``fp_drift_coefficient``'s, 1/control_cost.
         """
         c = fp_drift_coefficient(self.problem, context="FPSLSolver")
         return tuple(-c * g for g in self._gradient(U, time))
@@ -468,160 +448,46 @@ class FPSLSolver(BaseFPSolver):
             )
         return reflected_value_gradient(geometry, U, time)
 
-    def _adjoint_sl_step_1d(
-        self,
-        m: np.ndarray,
-        alpha: np.ndarray,
-        dt: float,
-        volatility: float,
+    def _adjoint_sl_step(
+        self, m: np.ndarray, alpha: tuple[np.ndarray, ...], dt: float, volatility: float
     ) -> np.ndarray:
+        """One step of length ``dt`` of the density ``m``, of the grid's shape, along the velocity ``alpha``, one array per
+        axis: the mass at each node goes to the nodes around its foot, and an implicit zero-flux diffusion step follows.
         """
-        One Adjoint Semi-Lagrangian step for 1D Fokker-Planck equation.
-
-        Operator splitting:
-            1. Forward advection with splatting (mass-conservative)
-            2. Diffusion, an implicit theta-step with zero-flux BC
-
-        Args:
-            m: Current density, shape (Nx,)
-            alpha: Velocity field, shape (Nx,)
-            dt: Time step
-            volatility: SDE volatility σ (the diffusion is D = σ²/2)
-
-        Returns:
-            Density at next time step, shape (Nx,)
-        """
-        # Step 1: Forward Advection (Splatting)
-        # =====================================
-        # Forward trace: where does mass at x go?
-        x_dest = self.x_grid + alpha * dt
-
-        # Apply boundary conditions based on problem BC type
-        bc_op = self._axis_operations()[0]
-        x_dest_bounded = fold_into_domain(x_dest, self.xmin, self.xmax, bc_op)
+        meshes = np.meshgrid(*self.grid_coordinates, indexing="ij")
+        # Each axis is folded by its own operation, through the fold that the HJB half uses.
+        feet = [
+            fold_into_domain(x + a * dt, *sides, operation)
+            for x, a, sides, operation in zip(meshes, alpha, self.bounds, self._axis_operations(), strict=True)
+        ]
 
         # Splatting is the transpose of interpolation: the HJB solver's method, for the exact adjoint
-        m_star = splat_1d(
-            m=m,
-            x_dest=x_dest_bounded,
-            x_grid=self.x_grid,
-            dx=self.dx,
-            xmin=self.xmin,
-            xmax=self.xmax,
-            method=self.interpolation_method,
-        )
+        if self.dimension == 1:
+            m_star = splat_1d(m, feet[0], self.x_grid, self.dx, self.xmin, self.xmax, method=self.interpolation_method)
+        else:
+            m_star = splat_nd(
+                m.ravel(),
+                np.stack([foot.ravel() for foot in feet], axis=-1),
+                self.grid_coordinates,
+                self.grid_shape,
+                self.bounds,
+                method="linear",
+            ).reshape(self.grid_shape)
 
-        # `splat_1d` deposits into the first and the last node independently, but on a periodic axis they are one point.
-        # The mean is the fold that preserves this density's trapezoid mass: both nodes already carry a half weight, so
+        # The deposit goes into the first and the last node independently, but on a periodic axis they are one point. The
+        # mean is the fold that preserves this density's trapezoid mass: both nodes already carry a half weight, so
         # summing would double-count them. The clip comes after it, since each node alone holds a part of that mass.
-        diff_bc = self._get_diffusion_bc_types()[0]
-        if diff_bc == "periodic":
-            enforce_periodic_value_nd(m_star, axis=0)
+        bc_types = self._get_diffusion_bc_types()
+        for axis, bc_type in enumerate(bc_types):
+            if bc_type == "periodic":
+                enforce_periodic_value_nd(m_star, axis=axis)
 
-        # Ensure non-negativity (only matters for cubic/quintic which may oscillate)
+        # Cubic and quintic splatting can oscillate below 0
         if self.interpolation_method != "linear":
             m_star = self._clip_nonneg(m_star)
 
-        # Step 2: Diffusion, an implicit theta-step at self.diffusion_theta
-        # =====================================
-        # The diffusion's BC matches the advection's: on a periodic domain the advection wraps mass across the seam, and
-        # a zero-flux diffusion there would make an O(1) error at every step. solve_implicit_diffusion_1d from
-        # hjb_sl_adi has both branches.
-        if diff_bc == "periodic":
-            m_new = solve_implicit_diffusion_1d(
-                m_star, dt, volatility, self.x_grid, bc_type="periodic", theta=self.diffusion_theta
-            )
-            # Clip after diffusing, as the other paths do.
-            return self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, self.dx))
-
-        # Zero-flux path, with the `mirror` wall: the wall lies on the end node, which owns h/2, so the mass is the
-        # trapezoid integral, and that is the integral this stencil conserves. `half_wall` conserves sum(m) instead.
-        m_new = neumann_cn_step(m_star, dt, volatility, self.dx, treatment="mirror", theta=self.diffusion_theta)
-
-        # Ensure non-negativity
-        m_new = self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, self.dx))
-
-        return m_new
-
-    def _adjoint_sl_step_nd(
-        self,
-        m: np.ndarray,
-        alpha: tuple[np.ndarray, ...],
-        dt: float,
-        volatility: float,
-    ) -> np.ndarray:
-        """
-        One Adjoint Semi-Lagrangian step for nD Fokker-Planck equation.
-
-        Operator splitting:
-            1. Forward advection with linear splatting (mass-conservative)
-            2. Diffusion via ADI (Peaceman-Rachford)
-
-        Args:
-            m: Current density, shape grid_shape
-            alpha: Velocity field tuple, each element shape grid_shape
-            dt: Time step
-            volatility: SDE volatility σ (the diffusion is D = σ²/2)
-
-        Returns:
-            Density at next time step, shape grid_shape
-        """
-        # Step 1: Forward Advection (Splatting)
-        # =====================================
-        # Compute destination positions for all grid points
-        # x_dest[d] = x[d] + alpha[d] * dt
-
-        # Create meshgrid of current positions
-        meshes = np.meshgrid(*self.grid_coordinates, indexing="ij")
-
-        # Compute destination positions
-        x_dest = [meshes[d] + alpha[d] * dt for d in range(self.dimension)]
-
-        # Fold each axis by its own operation, through the fold the HJB half uses.
-        ops = self._axis_operations()
-        for d in range(self.dimension):
-            xmin_d, xmax_d = self.bounds[d]
-            x_dest[d] = fold_into_domain(x_dest[d], xmin_d, xmax_d, ops[d])
-
-        # Stack into (N_total, dimension) array for splatting
-        x_dest_array = np.stack([xd.ravel() for xd in x_dest], axis=-1)
-
-        # Linear splatting (mass-conservative)
-        m_star = splat_nd(
-            m=m.ravel(),
-            x_dest=x_dest_array,
-            grid_coordinates=self.grid_coordinates,
-            grid_shape=self.grid_shape,
-            bounds=self.bounds,
-            method="linear",
-        )
-        m_star = m_star.reshape(self.grid_shape)
-
-        # The deposit goes into both coincident nodes of a periodic axis. They are joined before the clip, as in 1-D
-        diffusion_bcs = self._get_diffusion_bc_types()
-        for axis, bc_d in enumerate(diffusion_bcs):
-            if bc_d == "periodic":
-                enforce_periodic_value_nd(m_star, axis=axis)
-        m_star = self._clip_nonneg(m_star)
-
-        # Step 2: Diffusion via ADI
-        # =========================
-        # Reuse the ADI diffusion from HJB-SL module. bc_type is passed so that a periodic axis is diffused as one, as
-        # the advection step above wraps it.
-        m_new = adi_diffusion_step(
-            U_star=m_star,
-            dt=dt,
-            volatility=volatility,
-            spacing=self.spacing,
-            grid_shape=self.grid_shape,
-            bc_type=diffusion_bcs,
-            theta=self.diffusion_theta,
-        )
-
-        # Ensure non-negativity
-        m_new = self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, min(self.spacing)))
-
-        return m_new
+        m_new = adi_diffusion_step(m_star, dt, volatility, self.spacing, bc_types, self.diffusion_theta)
+        return self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, min(self.spacing)))
 
     @staticmethod
     def _diffusion_number(volatility: float, dt: float, dx: float) -> float:

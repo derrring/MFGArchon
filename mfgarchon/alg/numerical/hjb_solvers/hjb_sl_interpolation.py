@@ -138,7 +138,7 @@ def interpolate_value_nd(
     return float(result[0])
 
 
-# The methods each dimension implements. The two paths of this module differ:
+# The methods each dimension implements:
 #
 #   1D  `interpolate_value_1d` recognises "linear" and "cubic", and returns linear for any other name.
 #   nD  `interpolate_value_nd` hands the name to RegularGridInterpolator, which raises on an axis with too few points.
@@ -158,9 +158,6 @@ MIN_POINTS_PER_AXIS_1D = {"linear": 2, "cubic": 3}
 
 def sl_backend(method: str, dimension: int, *, monotone_required: bool) -> str:
     """The interpolant ``method`` means at ``dimension``.
-
-    One solve can interpolate on two paths, since an unsplit step sweeps in one batch and a sub-step node by node,
-    so both ask here.
 
     ``monotone_required``: the caller's scheme needs an interpolant that keeps the data's monotonicity, as
     ``diffusion_method='stochastic'`` does. Then, in nD, "cubic" and "quintic" are PCHIP and every other method is

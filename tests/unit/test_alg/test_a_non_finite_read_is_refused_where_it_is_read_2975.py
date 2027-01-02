@@ -792,14 +792,14 @@ def test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on(slot, dime
 
 
 def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
-    """HJB-SL's n-D door, V = 0.1 (x + 1) y, `bad` at `node` (by default NaN at the wall node (0, 0.6)) at t = `t_hit`.
+    """HJB-SL's n-D door, V = 0.1 (x + 1) y on [0, 1)^2 and periodic, `bad` at `node` (by default NaN at the wall node (0, 0.6)) at t = `t_hit`.
     U at T is A sin(pi x): A = 2 cuts step 4 into sub-steps, A = 0.1 takes whole steps."""
 
     def solve(nan):
         from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
 
         def potential(t, x):
-            a, b = np.asarray(x[0], dtype=float), np.asarray(x[1], dtype=float)
+            a, b = np.asarray(x[0], dtype=float) % 1.0, np.asarray(x[1], dtype=float) % 1.0
             hit = nan & np.isclose(a, node[0]) & np.isclose(b, node[1]) & bool(np.isclose(np.ravel(t)[0], t_hit))
             return np.where(hit, bad, 0.1 * (a + 1.0) * b)
 
@@ -1203,11 +1203,12 @@ def test_the_fp_step_names_the_entered_read_past_a_discarded_one():
     [
         ("FPFVMSolver", r"FPFVMSolver: source_term " + OWN + r": 1 of 11 values, .*, node \(4,\), where it entered"),
         ("FPFDMSolver", r"FPFDMSolver: source_term " + OWN + r": 1 of 11 values, .*, node \(4,\), where it entered"),
+        ("FPSLSolver", r"FPSLSolver.solve_fp_system: source_term " + OWN + ": 6 of 36 values"),
     ],
-    ids=["FVM's Strang step", "FDM's explicit arm"],
+    ids=["FVM's Strang step", "FDM's explicit arm", "SL's step in 2-D"],
 )
 def test_each_fp_arm_names_a_source_that_entered_its_step(solver, names):
-    """FP-FVM's Strang step, and FP-FDM's explicit arm (a callable drift), on the same failure path."""
+    """FP-FVM's Strang step and FP-FDM's explicit arm (a callable drift), on the same failure path, and FP-SL's step."""
     from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
     from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 
@@ -1215,6 +1216,12 @@ def test_each_fp_arm_names_a_source_that_entered_its_step(solver, names):
     if solver == "FPFVMSolver":
         solve = lambda: FPFVMSolver(_problem()).solve_fp_system(  # noqa: E731
             np.ones(11), drift_field=np.tile(0.1 * _X, (6, 1)), source_term=source
+        )
+    elif solver == "FPSLSolver":
+        from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
+
+        solve = lambda: FPSLSolver(_problem(dimension=2)).solve_fp_system(  # noqa: E731
+            np.ones((6, 6)), potential_field=np.zeros((6, 6, 6)), source_term=source
         )
     else:
         solve = lambda: FPFDMSolver(_problem()).solve_fp_system(  # noqa: E731
