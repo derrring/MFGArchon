@@ -24,6 +24,7 @@ project:
     - title: Solver Guides
       children:
         - file: user/numerical_methods.md
+        - file: user/your_own_parts.md
         - file: user/multidimensional_mfg_guide.md
         - file: user/mesh_domains.md
 

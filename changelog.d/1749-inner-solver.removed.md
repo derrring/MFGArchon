@@ -6,6 +6,6 @@
   | `max_newton_iterations=50` | `inner_solver=InnerNewton(max_iterations=50)` |
   | `solver_type="fixed_point", max_newton_iterations=50, relaxation=0.5` | `inner_solver=InnerFixedPoint(max_iterations=50, relaxation=0.5)` |
   | `jacobian=f` | `inner_solver=InnerNewton(jacobian=f)` |
-  | `on_inner_failure="fallback"` | a function that tries one and then the other, with `on_inner_failure="record"`: `docs/user/numerical_methods.md`, *Your own solver of a step*. An error that Newton's method raises is the function's to catch |
+  | `on_inner_failure="fallback"` | a function that tries one and then the other, with `on_inner_failure="record"`: `docs/user/your_own_parts.md`, *Your own solver of a step*. An error that Newton's method raises is the function's to catch |
 
 - **`NonlinearSolver` and `FixedPointSolver` are deleted** (#1749). `InnerFixedPoint` solves an HJB step; for another equation write the loop `x = x + relaxation * (G(x) - x)`.

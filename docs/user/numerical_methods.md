@@ -141,7 +141,7 @@ assert result.converged
 ## A pair built by hand
 
 `solve()` also takes the two solvers themselves, both or neither. The library warns when they are not dual to each
-other. Four methods are reached only this way.
+other. Four methods are reached only this way, and so is [a solver of your own](your_own_parts.md#your-own-solver).
 
 **GFDM**, generalised finite differences on scattered points, for the value function; its own density step is withdrawn
 (#2583), so it is paired with `FPFDMSolver` on a grid:
@@ -178,48 +178,7 @@ assert result.converged
 - **`inner_solver=`** takes what `HJBFDMSolver`'s does (§ *The nonlinear step of the default*). Policy iteration needs a
   stencil with fans, such as `PositiveLaplacianWithAdvectionFans()` in two dimensions. The advection on fans is
   one-sided and of first order, so the error is larger than the least-squares stencil's on the same points.
-
-**Your own stencil.** `stencil=` takes a function that returns the weights of the derivatives at every point. This one takes
-the parabola through the three nearest points:
-
-```python
-from scipy.sparse import csr_matrix
-
-from mfgarchon.alg.numerical.gfdm_components import StencilRows
-
-def three_points(cloud):
-    places, node = cloud.points_with_images
-    n = len(cloud.points)
-    first, second = np.zeros((n, n)), np.zeros((n, n))
-    for i, x in enumerate(cloud.points):
-        z = places[:, 0] - x
-        near = np.argsort(np.abs(z))[:3]
-        parabola = np.linalg.inv(np.vander(z[near], increasing=True))
-        first[i, node[near]] = parabola[1]
-        second[i, node[near]] = 2 * parabola[2]
-    return StencilRows(gradient=[csr_matrix(first)], laplacian=csr_matrix(second))
-
-hjb_solver = HJBGFDMSolver(problem, collocation_points=nodes[:, None], stencil=three_points)
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore")
-    result = problem.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(problem), verbose=False)
-assert result.converged
-```
-
-- Row `i` belongs to point `i`, which nothing checks: `gradient[k] @ u` is $\partial u/\partial x_k$ there and `laplacian @ u`
-  is $\Delta u$. At a wall with a slope the step reads the gradient along the outward normal, or `normal_derivative` where you
-  give it.
-- `cloud` has the points, `cloud.boundary` with the condition and the normal at each boundary point, and
-  `cloud.points_with_images`, the points with their images across a periodic axis and the point that each one is.
-  `cloud.box` has the bounds of the domain.
-- The function is called when the solver is built, and again at a solve that finds other boundary conditions on the problem.
-- **A row that belongs to another equation is refused:** one that is not 0 on a constant, a gradient or a normal derivative
-  that is not exact on linear functions, a Laplacian that is not exact on quadratic ones. `StencilRows(exact=False)` is
-  for rows that are consistent and not exact, as of radial basis functions, and leaves the constant alone to be checked.
-- **That the scheme is monotone is yours to ensure,** unless you give `fans`. They are the sectors around each point in which
-  a step looks for its control, in two dimensions and for a quadratic control cost. A stencil with them is refused where it
-  is not monotone.
-- `hjb_solver.rows` holds the stencil in use, the library's own too: `hjb_solver.rows.laplacian @ u`.
+- `stencil=` takes a function of yours too ([Your own stencil](your_own_parts.md#your-own-stencil)).
 
 **Meshless Galerkin** runs in one dimension only. Its limits are in [Conventions](CONVENTIONS.md), § *The meshless
 Galerkin pair is experimental*.
@@ -256,152 +215,8 @@ assert result.converged
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`. The default pair is
   discretely adjoint, between the walls, under `"engquist_osher"` with a quadratic control cost, and in general not under
   another numerical Hamiltonian or another cost.
-
-**Your own linear solve.** Newton's default is a direct solve, whose cost grows fast with the number of nodes above two
-dimensions. An iterative one is a function `linear_solve(A, b, x0)` that returns an `x` near `x0` with `A x = b`:
-
-```python
-import scipy.sparse as sparse
-from scipy.sparse.linalg import bicgstab
-
-def krylov(A, b, x0):
-    x, _ = bicgstab(A, b, x0=x0, rtol=1e-6, M=sparse.diags(1 / A.diagonal()))
-    return x
-
-hjb_solver = HJBFDMSolver(problem, inner_solver=InnerNewton(linear_solve=krylov))
-result = problem.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(problem), verbose=False)
-assert result.converged
-```
-
-A linear solve that is not exact costs Newton steps and not accuracy, since a step ends by the size of its own residual.
-
-`FPFDMSolver` takes such a function too, for the density's step. That step is one linear system, and what the function
-returns is the density. So a step accepts an error of `1e-10 / Nt` of the mass, beside an allowance for rounding that grows
-as `1 / dx**2`, and a less exact answer is a step that is not solved. An iterative method needs a relative tolerance below
-`1e-10 / Nt` for that:
-
-```python
-def krylov_to_rounding(A, b, x0):
-    x, _ = bicgstab(A, b, x0=x0, rtol=1e-14, M=sparse.diags(1 / A.diagonal()))
-    return x
-
-fp_solver = FPFDMSolver(problem, linear_solve=krylov_to_rounding)
-result = problem.solve(hjb_solver=HJBFDMSolver(problem), fp_solver=fp_solver, verbose=False)
-assert result.converged
-```
-
-**The kinds of policy iteration.** At its defaults `InnerPolicyIteration` is Howard's method. Its two arguments are the two
-halves of a round:
-
-- `linear_solve(A, b, x0)` evaluates a control. `x0` is the value function of the round before, so a few sweeps from it in
-  place of a solve are modified policy iteration.
-- `improve(step, u, control)` returns the next control. `step.control(u)` is the minimising one at every node, and
-  `step.equation(control)` is the linear equation `(A, b)` under any control. This one improves the control at one node a
-  round, where that gains most:
-
-```python
-import numpy as np
-
-from mfgarchon.alg.numerical.hjb_solvers import InnerPolicyIteration
-
-def at_one_node(step, u, control):
-    best = step.control(u)
-    (A, b), (A_best, b_best) = step.equation(control), step.equation(best)
-    node = np.argmax((A_best @ u.ravel() - b_best) - (A @ u.ravel() - b))
-    control = control.copy()
-    control[node] = best[node]
-    return control
-
-hjb_solver = HJBFDMSolver(problem, inner_solver=InnerPolicyIteration(max_iterations=1000, improve=at_one_node))
-```
-
-On a grid a control is an array of shape `(N, d, 2)`: at each node and on each axis, the rates `l` and `r` at which it moves to the
-left and to the right neighbour, neither below 0. With a cost whose controls are bounded, keep its speed on each axis within
-the bound, which is not checked. The speed is `sqrt(l**2 + r**2)`, or `l + r` under `"rouy_tourin"`. On the fans of a
-stencil on points a control is a velocity at each point, of shape `(N, 2)`.
-
-**Your own numerical Hamiltonian.** On each axis a step has two differences of the value function, `a` to the left and `b` to
-the right, and `numerical_hamiltonian=` says which value it reads for $H(\nabla u)$ from them. The two named ones evaluate $H$
-at an upwind momentum. That is monotone for an $H$ that is even in each component of the momentum and does not fall as one
-grows, and another $H$ is refused. A cost whose axes are coupled has such an $H$, and Lax and Friedrichs' numerical
-Hamiltonian serves it:
-
-```python
-from mfgarchon.core.hamiltonian import HamiltonianBase
-
-A = np.array([[1.0, 0.6], [0.6, 0.8]])
-
-class Coupled(HamiltonianBase):
-    """p.A.p / 2 - m / 2"""
-
-    def __call__(self, t, x, p, m):
-        return np.einsum("...i,ij,...j->...", p, A, p) / 2 - m / 2
-
-    def dp(self, t, x, p, m):
-        return p @ A
-
-class LaxFriedrichs:
-    def __init__(self, theta):
-        self.theta = theta
-
-    def __call__(self, H, a, b):
-        return H((a + b) / 2) - np.sum(self.theta * (b - a), axis=1) / 2
-
-    def derivatives(self, H, a, b):
-        slope = H.dp((a + b) / 2)
-        return (slope + self.theta) / 2, (slope - self.theta) / 2
-
-crossed = MFGProblem(
-    model=Model(hamiltonian=Coupled(), volatility=0.3),
-    domain=TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[17, 17], periodic_dims=(0, 1)),
-    conditions=Conditions(
-        m_initial=lambda x: 1 + 0.5 * np.cos(2 * np.pi * x[0]) * np.cos(2 * np.pi * x[1]),
-        u_terminal=lambda x: 0.2 * np.cos(2 * np.pi * x[0]),
-        T=0.5,
-    ),
-    Nt=16,
-)
-hjb_solver = HJBFDMSolver(crossed, numerical_hamiltonian=LaxFriedrichs(theta=2.0))
-result = crossed.solve(hjb_solver=hjb_solver, fp_solver=FPFDMSolver(crossed), verbose=False)
-assert result.converged
-```
-
-- `a` and `b` have shape `(N, d)`, one row for each node of the grid in C order. `H(p)` is the problem's Hamiltonian at those
-  nodes, at the time and the densities of the step, and `H.dp(p)` its gradient. A `theta` that varies in space is an array
-  of shape `(N, d)` or `(N, 1)`, with the same value at the two ends of a periodic axis, which are one point.
-- `g(H, p, p)` is `H(p)`, or the scheme solves another equation, and `derivatives` returns the pair $\partial g/\partial a$ and
-  $\partial g/\partial b$. The solver tries the first when it is built, at $t = 0$, a few momenta and two uniform
-  densities, and refuses a `g` that fails there. One that differs from `H` only elsewhere passes. Derivatives that are not
-  exact cost steps and not accuracy, and far off they end in an error. So a `theta` that reads `a` and `b` may be held fixed
-  in them.
-- **That it is monotone is yours to ensure, and nothing checks it.** With $D = \sigma^2/2$ and the spacing $h$, no entry of
-  $\partial g/\partial a + D/h$ and $-\partial g/\partial b + D/h$ may be negative: here `theta` is at least the largest
-  $\lvert\partial H/\partial p\rvert$ in the solution, less $2D/h$. Below that a step can have no solution or several,
-  and one that the solver accepts can be far off, without an error. A larger `theta` smooths more.
-- For policy iteration it needs a third method, `running_cost(L, left, right)`: the cost of moving to the two neighbours at
-  those rates, $\partial g/\partial a$ and $-\partial g/\partial b$. They must not be negative, so here `theta` is at least
-  the largest $\lvert\partial H/\partial p\rvert$ itself. `L(velocity)` is the control cost's `lagrangian`, and a velocity is
-  positive to the right, as `right - left` is.
-
-**Your own solver of a step.** It is a function `inner_solver(step)` that returns the value function of the step's time as
-an array on the grid's shape. This one takes the fixed point where Newton's method stops without a solution:
-
-```python
-def newton_or_fixed_point(step):
-    u = InnerNewton()(step)
-    return u if step.solved(u) else InnerFixedPoint(max_iterations=2000, relaxation=0.1)(step)
-
-hjb_solver = HJBFDMSolver(problem, inner_solver=newton_or_fixed_point)
-```
-
-- The step's equation is `F(u) = 0`. `step.residual(u)` is `F(u)`, with the boundary conditions in it,
-  `step.matrix(u)` is its derivative, and `step.guess` is where to start. The docstring of `HJBStep` lists the rest.
-- On points, `F` at a wall with a slope is $\partial u/\partial n - g$, without the `1 / dt` of the other rows. Those
-  nodes are `step.slope_rows`. `InnerFixedPoint` refuses such a step.
-- `step.solved(u)` is the library's test of an iterate. The library applies it to what your function returns, so your
-  function decides how a step is solved and not what its answer is.
-- Return the last iterate where your iteration did not succeed. The step is then reported as failed, whatever solved it: a
-  coupled solve records it, and does not report convergence over one.
+- Each of these takes a part of your own, and so do the linear solves of `InnerNewton`, `InnerPolicyIteration` and
+  `FPFDMSolver`: [Writing a Part of Your Own](your_own_parts.md).
 
 On a mesh, `HJBFEMSolver` solves the step by Newton's method too. `HJBFEMSolver(problem, use_newton=False)` takes the
 Hamiltonian at the previous sweep's gradient instead. Its step costs less, and with a coupling it can diverge at a

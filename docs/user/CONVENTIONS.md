@@ -555,8 +555,8 @@ Two channels. Each FP solver declares the one it reads.
   particle solver and the weak-form family.
 - **`drift_field` carries a velocity $\alpha^*$.** For a non-smooth or non-separable $H$ the coupling computes it from
   `optimal_control` and passes it to a solver that takes one: FP-FDM, or FVM in one dimension. In $d \geq 2$ FVM reads
-  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). A solver that takes only $u$ is not
-  handed such an $H$: the coupling refuses.
+  node values, `(Nt + 1, *grid_shape, d)`, and refuses the coupling's velocity (#2333). A solver of the library that
+  takes only $u$ is not handed such an $H$: the coupling refuses.
 
 **The velocity is at faces.** Its shape is `(Nt + 1, N - 1)` on a 1-D grid of `N` nodes between walls, and
 `(Nt + 1, d, *grid_shape)` in $d \geq 2$, component $i$ at the face between a node and the next along axis $i$, and 0 at the
