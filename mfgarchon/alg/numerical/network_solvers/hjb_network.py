@@ -4,11 +4,12 @@ HJB Solver for Networks/Graphs.
 The Hamilton-Jacobi-Bellman equation of a Mean Field Game on a graph.
 
 Mathematical formulation:
--∂u/∂t - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0 at node i   (Δ_G = -L, L = deg - A; σ the solve's volatility)
+-∂u/∂t - σ²/2 Δ_G u + H_i(m, ∇_G u, t) = 0 at node i
 u(T, i) = g(i)                                       terminal condition
 
 where:
 - H_i: Hamiltonian at node i
+- Δ_G = -L, with L = diag(row sums of A) - A the graph Laplacian; σ is the solve's volatility
 - ∇_G: Discrete gradient on graph
 - Network-specific boundary conditions
 

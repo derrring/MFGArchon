@@ -72,8 +72,9 @@ def network_diffusion(
     """The network diffusion ``D = sigma^2/2`` a network solve reads, the one owner FP and the HJB solvers share.
 
     The volatility is the one a solve reads: the per-solve override, else the problem's own. The HJB is
-    ``-u_t - D Lap_G(u) + H = 0`` with ``Lap_G = -L``, ``L = deg - A`` the problem's graph Laplacian, the operator
-    ``FPNetworkSolver`` applies as ``D Lap_G(m)``. A scalar only: an array or callable volatility is refused.
+    ``-u_t - D Lap_G(u) + H = 0`` with ``Lap_G = -L``, ``L = diag(row sums of A) - A`` the problem's graph
+    Laplacian, the operator ``FPNetworkSolver`` applies as ``D Lap_G(m)``. A scalar only: an array or callable volatility is
+    refused.
     """
     volatility, _ = resolve_volatility_override(volatility, volatility_kind, problem=problem, consumer=consumer)
     if volatility is None:
@@ -348,8 +349,8 @@ class FPNetworkSolver(BaseFPSolver):
         # else the problem's, which a given diffusion_coefficient must agree with.
         diffusion = self._the_network_diffusion(volatility, volatility_kind, consumer="FPNetworkSolver.solve_fp_system")
         if self.scheme == "explicit":
-            max_degree = np.max(np.array(self.adjacency_matrix.sum(axis=1)).flatten())
-            dt_stable = self.cfl_factor / (max_degree * diffusion + 1e-12)
+            largest_row_sum = np.max(np.array(self.adjacency_matrix.sum(axis=1)).flatten())
+            dt_stable = self.cfl_factor / (largest_row_sum * diffusion + 1e-12)
             if self.dt > dt_stable:
                 print(f"Warning: dt={self.dt:.2e} > dt_stable={dt_stable:.2e}")
 

@@ -6,8 +6,8 @@ Hamiltonian is a `NetworkHamiltonian`. This page builds one and solves it with e
 
 ## The equations
 
-On a graph with edge weights $w_{ij}$ and graph Laplacian $L = \mathrm{deg} - A$, the value $u_i(t)$ and the density
-$m_i(t)$ at node $i$ solve
+On a graph with edge weights $w_{ij}$ and graph Laplacian $L = \mathrm{diag}\bigl(\sum_j w_{ij}\bigr) - A$, the value $u_i(t)$
+and the density $m_i(t)$ at node $i$ solve
 
 $$
 -\partial_t u_i - D\,(\Delta_G u)_i + H_i(t, u, m) = 0, \qquad \Delta_G = -L, \qquad D = \tfrac{1}{2}\sigma^2,

@@ -186,7 +186,7 @@ class NetworkData(_RefusesWritesOnceBuilt):
         metadata.update(
             {
                 "average_degree": np.mean(degrees),
-                "max_degree": np.max(degrees),
+                "max_degree": max(degrees),
                 "density": self.num_edges / (self.num_nodes * (self.num_nodes - 1) / 2),
                 "clustering_coefficient": self._compute_clustering_coefficient(),
             }
