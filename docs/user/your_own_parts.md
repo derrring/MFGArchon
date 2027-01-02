@@ -265,7 +265,7 @@ assert result.converged
 
 `problem.solve()` takes the two solvers themselves, and either can be yours. It is an object with `problem`, the problem that
 it is built for, and the method `solve_hjb_system` or `solve_fp_system` of [Conventions](CONVENTIONS.md), § *Solver
-method surface*. This one takes the running cost and the control at the level that a step comes from, and the noise at the
+method surface*. This one takes the density and the slopes at the level that a step comes from, and the noise at the
 level that it goes to. So a step is one linear solve:
 
 ```python
@@ -276,10 +276,10 @@ from mfgarchon.geometry.boundary import BCType
 from mfgarchon.operators import laplacian_operator
 
 class Upwind:
-    """The Hamiltonian at level n + 1, at the slopes that the control comes from, and the noise implicit."""
+    """The Hamiltonian explicit, at the slopes that the control comes from, and the noise implicit."""
 
     def __init__(self, problem):
-        H, walls = problem.hamiltonian_class, problem.geometry.get_boundary_conditions()
+        H, walls = problem.hamiltonian_class, problem.get_boundary_conditions()
         if type(H) is not SeparableHamiltonian or type(H.control_cost) is not QuadraticControlCost:
             raise NotImplementedError("Upwind takes a separable Hamiltonian with a quadratic control cost.")
         if problem.dimension != 1 or not (walls.is_uniform and walls.bc_type is BCType.NO_FLUX):
@@ -291,7 +291,7 @@ class Upwind:
     def solve_hjb_system(self, M_density, U_terminal, U_coupling_prev):
         game, H = self.problem, self.problem.hamiltonian_class
         x, h, dt = game.geometry.meshgrid(), game.geometry.get_grid_spacing()[0], game.T / game.Nt
-        laplacian = laplacian_operator(game.geometry, bc=game.geometry.get_boundary_conditions()).as_scipy_sparse()
+        laplacian = laplacian_operator(game.geometry, bc=game.get_boundary_conditions()).as_scipy_sparse()
         noise = splu((sparse.identity(len(U_terminal)) - dt * game.volatility**2 / 2 * laplacian).tocsc())
         U = np.empty_like(M_density)
         U[-1] = U_terminal
@@ -321,7 +321,7 @@ assert result.converged
   judge the steps of a solver of your own.
 - **A solver of the density** that names `potential_field`, and not `drift_field`, is handed the value function whatever the
   Hamiltonian is, and forms the drift from it by the Hamiltonian's `optimal_control`. What a solver that names both is handed
-  is in [Conventions](CONVENTIONS.md), § *What the Fokker–Planck solver receives*. Its class has one more method,
+  is in [Conventions](CONVENTIONS.md), § *What the Fokker–Planck solver receives*. The class of either has one more method,
   `prescribed_density(self, level)`: None, or the flat indices of the nodes whose density a wall fixes at that time level, and
   the values there.
 - **That the two halves solve one game is yours to ensure.** `Upwind` and `FPFDMSolver` do as the grid and the time step are
