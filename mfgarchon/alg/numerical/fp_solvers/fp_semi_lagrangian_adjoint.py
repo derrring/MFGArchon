@@ -497,11 +497,11 @@ class FPSLSolver(BaseFPSolver):
         """Clip negative density to zero, and stop the solve where the clip would add mass beyond the shared gate's
         threshold.
 
-        Cubic/quintic splatting is not monotone, a ``source_term`` can remove more mass than a node holds, and a
-        theta-step keeps a density non-negative only up to ``positivity_edge(theta)`` -- 3/2 for Crank-Nicolson,
-        every step for backward Euler. ``diffusion_number`` is the step's own, given after a diffusion step. The
-        message names the diffusion step only past that edge, so a negative from another cause is not blamed on
-        theta.
+        Cubic/quintic splatting is not monotone, a ``source_term`` can remove more mass than a node holds, ``M_initial``
+        can have negative values, and a theta-step keeps a density non-negative only up to ``positivity_edge(theta)`` --
+        3/2 for Crank-Nicolson, every step for backward Euler. ``diffusion_number`` is the step's own, given after a
+        diffusion step. The message names the diffusion step only past that edge, so a negative from another cause is
+        not blamed on theta.
 
         Both masses are measured by the grid's own weights, in which a wall node owns half a cell.
         """
@@ -522,7 +522,7 @@ class FPSLSolver(BaseFPSolver):
             "grid -- on this scheme refining can make the departure point span more cells and worsen it"
         )
         causes.append("a source_term can remove more mass than a node holds")
-        causes.append("the density that was handed in has negative values")
+        causes.append("M_initial has negative values")
         return clip_nonnegative_or_raise(
             m,
             context="FP-SL positivity clip",

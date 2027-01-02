@@ -753,7 +753,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     error_msg = (
                         f"Semi-Lagrangian solver failed at time step {n}/{Nt_points - 2}{part} with NaN/Inf values. "
                         "Possible causes:\n"
-                        f"  1. The foot crosses too many cells: take a larger Nt (a step of dt={dt:.3g} was tried)\n"
+                        f"  1. The foot crosses too many cells in a step of dt={dt:.3g}: take a larger Nt, or "
+                        "enable_adaptive_substepping=True where it is off\n"
                         "  2. Grid too coarse for solution features\n"
                         "  3. Hamiltonian evaluation issues\n"
                         "  4. Interpolation errors near boundaries"

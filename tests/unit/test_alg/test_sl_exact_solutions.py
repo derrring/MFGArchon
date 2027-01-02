@@ -844,7 +844,7 @@ REFUSED_BY_THE_SOLVE = {
     "FP, sigma a field": (FP, {}, {"volatility": np.full(9, 0.3), "volatility_kind": "field"}, "volatility"),
     "FP, sigma a function": (FP, {}, {"volatility": lambda x: 0.3 + 0.0 * x[0]}, "volatility"),
     "HJB, fields that are transposed": (HJB, {"shape": (9, 7)}, {"shape": (7, 9)}, "shape"),
-    "FP, a density that is negative at a node": (FP, {}, {"m": 1 - 2 * np.eye(9)[4]}, "negative"),
+    "FP, a density that is negative at a node": (FP, {}, {"m": 1 - 1.1 * np.eye(9)[4]}, "M_initial"),
     "HJB, more cuts than allowed": (HJB, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, more cuts than allowed": (FP, {"max_substeps": 3}, {"slope": 40.0}, "max_substeps"),
     "FP, a density that a long step turns negative": (FP, {"volatility": 3.0}, {"m": np.eye(9)[4]}, "diffusion_theta"),
