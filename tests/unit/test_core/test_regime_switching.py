@@ -31,6 +31,7 @@ ROUNDED[:3, :3] = 0.333333333333 - np.eye(3)
         (1e-13 * np.array([[-0.1, 0.1], [-0.2, 0.2]]), None, "-2.00e-14"),
         (np.array([[-0.1, 0.2], [0.2, -0.2]]), None, r"0\.1"),
         (1e-11 * np.array([[-1.0, 5.0], [1.0, -1.0]]), None, r"4\.?e-11"),
+        (np.array([[-1.0, 1.5, 0.0], [0.0, -1e6, 1e6], [1.0, 0.0, -1.0]]), None, r"0\.5"),
         (PAIR, ["a", "b", "c"], "regime_names"),
     ],
     ids=[
@@ -39,6 +40,7 @@ ROUNDED[:3, :3] = 0.333333333333 - np.eye(3)
         "a small negative rate",
         "a row's sum",
         "a row's sum of small rates",
+        "a row's sum beside large rates",
         "three names of two",
     ],
 )

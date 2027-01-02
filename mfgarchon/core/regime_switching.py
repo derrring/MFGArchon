@@ -60,7 +60,8 @@ class RegimeSwitchingConfig:
         ------
         ValueError
             If Q is not square, has an entry that is not finite, a negative one off the diagonal, or a row that does not
-            sum to zero. Against the largest rate, a negative one may be 1e-12 and a row's sum 1e-6.
+            sum to zero. A negative one may be 1e-12 of the largest rate, and a row's sum 1e-6 of the row's own largest
+            and 1e-12 of the largest.
         """
         Q = self.transition_matrix
         K = Q.shape[0]
@@ -80,7 +81,7 @@ class RegimeSwitchingConfig:
             raise ValueError(msg)
 
         row_sums = Q.sum(axis=1)
-        if np.any(np.abs(row_sums) > 1e-6 * largest):
+        if np.any(np.abs(row_sums) > 1e-6 * np.abs(Q).max(axis=1) + 1e-12 * largest):
             msg = f"Rows must sum to zero, got row sums: {row_sums}"
             raise ValueError(msg)
 
@@ -99,7 +100,8 @@ class RegimeSwitchingConfig:
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. Every positive rate counts here, and a negative one that `validate` lets pass is 0. Also if `validate` refuses Q.
+            distribution of its own. Every positive rate counts here, and a negative one that `validate` lets pass is 0.
+            Also if `validate` refuses Q.
         """
         from scipy.sparse.csgraph import connected_components
 
