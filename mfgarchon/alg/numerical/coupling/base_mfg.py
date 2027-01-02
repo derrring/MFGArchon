@@ -355,9 +355,8 @@ def resolve_source_kwarg(
 ) -> dict[str, Any]:
     """The ``source_term`` keyword for ``method``, or ``{}`` when there is no source.
 
-    The coupled routes ask here, except `GraphMFGSolver`, which passes ``source_term`` itself. A solver that names the
-    parameter is handed the source; one that does not is refused, also when it takes ``**kwargs``, which does not show
-    that it reads the source.
+    The coupled routes ask here. A solver that names the parameter is handed the source; one that does not is refused,
+    also when it takes ``**kwargs``, which does not show that it reads the source.
 
     A source is ``source_term(t, x) -> NDArray`` of N values at the solver's own evaluation points:
     ``geometry.get_spatial_grid()`` for a grid solver, the collocation points for GFDM. A function the user wrote
@@ -365,7 +364,7 @@ def resolve_source_kwarg(
     (`evaluate_solver_source`).
 
     ``origin`` says what composed the source when the problem is not its only author, as for
-    `RegimeSwitchingIterator`'s cross-regime term. The refusal then names it, and does not advise removing the term
+    `RegimeSwitchingIterator`'s cross-regime term and a graph's coupling. The refusal then names it, and does not advise removing the term
     from the problem.
     """
     if source_term is None:

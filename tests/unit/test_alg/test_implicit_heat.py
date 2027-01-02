@@ -24,13 +24,13 @@ class TestImplicitHeatSolver1D:
 
     @pytest.mark.parametrize("theta", [0.0, 0.25])
     def test_a_step_past_the_limit_of_stability_is_taken_with_a_warning(self, theta):
-        """The fastest mode of a 2-D grid with unequal spacings, of eigenvalue -s with s = sum_i 4 / h_i^2, is multiplied by
+        """The fastest mode of a 2-D grid with unequal spacings, of eigenvalue -s with s = alpha sum_i 4 / h_i^2, is multiplied by
         (1 - (1 - theta) s dt) / (1 + theta s dt), which is -1 at the limit."""
         bc = neumann_bc(dimension=2)
         grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx=[8, 5], boundary_conditions=bc)
         fastest = (-1.0) ** np.add.outer(np.arange(9), np.arange(6))
-        s = 4 * 8**2 + 4 * 5**2
-        solver = ImplicitHeatSolver(grid, alpha=1.0, bc=bc, theta=theta)
+        s = 0.3 * (4 * 8**2 + 4 * 5**2)
+        solver = ImplicitHeatSolver(grid, alpha=0.3, bc=bc, theta=theta)
         for ratio in (0.99, 1.01):
             dt = ratio * 2 / (s * (1 - 2 * theta))
             with pytest.warns(UserWarning, match="stable") if ratio > 1 else warnings.catch_warnings():

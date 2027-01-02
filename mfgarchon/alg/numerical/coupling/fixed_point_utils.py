@@ -20,6 +20,7 @@ from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
+from mfgarchon.utils.exceptions import InnerSolveFailure
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.mfg_logging.solve_log import SolveLog
 
@@ -124,11 +125,19 @@ def check_convergence_criteria(
 def read_inner_solve_failures(solver: object) -> tuple | None:
     """What a solver says about the inner solves of its latest solve, or ``None`` if it cannot say. An object with a
     ``solve_hjb_system`` or a ``solve_fp_system`` and no ``inner_solve_failures`` is a supported solver that does not
-    track them.
+    track them. One that has the method answers a tuple or a list of `InnerSolveFailure`, or ``None``.
     """
     method = getattr(solver, "inner_solve_failures", None)
     failures = method() if callable(method) else None
-    return None if failures is None else tuple(failures)
+    if failures is None:
+        return None
+    if not isinstance(failures, (tuple, list)) or not all(isinstance(each, InnerSolveFailure) for each in failures):
+        raise TypeError(
+            f"{type(solver).__name__}.inner_solve_failures() returned {failures!r}. It answers a tuple or a list of "
+            "mfgarchon.utils.exceptions.InnerSolveFailure, empty where every step was solved, or None if it does not "
+            "track them."
+        )
+    return tuple(failures)
 
 
 def refuse_a_shared_solver(solvers: Iterable[object], coupler: str, equation: str = "HJB") -> None:
@@ -231,7 +240,7 @@ def verdict_reads_inner_failures(
     *,
     fp_solvers_of: Callable[[Any], list[Any]],
     check: bool = True,
-    failures_of: Callable[[Any], dict[str, object]] | None = None,
+    failures_of: Callable[[Any], dict[str, tuple | None]] | None = None,
 ) -> Callable[
     [Callable[Concatenate[_Solver, _Params], _Result]],
     Callable[Concatenate[_Solver, _Params], _Result],
@@ -277,7 +286,7 @@ def verdict_reads_inner_failures(
                                         solver.warn_negative_density(report)
                 result.execution_time = time.perf_counter() - started
                 _report_negative_density(result, fp_solvers)
-                failures: dict[str, object]
+                failures: dict[str, tuple | None]
                 if failures_of is None:
                     failures = {
                         name: read_inner_solve_failures_of(s) for name, s in (("hjb", solvers), ("fp", fp_solvers))
@@ -304,7 +313,7 @@ def verdict_reads_inner_failures(
 def refuse_convergence_over_failed_inner_solves(
     converged: bool,
     reason: str,
-    inner_failures: dict[str, object],
+    inner_failures: dict[str, tuple | None],
 ) -> tuple[bool, str]:
     """A fixed point is not a converged solution if the HJB or FP solves of its last sweep did not converge.
 
@@ -312,12 +321,11 @@ def refuse_convergence_over_failed_inner_solves(
     equation, the map iterated is not the discrete system's, and neither is its fixed point. ``converged`` is then
     False, and the reason names the steps.
 
-    ``inner_failures`` is what the solvers' ``inner_solve_failures()`` returned for that sweep, under "hjb" and "fp".
-    Only a non-empty tuple refuses; ``None``, and anything else that is not a tuple, is a solver that does not track its
-    inner solves.
+    ``inner_failures`` is what `read_inner_solve_failures_of` gave for that sweep, under "hjb" and "fp". ``None`` is a
+    solver that does not track its inner solves.
     """
     for name, failed in inner_failures.items():
-        if not converged or not isinstance(failed, tuple) or not failed:
+        if not converged or not failed:
             continue
         # The steps can measure different quantities (InnerSolveFailure.measure), so the worst one is furthest past its
         # own tolerance, not the largest number.

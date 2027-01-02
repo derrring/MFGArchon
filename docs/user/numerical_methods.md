@@ -211,7 +211,7 @@ assert result.converged
   gradient, and any control cost. One of your own needs a `lagrangian` that is finite beyond its control set too. The
   centered scheme and other Hamiltonians, a subclass and `CongestionHamiltonian` among them, are refused.
 - `InnerFixedPoint`, or `"fixed_point"`, is a fixed-point iteration, damped by a `relaxation` below 1 and over-relaxed by
-  one above. It needs no matrix, and it converges only when the time step is small for the grid.
+  one above. It needs no matrix, and it converges only below 2 and when the time step is small for the grid.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`. The default pair is
   discretely adjoint, between the walls, under `"engquist_osher"` with a quadratic control cost, and in general not under
   another numerical Hamiltonian or another cost.

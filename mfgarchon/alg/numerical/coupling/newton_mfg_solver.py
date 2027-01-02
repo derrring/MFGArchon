@@ -211,7 +211,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
         budget = 30 if max_iterations is None else max_iterations
         self._warmup_sweeps = 0
         self.newton_residuals = []
-        self._verdict_inner_failures: dict[str, object] | None = None
+        self._verdict_inner_failures: dict[str, tuple | None] | None = None
         last_reason = [""]
 
         def on_verdict(converged: bool, reason: str) -> None:
@@ -362,7 +362,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
         self._solution_computed = True
         return self._create_result(False, driver.reason, newton_iterations=sweep - self._warmup_sweeps)
 
-    def _verdict_failures(self) -> dict[str, object]:
+    def _verdict_failures(self) -> dict[str, tuple | None]:
         """The inner HJB and FP steps the last verdict read, or the latest solves' where no verdict ran; None for a solver
         that does not track them: what the result's ``inner_hjb_failures`` and ``inner_fp_failures`` hold."""
         if self._verdict_inner_failures is not None:

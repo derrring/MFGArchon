@@ -257,7 +257,7 @@ class CoupledDriver:
         # The FP-output rule, which holds this solve's references. One component: its own mass and the total are the
         # same mass
         self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1_norm], MassInvariant.EACH)
-        self.inner_failures: dict[str, object] = {"hjb": None, "fp": None}
+        self.inner_failures: dict[str, tuple | None] = {"hjb": None, "fp": None}
         self.rates: list[float] | None = [] if track_rates else None
         # The change of each sweep, NaN until measured, as the routes' l2dist* attributes report it
         self.histories = {

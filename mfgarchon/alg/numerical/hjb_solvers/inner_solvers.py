@@ -474,8 +474,8 @@ class InnerPolicyIteration:
 class InnerFixedPoint:
     """
     The fixed point u <- u - relaxation dt F(u), ``inner_solver="fixed_point"`` at its defaults: damped below relaxation 1,
-    and over-relaxed above it. It needs no matrix, and converges only where dt is small for the grid: at relaxation 1,
-    about where 4 d D dt / dx^2 < 1. A step with ``slope_rows`` is refused.
+    and over-relaxed above it. It needs no matrix, and converges only below relaxation 2 and where dt is small for the
+    grid: at relaxation 1, about where 4 d D dt / dx^2 < 1. A step with ``slope_rows`` is refused.
 
     Attributes:
         max_iterations: The largest number of steps

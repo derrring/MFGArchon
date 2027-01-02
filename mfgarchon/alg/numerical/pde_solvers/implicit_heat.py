@@ -202,8 +202,9 @@ class ImplicitHeatSolver:
         growth = (1.0 - 2.0 * self.theta) * abs(self.alpha_L).sum(axis=1).max() / 2.0
         if dt * growth > 1.0 + 1e-12:
             warnings.warn(
-                f"ImplicitHeatSolver: dt={dt:.6g} is past {1.0 / growth:.6g}, up to which the step is sure to be stable at "
-                f"theta={self.theta:.6g}. Past it an error may grow from one step to the next.",
+                f"ImplicitHeatSolver: dt={dt:.6g} is past {1.0 / growth:.6g}, up to which no mode is multiplied by less than "
+                f"-1 in a step at theta={self.theta:.6g}. Past it an error can change its sign and grow at each step: it is "
+                "not stable.",
                 UserWarning,
                 skip_file_prefixes=(LIBRARY,),
             )
@@ -262,9 +263,6 @@ class ImplicitHeatSolver:
         Compute CFL number for given timestep.
 
         CFL = α·dt / (dx_min)²
-
-        Stability asks for a bound on it only where theta < 1/2: in d dimensions on an isotropic grid, CFL <= 1 / (2 d
-        (1 - 2 theta)).
 
         Parameters
         ----------
