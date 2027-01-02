@@ -24,6 +24,7 @@ from mfgarchon.utils.mfg_logging import get_logger
 from .base_mfg import (
     assert_paired_solver_geometry,
     call_handed,
+    discount_kwarg,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
@@ -148,6 +149,7 @@ class MFGResidual:
                 "HJB",
             )
         )
+        kwargs.update(discount_kwarg(self.problem))
         # A problem with a source is refused if the solver's signature does not take one.
         hjb_source = compose_hjb_source(self.problem, M, U_prev, reader="MFGResidual")
         kwargs.update(

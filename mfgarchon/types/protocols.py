@@ -120,7 +120,10 @@ class HJBSolverProtocol(Protocol):
     geometry, T and Nt with those of the problem it solves, and refuses a solver without one by name. A solver whose
     DOFs sit at points of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs'
     order, and the loop requires them to equal the points of the problem it solves, bit for bit; on an implicit domain,
-    whose data have no fixed points (#2778), it refuses them.
+    whose data have no fixed points (#2778), it refuses them. A solver that reads a discount names
+    ``discount_rate=None`` among the parameters of its ``solve_hjb_system``. A loop hands it over where the problem has
+    one, refuses a solver that does not name it there, and refuses one whose own problem has another rate, or has one where
+    the other has none.
     """
 
     def solve(

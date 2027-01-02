@@ -364,6 +364,7 @@ class HJBFDMSolver(BaseHJBSolver):
         volatility_kind: str | None = None,
         *,
         cross_density=None,  # (Nt+1, K*Nx), the populations' densities stacked
+        discount_rate: float | Callable | None = None,
     ) -> NDArray:
         """
         Solve the HJB equation backward in time (`BaseHJBSolver.solve_hjb_system`).
@@ -377,6 +378,7 @@ class HJBFDMSolver(BaseHJBSolver):
             volatility_kind: 'field' or 'tensor' for an array override
             source_term: S(t, x), one value per point
             cross_density: The populations' densities stacked, in 1-D only: no FP solver reads the others' above it
+            discount_rate: The rate ρ, a number or a function of t and x; 0 is no discount, and None uses the problem's
         """
         # The terminal value is refused here if it is not finite, before any work. Every other array is judged by the
         # step that reads it.
@@ -427,6 +429,7 @@ class HJBFDMSolver(BaseHJBSolver):
             source_term=source_term,
             show_progress=show_progress,
             cross_density=cross_density,
+            discount_rate=discount_rate,
         )
 
     def _solve_hjb_nd(
@@ -440,6 +443,7 @@ class HJBFDMSolver(BaseHJBSolver):
         source_term: Callable | None = None,  # S(t, x)
         show_progress: bool | None = None,
         cross_density: NDArray | None = None,
+        discount_rate: float | Callable | None = None,
     ) -> NDArray:
         """One nonlinear solve per time step, backward from ``U_final``.
 
@@ -493,15 +497,20 @@ class HJBFDMSolver(BaseHJBSolver):
             desc=f"HJB {self.dimension}D-FDM ({inner_solver_name(self.inner_solver)})",
         )
 
+        x_grid = self.problem.geometry.get_spatial_grid()  # (N, d)
+        discount = base_hjb.discount_factors(self.problem, discount_rate, x_grid, type(self).__name__)
+
         for n in timestep_iter:
             U_next = U_solution[n + 1]
+            if discount is not None:
+                U_next = discount[n].reshape(self.shape) * U_next
             M_n = density_the_hjb_step_reads(M_density, n)
             cross_n = None
             if cross_density is not None:
                 stack = density_the_hjb_step_reads(cross_density, n)
                 cross_n = _population_rows(stack, self.N_total, "HJBFDMSolver.solve_hjb_system")
             # In 1-D no line search shortens a Newton step (`InnerNewton`), so it starts near the root whatever the sweep
-            # before gave: at u^{n+1}, one time step away. Above 1-D the sweep before is the nearer start once the
+            # before gave: at U_next, one time step away. Above 1-D the sweep before is the nearer start once the
             # sweeps settle.
             U_guess = U_next if self.dimension == 1 else U_prev[n]
 
@@ -523,7 +532,6 @@ class HJBFDMSolver(BaseHJBSolver):
             t_current = n * self.dt
 
             if source_term is not None:
-                x_grid = self.problem.geometry.get_spatial_grid()  # (N, d)
                 source_at_n = evaluate_solver_source(
                     source_term, t=t_current, x=x_grid, dimension=self.problem.dimension, hjb_step=n
                 ).reshape(self.shape)
@@ -565,7 +573,7 @@ class HJBFDMSolver(BaseHJBSolver):
         t_idx: int = -1,
     ) -> NDArray:
         """
-        Solve one time step of -∂u/∂t + H(x, ∇u, m, t) - (σ²/2) Δu = S.
+        Solve one time step of -∂u/∂t + ρu + H(x, ∇u, m, t) - (σ²/2) Δu = S.
 
         The inner solver is handed ``F(u) = (u - u_next)/dt + H - (σ²/2) Δu - S = 0`` as an `HJBStep`, and what it returns
         is judged here.
@@ -575,7 +583,7 @@ class HJBFDMSolver(BaseHJBSolver):
         = g.
 
         Args:
-            U_next: The value function at the next time level
+            U_next: The value function at the next time level, times 1 - Δt ρ (`discount_factors`)
             M_next: The density the step reads
             U_guess: The iterate the solve starts from
             volatility_at_n: The volatility sigma at the step's time, a number or one value per node; None is the
@@ -602,13 +610,13 @@ class HJBFDMSolver(BaseHJBSolver):
             return value.reshape(self.shape), (value - spread).reshape(self.shape)
 
         def pde(U: NDArray, after: NDArray) -> NDArray:
-            """The equation's residual at U, where ``after`` is u at the next time level."""
+            """The equation's residual at U, where ``after`` is the step's ``U_next``."""
             residual = (U - after) / self.dt + hamiltonian_at(U)[1]
             return residual if source_term is None else residual - source_term
 
         def name_a_non_finite_read_at_the_start() -> None:
             # A value the step read at its start state that is non-finite makes the step fail: the iterate it starts
-            # from, U at t_{n+1}, the data or the density. It is named here, each term read again as it is assembled. A
+            # from, U_next, the data or the density. It is named here, each term read again as it is assembled. A
             # residual that is non-finite only at a later iterate is not named, and the failure goes to the owner's
             # policy (#2993).
             from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _refuse_a_non_finite_hjb_term
@@ -616,7 +624,7 @@ class HJBFDMSolver(BaseHJBSolver):
             solver = "HJBFDMSolver's step"
             start = U_guess
             if self.dimension == 1 and any(failed.t_idx > t_idx for failed in self.inner_solve_failures() or ()):
-                # The start is u^{n+1}, which a failed step left at any size, or not finite: that says nothing of the
+                # The start is U_next, which a failed step left at any size, or not finite: that says nothing of the
                 # data. At u = 0 the volatility, the potentials, the densities and the source are read as they are.
                 start = np.zeros_like(U_guess)
             refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": start})

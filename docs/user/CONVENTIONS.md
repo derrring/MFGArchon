@@ -35,13 +35,14 @@ H = SeparableHamiltonian(
 ### The canonical equation
 
 $$
--\,\partial_t u \;+\; H(t, x, \nabla u, m) \;-\; \operatorname{tr}\!\bigl(A\,D^{2}u\bigr) \;=\; 0,
+-\,\partial_t u \;+\; \rho\,u \;+\; H(t, x, \nabla u, m) \;-\; \operatorname{tr}\!\bigl(A\,D^{2}u\bigr) \;=\; 0,
 \qquad u(T, x) = g(x)
 $$
 
 $u(t,x)$ is the value function (cost-to-go), $H$ is the **Hamiltonian** and not the running cost, $g$ is the terminal
-cost, and $A$ is the second-order coefficient of § *Volatility and diffusion*. In one dimension with a scalar volatility
-the third term is $\tfrac{\sigma^{2}}{2}\,\partial_{xx}u$. Solver residuals are assembled in this arrangement.
+cost, $\rho$ is the discount rate of § *The discount*, 0 unless the model has one, and $A$ is the second-order
+coefficient of § *Volatility and diffusion*. In one dimension with a scalar volatility the last term is
+$\tfrac{\sigma^{2}}{2}\,\partial_{xx}u$. Solver residuals are assembled in this arrangement.
 
 ### One rule fixes every sign
 
@@ -54,7 +55,7 @@ $$
 so, with the data on the right-hand side and $S$ the source,
 
 $$
--\,\partial_t u \;+\; H_{\text{control}} \;-\; \operatorname{tr}\!\bigl(A\,D^{2}u\bigr)
+-\,\partial_t u \;+\; \rho\,u \;+\; H_{\text{control}} \;-\; \operatorname{tr}\!\bigl(A\,D^{2}u\bigr)
 \;=\; V \;+\; f \;+\; S .
 $$
 
@@ -73,7 +74,7 @@ The FP drift does not move with these signs: $\alpha^* = -D_pH$ depends on the c
 ### The Hamiltonian is where the sign lives
 
 `SeparableHamiltonian.__call__` returns the full combination above, and no solver keeps a sign of its own for a part of
-it: a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in every solver that reads the problem's $H$.
+it: without a discount, a constant $c$ added to $V$ moves $u(0)$ by $+cT$ in every solver that reads the problem's $H$.
 
 - **FDM, GFDM, the weak-form family and `NetworkHJBSolver`** add $H$ whole.
 - **HJB semi-Lagrangian** adds the running cost at the optimal control, $p \cdot \partial_p H - H$, from the same object.
@@ -97,10 +98,40 @@ $f$ sits inside $H$ with a minus sign, so the same condition read off $H$ has th
 An aggregating (crowd-seeking) model violates the condition and is legitimate. Uniqueness is not claimed for it, and the
 library does not check the condition either way.
 
+### The discount
+
+`Model(discount_rate=)` is $\rho$, a number or a function of $t$ and $x$: what an agent pays at $s$ counts at $t$ with
+the factor $\exp\bigl(-\int_t^s \rho(r, X_r)\,\mathrm{d}r\bigr)$, and so does the terminal cost.
+
+- **$u(t, \cdot)$ is worth what it is at $t$**, not at 0. So $u(T, \cdot) = g$, and the control stays
+  $\alpha^* = -D_pH$.
+- **Nobody leaves the game.** The Fokker–Planck equation has no term for $\rho$. A rate at which agents leave would take
+  the same term in the HJB equation and would take mass away as well: that is another model.
+- **HJB step $n$ discounts $u^{n+1}$, with $\rho$ at $t_n$:** it multiplies it by $1 - \Delta t\,\rho(t_n, x)$, and is
+  else the step without a discount. So HJB-FDM and FP-FDM stay one discrete game at their default schemes: for $\rho$ of
+  $t$, the value function at 0, summed over the crowd, is the cost of the crowd that the FP steps move, what step $n$
+  pays counted with $\prod_{k<n} (1 - \Delta t\,\rho(t_k))$. For $\rho$ of $x$ the discount is along each agent's path,
+  and no such weight exists.
+- **The step's own condition is $\Delta t \max \rho < 1$,** since the factor has to be positive. A longer step is
+  refused, with the `Nt` that the largest rate read needs. It bounds the step and not the rate. A negative
+  rate is always taken.
+- **The Lasry–Lions argument for at most one equilibrium** holds where $\rho$ depends on $t$ alone. Where it varies in
+  $x$ the argument keeps the term $\int \rho\,(u_1 - u_2)\,\mathrm{d}(m_1 - m_2)$, which has no sign, and the library
+  claims nothing.
+- **A solver that reads the rate names it,** as the parameter `discount_rate=None` of its `solve_hjb_system`, and any
+  other is refused for a problem with a rate. None is the rate of the problem that the solver was built for.
+  `HJBFDMSolver` and `HJBGFDMSolver` read it.
+- **A coupling loop and its HJB solver have one rate:** the loop hands it over where its problem has one. It refuses a
+  solver whose own problem has another rate, or has one where the other has none. Two numbers are compared by value, and
+  two functions are one rate only as one object.
+
 ### The source term
 
 - **`source_term_hjb(t, x, v, m)` is handed one level of the density**, the step's $m^{n+1}$ (§ *The density the HJB step
   reads*), not the trajectory.
+- **A term in $u$ can be a source that names `v`,** such as `lambda t, x, v, m: -rho * v`. It reads the previous sweep's
+  $u$, so it is right at the fixed point of a coupled solve, which takes more sweeps for it. The `solve()` of an HJB
+  solver on its own refuses it.
 - **An HJB solver that cannot add a source raises `NotImplementedError`.** These are the two network solvers.
 - **A coupling that depends on $p$ does not go through the source.** The FP drift comes from $D_pH$, and a $p$-dependence
   that the Hamiltonian does not see cannot appear in it.
@@ -146,9 +177,9 @@ broken one.
 
 ### Backward-sweep direction — and its hypothesis
 
-**With $V = f = S = 0$ and $\sigma = 0$**, $\partial_t u = H_{\text{control}} \ge 0$, so $u_n \le u_{n+1}$, strictly where
-$|\nabla u| > 0$. A positive $V$, $f$ or $S$, or diffusion against a convex terminal cost, can reverse it. Do not use this
-direction as an acceptance criterion outside those hypotheses.
+**With $V = f = S = 0$, $\sigma = 0$ and $\rho = 0$**, $\partial_t u = H_{\text{control}} \ge 0$, so $u_n \le u_{n+1}$,
+strictly where $|\nabla u| > 0$. A positive $V$, $f$ or $S$, diffusion against a convex terminal cost, or a discount, can
+reverse it. Do not use this direction as an acceptance criterion outside those hypotheses.
 
 ### The density the HJB step reads
 
@@ -166,9 +197,9 @@ written outside the library calls it to be paired with the library's FP solvers.
 
 - **Every stage of a multi-stage or adaptive step reads the step's $m^{n+1}$.** So the coupling enters at first order in
   time whatever the order of the stages.
-- **The time a source is called at is the solver's:** $t_n$ for FDM, GFDM and the weak-form family, the later end of the
-  step or sub-step for the semi-Lagrangian solver. The $u$ of the other regimes or nodes in a
-  composed source is read at the level that time rounds to, so it differs between solvers by up to one level.
+- **The time a source is called at is the solver's:** $t_n$ for FDM, GFDM and the weak-form
+  family, the later end of the step or sub-step for the semi-Lagrangian solver. The $u$ of the other regimes or nodes in
+  a composed source is read at the level that time rounds to, so it differs between solvers by up to one level.
 - **A `source_term` handed straight to an HJB solver** is called with `(t, x)`.
 - **FP-FDM reads a volatility $\sigma(t, x, m)$ at $m^{n+1}$ too:** its step solves for the density that $\sigma$ reads. With a
   callable `drift_field`, whose step is split, that is the density after the diffusion half, before the advection and the
@@ -725,7 +756,7 @@ slot.
 | `u_terminal`, `m_initial` | `(t, x)`; on a network `x` is a node, an `int` |
 | `source_term_hjb`, `source_term_fp` | `(t, x, v, m)` |
 | a solver's `source_term` | `(t, x)` |
-| `potential` | `(t, x)` |
+| `potential`, `discount_rate` | `(t, x)` |
 | `PotentialCost`'s and `PotentialEnergy`'s `V` | `(x)` |
 | `coupling`, `coupling_dm`, `congestion_factor`, `congestion_factor_dm` | `(m)` |
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
@@ -877,7 +908,8 @@ solve_fp_system(M_initial, drift_field=None, volatility=None, show_progress=None
 
 **Only the leading arrays are positional; pass everything else by keyword.** Solvers add parameters in different places, and
 on the semi-Lagrangian FP solver, the network FP solver and the weak-form family the second positional parameter of
-`solve_fp_system` is `potential_field`. The network HJB solvers take no `source_term`.
+`solve_fp_system` is `potential_field`. The network HJB solvers take no `source_term`. A solver that reads a discount rate
+takes `discount_rate=None` too (§ *The discount*).
 
 **Array parameters and results of a solver method are uppercase** (`U`, `M`, `U_terminal`, `M_density`, `M_initial`,
 `SolverResult.U`); scalars and configuration are lowercase, and so are `potential_field` and `drift_field`. A name that ends
@@ -1117,6 +1149,9 @@ where
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
 
+With a discount, $U^{n+1}$ stands here and below for $(1 - \Delta t\,\rho)\,U^{n+1}$, with $\rho$ the rate of § *The
+discount*.
+
 **A step of FDM, and of GFDM on a stencil with fans, is also solved where $u$ solves it to rounding:** where, with
 $J = F_n'(u)$, every row meets the first of these and the residual the second,
 
@@ -1151,7 +1186,7 @@ is far from those around it, $u$ at the first points inside can be off by more t
 
 A step's error in $u$ is about $\Delta t\,\lVert F_n\rVert$, so a stable backward sweep accumulates about $T \max_n \lVert
 F_n\rVert$, which is rtol relative to the oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
-$\tau_n$, and a constant added to $u$ moves neither oscillation. FDM's steps and GFDM's subtract the level $c$ of
+$\tau_n$, and a constant added to $u$ moves neither oscillation, unless a discount varies in $x$. FDM's steps and GFDM's subtract the level $c$ of
 the step before they solve. At a Dirichlet or a Robin wall and in the weak form $c = 0$, and $\rho_n$ and the bound on each
 row grow with a constant in $u$.
 
@@ -1385,7 +1420,7 @@ Each parameter of a problem belongs to exactly one component:
 
 | component | holds | parameters |
 |---|---|---|
-| `Model` | the game rules | `hamiltonian` or `lagrangian`, `volatility`, `volatility_kind`, `coupling_cost`, `terminal_coupling` |
+| `Model` | the game rules | `hamiltonian` or `lagrangian`, `volatility`, `volatility_kind`, `coupling_cost`, `terminal_coupling`, `discount_rate` |
 | `Conditions` | the problem data | `u_terminal`, `m_initial`, `T` |
 | domain | the spatial arena | the grid or geometry |
 | `MFGProblem` | the assembly | `model` + domain + `conditions` + `Nt`, and `source_term_hjb` and `state_penalty` |
@@ -1450,7 +1485,7 @@ is the control-cost object and `lambda_` its scalar weight.
 - **A symbol for the horizon and the discretisation:** `T`, `Nt`, `Nt_points`, `dt`, `tSpace`, `Nx`, `Nx_points`; and
   `lambda_`. Inside an algorithm a local name may be the symbol of the formula (`p`, `dx`).
 - **A word for configuration and for the model's terms:** `max_iterations`, `tolerance`, `relaxation`, `potential`, `coupling`,
-  `volatility`, `diffusion`.
+  `volatility`, `diffusion`, `discount_rate`. A new scalar coefficient takes a word too.
 
 *Not yet met (#2429):* `VariationalMFGComponents` calls the volatility `noise_intensity`, and
 `MFGProblem.get_diffusion_coefficient_field` calls it `override`.
@@ -1500,12 +1535,8 @@ changes nothing.
 
 Open, or not stated anywhere. This page makes no claim about them.
 
-- Discounting: whether a discount factor multiplies the running cost or the value function, or enters the Hamiltonian as a
-  zeroth-order term.
 - The Lévy compensator convention of the jump models.
 - The ground cost of optimal transport, and how it scales with the horizon.
 - Boundary data when $\Sigma = 0$, where the equation degenerates and fewer conditions are admissible.
 - The sign and the normalisation of the reported Nash gap.
 - Ghost cells on vertex- and cell-centred grids (§ *Geometry*).
-- Whether a scalar coefficient takes its textbook symbol, as `lambda_` and `TaylorLeastSquares(delta=)` do, or a word, as
-  `discount_rate` and `coupling_coefficient` do.

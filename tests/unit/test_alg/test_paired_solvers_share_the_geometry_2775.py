@@ -1,5 +1,5 @@
 """#2775: a coupling loop refuses an HJB or FP solver built for a geometry whose points are not those of the problem it
-solves, through one owner, `assert_paired_solver_geometry`."""
+solves, or an HJB solver that would solve with another discount, through one owner, `assert_paired_solver_geometry`."""
 
 from __future__ import annotations
 
@@ -59,13 +59,14 @@ _COUPLERS = [
 ]
 
 
-def _problem(domain, conditions=None, *, T=0.3, Nt=4, volatility=0.3):
+def _problem(domain, conditions=None, *, T=0.3, Nt=4, volatility=0.3, rate=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the density's mass on these measures is not this pin's subject
         return MFGProblem(
             model=Model(
                 hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
                 volatility=volatility,
+                discount_rate=rate,
             ),
             domain=domain,
             conditions=conditions
@@ -151,6 +152,10 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
       problem.
     - A solver with no ``problem``, on either side; a protocol pair that reports ``n_dof`` only, in either order and as
       floats; and a declared ``dof_points`` that raises AttributeError, which is not read as no declaration.
+    - For a problem with a discount, an HJB solver whose ``solve_hjb_system`` does not name the rate: a solver to the
+      protocol, and a subclass with a method of its own or of a mixin, where it is built.
+    - An HJB solver built for a problem with another rate, or with one where the solved problem has none, or the reverse,
+      whether or not it names the rate. Two functions that return one value are two rates.
     """
     solved, built = _problem(_mesh(moved=True)), _problem(_mesh(moved=False))
     for name, make in _COUPLERS:
@@ -287,6 +292,28 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
     with pytest.raises(AttributeError, match="a declared dof_points that fails to read"):
         FixedPointIterator(grid, DeclaresAndFails(grid, None), FPFDMSolver(grid))
 
+    class SolvesItself(HJBFDMSolver):
+        def solve_hjb_system(self, M_density, U_terminal, U_coupling_prev, source_term=None, volatility=None):
+            raise AssertionError("never reached")  # pragma: no cover
+
+    class TakesAStep(NoProblem, HJBFDMSolver):
+        pass
+
+    half, third, again = (_problem(_grid(), rate=rate) for rate in (0.5, lambda t: 1 / 3, lambda t: 1 / 3))
+    other = _problem(_grid(), rate=-3.0)
+    for at, built_for in ((half, grid), (grid, half), (half, other), (half, third), (third, again)):
+        with pytest.raises(ValueError, match=r"^FixedPointIterator: the HJB solver was built for .* discount_rate="):
+            FixedPointIterator(at, HJBFDMSolver(built_for), FPFDMSolver(at))
+    with pytest.raises(ValueError, match=r"^FixedPointIterator: the HJB solver was built for .* discount_rate="):
+        FixedPointIterator(grid, _CountOnly(half, 21), FPFDMSolver(grid))
+    for make in (
+        lambda: FixedPointIterator(half, _CountOnly(half, 21), FPFDMSolver(half)),
+        lambda: SolvesItself(half),
+        lambda: TakesAStep(half),
+    ):
+        with pytest.raises(NotImplementedError, match="discount_rate"):
+            make()
+
 
 @pytest.mark.parametrize(
     ("other", "named"),
@@ -308,8 +335,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     """Each loop constructs where the check admits the pair: a half that declares points declares the solved problem's,
     and a half that declares none was built for the solved geometry; on an implicit domain, neither half declares:
 
-    - HJB-FDM built from an equal grid built separately and a T that differs by rounding, through every loop; at bbf94e5e
-      the pair on an equal grid solved equal to the one built from the problem itself;
+    - HJB-FDM built from an equal grid built separately, an equal discount rate and a T that differs by rounding, through
+      every loop; at bbf94e5e the pair on an equal grid solved equal to the one built from the problem itself;
     - a meshless pair on one cloud, and a meshless HJB on the grid's nodes beside an FDM FP; and one whose caller moves
       its cloud after building it, which declares the points it was built on (#2779);
     - HJB-FEM P1 beside FP-FEM P1 on a mesh whose DOF coordinates, computed through scikit-fem's element map, are off
@@ -320,10 +347,11 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       solved or from a rebuild that shares its domain object: compared by identity only;
     - a meshless pair on a PointCloudGeometry of its cloud, which the implicit-domain refusal advises.
     """
-    grid, twin = _problem(_grid()), _problem(_grid(), T=3 * 0.1)
-    assert twin.T != grid.T
+    solved, twin = _problem(_grid(), rate=2), _problem(_grid(), T=3 * 0.1, rate=2.0)
+    assert twin.T != solved.T
     for _, make in _COUPLERS:
-        make(grid, HJBFDMSolver(twin), FPFDMSolver(grid))
+        make(solved, HJBFDMSolver(twin), FPFDMSolver(solved))
+    grid = _problem(_grid())
     FixedPointIterator(
         grid, MeshlessGalerkinHJBSolver(grid, _CLOUD, delta=0.18), MeshlessGalerkinFPSolver(grid, _CLOUD, delta=0.18)
     )

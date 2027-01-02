@@ -11,10 +11,18 @@ import scipy.sparse as sparse
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver, InnerSolveRecord, SchemeFamily
 from mfgarchon.core.hamiltonian import HEvalState
-from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple
+from mfgarchon.core.model import read_discount_rate
+from mfgarchon.core.route_inputs import refuse_a_solver_that_drops_the_discount
+from mfgarchon.types.callable_protocols import (
+    DISCOUNT_RATE_SLOTS,
+    CallableRefusedError,
+    _remembered,
+    coordinate_tuple,
+)
 from mfgarchon.types.repeated_nodes import WRITE_IT_PERIODIC, ends_compared
 from mfgarchon.utils.exceptions import InnerSolveFailure, report_inner_failure
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
+from mfgarchon.utils.numerical.linear_solve import real_array
 from mfgarchon.utils.validation.functions import compares_the_ends_of_a_periodic_axis
 
 if TYPE_CHECKING:
@@ -176,6 +184,7 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
             config = type("MinimalConfig", (), {})()
 
         super().__init__(problem, config)
+        refuse_a_solver_that_drops_the_discount(problem, self)
         self.hjb_method_name = "BaseHJB"
 
         self._validate_problem_compatibility()
@@ -385,10 +394,14 @@ class BaseHJBSolver(InnerSolveRecord, BaseNumericalSolver):
 
         The equation is
 
-            -∂u/∂t + H(x, ∇u, m, t) - (σ²/2) Δu = S(t, x),    u(T, x) = U_terminal(x)
+            -∂u/∂t + ρu + H(x, ∇u, m, t) - (σ²/2) Δu = S(t, x),    u(T, x) = U_terminal(x)
 
-        with S the optional ``source_term``, 0 by default. A coupled solve puts there what the problem adds to the
-        equation, such as a nonlocal operator, regime-switching terms or a coupling cost.
+        with ρ the problem's discount rate, 0 unless it has one, and S the optional ``source_term``, 0 by default. A
+        coupled solve puts in S what the problem adds to the equation, such as a nonlocal operator, regime-switching terms
+        or a coupling cost.
+
+        A solver that solves with ρ names one more parameter, ``discount_rate=None``, as HJB-FDM does, and a problem with
+        a discount refuses one that does not (`refuse_a_solver_that_drops_the_discount`).
 
         Args:
             M_density: The density m(t, x) at the Nt + 1 time levels. Step n, from t_{n+1} to t_n, reads level n + 1
@@ -879,6 +892,44 @@ def level_of_a_step(
     with np.errstate(over="ignore", invalid="ignore"):  # finite entries can overflow in their sum
         c = c0 - dt * float(np.mean(at_c0))
     return c if np.isfinite(c) else 0.0
+
+
+def discount_factors(
+    problem: MFGProblem, rate: float | Callable | None, points: ArrayLike, solver: str
+) -> np.ndarray | None:
+    """What each step multiplies u^{n+1} by under the discount ``rate``, or the problem's where it is None: an array of
+    shape (Nt, N) whose row n is ``1 - dt rho``, with rho at t_n and at each of the N ``points``, (N, d). None where there
+    is no discount. ``solver`` names the reader.
+
+    So the step is ``(u^n - u^{n+1}) / dt + rho u^{n+1} + H(u^n) - ... = S``. With rho on u^{n+1}, and not on the
+    unknown, the step has the matrix of a step without a discount, whose transpose moves the density, and the two
+    solvers make one discrete game (docs/user/CONVENTIONS.md, *The discount*). ``exp(-dt rho)`` would be that too, and
+    is never negative, but a stationary u would then solve the equation at another rate. So a factor that is not
+    positive is refused before the first step.
+    """
+    rate = read_discount_rate(problem.discount_rate if rate is None else rate)
+    if rate is None:
+        return None
+    points = np.asarray(points)
+    shape = (problem.Nt, len(points))
+    if callable(rate):
+        read = _remembered(rate, DISCOUNT_RATE_SLOTS, "discount_rate")
+        x, said = coordinate_tuple(points, problem.dimension), f"{solver}: discount_rate returned"
+        rates = np.empty(shape)
+        for n in range(problem.Nt):
+            value = np.asarray(read(t=n * problem.dt, x=x))
+            rates[n] = real_array(value, shape[1:] if value.ndim else (), said)
+            refuse_a_non_finite_read(solver, f"t={n * problem.dt:g}", {"discount_rate": rates[n]})
+    else:
+        rates = np.broadcast_to(float(rate), shape)
+    largest = float(rates.max())
+    if largest * problem.T >= problem.Nt:
+        raise ValueError(
+            f"{solver}: the largest discount_rate read is {largest}, and dt is {problem.dt:g}. A step multiplies the next "
+            "level's u by 1 - dt * discount_rate, which has to be positive: a condition on the step, not a bound on the "
+            f"rate. It needs an Nt above discount_rate * T = {largest * problem.T}."
+        )
+    return 1.0 - problem.dt * rates
 
 
 def density_the_hjb_step_reads(M: Any, n: int) -> Any:

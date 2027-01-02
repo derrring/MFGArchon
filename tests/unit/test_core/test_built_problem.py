@@ -547,7 +547,7 @@ INPUTS = (
     "H", "hamiltonian_class", "lagrangian_class", "dH_dp", "running_cost", "declared_coupling_cost", "coupling_energy",
     "declared_terminal_coupling", "terminal_energy", "get_m_initial", "get_u_terminal", "terminal_value",
     "get_boundary_conditions", "spatial_measure", "domain_type", "is_network", "get_diffusion_coefficient_field",
-    "volatility", "volatility_kind", "nu", "diffusion", "validate_solver_type",
+    "volatility", "volatility_kind", "nu", "diffusion", "discount_rate", "validate_solver_type",
 )  # fmt: skip
 NO_LONGER_READ = (
     "terminal_cost", "hamiltonian", "g", "rho0", "initial_density", "f", "sigma", "setup_components", "Dx", "dH_dm",

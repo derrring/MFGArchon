@@ -590,9 +590,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
                     H_values = eval_H_batch(
                         H_class, self._disc.dof_coordinates, density_the_hjb_step_reads(M_density, n), p_prev, n * dt
                     )
-                    # MINUS. The canonical equation (the MFGProblem class docstring) is -u_t + H - (sigma^2/2) Lap(u) =
-                    # S, so backward Euler gives (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with
-                    # a sign flip.
+                    # MINUS. The equation (the MFGProblem class docstring), without a discount, is
+                    # -u_t + H - (sigma^2/2) Lap(u) = S, so backward Euler gives
+                    # (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with a sign flip.
                     rhs -= self._M @ H_values
                 rhs = rhs + _source_at(n)
                 if rhs_robin is not None:

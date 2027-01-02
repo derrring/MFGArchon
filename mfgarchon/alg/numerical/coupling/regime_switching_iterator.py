@@ -20,6 +20,7 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     call_handed,
+    discount_kwarg,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
@@ -449,7 +450,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                     compose_hjb_source(self._problems[k], M_k, Us_full[k], reader="RegimeSwitchingIterator"),
                 )
                 hjb_sig_params_k = self._hjb_sig_params_k[k]
-                hjb_kwargs = resolve_source_kwarg(
+                hjb_kwargs = discount_kwarg(self._problems[k]) | resolve_source_kwarg(
                     hjb_sig_params_k,
                     hjb_source,
                     type(self._hjb[k]).__name__,

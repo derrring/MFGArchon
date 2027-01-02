@@ -155,7 +155,7 @@ def _shown_name(components: MFGComponents) -> str:
 class _ComponentsBuiltFromAModel(MFGComponents):
     """The components a model/domain/conditions problem's construction builds from its ``Model`` and ``Conditions``:
     derived, and a description of part of the game, since they hold no field for the Model's ``coupling_cost``,
-    ``terminal_coupling``, ``volatility`` or ``volatility_kind``. The class adds no field and is the mark:
+    ``terminal_coupling``, ``volatility``, ``volatility_kind`` or ``discount_rate``. The class adds no field and is the mark:
     ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
     ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
 

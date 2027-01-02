@@ -1,10 +1,11 @@
 """`HJBGFDMSolver` against exact solutions, what it reads from its inputs, and the inputs it refuses.
 
-The equation is ``-u_t + |grad u|^2 / (2 lambda) - V(t, x) - f(m) - sigma(x)^2 / 2 Lap u = S`` with ``u = (1 + T - t) v(x)``
-chosen first and ``S`` computed from it, so nothing compared was read from the library. Implicit Euler reproduces a ``u``
-that is affine in time, so the error is the spatial one. All the terms are there at once, with lambda = 2, a ``V`` and
-an ``m`` that move in time, a ``sigma`` that varies in space, and walls whose data move too: a term that is dropped, has
-the wrong sign or is read at another point or time gives another solution.
+The equation is ``-u_t + rho(t, x) u + |grad u|^2 / (2 lambda) - V(t, x) - f(m) - sigma(x)^2 / 2 Lap u = S``, with a
+discount rho where a case says so. ``u = (1 + T - t) v(x)`` is chosen first and ``S`` computed from it, so nothing
+compared was read from the library. Implicit Euler reproduces a ``u`` that is affine in time, so the error is the
+spatial one. All the terms are there at once, with lambda = 2, a ``V`` and an ``m`` that move in time, a ``sigma`` that
+varies in space, and walls whose data move too: a term that is dropped, has the wrong sign or is read at another point
+or time gives another solution.
 
 A least-squares stencil of second order reproduces a quadratic ``v``, and a one-sided one a linear ``v``, as does a fit
 whose neighbours do not tell its terms of a higher degree: there the error is round-off, on one coarse cloud. Where a wall admits
@@ -67,6 +68,11 @@ def _potential(t, x):
 
 def _density(t, x):
     return 1.0 + (0.5 + t) * np.sin(2 * np.pi * x[0])
+
+
+def _rate(t, x):
+    """Of either sign. The step at t discounts the u of the next level."""
+    return 0.5 + 2.0 * t - np.cos(2 * np.pi * x[0])
 
 
 def _waves(*waves):
@@ -220,12 +226,12 @@ def _disc_cloud(n):
     return np.vstack([inside, circle]), np.arange(len(inside), len(inside) + len(circle))
 
 
-def _problem(domain, **volatility):
+def _problem(domain, rate=None, **volatility):
     hamiltonian = SeparableHamiltonian(
         QuadraticControlCost(control_cost=LAM), potential=_potential, coupling=lambda m: m
     )
     return MFGProblem(
-        model=Model(hamiltonian=hamiltonian, **(volatility or {"volatility": _sigma})),
+        model=Model(hamiltonian=hamiltonian, discount_rate=rate, **(volatility or {"volatility": _sigma})),
         domain=domain,
         conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T),
         Nt=NT,
@@ -239,7 +245,7 @@ def _on_a_wall(walls, x):
     return np.any([np.isin(y, (0.0, 1.0, SIDE, WIDE)) for y in axes] or [0.0 * x[0]], axis=0)
 
 
-def _solve(solver, walls, points, **volatility):
+def _solve(solver, walls, points, **given):
     """The solution at t = 0 where the density is given, ``points``, and its largest and root-mean-square error over the
     range of ``u``."""
     u, source, _ = _exact(walls, points.shape[1])
@@ -248,10 +254,10 @@ def _solve(solver, walls, points, **volatility):
 
     def off_the_walls(t, x):
         # A wall's row holds its condition and not the equation, so what S is there must not matter
-        return source(t, x) + 1.0 * _on_a_wall(walls, x)
+        return source(t, x) + discounted * _rate(t, x) * u(t + DT, x) + 1.0 * _on_a_wall(walls, x)
 
-    given = {"source_term": off_the_walls, **volatility}
-    solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), **given)
+    discounted = bool(given.get("discount_rate", solver.problem.discount_rate))
+    solved = solver.solve_hjb_system(density, u(T, x), np.zeros_like(density), source_term=off_the_walls, **given)
     solved = np.asarray(solved)[0].ravel()
     truth = u(0.0, x)
     error = np.abs(solved - truth) / np.ptp(truth)
@@ -335,7 +341,7 @@ def _callers_fans(delta, d):
     return _own_fans
 
 
-def _solved(d, walls, n, inner="newton", stencil=_least_squares):
+def _solved(d, walls, n, inner="newton", stencil=_least_squares, rate=None):
     on_grid = d == 1 or walls.startswith("periodic") or stencil in (_callers_fans, _two_lines, _three_lines)
     side, nodes = {_two_lines: (SIDE, [2 * n - 1, n]), _three_lines: (WIDE, [n, 2 * n - 1])}.get(
         stencil, (1.0, [n] * d)
@@ -348,14 +354,14 @@ def _solved(d, walls, n, inner="newton", stencil=_least_squares):
     scattered = _disc_cloud if walls.startswith("a disc") else _cloud
     points, boundary = (_grid_nodes(d, nodes, side), None) if on_grid else scattered(n)
     solver = HJBGFDMSolver(
-        _problem(grid),
+        _problem(grid, rate if d == 1 else 1.0),  # in 2-D a rate that the solve overrides
         collocation_points=points,
         boundary_indices=boundary,
         stencil=stencil((3.0 if d == 1 else 2.5 if on_grid else 4.5) * side / (n - 1), d),
         inner_solver=inner,
         newton_tolerance=1e-10,
     )
-    return _solve(solver, walls, points)
+    return _solve(solver, walls, points, **({} if d == 1 else {"discount_rate": rate or 0}))
 
 
 def _name(value):
@@ -370,11 +376,16 @@ QUADRATIC += [(d, walls, "newton", _callers_fit) for d in (1, 2) for walls in ("
 LINEAR = [(2, "Dirichlet, linear", "policy_iteration", _positive_fans)]
 LINEAR += [(2, "Neumann, linear", "policy_iteration", _callers_fans)]
 LINEAR += [(2, "Neumann, linear", "newton", _two_lines), (2, "Neumann, linear", "newton", _three_lines)]
+DISCOUNTED = [(d, walls, "newton", _least_squares, _rate) for d, walls in ((1, "Dirichlet"), (2, "Neumann"))]
 
 
-@pytest.mark.parametrize(("d", "walls", "inner", "stencil"), QUADRATIC + LINEAR, ids=_name)
-def test_a_polynomial_solution_is_reproduced(d, walls, inner, stencil):
-    _, largest, _ = _solved(d, walls, 7, inner, stencil)
+@pytest.mark.parametrize(
+    ("d", "walls", "inner", "stencil", "rate"),
+    [pytest.param(*case, None, id="-".join(map(_name, case))) for case in QUADRATIC + LINEAR] + DISCOUNTED,
+    ids=_name,
+)
+def test_a_polynomial_solution_is_reproduced(d, walls, inner, stencil, rate):
+    _, largest, _ = _solved(d, walls, 7, inner, stencil, rate)
     assert largest < 1e-5, largest
 
 

@@ -45,6 +45,7 @@ from .base_hjb import (
     _with_the_walls_rows,
     checked_inner_tolerance,
     density_the_hjb_step_reads,
+    discount_factors,
 )
 from .inner_solvers import checked_inner_solver, solve_a_step
 
@@ -853,6 +854,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         volatility: float | np.ndarray | Callable | None = None,
         source_term: Callable | None = None,
         volatility_kind: str | None = None,
+        discount_rate: float | Callable | None = None,
     ) -> np.ndarray:
         """
         Solve the HJB equation backward in time (`BaseHJBSolver.solve_hjb_system`).
@@ -867,16 +869,17 @@ class HJBGFDMSolver(BaseHJBSolver):
                 happens to equal the grid's is therefore read as grid values. On a geometry with no tensor grid, M
                 must be at the collocation points.
             U_terminal: The terminal value u(T, x), one value per node or point
-            U_coupling_prev: Not read: each step starts from the next time level's u.
+            U_coupling_prev: Not read: each step starts from the next time level's u, discounted.
             show_progress: Whether to show a progress bar over the time steps
             source_term: S(t, x), one value per point, ``x`` a coordinate tuple. The equation solved is
-                ``-u_t + H - (sigma^2/2) lap u = S``. The potential ``V(t, x)`` and the coupling ``f(m)`` belong to
-                the Hamiltonian, not here.
+                ``-u_t + rho u + H - (sigma^2/2) lap u = S``, rho the discount rate. The potential ``V(t, x)``
+                and the coupling ``f(m)`` belong to the Hamiltonian, not here.
             volatility: Overrides the problem's volatility: a number, a callable ``sigma(x)`` of one argument,
                 evaluated at each collocation point, or an array with ``volatility_kind="field"``. An array on the
                 grid, in the grid's shape or flat, is mapped to the points; with M at the points it has shape
                 ``(N,)``. A callable of time or density, an array over time and a tensor are refused.
             volatility_kind: "field" or "tensor" for an array override
+            discount_rate: The rate ρ, a number or a function of t and x; 0 is no discount, and None uses the problem's
 
         Returns:
             U: at the points, shape ``(Nt + 1, N)``, where M_density is, and else on the grid, in the grid's shape
@@ -967,13 +970,15 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
 
         self._begin_inner_solve_record()
+        discount = discount_factors(self.problem, discount_rate, self.collocation_points, type(self).__name__)
         from mfgarchon.utils.progress import create_progress_bar, should_show_progress
 
         for n in create_progress_bar(
             range(n_time_points - 2, -1, -1), verbose=should_show_progress(show_progress), desc="HJB (backward)"
         ):
+            u_next = U_solution_collocation[n + 1, :]
             U_solution_collocation[n, :] = self._solve_timestep(
-                U_solution_collocation[n + 1, :],
+                u_next if discount is None else discount[n] * u_next,
                 density_the_hjb_step_reads(M_collocation, n),
                 n,
                 additive_source=None if self._mms_source_fn is None else self._mms_source_fn(n),
@@ -1030,7 +1035,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         slope is ``n . grad u = g`` and at a Dirichlet one ``u = g``.
 
         Args:
-            u_next: u at the next time level, (N,)
+            u_next: u at the next time level, times 1 - dt rho, (N,)
             m: The density that the step reads, (N,)
             time_idx: The level the step solves for
             additive_source: What is added to H, (N,), or None

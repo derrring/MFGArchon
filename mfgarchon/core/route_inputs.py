@@ -8,6 +8,7 @@ be dropped is refused by name before anything is solved.
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, NamedTuple
 
 
@@ -70,6 +71,7 @@ INPUTS: dict[str, str] = {
     "volatility_kind": "the volatility",
     "nu": "the volatility",
     "diffusion": "the volatility",
+    "discount_rate": "the discount",
     "validate_solver_type": "the choice of solver",
 }
 
@@ -82,6 +84,7 @@ INPUT_ADVICE: dict[str, str] = {
     "the terminal condition": "give it as Conditions(u_terminal=), or as the components' u_terminal",
     "the domain": "give it through domain= or geometry=, with its boundary conditions",
     "the volatility": "give it as Model(volatility=, volatility_kind=), or as volatility= and volatility_kind=",
+    "the discount": "give it as Model(discount_rate=)",
     "the choice of solver": "choose the solver with problem.solve(scheme=), or with hjb_solver= and fp_solver=",
     "the running cost": "give it in the Hamiltonian, as its potential= for a cost in (t, x) or its coupling= for one in "
     "m, in Model(hamiltonian=) or the components' hamiltonian",
@@ -159,3 +162,22 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
             f"constructor. {advice_for(outside)}"
         )
     raise NotImplementedError(f"{'. '.join(said)} (#3018).")
+
+
+def refuse_a_solver_that_drops_the_discount(problem: Any, hjb_solver: Any) -> None:
+    """Refuse ``hjb_solver`` where ``problem`` has a discount and the solver's ``solve_hjb_system`` does not name
+    ``discount_rate``: it would return the value function of a problem without one, and nothing would say so.
+    `BaseHJBSolver` asks where it is built, and every coupling loop asks for a solver written to the protocol alone.
+    """
+    if getattr(problem, "discount_rate", None) is None:
+        return
+    step = getattr(hjb_solver, "solve_hjb_system", None)
+    if step is not None and "discount_rate" in inspect.signature(step).parameters:
+        return
+    raise NotImplementedError(
+        f"{type(hjb_solver).__name__} does not read the problem's Model(discount_rate=): it would solve the HJB "
+        "equation without the term rho u. HJBFDMSolver and HJBGFDMSolver read it. With another solver that takes a "
+        "source, a coupled solve can have the term as source_term_hjb=lambda t, x, v, m: -rho * v in place of the "
+        "rate. A solver of your own defines solve_hjb_system with a parameter discount_rate=None, and solves with that "
+        "rate, or with its problem's where it is None (#3362)."
+    )
