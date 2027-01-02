@@ -114,13 +114,13 @@ the factor $\exp\bigl(-\int_t^s \rho(r, X_r)\,\mathrm{d}r\bigr)$, and so does th
   and no such weight exists.
 - **The step's own condition is $\Delta t \max \rho < 1$,** since the factor has to be positive. A longer step is
   refused, with the `Nt` that the largest rate read needs. It bounds the step and not the rate. A negative
-  rate is always taken.
+  rate is always taken. `NetworkHJBSolver` has no such step: it integrates the nodes' equations with the term $\rho\,u$.
 - **The Lasry–Lions argument for at most one equilibrium** holds where $\rho$ depends on $t$ alone. Where it varies in
   $x$ the argument keeps the term $\int \rho\,(u_1 - u_2)\,\mathrm{d}(m_1 - m_2)$, which has no sign, and the library
   claims nothing.
 - **A solver that reads the rate names it,** as the parameter `discount_rate=None` of its `solve_hjb_system`, and any
-  other is refused for a problem with a rate. None is the rate of the problem that the solver was built for.
-  `HJBFDMSolver` and `HJBGFDMSolver` read it.
+  other is refused for a problem with a rate. None is the rate of the problem that the solver was built for. Of the
+  library's solvers, all but `HJBSemiLagrangianSolver` read it.
 - **A coupling loop and its HJB solver have one rate:** the loop hands it over where its problem has one. It refuses a
   solver whose own problem has another rate, or has one where the other has none. Two numbers are compared by value, and
   two functions are one rate only as one object.

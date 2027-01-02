@@ -15,6 +15,7 @@ beside the spatial one and the ratios are spatial. When this file was written, `
 - The no-flux and reflecting solutions are even about no midline.
 - Dirichlet data are time-independent: the solver reads ``value(x)``, with no ``t``. In 2-D they are per-face
   callables that agree at the corners, as the corner guard requires.
+- The 2-D cells have a discount, of both signs, on the value at the next level, as the step reads it.
 - The 2-D domain is [0, 1] x [0, LY] with LY = 0.6, so dx != dy and the extent is not square (#2547).
 
 **Assertions per arm.**
@@ -83,6 +84,10 @@ def _w(t):
 _DW = -0.4  # dw/dt
 
 
+def _rate(t, x):
+    return (1.0 + t) * np.cos(2.0 * x[0])
+
+
 @dataclass
 class Field:
     """A scalar field on points X of shape (N, d): value, gradient (N, d), Laplacian."""
@@ -109,7 +114,8 @@ class Cell:
         X = np.asarray(x, dtype=float).reshape(-1, self.dim)
         grad = self.psi.grad(X) + _w(t) * self.phi.grad(X)
         lap = self.psi.lap(X) + _w(t) * self.phi.lap(X)
-        return -_DW * self.phi.f(X) + 0.5 * np.sum(grad**2, axis=-1) - D * lap
+        discount = _rate(t, X.T) * self.u(t + T / self.nt, X) if self.dim == 2 else 0.0
+        return -_DW * self.phi.f(X) + discount + 0.5 * np.sum(grad**2, axis=-1) - D * lap
 
 
 def _seg(face, bc_type, value=0.0, alpha=1.0, beta=0.0):
@@ -361,6 +367,7 @@ def _solve(cell: Cell, n: int, newton: bool, bc=None, terminal_offset: float = 0
                 coupling_dm=lambda m: 0.0 * np.asarray(m),
             ),
             volatility=SIGMA,
+            discount_rate=_rate if cell.dim == 2 else None,
         ),
         domain=geometry,
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=T),

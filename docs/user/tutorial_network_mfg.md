@@ -58,6 +58,7 @@ problem = MFGProblem(
 - **The Hamiltonian's fields** are `node_potential_func(t, node)`, `node_interaction_func(t, node, m)`, which takes the
   whole density and replaces the default congestion, and `hamiltonian_func(t, node, neighbors, p, m)`, the whole $H$,
   which only `NetworkHJBSolver` reads: the FP solver and policy iteration refuse it (#1545).
+- **A discount** is `Model(discount_rate=)`, a number or a function of `t` and `x`, with the node as `x`.
 - **Refused when the problem is built:** a Hamiltonian that is not a `NetworkHamiltonian`, a subclass of one (#2901),
   `Model(coupling_cost=...)` and `Model(terminal_coupling=...)`. A network solver refuses, when it is built, a
   `population_index` other than 0, and a source the problem was given that it does not read.
