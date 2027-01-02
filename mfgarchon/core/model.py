@@ -8,6 +8,8 @@ the horizon and the initial and terminal conditions. Neither holds a grid.
 
 from __future__ import annotations
 
+import math
+import numbers
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, runtime_checkable
 
@@ -305,16 +307,40 @@ class CouplingCost(Protocol):
     def bind(self, problem: MFGProblem) -> EnergyFunctional: ...
 
 
+def read_discount_rate(rate: Any) -> float | Callable | None:
+    """``rate``, a real number or a function of t and x, and anything else refused. None where there is no discount, which
+    a rate of 0 is."""
+    if rate is None:
+        return None
+    if callable(rate):
+        from mfgarchon.types.callable_protocols import DISCOUNT_RATE_SLOTS, bind_user_callable
+
+        bind_user_callable(rate, DISCOUNT_RATE_SLOTS, role="discount_rate")
+        return rate
+    if isinstance(rate, bool) or not isinstance(rate, numbers.Real):
+        raise TypeError(
+            f"discount_rate is a real number or a function of t and x, and was given {type(rate).__name__}."
+        )
+    try:
+        value = float(rate)
+    except OverflowError:  # a whole number or a fraction too large for a float
+        value = math.inf
+    if not math.isfinite(value):
+        raise ValueError(f"discount_rate is a finite number, and the one given is {value} as a float.")
+    return value or None
+
+
 @dataclass(frozen=True)
 class Model:
-    """The rules of the game: its Hamiltonian, its volatility and its coupling costs.
+    """The rules of the game: its Hamiltonian, its volatility, its coupling costs and its discount.
 
     Give a Hamiltonian or a Lagrangian, not both. ``MFGProblem`` refuses a ``Model`` given a Lagrangian (#2429);
     the components= form takes one.
 
     The Hamiltonian H(t, x, p, m) enters the HJB equation
-        -du/dt + H(t, x, grad(u), m) - tr(A D^2 u) = 0,  A = 1/2 Sigma Sigma^T
-    and the Lagrangian L(t, x, alpha, m) is the running cost an agent minimises along its path.
+        -du/dt + rho u + H(t, x, grad(u), m) - tr(A D^2 u) = 0,  A = 1/2 Sigma Sigma^T
+    and the Lagrangian L(t, x, alpha, m) is the running cost an agent minimises along its path, discounted at the rate
+    rho, which is 0 by default.
 
     Args:
         hamiltonian: H(t, x, p, m), a ``HamiltonianBase``.
@@ -349,6 +375,11 @@ class Model:
             solver refuse it at construction, and a solver or loop that binds none refuses it by name where it
             reads u(T). Refused on a network, and in `MultiPopulationIterator`, which with more than one population
             couples them through their stacked densities.
+        discount_rate: The rate rho at which an agent discounts what it pays later: a real number, or a function of t
+            and x. None, like 0, is no discount. u(t, x) is the cost from t on, worth what it is at t, so u(T) is the
+            terminal cost itself and the control stays -dH/dp. Nobody leaves the game, and the Fokker-Planck equation
+            has no term for it. A negative rate is taken. An HJB solver whose ``solve_hjb_system`` does not name
+            the rate (``BaseHJBSolver.solve_hjb_system``) refuses the problem.
     """
 
     hamiltonian: HamiltonianBase | None = None
@@ -358,6 +389,7 @@ class Model:
     drift_field: Callable | None = None
     coupling_cost: CouplingCost | None = None
     terminal_coupling: CouplingCost | None = None
+    discount_rate: float | Callable | None = None
 
     def __post_init__(self) -> None:
         self.refuse_what_is_not_bound()
@@ -365,8 +397,9 @@ class Model:
 
     def refuse_what_is_not_bound(self) -> None:
         """Refuse what a problem cannot bind: a ``coupling_cost`` or ``terminal_coupling`` that is not a
-        `CouplingCost`, a ``drift_field``, which no solver reads, and a ``volatility`` of ``None``, which states
-        none. A ``Model`` is frozen, so a problem binds the fields these refusals read."""
+        `CouplingCost`, a ``drift_field``, which no solver reads, a ``volatility`` of ``None``, which states
+        none, and a ``discount_rate`` that is neither a finite number nor a function of t and x. A ``Model`` is frozen,
+        so a problem binds the fields these refusals read."""
         if self.volatility is None:
             raise TypeError(
                 "Model(volatility=None) states no volatility. Give a real number, an array with volatility_kind=, or a "
@@ -377,6 +410,7 @@ class Model:
             raise ValueError(f"Model(drift_field=...) is refused. {UNREAD_DRIFT}")
         for field in ("coupling_cost", "terminal_coupling"):
             _refuse_unbindable_cost(field, getattr(self, field))
+        read_discount_rate(self.discount_rate)
 
 
 @dataclass(frozen=True)

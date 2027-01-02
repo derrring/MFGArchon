@@ -64,7 +64,9 @@ def _quiet():
             logging.disable(logging.NOTSET)
 
 
-def _problem(centre=0.3, *, n=11, nt=5, T=0.3, coupling=1.0, mass=1.0, grid=TensorProductGrid, **sources) -> MFGProblem:
+def _problem(
+    centre=0.3, *, n=11, nt=5, T=0.3, coupling=1.0, mass=1.0, rate=None, grid=TensorProductGrid, **sources
+) -> MFGProblem:
     """A bump of mass ``mass`` at ``centre`` on [0, 1], walls that nothing crosses, and the cost ``coupling * m``."""
     x = np.linspace(0.0, 1.0, n)
     scale = mass / np.trapezoid(np.exp(-40 * (x - centre) ** 2), x)
@@ -74,6 +76,7 @@ def _problem(centre=0.3, *, n=11, nt=5, T=0.3, coupling=1.0, mass=1.0, grid=Tens
                 QuadraticControlCost(control_cost=1.0), coupling=lambda m: coupling * m, coupling_dm=lambda m: coupling
             ),
             volatility=0.3,
+            discount_rate=rate,
         ),
         domain=grid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1)),
         conditions=Conditions(
@@ -293,8 +296,16 @@ def test_joined_components_come_together(coupling):
 
 @pytest.mark.parametrize("route", [*ROUTES, NEWTON_PHASE])
 def test_a_problems_sources_reach_its_equations(route):
-    """With no coupling cost, a constant source c of the HJB equation adds c (T - t) to u and leaves m, and one of the FP
-    equation adds c t to the mass. Mutants: a loop that drops them, or hands every component the first one's."""
+    """With no coupling cost, a constant source c of the HJB equation adds to u what c costs from t to T, discounted at
+    each component's own rate, and leaves m, and one of the FP equation adds c t to the mass. A problem without a rate
+    hands none, so a solver's own default stands there. Mutants: a loop that drops them, or hands every component the
+    first one's, or 0 for no rate."""
+
+    class SolvesWithWhatItIsHanded(HJBFDMSolver):
+        def solve_hjb_system(self, *levels, discount_rate=2.0, source_term=None, volatility=None, **rest):
+            rest |= {"source_term": source_term, "volatility": volatility}
+            return super().solve_hjb_system(*levels, discount_rate=discount_rate, **rest)
+
     sweeps, kw = 2, {"coupling": 0.0}
     if route == NEWTON_PHASE:
         kw |= {"n": 5, "nt": 2}
@@ -305,18 +316,27 @@ def test_a_problems_sources_reach_its_equations(route):
         return lambda x, m, v, t: np.full(np.shape(m), value)
 
     def solve(name):
+        rates = (-20.0 if name else lambda t: -20.0, None)  # below -1 / dt, and none
         posed = [
-            _problem(c, **kw, **({name: constant(value)} if name else {}))
-            for c, value in zip((0.3, 0.7), values, strict=False)
+            _problem(c, **kw, rate=rate, **({name: constant(value)} if name else {}))
+            for c, value, rate in zip((0.3, 0.7), values, rates, strict=False)
         ]
-        hjbs = [HJBFDMSolver(p, newton_tolerance=1e-12) for p in posed]
+        hjbs = [SolvesWithWhatItIsHanded(p, newton_tolerance=1e-12) for p in posed]
         return _fields(_solve(route, posed, hjbs, sweeps=sweeps, damping=DampingPolicy.constant(1.0)))
 
-    t = np.linspace(0.0, 0.3, problems[0].Nt + 1)
-    for p, c, (U, M), (U_hjb, M_hjb), (_, M_fp) in zip(
-        problems, values, solve(None), solve("source_term_hjb"), solve("source_term_fp"), strict=True
+    t, dt = np.linspace(0.0, 0.3, problems[0].Nt + 1), problems[0].dt
+    for p, c, rate, (U, M), (U_hjb, M_hjb), (_, M_fp) in zip(
+        problems,
+        values,
+        (-20.0, 2.0)[: len(values)],
+        solve(None),
+        solve("source_term_hjb"),
+        solve("source_term_fp"),
+        strict=True,
     ):
-        np.testing.assert_allclose(U_hjb - U, np.broadcast_to(c * (0.3 - t)[:, None], U.shape), atol=1e-8)
+        # A step keeps 1 - dt rate of the later ones' cost and adds dt c
+        cost = [c * dt * sum((1 - dt * rate) ** k for k in range(p.Nt - n)) for n in range(p.Nt + 1)]
+        np.testing.assert_allclose(U_hjb - U, np.broadcast_to(np.array(cost)[:, None], U.shape), atol=1e-8)
         np.testing.assert_allclose(M_hjb, M, atol=1e-8)
         np.testing.assert_allclose(p.geometry.integrate(M_fp) - p.geometry.integrate(M), c * t, atol=1e-8)
 

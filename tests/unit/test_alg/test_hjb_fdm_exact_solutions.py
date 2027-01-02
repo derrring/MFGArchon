@@ -1,10 +1,11 @@
 """`HJBFDMSolver` against exact solutions, what it reads from its inputs, and the inputs it refuses.
 
-The equation is ``-u_t + H(grad u, m) - V(t, x) - f(m) - sum_i sigma_i^2 / 2 u_ii = S`` with ``u = (1 + T - t) v(x)`` chosen
-first and ``S`` computed from it. Implicit Euler reproduces a ``u`` that is affine in time. In space ``S`` is computed with
-the one-sided differences ``a_i = (v(x) - v(x - h_i)) / h_i`` and ``b_i = (v(x + h_i) - v(x)) / h_i`` of the function ``v``, which
-goes on beyond the walls as their conditions say. So the solution is ``u`` to round-off, on one coarse grid, for the
-scheme with these differences and for no other, and nothing compared was read from the library.
+The equation is ``-u_t + rho(t, x) u + H(grad u, m) - V(t, x) - f(m) - sum_i sigma_i^2 / 2 u_ii = S``, with a discount
+rho where a case says so. ``u = (1 + T - t) v(x)`` is chosen first and ``S`` computed from it. Implicit Euler reproduces
+a ``u`` that is affine in time. In space ``S`` is computed with the one-sided differences
+``a_i = (v(x) - v(x - h_i)) / h_i`` and ``b_i = (v(x + h_i) - v(x)) / h_i`` of the function ``v``, which goes on
+beyond the walls as their conditions say. So the solution is ``u`` to round-off, on one coarse grid, for the scheme with
+these differences and for no other, and nothing compared was read from the library.
 
 All the terms are there at once, with a ``V``, an ``m``, a ``sigma`` and wall data that move in time.
 """
@@ -147,6 +148,11 @@ def _sigma(t, x, m):
     return 0.3 + 0.1 * np.sin(_turn(x)) + 0.2 * t + 0.05 * m
 
 
+def _rate(t, x):
+    """Of either sign. The step at t discounts the u of the next level."""
+    return 0.5 + 2.0 * t + np.sin(_turn(x))
+
+
 def _shape(walls, d):
     """``v``. A sine or a cosine per axis meets the condition of its two faces with zero data, and goes on beyond them; what
     the data are is added to one of them."""
@@ -256,7 +262,7 @@ def _solve(
     def u(t, x):
         return unit * (1 + final - t) * v(x) + constant
 
-    crowd = control == "crowd"
+    crowd, discounted = control == "crowd", control == "discounted"
     density_terms = (lambda m, cross_density: unit * (m + cross_density[-1])) if crowd else lambda m: unit * m
     hamiltonian, h = _hamiltonian(control, unit, potential=lambda t, x: unit * _wavy(t, x), coupling=density_terms)
     periodic = tuple(i for i in range(d) if WALLS[walls][i][0] == PERIODIC)
@@ -284,7 +290,8 @@ def _solve(
             spread = spread + (sigma(t, x, m) if callable(sigma) else sigma[i]) ** 2 / 2 * (b - a) / width
             spread = spread + thickness[..., i] * (b - a) / 2
         running = _wavy(t, x) + m + _others(t + dt, x) * crowd
-        return unit * (v(x) - running + on_a_value(x)) + h(np.stack(momenta, axis=-1), m) - spread
+        rest = h(np.stack(momenta, axis=-1), m) - spread + discounted * _rate(t, x) * u(t + dt, x)
+        return unit * (v(x) - running + on_a_value(x)) + rest
 
     nodes = _nodes(shape)
     volatility = {"volatility": sigma}
@@ -297,7 +304,7 @@ def _solve(
         volatility = {"volatility": np.diag(sigma), "volatility_kind": "tensor"}
     of_problem, of_solve = ({"volatility": 9.0}, volatility) if "solve" in given else (volatility, {})
     problem = MFGProblem(
-        model=Model(hamiltonian=hamiltonian, **of_problem),
+        model=Model(hamiltonian=hamiltonian, discount_rate=_rate if discounted else None, **of_problem),
         domain=grid,
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=final),
         Nt=steps,
@@ -326,6 +333,9 @@ CASES += [(walls, d, OSHER, "even") for walls in WALLS for d in (1, 2, 3)]
 CASES += [(walls, d, ROUY, "even") for walls in ("Dirichlet", "periodic") for d in (1, 2)]
 CASES += [("slopes that differ", d, options, "congestion") for d in (1, 2) for options in (CENTRAL, OSHER, ROUY)]
 CASES += [("a value, a slope", 1, OSHER, "crowd")]
+CASES += [
+    (walls, d, OSHER, "discounted") for walls in ("two values", "two Robin conditions", "periodic") for d in (1, 2)
+]
 CASES += [(walls, d, LAX, "tilted") for walls in ("two values", "slopes that differ", "periodic") for d in (1, 2)]
 
 
@@ -439,12 +449,14 @@ def test_a_constant_in_u_only_adds_itself(d, walls):
     np.testing.assert_allclose(solved, exact, rtol=0, atol=5e-9)
 
 
-def _plain(shape, conditions=None, *, final=1.0, steps=2, volatility=0.3, volatility_kind=None, **terms):
+def _plain(shape, conditions=None, *, final=1.0, steps=2, volatility=0.3, volatility_kind=None, rate=None, **terms):
     """The box with one condition, no flux unless another is given, and ``H = |p|^2 / 2`` unless one is given."""
     d = len(shape)
     hamiltonian = terms.pop("hamiltonian", None) or SeparableHamiltonian(QuadraticControlCost(1.0), **terms)
     return MFGProblem(
-        model=Model(hamiltonian=hamiltonian, volatility=volatility, volatility_kind=volatility_kind),
+        model=Model(
+            hamiltonian=hamiltonian, volatility=volatility, volatility_kind=volatility_kind, discount_rate=rate
+        ),
         domain=TensorProductGrid(
             bounds=list(BOX[:d]), Nx_points=list(shape), boundary_conditions=conditions or no_flux_bc(dimension=d)
         ),
@@ -827,6 +839,17 @@ REFUSED_BY_THE_SOLVE = {
         lambda: _backward(HJBFDMSolver(_plain((9, 7))), FLOWS[0], cross_density=FLOWS),
         NotImplementedError,
         "cross_density",
+    ),
+    "a discount with no weight left on the next level": (
+        # 3 at the second of three steps of 1/3, and below 0 at the others
+        lambda: _backward(HJBFDMSolver(_plain((9,), steps=3, rate=lambda t: 3 - 60 * (t - 1 / 3) ** 2)), np.ones(9)),
+        ValueError,
+        r"discount_rate .* Nt above .* = 3\.0\b",
+    ),
+    "a discount that is NaN at a node": (
+        lambda: _backward(HJBFDMSolver(_plain((9,), rate=lambda t, x: 0 / (x[0] - START[0]))), np.ones(9)),
+        NonFiniteReadError,
+        "discount_rate",
     ),
     "a start outside its obstacle": (lambda: _backward(_under(1.0), np.full(9, 1.0 - 1e-9)), ValueError, "U_terminal"),
     "a caller's matrix of another size": (

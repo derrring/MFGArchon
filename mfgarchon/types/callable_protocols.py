@@ -63,6 +63,7 @@ DENSITY_SLOTS = Slots(("m", "cross_density"))
 CONDITION_SLOTS = Slots(("t", "x"))
 BOUNDARY_VALUE_SLOTS = Slots(("t", "x"))
 SOURCE_TERM_SLOTS = Slots(("t", "x", "v", "m"), fields=("v", "m"))
+DISCOUNT_RATE_SLOTS = Slots(("t", "x"))
 MEASURE_FIELD_SLOTS = Slots(("t", "x", "mu"), measures=("mu",))
 COEFFICIENT_SLOTS = Slots(("t", "x", "m"), fields=("m",))
 # A volatility or a diffusion may return one noise matrix for every point, read under `volatility_kind`.

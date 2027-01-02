@@ -271,6 +271,8 @@ def hjb_source(
     ``H`` is evaluated through the problem's own Hamiltonian, so the manufactured equation is the
     one the solver integrates rather than a re-implementation that could drift from it.
 
+    There is no term for a ``Model(discount_rate=)``: with a rate ``rho``, add ``rho * u`` to what this returns.
+
     The source reads the pair's own ``m`` at ``t``. An HJB solver hands a source defined in the library the step that
     reads it, ``hjb_step``, and its map from the grid's nodes to its points, ``from_nodes``. This one takes them and does
     not use them: it holds no iterate, and is exact at every point.

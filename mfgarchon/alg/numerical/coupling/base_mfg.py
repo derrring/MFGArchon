@@ -87,11 +87,18 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
 
     A pair that declares ``n_dof`` on both sides is also checked by that count.
 
+    And the HJB solver solves with the problem's discount: its ``solve_hjb_system`` names it where the problem has one
+    (`refuse_a_solver_that_drops_the_discount`), and the problem it was built for has the same rate, or none where this
+    one has none. Two numbers are compared by value, two functions as objects. All of this is asked once, when the loop
+    is built.
+
     Not checked here: the boundary conditions, and the volatility (`assert_paired_solver_sigma`).
     """
+    from mfgarchon.core.route_inputs import refuse_a_solver_that_drops_the_discount
     from mfgarchon.geometry.implicit.implicit_domain import ImplicitDomain
     from mfgarchon.geometry.protocol import how_points_differ
 
+    refuse_a_solver_that_drops_the_discount(problem, hjb_solver)
     for side, solver in (("HJB", hjb_solver), ("FP", fp_solver)):
         solver_problem = getattr(solver, "problem", None)
         if any(getattr(solver_problem, name, None) is None for name in ("geometry", "T", "Nt")):
@@ -125,6 +132,13 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
             f"are not those of the problem being solved, a {type(problem.geometry).__name__} ({how}). The two "
             "halves exchange arrays point for point, so each would read the other's values at its own points "
             "(#2775). Build the solvers from the problem being solved, or from one whose geometry is bit-identical."
+        )
+    theirs, own = getattr(hjb_solver.problem, "discount_rate", None), problem.discount_rate
+    if theirs != own:
+        raise ValueError(
+            f"{context}: the HJB solver was built for a problem with discount_rate={theirs}, and the problem being "
+            f"solved has discount_rate={own}. Two functions are one rate only as one object. Build the solver from the "
+            "problem being solved."
         )
     declared = _declared_points(hjb_solver), _declared_points(fp_solver)
     if isinstance(problem.geometry, ImplicitDomain):
@@ -329,6 +343,12 @@ def resolve_volatility_kwarg(
     )
 
 
+def discount_kwarg(problem: Any) -> dict[str, Any]:
+    """The ``discount_rate`` keyword for ``solve_hjb_system``, or ``{}`` where ``problem`` has no discount. A solver that
+    does not name it is refused where the route is built (`refuse_a_solver_that_drops_the_discount`)."""
+    return {} if problem.discount_rate is None else {"discount_rate": problem.discount_rate}
+
+
 def resolve_source_kwarg(
     params: Any, source_term: Any, solver_name: str, method: str, side: str, *, origin: str | None = None
 ) -> dict[str, Any]:
@@ -443,7 +463,7 @@ def hjb_solve_kwargs(
     volatility_kind: str | None = None,
     binding: CouplingBinding | None = None,
 ) -> dict[str, Any]:
-    """The keywords an HJB solve receives from ``problem``: its composed source and any volatility override.
+    """The keywords an HJB solve receives from ``problem``: its composed source, its discount and any volatility override.
 
     For a loop that hands the problem's source to the solver unchanged; `MultiPopulationIterator` uses it once per
     population. A loop that adds a term of its own, as `RegimeSwitchingIterator` does, composes with
@@ -457,6 +477,7 @@ def hjb_solve_kwargs(
     kwargs.update(
         resolve_volatility_kwarg(params, volatility, volatility_kind, problem, solver_name, "solve_hjb_system", "HJB")
     )
+    kwargs.update(discount_kwarg(problem))
     kwargs.update(resolve_source_kwarg(params, source_term, solver_name, "solve_hjb_system", "HJB"))
     return kwargs
 

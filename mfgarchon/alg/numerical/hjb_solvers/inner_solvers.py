@@ -52,7 +52,7 @@ class HJBStep:
 
     Attributes:
         guess: The iterate to start from
-        u_next: u at the next time level, t + dt
+        u_next: u at the next time level, t + dt, times ``1 - dt rho`` under a discount rate rho
         density: The density m that the step reads
         time: t, the time of the level the step solves for
         dt: The time step
@@ -251,7 +251,7 @@ def solve_a_step(
     step's stop, with a step that failed reported under ``solver``'s policy.
 
     Args:
-        pde: ``pde(u, after)``, the equation's residual at every node, with ``after`` u at the next level
+        pde: ``pde(u, after)``, the equation's residual at every node, with ``after`` the step's ``u_next``
         matrix: ``matrix(u, F)``, the derivative of the step's residual F at u, the walls' rows included
         control: ``control(u, F)``, as `HJBStep.control`
         equation: ``equation(control, after)``, as `HJBStep.equation`

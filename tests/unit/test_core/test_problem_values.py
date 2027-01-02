@@ -186,9 +186,21 @@ def test_the_horizon_and_its_steps_may_be_given_as_one_pair():
     assert (problem.T, problem.Nt) == (0.4, 4)
 
 
-def test_a_model_that_states_no_volatility_is_not_solved_without_noise():
-    with pytest.raises(TypeError, match="volatility"):
-        by_model(volatility=None)
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("volatility", None, TypeError),  # no volatility is not a volatility of 0
+        ("discount_rate", "0.5", TypeError),
+        ("discount_rate", True, TypeError),
+        ("discount_rate", 10**400, ValueError),  # no float holds it
+        ("discount_rate", np.nan, ValueError),
+        ("discount_rate", lambda t, x, m: m, TypeError),
+    ],
+    ids=["none", "text", "a bool", "too large", "nan", "reads m"],
+)
+def test_a_model_refuses_what_is_no_volatility_or_no_discount(field, value, error):
+    with pytest.raises(error, match=field):
+        by_model(**{field: value})
 
 
 def test_the_boundary_conditions_are_declared_once():

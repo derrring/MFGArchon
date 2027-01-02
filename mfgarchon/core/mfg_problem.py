@@ -18,7 +18,7 @@ from mfgarchon.core.mfg_components import (
     mark_as_built_from_a_model,
     own_copy_for_a_problem,
 )
-from mfgarchon.core.model import Derived, derive_the_hamiltonian_and_lagrangian
+from mfgarchon.core.model import Derived, derive_the_hamiltonian_and_lagrangian, read_discount_rate
 from mfgarchon.core.route_inputs import (
     ADVICE_BY_NAME,
     INPUT_ADVICE,
@@ -523,7 +523,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     Every scalar field that enters the HJB equation is a cost: a positive value raises the value function ``u`` and
     repels agents. Written with all of them on the right-hand side,
 
-        -u_t + H_control(Du) - (sigma^2/2) Lap u = V + f(m) + S
+        -u_t + rho u + H_control(Du) - (sigma^2/2) Lap u = V + f(m) + S
+
+    with ``rho`` the ``Model``'s ``discount_rate``, 0 unless it has one.
 
     - ``SeparableHamiltonian(potential=V, coupling=f)``: ``V`` and ``f`` live inside ``H``, which carries them as
       ``H = H_control - V - f``. An attractive well at ``x_c`` is a bowl, ``V = +0.5 * C * (x - x_c)**2``.
@@ -815,7 +817,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 raise ValueError(
                     "MFGProblem(components=...) was given the components a model/domain/conditions problem's construction "
                     "built from its Model and Conditions (#3028). They hold no field for that Model's coupling_cost, "
-                    "terminal_coupling, volatility or volatility_kind, and a problem built from them reads none of these "
+                    "terminal_coupling, volatility, volatility_kind or discount_rate, and a problem built from them reads none of these "
                     "from them. Build it from the inputs that problem was given: MFGProblem(model=..., domain=..., "
                     "conditions=...) with its Model, domain and Conditions."
                 )
@@ -903,7 +905,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         self._hold("_volatility_kind", volatility_kind)
 
         # The terms beyond the classical system:
-        #   HJB: -du/dt + H(t, x, Du, m) - (sigma^2/2) Lap u = S_hjb(t, x, v, m)
+        #   HJB: -du/dt + rho u + H(t, x, Du, m) - (sigma^2/2) Lap u = S_hjb(t, x, v, m)
         #   FP:   dm/dt - (sigma^2/2) Lap m + div(m alpha*) = S_fp(t, x, v, m)
         # A source is handed one level of the density, not the (Nt+1, Nx) trajectory: the HJB's the level its step reads
         # (`compose_hjb_source`), the FP's the level at its t (`compose_fp_source`). A positive source_term_hjb is a
@@ -1445,6 +1447,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     def volatility_kind(self) -> str | None:
         """How an array volatility is read: ``"field"``, ``"tensor"``, or ``None`` for a scalar."""
         return self._volatility_kind
+
+    @property
+    def discount_rate(self) -> float | Callable | None:
+        """``Model.discount_rate``, a number or a function of t and x. None for a problem with no
+        discount, which a rate of 0 is, and for one not built from a ``Model``. `discount_factors` evaluates it."""
+        model = self.__dict__.get("_v1_model")
+        return None if model is None else read_discount_rate(model.discount_rate)
 
     @property
     def diffusion(self) -> float | np.ndarray | Callable:

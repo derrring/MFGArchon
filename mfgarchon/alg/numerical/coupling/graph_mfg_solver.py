@@ -21,6 +21,7 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     call_handed,
+    discount_kwarg,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     solver_signature,
@@ -251,7 +252,12 @@ class GraphMFGSolver(BaseCouplingIterator):
 
                 # The density, u(T) and the previous iterate, each copied (`call_handed`)
                 U_k = call_handed(
-                    self._hjb[k].solve_hjb_system, Ms[k], terminals[k], Us_full[k], source_term=hjb_source
+                    self._hjb[k].solve_hjb_system,
+                    Ms[k],
+                    terminals[k],
+                    Us_full[k],
+                    source_term=hjb_source,
+                    **discount_kwarg(self._problems[k]),
                 )
                 Us_new[k] = U_k
 

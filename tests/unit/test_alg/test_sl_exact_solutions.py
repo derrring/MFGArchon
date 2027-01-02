@@ -753,9 +753,9 @@ def test_both_halves_of_a_pair_take_the_steps_that_the_pair_was_asked_to_take():
         assert np.abs(solved(alone) - solved(by_default)).max() > 0.01
 
 
-def _solver(half, *, shape=(9,), walls=None, cost=None, volatility=0.3, kind=None, grid=None, **options):
+def _solver(half, *, shape=(9,), walls=None, cost=None, volatility=0.3, kind=None, rate=0.0, grid=None, **options):
     d = len(shape)
-    given = {"volatility": volatility} | ({"volatility_kind": kind} if kind else {})
+    given = {"volatility": volatility, "discount_rate": rate} | ({"volatility_kind": kind} if kind else {})
     if grid is None:
         walls = walls or no_flux_bc(dimension=d)
         grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=list(shape), boundary_conditions=walls)
@@ -783,6 +783,7 @@ REFUSED = {
     "HJB, a graded grid": (HJB, {"grid": GRADED}, "uniform"),
     "HJB, sigma a field": (HJB, {"volatility": np.full(9, 0.3), "kind": "field"}, "volatility"),
     "HJB, sigma a function": (HJB, {"volatility": lambda x: 0.3 + 0.0 * x[0]}, "volatility"),
+    "HJB, a discount": (HJB, {"rate": 0.5}, "discount_rate"),
     "HJB, a method of 2-D in 1-D": (HJB, {"interpolation_method": "quintic"}, "quintic"),
     "HJB, too few nodes for the method": (HJB, {"shape": (9, 3), "interpolation_method": "cubic"}, "cubic"),
     "HJB, an unknown diffusion": (HJB, {"diffusion_method": "ADI"}, "diffusion_method"),
