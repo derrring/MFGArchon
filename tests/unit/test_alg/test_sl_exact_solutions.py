@@ -125,6 +125,13 @@ class _Quartic(ControlCostBase):
         return 0.75 * (4 * np.sum(alpha**2, axis=-1) ** 2) ** (1 / 3)
 
 
+class _Fare(L1ControlCost):
+    """A cost with a kink that the caller wrote: the library knows no Lagrangian of it."""
+
+    def evaluate(self, p):
+        return super().evaluate(p)
+
+
 #: On each component of the control; less than |p_i| / lambda of the linear solution.
 BOUND = 0.2
 
@@ -150,6 +157,10 @@ CONTROLS = {
         partial(SeparableHamiltonian, L1ControlCost(control_cost=0.5)),
         lambda p, m: np.sum(np.maximum(np.abs(p) - 0.5, 0.0), axis=0),
     ),
+    "a fare": (
+        partial(SeparableHamiltonian, _Fare(control_cost=0.5)),
+        lambda p, m: np.sum(np.maximum(np.abs(p) - 0.5, 0.0), axis=0),
+    ),
     "congestion": (
         partial(CongestionHamiltonian, QuadraticControlCost(control_cost=LAM), lambda m: 1.0 + m),
         lambda p, m: _quadratic(p, m) / (1.0 + m),
@@ -158,7 +169,7 @@ CONTROLS = {
 
 
 #: Their H is not smooth, so the solver searches the control's box at each node.
-KINKED = ("bounded", "L1")
+KINKED = ("bounded", "L1", "a fare")
 
 
 def _quartics_foot(at):
@@ -246,7 +257,7 @@ LINEAR += [(CUT_1D, "quartic", CUBIC), (CUT_1D, "congestion", STOCHASTIC)]
 LINEAR += [(WHOLE_2D, control, {}) for control in ("quartic", "congestion", "bounded", "L1")]
 LINEAR += [(WHOLE_2D, "quartic", CUBIC), (WHOLE_2D, "congestion", STOCHASTIC), (WHOLE_2D, "quadratic", CANONICAL)]
 LINEAR += [(CUT_2D, control, {}) for control in ("quartic", "congestion")]
-LINEAR += [(grid, *own) for grid in (WHOLE_1D, WHOLE_2D) for own in (("quartic", OWN_FOOT), ("L1", OWN_SEARCH))]
+LINEAR += [(grid, *own) for grid in (WHOLE_1D, WHOLE_2D) for own in (("quartic", OWN_FOOT), ("a fare", OWN_SEARCH))]
 LINEAR += [(CUT_2D, "quartic", CUBIC), (CUT_2D, "quartic", STOCHASTIC)]
 
 
@@ -622,7 +633,8 @@ def test_a_moved_density_keeps_the_moments_that_its_splat_reproduces(method, deg
 
 
 _G = 1 - 1 / np.sqrt(2)
-#: A scheme, the factor R(z) of a wave by hand, and the largest D dt / h^2 at which no wave grows. Here it is 0.66 on axis 0.
+#: A scheme, the factor R(z) of a wave by hand, and the largest D dt / h^2 at which no wave grows. Here it is 0.66 on
+#: axis 0, and for the density 0.76 on axis 1.
 SCHEMES = {
     "backward_euler": ("backward_euler", lambda z: 1 / (1 - z), np.inf),
     "crank_nicolson": ("crank_nicolson", lambda z: (1 + z / 2) / (1 - z / 2), np.inf),
@@ -632,7 +644,7 @@ SCHEMES = {
         lambda z: 0.25 + 0.25 / (1 - z) + 0.5 / ((1 - z) * (1 - z / 2)),
         np.inf,
     ),
-    "theta 0.3": (ImplicitDiffusion.theta(0.3), lambda z: (1 + 0.7 * z) / (1 - 0.3 * z), 1.25),
+    "theta 1/7": (ImplicitDiffusion.theta(1 / 7), lambda z: (1 + 6 * z / 7) / (1 - z / 7), 0.7),
     "theta 0.1": (ImplicitDiffusion.theta(0.1), lambda z: (1 + 0.9 * z) / (1 - 0.1 * z), 0.625),
 }
 
@@ -825,9 +837,9 @@ def test_a_seeded_asymmetry_decays_over_the_iterations_of_a_pair():
 
 def test_a_pair_whose_halves_take_different_steps_is_not_dual():
     problem = _solver(HJB).problem
-    for other in (WHOLE, CRANK_NICOLSON, OWN_FOOT):
-        assert check_solver_duality(HJB(problem, **other), FP(problem)).status == DualityStatus.NOT_DUAL
-        assert check_solver_duality(HJB(problem), FP(problem, **other)).status == DualityStatus.NOT_DUAL
+    for one, other in (({}, WHOLE), ({}, CRANK_NICOLSON), (WHOLE, OWN_FOOT)):
+        assert check_solver_duality(HJB(problem, **other), FP(problem, **one)).status == DualityStatus.NOT_DUAL
+        assert check_solver_duality(HJB(problem, **one), FP(problem, **other)).status == DualityStatus.NOT_DUAL
         assert check_solver_duality(*_pair(problem, **other)).status == DualityStatus.DISCRETE_DUAL
 
 
@@ -852,7 +864,8 @@ def test_both_halves_of_a_pair_take_the_steps_that_the_pair_was_asked_to_take():
 
 def test_a_coupled_solve_moves_both_halves_with_the_foot_it_was_given():
     """Where a foot moves by whole cells both fields shift by them, and the value grows by the foot's cost. This one moves by
-    one cell, by one more past t = 0, and by one more where the value that it reads is the terminal one."""
+    one cell, by one more past t = 0, and by one more where the value that it reads is the terminal one. In the last sweep
+    the density half asks it for what the value half did."""
     final, shape, steps, cells = 0.1, (9, 7), 2, (1, 3)
 
     def profile(x):
@@ -865,9 +878,12 @@ def test_a_coupled_solve_moves_both_halves_with_the_foot_it_was_given():
         Nt=steps,
     )
 
+    asked = []
+
     def foot(at):
-        moves = 1 + (at.time > 0) + np.isclose(at.value(at.points).max(), 1.5)
-        velocity = np.array([moves * LENGTH[0] / 8 / (final / steps), 0.0])
+        asked.append(np.column_stack([at.value(at.points), at.density, at.gradient()]))
+        moves = 1 + (at.time > 0) + np.isclose(asked[-1][:, 0].max(), 1.5)
+        velocity = np.array([moves * LENGTH[0] / 8 / at.dt, 0.0])
         return np.tile(velocity, (len(at.points), 1)), np.full(len(at.points), 0.7)
 
     hjb, fp = _pair(problem, step=SemiLagrangianStep(foot=foot))
@@ -877,6 +893,7 @@ def test_a_coupled_solve_moves_both_halves_with_the_foot_it_was_given():
         np.testing.assert_allclose(solved.M[n], _closed(np.roll(start, sum(cells[:n]), 0), 0), rtol=0, atol=1e-10)
         later = _closed(np.roll(start, -sum(cells[n:]), 0), 0) + 0.7 * (steps - n) * final / steps
         np.testing.assert_allclose(solved.U[n], later, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(asked[-2:], asked[-3:-5:-1], rtol=0, atol=1e-10)
 
 
 def _solver(half, *, shape=(9,), walls=None, cost=None, volatility=0.3, kind=None, rate=0.0, grid=None, **options):
@@ -951,8 +968,24 @@ def _solve_fp(solver, slope=0.0, m=None, **given):
     return solver.solve_fp_system(np.ones(shape[1:]) if m is None else m, **value, **given)
 
 
-#: Its velocity is a row short of an axis.
-FLAT_FOOT = {"step": SemiLagrangianStep(foot=lambda at: (at.points[:, 0], at.density))}
+def _writes_into(read, at):
+    there = read(at)
+    there *= 2
+    return at.points, at.density
+
+
+#: The first one's velocity is a row short of an axis.
+FLAT_FOOT, FLAT_READ, *WRITERS = (
+    {"step": SemiLagrangianStep(foot=foot)}
+    for foot in (
+        lambda at: (at.points[:, 0], at.density),
+        lambda at: (at.points, at.value(at.points[:, 0]) + at.density),
+        *(
+            partial(_writes_into, read)
+            for read in (lambda at: at.points, lambda at: at.density, lambda at: at.gradient())
+        ),
+    )
+)
 SOURCE = {"source_term": lambda t, x: 0.0 * x[0]}
 SKEWED = {"shape": (9, 7), "volatility": np.array([[0.3, 0.1], [0.0, 0.25]]), "kind": "tensor"}
 REFUSED_BY_THE_SOLVE = {
@@ -993,6 +1026,11 @@ REFUSED_BY_THE_SOLVE = {
         "backward_euler",
     ),
     "HJB, a foot of another shape": (HJB, FLAT_FOOT, {}, "shape"),
+    "HJB, a foot that reads u at points of another shape": (HJB, FLAT_READ, {}, "shape"),
+    **{
+        f"HJB, a foot that writes into its {what}": (HJB, foot, {}, "read-only")
+        for what, foot in zip(("points", "density", "gradient"), WRITERS, strict=True)
+    },
     "FP, a value function for a foot of one's own": (FP, OWN_FOOT, {}, "drift_field"),
     "FP, a value function as a drift": (FP, {}, {"drift_field": np.zeros((3, 9))}, "potential_field"),
 }

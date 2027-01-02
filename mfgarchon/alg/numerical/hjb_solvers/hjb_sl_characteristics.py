@@ -46,7 +46,9 @@ class CarriedField:
         time: The time of the step's earlier end, at which H is evaluated
         dt: The length of the step
         hamiltonian: The problem's Hamiltonian H(t, x, p, m)
-        value: The function that gives u at any points, (K, d) -> (K,). A point past a wall is mirrored into the domain
+        value: The function that gives u at any points, (K, d) -> (K,). A point past a wall is mirrored into the domain.
+            Between the nodes each solver reads by its own ``interpolation_method``, so a foot that asks there gives the two
+            halves one velocity only under one method
         gradient: The function without arguments that gives ∇u at the nodes, (N, d). At a wall it is 0 where staying is
             better than the control that the slope gives
     """
@@ -199,7 +201,13 @@ class SemiLagrangianStep:
     def moved(self, at: CarriedField) -> tuple[np.ndarray, np.ndarray]:
         """What the foot answers at ``at``, checked: the velocities, (N, d), and the costs, (N,)."""
         if not self.takes_the_nodes_gradient:
-            at = replace(at, points=as_handed(at.points), density=as_handed(at.density))
+            gradient = at.gradient
+            at = replace(
+                at,
+                points=as_handed(at.points),
+                density=as_handed(at.density),
+                gradient=lambda: as_handed(gradient()),
+            )
         name = name_of(self.foot)
         answer, said = self.foot(at), f"SemiLagrangianStep: {name}(at) returned"
         if not isinstance(answer, tuple) or len(answer) != 2:
@@ -237,15 +245,28 @@ def node_gradient(
 def carried_value(
     axes: tuple[np.ndarray, ...], u: np.ndarray, method: str, operations: tuple[str, ...]
 ) -> Callable[[np.ndarray], np.ndarray]:
-    """The function that reads ``u``, of the grid's shape, at any points (K, d), each folded into the domain first.
+    """The function that reads ``u``, of the grid's shape, at any points (K, d), each folded into the domain first. Points of
+    another shape are refused.
 
     ``method`` is what `hjb_sl_interpolation.sl_backend` names."""
     low, high = np.array([axis[0] for axis in axes]), np.array([axis[-1] for axis in axes])
     if method == "pchip" and len(axes) == 1:  # RegularGridInterpolator's own needs four nodes, where three are enough
         along = PchipInterpolator(axes[0], u)
-        return lambda y: along(fold_into_domain(y, low, high, operations)[:, 0])
-    interpolant = RegularGridInterpolator(axes, u, method=method, bounds_error=False, fill_value=None)
-    return lambda y: interpolant(fold_into_domain(y, low, high, operations))
+
+        def interpolant(y: np.ndarray) -> np.ndarray:
+            return along(y[:, 0])
+
+    else:
+        interpolant = RegularGridInterpolator(axes, u, method=method, bounds_error=False, fill_value=None)
+
+    def value(y: np.ndarray) -> np.ndarray:
+        if np.ndim(y) != 2 or np.shape(y)[1] != len(axes):
+            raise ValueError(
+                f"u is read at points of shape (K, {len(axes)}), and was asked at an array of {np.shape(y)}"
+            )
+        return interpolant(fold_into_domain(y, low, high, operations))
+
+    return value
 
 
 #: The geometric operations :func:`bc_type_to_geometric_operation` can return. Named here so

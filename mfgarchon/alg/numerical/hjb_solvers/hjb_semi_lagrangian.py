@@ -176,8 +176,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             tolerance: Stopping tolerance of the minimisation at each node, on the 'canonical_cs' and DPP paths; no
                 other path reads it
             check_cfl: Whether to log a warning when a step's foot crosses more than one cell (default: True), CFL =
-                max|dH/dp| * dt / dx on the foot velocity. Which steps are checked depends on the path;
-                ``_warn_if_step_exceeds_one_cell`` lists them.
+                max|dH/dp| * dt / dx on the foot velocity. Which steps are checked depends on the path; ``_foot_cfl``
+                lists them.
             gradient_clip_threshold: If given, ∇u is clipped to this size before the foot and H read it: by value in
                 1D, by rescaling the vector in nD. Where it acts, the equation solved is no longer the problem's.
                 Default None: no clipping.
@@ -238,16 +238,18 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     f"{type(hamiltonian).__name__} is not ({why}) (#2901, #2914, #2866). Use HJBFDMSolver, or, where "
                     f"the Hamiltonian's is_smooth() is True, diffusion_method='adi' or 'stochastic', which read dH/dp."
                 )
-        # A non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads the Lagrangian the
-        # derivation builds on its control cost, potential and coupling. The cost stands for the Hamiltonian only as the
-        # library ships both, so the derivation builds none for one whose cost is not as shipped, and that Hamiltonian
-        # is refused here.
+        # Under the library's foot a non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads
+        # the Lagrangian the derivation builds on its control cost, potential and coupling. The cost stands for the
+        # Hamiltonian only as the library ships both, so the derivation builds none for one whose cost is not as shipped,
+        # and that Hamiltonian is refused here.
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, why_the_cost_is_not_the_hamiltonians
 
         hamiltonian = self.problem.hamiltonian_class
         why = (
             why_the_cost_is_not_the_hamiltonians(hamiltonian)
-            if isinstance(hamiltonian, SeparableHamiltonian) and not hamiltonian.is_smooth()
+            if self.step.takes_the_nodes_gradient
+            and isinstance(hamiltonian, SeparableHamiltonian)
+            and not hamiltonian.is_smooth()
             else None
         )
         if why is not None:
@@ -256,7 +258,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 f"{type(hamiltonian).__name__}: it solves a non-smooth separable Hamiltonian on its DPP path, which "
                 f"reads a Lagrangian built on the control cost, and that cost is known to describe the Hamiltonian only "
                 f"for a SeparableHamiltonian or QuadraticMFGHamiltonian and a cost as the library ships them; this "
-                f"problem's is not ({why}) (#2901). Use HJBFDMSolver, which reads the Hamiltonian's own __call__ and dp."
+                f"problem's is not ({why}) (#2901). Use HJBFDMSolver, which reads the Hamiltonian's own __call__ and dp, or "
+                f"step=SemiLagrangianStep(foot=...) with a foot of your own."
             )
 
         self._reset_gradient_stats()

@@ -1,3 +1,2 @@
-- **Parameters that the GFDM and semi-Lagrangian parts took and did not read are removed** (#1919).
+- **Parameters that the GFDM operators took and did not read are removed** (#1919).
   - `TaylorOperator(weight_scale=)`, also through `UpwindOperator` and `create_operator`, and the attribute of that name. Leave it out; the kernel's length is `delta`. What follows `weight_function` is keyword-only, so that an old positional call is refused rather than read one place off.
-  - `grid_shape` of `interpolate_value_rbf_fallback`. Leave it out.

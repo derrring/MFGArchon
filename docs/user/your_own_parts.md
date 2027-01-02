@@ -242,8 +242,8 @@ assert result.converged
 `(N,)`. A node goes to `x + dt * velocity`, folded into the domain.
 
 - `at` has the nodes `points`, the `density` there, `time`, `dt` and the `hamiltonian`. `at.value(y)` is the value function at
-  any points, mirrored at a wall, and `at.gradient()` its gradient at the nodes. The docstring of `SemiLagrangianStep` gives the
-  shapes.
+  any points, of shape `(K, d)`, mirrored at a wall, and `at.gradient()` its gradient at the nodes. Between the nodes each
+  solver interpolates by its own `interpolation_method`, so give both the same one if your foot asks there.
 - **That the velocity and the cost belong to your Hamiltonian is yours to ensure, and nothing checks it.** The cost is the
   Lagrangian of $H(t, x, p, m) - H(t, x, 0, m)$, as a rate. The solver adds $-H(t, x, 0, m)$, which holds the potential and
   the coupling.
@@ -258,7 +258,8 @@ along an axis times $\sigma^2/2$, a step is $w_0 = u$, $(1 - \gamma_i\,\Delta t\
 $\sum_i c_i w_i$ with `weights`, which has one number more.
 
 - Numbers that do not solve the diffusion equation are refused. Printing a scheme shows its order, and up to which length of a
-  step no wave grows. A longer step is taken, and the solver warns, at most once.
+  step no wave grows. A longer step is taken, and the solver warns, at most once. Beside a full volatility tensor it tries a
+  sample of waves, and in 3-D it can miss one that grows.
 - A scheme under which the density goes negative stops the solve. Backward Euler, the default, and `two_halves` keep it
   non-negative at every step.
 

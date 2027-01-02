@@ -331,7 +331,8 @@ def check_solver_duality(
 def _sl_step_mismatch(hjb_solver: Any, fp_solver: Any) -> str | None:
     """How the steps of an SL pair's two halves differ, or None when they agree.
 
-    Compared are the foot, the scheme of the diffusion, and whether a long step is cut. The sub-steps are not counted: two
+    Compared are the foot, whether a long step is cut, and the scheme of the diffusion where the HJB half runs one. Two feet
+    of the caller's own are one foot only as one object. The sub-steps are not counted: two
     halves that both cut, at a different ``cfl_target``, damp an asymmetry as a matched pair does. A ``cfl_target`` far
     above 1 cuts next to nothing, which is not seen here; the foot's constructor warns of it.
 
@@ -347,15 +348,18 @@ def _sl_step_mismatch(hjb_solver: Any, fp_solver: Any) -> str | None:
     if not hjb_solver.traces_characteristics:
         return None
     hjb, fp = hjb_solver.step, fp_solver.step
-    if not (hjb.takes_the_nodes_gradient and fp.takes_the_nodes_gradient) and hjb.foot != fp.foot:
-        return f"the value function's foot is {hjb.foot!r} and the density's {fp.foot!r}, which are two controls"
+    if not (hjb.takes_the_nodes_gradient and fp.takes_the_nodes_gradient) and hjb.foot is not fp.foot:
+        return (
+            f"each has a foot object of its own, the value function {hjb.foot!r} and the density {fp.foot!r}, and two "
+            "objects are taken for two controls. Give both solvers one step="
+        )
     if hjb.cuts != fp.cuts:
         one, other = ("value function", "density") if hjb.cuts else ("density", "value function")
         return (
             f"a long step of the {one} is cut into sub-steps and one of the {other} is not. Picard on such a pair can "
             "diverge where the matched pair converges (#1880, #2440)"
         )
-    if hjb.diffusion != fp.diffusion:
+    if hjb_solver.diffusion_method == "adi" and hjb.diffusion != fp.diffusion:
         return (
             f"the value function diffuses by {hjb.diffusion!r} and the density by {fp.diffusion!r}, so the density's step is "
             "not the transpose of the value function's"

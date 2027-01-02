@@ -1110,9 +1110,9 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
     Fokker-Planck-Kolmogorov equations and applications*, arXiv:1708.02042, Theorem 4.1, on $\mathbb{R}^d$ with
     $\Delta x^2 = o(\Delta t)$). It does not converge pointwise where a component of the drift changes sign along its own
     axis (#2468), nor in $L^1$ where mass collects at a wall;
-  - with $\sigma > 0$, pointwise away from walls. At a no-flux wall that mass reaches, a step whose diffusion is of second
-    order, such as `"crank_nicolson"`, adds an excess of the order of $|\alpha|\,\Delta t/h$, which does not vanish along
-    $\Delta t \propto h$. The default, backward Euler, has no such excess (#1855).
+  - with $\sigma > 0$, pointwise away from walls. At a no-flux wall that mass reaches, a diffusion scheme other than the
+    default, backward Euler, adds an error of the order of $|\alpha|\,\Delta t/h$. Under `"crank_nicolson"` it does not
+    vanish along $\Delta t \propto h$ (#1855).
 
   A peak value or a plot of such a density is a pointwise reading.
 

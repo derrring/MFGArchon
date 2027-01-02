@@ -107,7 +107,8 @@ class FPSLSolver(BaseFPSolver):
           component changes sign along its own axis: whole grid lines (2-D) or planes (3-D) only when that set follows
           the grid.
         - With σ > 0, away from walls, the excess is diffused and the density converges pointwise. Where mass reaches
-          a no-flux wall, under a diffusion scheme other than backward Euler, it need not: the wall node can stall (#1855).
+          a no-flux wall, under a diffusion scheme that leaves the grid's shortest wave, as 'crank_nicolson' does, it need
+          not: the wall node can stall (#1855).
         - A deposit consistent where the drift changes sign would depart from the published scheme (#2645).
 
     Important: The interpolation_method must match the HJB solver's method
@@ -163,8 +164,8 @@ class FPSLSolver(BaseFPSolver):
                 At a no-flux wall that mass reaches, the steady state of a node has the semi-discrete one's error, first
                 order in h, and under a diffusion scheme other than backward Euler an excess beside it, of the order of
                 |alpha| dt / h, because part of the scheme diffuses what the transport left at the wall apart from the
-                diffusion that balances it. That excess does not refine away along dt proportional to h (#1855). Backward
-                Euler has none, and a larger error away from the walls.
+                diffusion that balances it. Under 'crank_nicolson' that excess does not refine away along dt proportional
+                to h (#1855). Backward Euler has none, and a larger error away from the walls.
         """
         super().__init__(problem)
         require_uniform_grid(problem.geometry, "FPSLSolver")

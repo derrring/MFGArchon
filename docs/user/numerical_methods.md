@@ -142,7 +142,7 @@ assert result.converged
   the `foot=` of the step, says into how many. With `cfl_target=None` none is cut.
 - **`SL_CUBIC` interpolates the value function to a higher order and the density as `SL_LINEAR` does.** It pays only
   where the volatility is small.
-- `L1ControlCost` is refused.
+- `L1ControlCost` is refused, unless the step has a foot of your own.
 
 ## A pair built by hand
 

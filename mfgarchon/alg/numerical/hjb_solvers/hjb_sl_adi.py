@@ -35,8 +35,8 @@ class ImplicitDiffusion:
         w_0 = u,    (I - γ_i dt A) w_i = w_{i-1},    u(t + dt) = Σ c_i w_i,
 
     with ``solves`` = (γ_1, ..., γ_s) and ``weights`` = (c_0, ..., c_s). It multiplies an eigenvector of A by R(z), z being
-    dt times the eigenvalue, and every R with poles 1/γ_i and a numerator of degree s or less is one of these. An implicit
-    Runge-Kutta scheme whose diagonal is real is one too, by its R.
+    dt times the eigenvalue, and every R with poles 1/γ_i and a numerator of degree s or less is one of these. A
+    diagonally implicit Runge-Kutta scheme without a zero on its diagonal is one too, by its R.
 
     Refused are weights that do not add up to 1, which would move a constant, and numbers with Σ c_i (γ_1 + ... + γ_i) ≠ 1,
     which would solve another diffusion. Nothing is refused for its stability: the solvers warn of a step past the largest
@@ -60,13 +60,13 @@ class ImplicitDiffusion:
             )
         object.__setattr__(self, "solves", tuple(solves.tolist()))
         object.__setattr__(self, "weights", tuple(weights.tolist()))
-        rounding = 1e-12 * (1 + np.abs(weights).sum()) * (1 + np.abs(solves).sum())
+        typed = 1e-9 * (1 + np.abs(weights).sum()) * (1 + np.abs(solves).sum())  # numbers of ten digits pass
         total, rate = self._series[:2]
-        if not isclose(total, 1, abs_tol=rounding):  # refuses NaN too
+        if not isclose(total, 1, rel_tol=0, abs_tol=typed):  # refuses NaN too
             raise ValueError(
                 f"ImplicitDiffusion: the weights add up to {total:.12g}, not to 1, so a constant would move"
             )
-        if not isclose(rate, 1, abs_tol=rounding):
+        if not isclose(rate, 1, rel_tol=0, abs_tol=typed):
             raise ValueError(
                 f"ImplicitDiffusion: with these solves and weights the sum of c_i (g_1 + ... + g_i) is {rate:.12g}, not 1, "
                 f"so the step would diffuse {rate:.12g} times as much as the volatility says"
@@ -78,6 +78,7 @@ class ImplicitDiffusion:
         Euler 1. Below 1/2 waves grow past D dt / h² = 1 / (2 (1 - 2θ))."""
         if theta == 0:
             raise ValueError("ImplicitDiffusion.theta takes theta != 0: at 0 the step is explicit, and solves nothing")
+        theta = float(theta)
         return cls(solves=(theta,), weights=(1 - 1 / theta, 1 / theta))
 
     def factor(self, z: np.ndarray) -> np.ndarray:
