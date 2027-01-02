@@ -86,13 +86,15 @@ class RegimeSwitchingConfig:
     def stationary_distribution(self) -> NDArray:
         """The stationary distribution, pi @ Q = 0 with sum(pi) = 1, of shape (K,).
 
+        **It loses digits where parts of the chain seldom exchange:** at a rate of e times the largest, it is off by up to
+        about 1e-16 / e. So near e = 1e-15 it is wrong altogether, and nothing says so. Rescaling Q does not help.
+
         Raises
         ------
         ValueError
             If several sets of regimes are closed, each strongly connected and never left: each has a stationary
-            distribution of its own. Every positive rate counts here, but the solve can lose one that is below round-off
-            of the largest, and nothing says so (#3331). Also if Q is not singular to round-off, which `validate` allows
-            up to row sums of 1e-10.
+            distribution of its own. Every positive rate counts here. Also if Q is not singular to round-off, which
+            `validate` allows up to row sums of 1e-10.
         """
         from scipy.linalg import null_space
         from scipy.sparse.csgraph import connected_components
