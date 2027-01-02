@@ -1,6 +1,5 @@
 """
-Characteristic feet of the semi-Lagrangian steps: how a step is cut, where its foot lies, and how a foot past a wall
-is folded back.
+Characteristic feet of the semi-Lagrangian steps: how a step is cut, and how a foot past a wall is folded back.
 
 The HJB step from t + dt to t evaluates u(t + dt) at the foot of the optimal trajectory that leaves x at t,
 
@@ -10,9 +9,7 @@ with the velocity held constant over the step: explicit Euler, first order in dt
 
 Functions:
     check_substep_settings, cfl_substeps: how many sub-steps a step takes
-    trace_characteristic_backward_1d, trace_characteristic_backward_nd: the foot of one node
-    fold_into_domain, reflect_into_domain: many feet folded into the domain
-    apply_boundary_conditions_1d, apply_boundary_conditions_nd: one foot folded into the domain
+    fold_into_domain: feet folded into the domain
 """
 
 from __future__ import annotations
@@ -21,6 +18,8 @@ import warnings
 
 import numpy as np
 
+from mfgarchon.geometry.boundary.corner import fold_axis
+from mfgarchon.geometry.boundary.periodic import wrap_axis
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 # How finely a semi-Lagrangian step is cut when its CFL number exceeds max(1, cfl_target). Both halves of the SL pair
@@ -100,167 +99,34 @@ def cfl_substeps(
     return needed
 
 
-def trace_characteristic_backward_1d(
-    x_current: float,
-    p_optimal: float,
-    dt: float,
-    use_jax: bool = False,
-    jax_solve_fn: object | None = None,
-) -> float:
-    """
-    The foot ``x_current - dt * p_optimal`` of a 1D step.
-
-    Args:
-        x_current: Current spatial position (scalar)
-        p_optimal: Foot velocity dH/dp, which is the gradient p itself for H = |p|²/2 (scalar)
-        dt: Time step size
-        use_jax: Whether to use JAX acceleration
-        jax_solve_fn: JAX solve function if available
-
-    Returns:
-        The foot, not folded into the domain
-    """
-    x_scalar = float(x_current) if np.ndim(x_current) > 0 else x_current
-    p_scalar = float(p_optimal) if np.ndim(p_optimal) > 0 else p_optimal
-
-    if use_jax and jax_solve_fn is not None:
-        return float(jax_solve_fn(x_scalar, p_scalar, dt))
-
-    return x_scalar - p_scalar * dt
-
-
-def trace_characteristic_backward_nd(
-    x_current: np.ndarray,
-    p_optimal: np.ndarray,
-    dt: float,
-    dimension: int,
-) -> np.ndarray:
-    """
-    The foot ``x_current - dt * p_optimal`` of an nD step.
-
-    Args:
-        x_current: Current spatial position, shape (dimension,)
-        p_optimal: Foot velocity dH/dp, shape (dimension,)
-        dt: Time step size
-        dimension: Spatial dimension
-
-    Returns:
-        The foot, not folded into the domain, shape (dimension,)
-    """
-    x_vec = np.atleast_1d(x_current)
-    p_vec = np.atleast_1d(p_optimal)
-
-    if len(x_vec) != dimension or len(p_vec) != dimension:
-        raise ValueError(f"x_current and p_optimal must have {dimension} components, got {len(x_vec)} and {len(p_vec)}")
-
-    return x_vec - p_vec * dt
-
-
-def _wrapped(x: float, xmin: float, xmax: float) -> float:
-    """``x`` itself within ``[xmin, xmax]``, and its periodic image elsewhere."""
-    return x if xmin <= x <= xmax else float(fold_into_domain(np.asarray(x), xmin, xmax, "periodic"))
-
-
-def apply_boundary_conditions_1d(
-    x: float,
-    xmin: float,
-    xmax: float,
-    bc_type: str | None = None,
-    max_reflections: int = 10,
-) -> float:
-    """
-    Fold one point into the domain (1D).
-
-    Args:
-        x: Position to constrain
-        xmin: Domain minimum
-        xmax: Domain maximum
-        bc_type: Boundary condition type:
-            - 'periodic': Wrap around domain
-            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary
-            - anything else, None included: Clamp to boundary
-        max_reflections: Maximum number of reflections; a point still outside after them is clamped. Default 10.
-
-    Returns:
-        Position within domain bounds
-    """
-    if bc_type == "periodic":
-        return _wrapped(x, xmin, xmax)
-
-    if bc_type in ("reflect", "no_flux", "neumann"):
-        for _ in range(max_reflections):
-            if x < xmin:
-                x = 2 * xmin - x
-            elif x > xmax:
-                x = 2 * xmax - x
-            else:
-                break
-        # Still outside after max_reflections
-        return float(np.clip(x, xmin, xmax))
-
-    return float(np.clip(x, xmin, xmax))
-
-
-def reflect_into_domain(
-    x: np.ndarray,
-    xmin: float | np.ndarray,
-    xmax: float | np.ndarray,
-) -> np.ndarray:
-    r"""
-    Vectorized mirror-reflection of points into ``[xmin, xmax]`` (no-flux / Neumann fold).
-
-    Closed-form triangle wave, equivalent to the iterated scalar reflection in
-    :func:`apply_boundary_conditions_1d` (apply ``2*xmin - x`` / ``2*xmax - x`` until in
-    bounds):
-
-    .. math::
-        x' = x_{\min} + L - \bigl|\,((x - x_{\min}) \bmod 2L) - L\,\bigr|,
-        \qquad L = x_{\max} - x_{\min}.
-
-    Identity for in-bounds ``x``; resolves arbitrarily many bounces in one pass. ``xmin`` /
-    ``xmax`` may be scalars (1D) or per-axis arrays broadcastable against ``x`` (nD).
-
-    Without the leading ``L -`` the formula is a point inversion about the domain's *center*
-    (``x -> xmin + xmax - x``), which moves in-bounds points too.
-    """
-    span = xmax - xmin
-    return xmin + span - np.abs(((x - xmin) % (2.0 * span)) - span)
-
-
 #: The geometric operations :func:`bc_type_to_geometric_operation` can return. Named here so
 #: :func:`fold_into_domain` can refuse anything else instead of folding it silently.
 _FOLD_OPERATIONS = frozenset({"reflect", "periodic", "clamp"})
 
 
 def fold_into_domain(
-    x: np.ndarray,
-    xmin: float | np.ndarray,
-    xmax: float | np.ndarray,
-    bc_op: str | tuple[str, ...],
+    x: np.ndarray, xmin: float | np.ndarray, xmax: float | np.ndarray, bc_op: str | tuple[str, ...]
 ) -> np.ndarray:
-    r"""Fold departure points into ``[xmin, xmax]`` under the geometric operation ``bc_op``.
+    """Fold feet into the domain, at any distance from it.
 
-    ``bc_op`` must come from :func:`~mfgarchon.geometry.boundary.bc_utils.bc_type_to_geometric_operation`; this
-    function dispatches on that vocabulary and no other.
+    Args:
+        x: The feet: of any shape for one operation, and with one column per axis for a tuple of them
+        xmin, xmax: The domain's bounds: numbers for one operation, and one entry per axis for a tuple
+        bc_op: ``"reflect"``, ``"periodic"`` or ``"clamp"``, or one of them per axis, as
+            :func:`~mfgarchon.geometry.boundary.bc_utils.per_axis_operations` returns them
 
-    ``xmin`` / ``xmax`` are scalars (1D) or per-axis arrays broadcastable against ``x`` (nD).
-
-    ``bc_op`` may be one operation per axis, from :func:`~mfgarchon.geometry.boundary.bc_utils.per_axis_operations`;
-    axis ``d`` of ``x`` (its last dimension) is then folded by ``bc_op[d]``.
+    Returns:
+        The folded feet, in ``[xmin, xmax]``. A periodic axis keeps ``[xmin, xmax)``: its last node is its first.
 
     Raises:
         ValueError: for any other operation, so that an unrecognised spelling does not pick a boundary condition.
     """
     if not isinstance(bc_op, str):
-        lo, hi = np.broadcast_to(xmin, (len(bc_op),)), np.broadcast_to(xmax, (len(bc_op),))
-        folded = np.array(x, dtype=float, copy=True)
-        for axis, op in enumerate(bc_op):
-            folded[..., axis] = fold_into_domain(folded[..., axis], lo[axis], hi[axis], op)
-        return folded
+        return np.stack([fold_into_domain(x[..., d], xmin[d], xmax[d], op) for d, op in enumerate(bc_op)], axis=-1)
     if bc_op == "reflect":
-        return reflect_into_domain(x, xmin, xmax)
+        return fold_axis(x, xmin, xmax)
     if bc_op == "periodic":
-        return xmin + (x - xmin) % (xmax - xmin)
+        return wrap_axis(x, xmin, xmax)
     if bc_op == "clamp":
         return np.clip(x, xmin, xmax)
     raise ValueError(
@@ -268,48 +134,3 @@ def fold_into_domain(
         f"{sorted(_FOLD_OPERATIONS)}. This fold dispatches on the vocabulary of "
         "bc_type_to_geometric_operation (Issue #1739)."
     )
-
-
-def apply_boundary_conditions_nd(
-    x: np.ndarray,
-    bounds: list[tuple[float, float]],
-    bc_type: str | tuple[str, ...] | None = None,
-    max_reflections: int = 10,
-) -> np.ndarray:
-    """
-    Fold one point into the domain (nD).
-
-    Args:
-        x: Position vector to constrain, shape (dimension,)
-        bounds: List of (min, max) tuples for each dimension
-        bc_type: Boundary condition type, or one per axis:
-            - 'periodic': Wrap around domain
-            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary
-            - anything else, None included: Clamp to boundary
-        max_reflections: Maximum number of reflections per dimension; a point still outside after them is clamped.
-            Default 10.
-
-    Returns:
-        Position within domain bounds, shape (dimension,)
-    """
-    x_bounded = x.copy()
-    dimension = len(bounds)
-
-    for d in range(dimension):
-        xmin, xmax = bounds[d]
-        axis_type = bc_type if bc_type is None or isinstance(bc_type, str) else bc_type[d]
-        if axis_type == "periodic":
-            x_bounded[d] = _wrapped(x_bounded[d], xmin, xmax)
-        elif axis_type in ("reflect", "no_flux", "neumann"):
-            for _ in range(max_reflections):
-                if x_bounded[d] < xmin:
-                    x_bounded[d] = 2 * xmin - x_bounded[d]
-                elif x_bounded[d] > xmax:
-                    x_bounded[d] = 2 * xmax - x_bounded[d]
-                else:
-                    break
-            x_bounded[d] = np.clip(x_bounded[d], xmin, xmax)
-        else:
-            x_bounded[d] = np.clip(x_bounded[d], xmin, xmax)
-
-    return x_bounded

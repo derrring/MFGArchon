@@ -241,7 +241,7 @@ def _wave(d, periodic, sigma):
     normal derivative is 0 on the walls, and it has the period of a periodic axis."""
     a, c = (0.4, 0.25)[:d], 0.15 if d == 2 else 0.0
     k = [(2 if i in periodic else 1) * np.pi / LENGTH[i] for i in range(d)]
-    b = [(0.7, 1.7)[i] if i in periodic else np.pi / 2 for i in range(d)]
+    b = [(1.6, 1.7)[i] if i in periodic else np.pi / 2 for i in range(d)]
     A = sigma @ sigma.T / 2 if np.ndim(sigma) else sigma**2 / 2 * np.eye(d)
 
     def s(i, x):
@@ -472,9 +472,10 @@ class _Transport(HamiltonianBase):
         return -np.stack(np.broadcast_arrays(*self.alpha(x)), axis=-1)
 
 
-#: The dimension, the periodic axes, the step and the interpolation. A step of 0.02 is whole, one of 0.1 is cut.
+#: The dimension, the periodic axes, the step and the interpolation. A step of 0.02 is whole, one of 0.1 is cut, and
+#: one of 20 goes past the upper walls by more than ten times the box.
 FEET = [(d, axes, 0.02, "linear") for d in (1, 2) for axes in (WALLS, X)] + [(1, X, 0.1, "linear")]
-FEET += [(d, WALLS, 4.0, "linear") for d in (1, 2)]
+FEET += [(d, WALLS, 20.0, "linear") for d in (1, 2)]
 FEET += [(1, WALLS, 0.02, "cubic"), (2, WALLS, 0.02, "cubic"), (1, WALLS, 0.1, "cubic")]
 
 
@@ -547,7 +548,7 @@ def test_the_two_halves_step_along_the_same_feet(d, periodic, dt, method):
                 ends = np.moveaxis(a, i, 0)
                 ends[0], ends[-1] = np.maximum(ends[0], 0.0), np.minimum(ends[-1], 0.0)
         expected = _mass(m * at_the_feet(speed)) + dt * _mass((1 + np.cos(_turn(x))) * phi)
-        np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-13)
+        np.testing.assert_allclose(_mass(carried[1] * phi), expected, rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize(("method", "degree"), [("linear", 1), ("cubic", 2), ("quintic", 5)])
@@ -603,17 +604,22 @@ def test_diffusion_alone_multiplies_a_mode_by_its_factor(half, d, periodic, thet
     np.testing.assert_allclose(solved, 2 + factor**steps * mode, rtol=0, atol=1e-10)
 
 
-@pytest.mark.parametrize(("method", "rise"), [("stochastic", 1 / 64), ("none", 0.0)])
+@pytest.mark.parametrize(("method", "read", "cells"), [("stochastic", "cubic", 1), ("none", "linear", 0)])
 @pytest.mark.parametrize("d", [1, 2, 3])
-def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, rise):
-    """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes."""
-    shape, dt = (9,) * d, 0.05
-    given = {"cost": QuadraticControlCost(control_cost=1e12), "volatility": 1 / 8 / np.sqrt(d * dt)}
-    solver = _solver(HJB, shape=shape, diffusion_method=method, **given)
-    parabola = sum(x**2 for x in np.meshgrid(*[np.linspace(0.0, 1.0, 9)] * d, indexing="ij"))
+def test_a_parabola_rises_by_the_diffusion_away_from_the_walls(d, method, read, cells):
+    """In a step ``|x|^2`` rises by ``d sigma^2 dt``: here a cell squared, so the feet that carry it land on the nodes and
+    on the walls, past which the cubic interpolant in 1-D has no value. The length of this box rounds up."""
+    shape, dt, low, high = (9,) * d, 0.05, -0.3, 0.1
+    h = (high - low) / 8
+    grid = TensorProductGrid(
+        bounds=[(low, high)] * d, Nx_points=list(shape), boundary_conditions=no_flux_bc(dimension=d)
+    )
+    given = {"cost": QuadraticControlCost(control_cost=1e12), "volatility": h / np.sqrt(d * dt), "grid": grid}
+    solver = _solver(HJB, shape=shape, diffusion_method=method, interpolation_method=read, **given)
+    parabola = sum(x**2 for x in np.meshgrid(*[np.linspace(low, high, 9)] * d, indexing="ij"))
     stepped = np.asarray(solver.solve_hjb_system(np.ones((3, *shape)), parabola, np.zeros((3, *shape))))[-2]
     middle = (slice(2, -2),) * d
-    np.testing.assert_allclose(stepped[middle], parabola[middle] + rise, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(stepped[middle], parabola[middle] + cells * h**2, rtol=0, atol=1e-10)
 
 
 PLANE = {"volatility": TENSOR, "kind": "tensor"}

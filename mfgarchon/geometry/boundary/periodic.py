@@ -99,7 +99,7 @@ def wrap_axis(x: Any, lo: float, hi: float, xp: Any = np, dtype: Any = None) -> 
     """
     One axis of the wrap: positions taken into [lo, hi) modulo L = hi - lo, on any array namespace with ``%``,
     ``where``, ``abs``, ``asarray``, ``nextafter`` and ``finfo`` (NumPy, or torch through a backend's
-    ``array_module``). It is the one wrap `wrap_positions` and the 1-D GPU helper both read.
+    ``array_module``). It is the one wrap.
 
     lo + ((x - lo) % L) leaves [lo, hi) by rounding: it reaches hi when L = fl(hi - lo) rounds above the span, or when
     the remainder of a position just below lo rounds up to L; and it lands below lo where the remainder comes back
